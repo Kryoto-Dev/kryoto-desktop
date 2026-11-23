@@ -12,6 +12,7 @@ import { isTauri } from './lib/window'
 import { installTextSizeKeys } from './lib/text-size'
 import './styles.css'
 import { PixelIconMotion } from '@/ui/pixel-icons-motion'
+import { I18nProvider } from '@/i18n'
 
 /** The menu view (menus.rs) loads this same page; its label says which it is. */
 function windowLabel(): string {
@@ -38,6 +39,7 @@ if (label !== 'pet') installTextSizeKeys()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
+    <I18nProvider>
     {label === 'popup' ? (
       <PopupApp />
     ) : label === 'pet' ? (
@@ -52,6 +54,7 @@ createRoot(document.getElementById('root')!).render(
         <GlobalTooltip />
       </>
     )}
+    </I18nProvider>
   </StrictMode>,
 )
 

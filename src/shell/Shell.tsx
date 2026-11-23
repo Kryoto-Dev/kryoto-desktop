@@ -105,6 +105,7 @@ import { flushPlays, isExpectedReportError, reportPlay } from '@/lib/play-report
 import { syncPlaytime } from '@/lib/playtime-sync'
 import { usePersisted } from '@/hooks/usePersisted'
 import { DISCORD_URL, REDDIT_URL, SOURCE_URL, YOUTUBE_URL } from '@/lib/community'
+import { useT } from '@/i18n'
 import { entryIsVr, entryLabel, folderName, gameLogs, isWindowsHost, knowsBuild, library, plainPath, playTarget, type LibraryGame } from '@/lib/library'
 import {
   exitApp,
@@ -198,6 +199,7 @@ function slugOnPage(url: string, catalogEndpoint?: string): string | null {
 
 export function Shell({ startPage, account, browser, inbox: inboxState }: { startPage: 'store' | 'library'; account: Account; browser: Browser; inbox: ReturnType<typeof useInbox> }) {
   const lib = useLibrary()
+  const t = useT()
   const shownGames = useMemo(() => lib.games.filter((g) => !g.hidden), [lib.games])
   const { inbox, news, markAllRead, markRead } = inboxState
   const downloadState = useDownloads()
@@ -913,25 +915,25 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
     const adult = lib.games.filter((x) => x.nsfw && !x.hidden)
     return [
       { label: g.hidden ? 'Show game' : 'Hide game', icon: g.hidden ? <Eye /> : <EyeOff />, onSelect: () => hideGames([g], !g.hidden) },
-      ...(g.nsfw && !g.hidden && adult.length > 1 ? [{ label: 'Hide all adult games', icon: <EyeOff />, hint: String(adult.length), onSelect: () => hideGames(adult, true, !guest) }] : []),
+      ...(g.nsfw && !g.hidden && adult.length > 1 ? [{ label: t('game.menu.hideAllAdult'), icon: <EyeOff />, hint: String(adult.length), onSelect: () => hideGames(adult, true, !guest) }] : []),
     ]
   }
   const manageMenu = (g: LibraryGame, onBar = false): MenuEntry[] => g.launcher ? [
     // Its files, settings and saves are that launcher's.
-    ...(onBar ? [] : [{ label: 'Open folder', icon: <FolderOpen />, onSelect: () => void library.openFolder(g.installDir) }]),
+    ...(onBar ? [] : [{ label: t('game.menu.openFolder'), icon: <FolderOpen />, onSelect: () => void library.openFolder(g.installDir) }]),
     ...hideItems(g),
-    { label: 'Remove from Library', icon: <Trash2 />, danger: true, onSelect: () => setOverlay({ kind: 'uninstall', id: g.id }) },
+    { label: t('game.menu.removeFromLibrary'), icon: <Trash2 />, danger: true, onSelect: () => setOverlay({ kind: 'uninstall', id: g.id }) },
   ] : [
-    { label: 'Emulator & fixes', icon: <Wrench />, disabled: lib.running.has(g.id), onSelect: () => setOverlay({ kind: 'props', id: g.id, tab: 'repair' }) },
-    { label: 'Properties', icon: <SettingsIcon />, onSelect: () => setOverlay({ kind: 'props', id: g.id }) },
+    { label: t('game.menu.emulatorFixes'), icon: <Wrench />, disabled: lib.running.has(g.id), onSelect: () => setOverlay({ kind: 'props', id: g.id, tab: 'repair' }) },
+    { label: t('game.menu.properties'), icon: <SettingsIcon />, onSelect: () => setOverlay({ kind: 'props', id: g.id }) },
     ...hideItems(g),
     ...discordItem(g),
-    ...(g.slug ? [{ label: 'Builds', icon: <Layers />, onSelect: () => setOverlay({ kind: 'props', id: g.id, tab: 'versions' }) }] : []),
-    ...(padStore.on ? [{ label: 'Controller', icon: <Gamepad2 />, onSelect: () => setOverlay({ kind: 'props', id: g.id, tab: 'controller' }) }] : []),
-    ...(padStore.on && padSetups.includes(g.id) ? [{ label: 'Remove controller setup', icon: <Gamepad2 />, onSelect: () => removePadSetup(g) }] : []),
-    ...(onBar ? [] : [{ label: 'Open folder', icon: <FolderOpen />, onSelect: () => void library.openFolder(g.installDir) }]),
-    ...(!plainPath(g.installDir) ? [{ label: 'Rename folder', hint: 'Plain letters', icon: <PenLine />, disabled: lib.running.has(g.id), onSelect: () => plainFolder(g) }] : []),
-    ...(onBar ? [] : [{ label: 'Create desktop shortcut', icon: <Monitor />, onSelect: () => makeShortcut(g) }]),
+    ...(g.slug ? [{ label: t('game.menu.builds'), icon: <Layers />, onSelect: () => setOverlay({ kind: 'props', id: g.id, tab: 'versions' }) }] : []),
+    ...(padStore.on ? [{ label: t('game.menu.controller'), icon: <Gamepad2 />, onSelect: () => setOverlay({ kind: 'props', id: g.id, tab: 'controller' }) }] : []),
+    ...(padStore.on && padSetups.includes(g.id) ? [{ label: t('game.menu.removeControllerSetup'), icon: <Gamepad2 />, onSelect: () => removePadSetup(g) }] : []),
+    ...(onBar ? [] : [{ label: t('game.menu.openFolder'), icon: <FolderOpen />, onSelect: () => void library.openFolder(g.installDir) }]),
+    ...(!plainPath(g.installDir) ? [{ label: t('game.menu.renameFolder'), hint: t('game.menu.renameFolderHint'), icon: <PenLine />, disabled: lib.running.has(g.id), onSelect: () => plainFolder(g) }] : []),
+    ...(onBar ? [] : [{ label: t('game.menu.createShortcut'), icon: <Monitor />, onSelect: () => makeShortcut(g) }]),
     // Where Wine or Proton keeps this game's Windows: saves, settings, crash
     // dumps. Linux only; Windows runs the game itself.
     ...(!isWindowsHost()
@@ -953,12 +955,12 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
       : []),
     // One log per Play press, with everything the game (and Wine) printed
     // when it crashed: here, not three clicks down in Properties.
-    { label: 'Logs', icon: <ScrollText />, onSelect: () => setOverlay({ kind: 'props', id: g.id, tab: 'logs' }) },
-    ...(g.slug && !onBar ? [{ label: 'Store page', icon: <Globe />, onSelect: () => openWeb(`/game/${g.slug}`) }] : []),
+    { label: t('game.menu.logs'), icon: <ScrollText />, onSelect: () => setOverlay({ kind: 'props', id: g.id, tab: 'logs' }) },
+    ...(g.slug && !onBar ? [{ label: t('game.menu.storePage'), icon: <Globe />, onSelect: () => openWeb(`/game/${g.slug}`) }] : []),
     // A game of the player's own (or from Hydra) that kryo.to does not list: only sent when they press this.
-    ...(!g.slug ? [{ label: 'Request on Kryoto', icon: <MessageSquarePlus />, onSelect: () => openWeb(`/requests/new?q=${encodeURIComponent(g.title.slice(0, 200))}`) }] : []),
+    ...(!g.slug ? [{ label: t('game.menu.requestOnKryoto'), icon: <MessageSquarePlus />, onSelect: () => openWeb(`/requests/new?q=${encodeURIComponent(g.title.slice(0, 200))}`) }] : []),
     { separator: true },
-    { label: 'Uninstall', icon: <Trash2 />, danger: true, onSelect: () => setOverlay({ kind: 'uninstall', id: g.id }) },
+    { label: t('game.menu.uninstall'), icon: <Trash2 />, danger: true, onSelect: () => setOverlay({ kind: 'uninstall', id: g.id }) },
   ]
   const gameMenu = (g: LibraryGame): MenuEntry[] => [
     // A beta branch or a second copy says which one this menu is for.
@@ -966,8 +968,8 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
       ? [{ heading: [branchLabel(g.steamBranch, g.title) ? titleWithBranch(g.title, g.steamBranch) : g.title, copyLabel(g, lib.games)].filter(Boolean).join(' · ') } as MenuEntry]
       : []),
     lib.running.has(g.id)
-      ? { label: 'Stop', icon: <Square />, onSelect: () => void lib.stop(g.id) }
-      : { label: 'Play', icon: <Play />, onSelect: () => play(g) },
+      ? { label: t('game.menu.stop'), icon: <Square />, onSelect: () => void lib.stop(g.id) }
+      : { label: t('game.menu.play'), icon: <Play />, onSelect: () => play(g) },
     ...(g.entries.length > 1 && !lib.running.has(g.id)
       ? [
           { heading: 'Play as' } as MenuEntry,
@@ -1076,34 +1078,34 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   const tabs: NavTabSpec[] = [
     {
       id: 'store',
-      label: 'Store',
+      label: t('shell.tab.store'),
       onOpen: openStore,
       items: [
-        { label: 'Home', icon: <House />, onSelect: () => openWeb('/') },
-        { label: 'Browse', icon: <LayoutGrid />, onSelect: () => openWeb('/browse') },
-        { label: 'Requests', icon: <MessageSquarePlus />, onSelect: () => openWeb('/requests') },
+        { label: t('shell.menu.home'), icon: <House />, onSelect: () => openWeb('/') },
+        { label: t('shell.menu.browse'), icon: <LayoutGrid />, onSelect: () => openWeb('/browse') },
+        { label: t('shell.menu.requests'), icon: <MessageSquarePlus />, onSelect: () => openWeb('/requests') },
       ],
     },
     {
       id: 'library',
-      label: 'Library',
+      label: t('shell.tab.library'),
       onOpen: () => go({ kind: 'home' }),
       items: [
-        { label: 'Home', icon: <House />, onSelect: () => go({ kind: 'home' }) },
-        { label: 'Downloads', icon: <DownloadIcon />, onSelect: () => go({ kind: 'downloads' }) },
-        { label: 'Bridge', icon: <FolderInput />, onSelect: () => setOverlay({ kind: 'bridge' }) },
+        { label: t('shell.menu.home'), icon: <House />, onSelect: () => go({ kind: 'home' }) },
+        { label: t('shell.menu.downloads'), icon: <DownloadIcon />, onSelect: () => go({ kind: 'downloads' }) },
+        { label: t('shell.menu.bridge'), icon: <FolderInput />, onSelect: () => setOverlay({ kind: 'bridge' }) },
       ],
     },
     {
       id: 'community',
-      label: 'Community',
+      label: t('shell.tab.community'),
       onOpen: () => openWeb('/community'),
       items: [
-        ...(account.friends && !guest ? [{ label: 'Friends & chat', icon: <MessageCircle />, onSelect: () => go({ kind: 'friends' }) }, { separator: true as const }] : []),
-        { label: 'Statistics', icon: <ChartColumn />, onSelect: () => openWeb('/community?tab=stats') },
-        { label: 'Blog', icon: <Newspaper />, onSelect: () => openWeb('/blog') },
-        { label: 'Collections', icon: <Layers />, onSelect: () => openWeb('/collections/discover') },
-        { label: 'Playtest', icon: <FlaskConical />, onSelect: () => openWeb('/testers') },
+        ...(account.friends && !guest ? [{ label: t('shell.menu.friendsChat'), icon: <MessageCircle />, onSelect: () => go({ kind: 'friends' }) }, { separator: true as const }] : []),
+        { label: t('shell.menu.statistics'), icon: <ChartColumn />, onSelect: () => openWeb('/community?tab=stats') },
+        { label: t('shell.menu.blog'), icon: <Newspaper />, onSelect: () => openWeb('/blog') },
+        { label: t('shell.menu.collections'), icon: <Layers />, onSelect: () => openWeb('/collections/discover') },
+        { label: t('shell.menu.playtest'), icon: <FlaskConical />, onSelect: () => openWeb('/testers') },
         { separator: true },
         { label: 'Discord', icon: <ArrowUpRight />, onSelect: () => void openExternal(DISCORD_URL) },
         { label: 'Reddit', icon: <ArrowUpRight />, onSelect: () => void openExternal(REDDIT_URL) },
@@ -1111,17 +1113,17 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
       ],
     },
     guest
-      ? { id: 'profile', label: 'Sign in', onOpen: signIn, items: [] }
+      ? { id: 'profile', label: t('shell.tab.signIn'), onOpen: signIn, items: [] }
       : {
           id: 'profile',
           label: account.displayName || account.username,
           onOpen: () => openWeb(`/user/${username}`),
           items: [
-            { label: 'Profile', icon: <User />, onSelect: () => openWeb(`/user/${username}`) },
-            { label: 'Saved games', icon: <Bookmark />, onSelect: () => openWeb('/library') },
-            { label: 'My collections', icon: <FolderHeart />, onSelect: () => openWeb('/library?tab=collections') },
-            ...(account.friends ? [{ label: 'Friends & chat', icon: <MessageCircle />, onSelect: () => go({ kind: 'friends' }) }] : []),
-            { label: 'Notifications', icon: <BellIcon />, onSelect: () => openWeb('/notifications') },
+            { label: t('shell.menu.profile'), icon: <User />, onSelect: () => openWeb(`/user/${username}`) },
+            { label: t('shell.menu.savedGames'), icon: <Bookmark />, onSelect: () => openWeb('/library') },
+            { label: t('shell.menu.myCollections'), icon: <FolderHeart />, onSelect: () => openWeb('/library?tab=collections') },
+            ...(account.friends ? [{ label: t('shell.menu.friendsChat'), icon: <MessageCircle />, onSelect: () => go({ kind: 'friends' }) }] : []),
+            { label: t('shell.menu.notifications'), icon: <BellIcon />, onSelect: () => openWeb('/notifications') },
           ],
         },
   ]

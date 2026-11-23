@@ -28,6 +28,7 @@ import { FindGamesButton } from '@/library/FoundGames'
 import { VrPane } from '@/settings/VrPane'
 import { Bridge } from '@/library/Bridge'
 import { DiscordPane } from '@/settings/DiscordPane'
+import { LanguageSection } from '@/settings/LanguageSection'
 import { GameUpdatesSection } from '@/settings/GameUpdatesSection'
 import { DefenderSection } from '@/settings/DefenderSection'
 import { anchorId, revealSetting } from '@/lib/settings-links'
@@ -429,6 +430,7 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
             <Section title="Desktop theme" hint="Applies to the library, downloads, settings and menus.">
               <Segmented label="Desktop theme" value={s.theme ?? 'account'} options={[{ value: 'account', label: 'Follow kryo.to' }, { value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} onChange={(v) => set('theme', v)} />
             </Section>
+            <LanguageSection />
             <TextSizeSection />
             <Section title="Open on">
               <Segmented label="Open on" value={s.startPage} options={[{ value: 'library', label: 'Library' }, { value: 'store', label: 'Store' }]} onChange={(v) => set('startPage', v)} />

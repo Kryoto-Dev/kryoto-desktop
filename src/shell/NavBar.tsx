@@ -5,6 +5,7 @@ import { isTauri } from '@/lib/bridge'
 import { closeMenu, onPopupHover, openMenu, popupOpen } from '@/lib/popup'
 import { cn } from '@/lib/utils'
 import { FOLD } from '@/shell/TitleBar'
+import { useT } from '@/i18n'
 
 export type TopTab = 'store' | 'library' | 'community' | 'profile'
 
@@ -54,6 +55,7 @@ export function NavBar({
   // The pill follows a press at once and stays on it while the page loads, so
   // the selection never lags behind the click; it lets go when the page has
   // caught up (or after a few seconds, if the press went nowhere).
+  const t = useT()
   const [target, setTarget] = useState<TopTab | null>(null)
   useEffect(() => {
     if (!target) return
@@ -90,12 +92,12 @@ export function NavBar({
   const shownTabs = fold >= FOLD.profile ? tabs.filter((t) => t.id !== 'profile') : tabs
 
   return (
-    <nav aria-label="Main" className="no-drag flex min-w-0 items-center gap-2">
+    <nav aria-label={t('shell.main')} className="no-drag flex min-w-0 items-center gap-2">
       <div className="flex shrink-0 gap-1">
-        <IconButton label="Back (Alt+Left)" disabled={!canBack} onClick={onBack}>
+        <IconButton label={t('shell.back')} disabled={!canBack} onClick={onBack}>
           <ArrowLeft className="size-4" />
         </IconButton>
-        <IconButton label="Forward (Alt+Right)" disabled={!canForward} onClick={onForward}>
+        <IconButton label={t('shell.forward')} disabled={!canForward} onClick={onForward}>
           <ArrowRight className="size-4" />
         </IconButton>
       </div>
