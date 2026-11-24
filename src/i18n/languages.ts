@@ -7,9 +7,13 @@
 //
 // A language is offered to players once it is complete enough (`LISTED_AT`).
 // Until then staff with the translate permission can still pick it, to see
-// their work in place. Adding a language is one line here; its words can then
-// be written on the translator page (Admin > System > Languages) without a
-// file, and exported into `messages/<code>.json` later.
+// their work in place.
+//
+// Adding a language is one line in LANGUAGES below. Its words can be written on
+// the translator page (Admin > System > Languages) straight away, with no file;
+// `pnpm messages:export <code>` then writes messages/<code>.json and bundles it.
+// The translator page also opens any other language code (`?lang=sv`), so work
+// can start before the line exists: the line is what lets players pick it.
 
 export type LanguageInfo = {
   /** BCP 47 code: what the cookie, the account and `Intl` use. */
@@ -40,6 +44,10 @@ export const LANGUAGES: readonly LanguageInfo[] = [
   { code: 'tr', name: 'Türkçe', english: 'Turkish', dir: 'ltr' },
   { code: 'id', name: 'Bahasa Indonesia', english: 'Indonesian', dir: 'ltr' },
   { code: 'vi', name: 'Tiếng Việt', english: 'Vietnamese', dir: 'ltr' },
+  // Chinese, Japanese and Korean set no capitals or letter-spacing and wrap
+  // between characters: the layout rules for that are in globals.css (:lang).
+  { code: 'zh-CN', name: '简体中文', english: 'Chinese (Simplified)', dir: 'ltr' },
+  { code: 'zh-TW', name: '繁體中文', english: 'Chinese (Traditional)', dir: 'ltr' },
   { code: 'ar', name: 'العربية', english: 'Arabic', dir: 'rtl' },
 ]
 
@@ -55,10 +63,62 @@ export const LISTED_AT = 0.9
 /** The cookie (site) and local setting (apps) that hold the reader's choice on one device. */
 export const LANGUAGE_COOKIE = 'kryo-lang'
 
+/** Scripts written right to left, by language subtag. */
+const RTL = new Set(['ar', 'he', 'fa', 'ur', 'ps', 'yi', 'dv', 'sd', 'ug', 'ckb'])
+
+/**
+ * A language code in its standard form ("ZH-cn" is "zh-CN"), or null when it is
+ * not one: a language, then optionally a script ("Hant") and a region ("BR", "419").
+ */
+export function canonicalLanguage(code: string): string | null {
+  if (!/^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8}){0,2}$/.test(code)) return null
+  try {
+    const [canonical] = Intl.getCanonicalLocales(code)
+    return canonical && /^[a-z]{2,3}(-[A-Z][a-z]{3})?(-([A-Z]{2}|\d{3}))?$/.test(canonical) ? canonical : null
+  } catch {
+    return null
+  }
+}
+
+const described = new Map<string, LanguageInfo>()
+
+/** A language not in the list, named by `Intl`: for the translator page before its line is added. */
+function describe(code: string): LanguageInfo {
+  const hit = described.get(code)
+  if (hit) return hit
+  const named = (locale: string) => {
+    try {
+      return new Intl.DisplayNames([locale], { type: 'language' }).of(code) ?? code
+    } catch {
+      return code
+    }
+  }
+  const info: LanguageInfo = { code, name: named(code), english: named('en'), dir: RTL.has(code.split('-')[0]!) ? 'rtl' : 'ltr' }
+  described.set(code, info)
+  return info
+}
+
+/** Whether a code has its line in LANGUAGES (and so can be offered to players). */
+export function isListedLanguage(code: string): boolean {
+  return LANGUAGES.some((l) => l.code === code)
+}
+
+/** A language by code: one in the list, the pseudo language, or any other valid code. */
 export function languageInfo(code: string | null | undefined): LanguageInfo | null {
   if (!code) return null
   if (code === PSEUDO.code) return PSEUDO
-  return LANGUAGES.find((l) => l.code === code) ?? null
+  const canonical = canonicalLanguage(code)
+  if (!canonical) return null
+  return LANGUAGES.find((l) => l.code === canonical) ?? (knownLanguage(canonical) ? describe(canonical) : null)
+}
+
+/** Whether `Intl` knows the language at all ("xx" is well formed and means nothing). */
+function knownLanguage(code: string): boolean {
+  try {
+    return new Intl.DisplayNames(['en'], { type: 'language', fallback: 'none' }).of(code.split('-')[0]!) !== undefined
+  } catch {
+    return false
+  }
 }
 
 export function isLanguageCode(value: unknown): value is string {

@@ -1105,3 +1105,27 @@ html[data-os='linux'] .backdrop-blur-lg {
     animation: none !important;
   }
 }
+
+/*
+ * Kryoto's language (src/i18n, the same rules as kryo.to globals.css): layout rules for languages other than English.
+ * English is untouched. Chinese, Japanese and Korean have no capitals, and
+ * spacing their characters apart reads as broken, so the small-caps labels
+ * (uppercase plus tracking) fall back to plain text there. They wrap between
+ * characters on their own. Every translated page may break a word that would
+ * otherwise run out of its box (long German or Polish compounds, a pseudo
+ * language string), with hyphens where the browser knows the language.
+ */
+html:lang(zh) .uppercase,
+html:lang(ja) .uppercase,
+html:lang(ko) .uppercase {
+  text-transform: none;
+}
+html:lang(zh) [class*='tracking-'],
+html:lang(ja) [class*='tracking-'],
+html:lang(ko) [class*='tracking-'] {
+  letter-spacing: normal;
+}
+html:not([lang='en']) body {
+  overflow-wrap: break-word;
+  hyphens: auto;
+}
