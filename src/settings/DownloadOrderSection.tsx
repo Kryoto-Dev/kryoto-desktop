@@ -10,10 +10,11 @@ import type { Settings } from '@/lib/settings'
  * Every host Kryoto downloads from itself, and our own copy, in one list the
  * player moves up and down. The Library's and the Downloads page's buttons
  * start a build from the first one it has; the Store page, phone and
- * collection downloads still take kryo.to's pick. A mirror that has lost the
- * file, or fails before any of it came, moves on to the next one below it the
- * build has, then to our copy (src-tauri downloads.rs `hand_on`). Untouched,
- * the order is kryo.to's and nothing moves on.
+ * collection downloads start from kryo.to's pick. Wherever a download
+ * started, a mirror that has lost the file, or fails before any of it came,
+ * moves on to the next one below it the build has that opens no web page,
+ * then to our copy (src-tauri downloads.rs `hand_on`). Untouched, the order
+ * is kryo.to's and nothing moves on.
  */
 export function DownloadOrderSection({
   settings: s,
@@ -35,9 +36,9 @@ export function DownloadOrderSection({
   const order = s.downloadOrder ?? []
   const list = orderList(order, hosts)
   const move = (i: number, by: -1 | 1) => set('downloadOrder', moveIn(list, i, by))
-  const starts = "Download buttons in the Library and on the Downloads page start from the first of these a build has. The Store page and your phone keep kryo.to's pick."
+  const starts = "Download buttons in the Library and on the Downloads page start from the first of these a build has. The Store page and your phone start from kryo.to's pick."
   const handsOn =
-    "When a mirror has lost the file, or fails before any of it arrives, the next one below it that the build has takes over, then Kryoto's own copy if you are signed in."
+    "Wherever a download started, when a mirror has lost the file, or fails before any of it arrives, the next one below it that the build has takes over, then Kryoto's own copy if you are signed in. Mirrors that open a web page of their own are skipped, so no window pops up."
   return (
     <Section title="Download order" anchor="download-order" hint={order.length ? `${starts} ${handsOn}` : starts}>
       <ol aria-label="Download order" className="kryo-radius grid border border-border">
