@@ -556,12 +556,13 @@ fn disable_browser_menu(view: &tauri::Webview) {
 /// * Clicks, so an open menu closes like it would over any other page.
 ///
 /// BROWSER_STATE_SCRIPT for a page, `kryo` when it is kryo.to's, `still`
-/// with Still backgrounds on (`display_env::still_now`).
+/// with Still backgrounds on (`display_env::still_now`), which only kryo.to's
+/// pages take.
 fn store_script(kryo: bool, still: bool) -> String {
     BROWSER_STATE_SCRIPT
         .replace("__KRYO__", if kryo { "true" } else { "false" })
         .replace("__STILL_WALL__", if cfg!(target_os = "linux") { "true" } else { "false" })
-        .replace("__STILL__", if still { "true" } else { "false" })
+        .replace("__STILL__", if still && kryo { "true" } else { "false" })
 }
 
 /// Still backgrounds for the Store's pages now. Off Linux it is always off,
@@ -1018,11 +1019,13 @@ const BROWSER_STATE_SCRIPT: &str = r#"
     // the CPU): every animation and transition ends at once, so nothing keeps
     // the page repainting. Ended, not removed: what fades in still ends
     // shown, and a menu that waits for its animation to end still closes.
+    // kryo.to's pages only: on a mirror's or another site's page a spinner
+    // stopped dead reads as a page that hung.
     const still = document.createElement('style');
     still.textContent = '*,*::before,*::after{animation-duration:0.01ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:0.01ms!important;transition-delay:0s!important}';
     window.__kryoStill = (on) => {
       try {
-        if (on) (document.head || document.documentElement).append(still);
+        if (on && KRYO) (document.head || document.documentElement).append(still);
         else still.remove();
       } catch (_) {}
     };
@@ -2852,6 +2855,10 @@ mod tests {
         let off = store_script(true, false);
         assert!(on.contains("window.__kryoStill(true);"));
         assert!(off.contains("window.__kryoStill(false);"));
+        // Another site's page (a mirror's) keeps its own spinners going, also
+        // when Settings turns Still on while it is open.
+        assert!(store_script(false, true).contains("window.__kryoStill(false);"));
+        assert!(BROWSER_STATE_SCRIPT.contains("if (on && KRYO)"));
         for s in [&on, &off] {
             assert!(s.contains("window.__kryoStill = (on) =>"));
             assert!(!s.contains("__STILL__") && !s.contains("__STILL_WALL__") && !s.contains("__KRYO__"));
