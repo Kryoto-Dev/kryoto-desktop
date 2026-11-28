@@ -8011,7 +8011,7 @@ mod tests {
         };
         let (old, new) = (at("X.7z"), at("X (2).7z"));
         let list = [installed("a", "g", &old), installed("b", "g", &new)];
-        assert_eq!(superseded_archives(&list, &[], "b", "g"), [old.clone()]);
+        assert_eq!(superseded_archives(&list, &[], "b", "g"), std::slice::from_ref(&old));
         // The same file again (deletion was on, or it was reused): nothing goes.
         assert!(superseded_archives(&[installed("a", "g", &new), installed("b", "g", &new)], &[], "b", "g").is_empty());
         // Another game's archive, an add-on's, the player's own file: kept.
@@ -8030,7 +8030,7 @@ mod tests {
         older.file_name = "X v1.0.7z".into();
         assert!(superseded_archives(&[older, installed("b", "g", &new)], &[], "b", "g").is_empty());
         // Two older rows of the game on one file: it goes once.
-        assert_eq!(superseded_archives(&[installed("a", "g", &old), installed("c", "g", &old), installed("b", "g", &new)], &[], "b", "g"), [old.clone()]);
+        assert_eq!(superseded_archives(&[installed("a", "g", &old), installed("c", "g", &old), installed("b", "g", &new)], &[], "b", "g"), std::slice::from_ref(&old));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
