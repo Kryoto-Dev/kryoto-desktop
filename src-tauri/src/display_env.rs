@@ -207,6 +207,31 @@ fn take_var(name: &str) -> Option<String> {
     value
 }
 
+/// What `restart_safe` sets `SAFE_VAR` to, so the copy it starts can tell
+/// its own from a value the person set for every start.
+const SAFE_BY_US: &str = "restart";
+
+/// `SAFE_VAR` as this copy started with it. Read once; the value
+/// `restart_safe` set is taken out of the environment, so a later restart
+/// and every game or browser this copy starts do not inherit it ("this
+/// start only"). One the person set themselves stays, for good, as they set it.
+pub fn safe_var() -> Option<&'static str> {
+    static AT_START: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    AT_START
+        .get_or_init(|| {
+            let value = std::env::var(SAFE_VAR).ok();
+            if is_ours(value.as_deref()) {
+                std::env::remove_var(SAFE_VAR);
+            }
+            value
+        })
+        .as_deref()
+}
+
+fn is_ours(safe: Option<&str>) -> bool {
+    safe == Some(SAFE_BY_US)
+}
+
 /// Whether this start stays in the tray. A copy the player asked for is one
 /// they want to see, even when the copy before it started to the tray at
 /// sign-in and passed `--tray` on.
@@ -718,7 +743,7 @@ mod linux {
         migrate();
         let saved = saved_mode();
         let args: Vec<String> = std::env::args().collect();
-        let safe_var = std::env::var(SAFE_VAR).ok();
+        let safe_var = safe_var().map(str::to_string);
         let safe = env_mode(&args, None, safe_var.clone()).is_some();
         let asked = env_mode(&args, std::env::var("KRYOTO_GPU").ok(), safe_var);
         let is_set = |k: &str| std::env::var_os(k).is_some_and(|v| !v.is_empty());
@@ -1105,7 +1130,7 @@ pub fn restart_safe<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
         return;
     }
     crate::logging::info("display", "started again with --safe-graphics: restarting with hardware rendering off for that start");
-    std::env::set_var(SAFE_VAR, "1");
+    std::env::set_var(SAFE_VAR, SAFE_BY_US);
     std::env::set_var(RELAUNCHED, ASKED);
     app.restart();
 }
@@ -1154,6 +1179,17 @@ mod tests {
         assert_eq!(take_var("KRYOTO_TEST_TAKE_VAR").as_deref(), Some(ASKED));
         assert!(std::env::var_os("KRYOTO_TEST_TAKE_VAR").is_none());
         assert_eq!(take_var("KRYOTO_TEST_TAKE_VAR"), None);
+    }
+
+    /// The safe-graphics start `restart_safe` asks for is Compatible, and
+    /// only that start: its value is Kryoto's and is taken out again. One
+    /// the person set themselves is theirs, and stays for every start.
+    #[test]
+    fn a_safe_graphics_restart_is_for_that_start_only() {
+        let args = vec!["kryoto-desktop".to_string()];
+        assert_eq!(env_mode(&args, None, Some(SAFE_BY_US.into())).as_deref(), Some("compatible"));
+        assert!(is_ours(Some(SAFE_BY_US)));
+        assert!(!is_ours(Some("1")) && !is_ours(Some("yes")) && !is_ours(None));
     }
 
     #[test]

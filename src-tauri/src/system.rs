@@ -104,7 +104,7 @@ pub fn claim_instance() -> Instance {
             let args: Vec<String> = std::env::args().collect();
             let safe = cfg!(target_os = "linux")
                 && crate::display_env::relaunched().is_none()
-                && crate::display_env::env_mode(&args, None, std::env::var(crate::display_env::SAFE_VAR).ok()).is_some();
+                && crate::display_env::env_mode(&args, None, crate::display_env::safe_var().map(str::to_string)).is_some();
             hand_over(instance_port(), &hello_line(crate::links::from_args(), safe))
         }
     }
