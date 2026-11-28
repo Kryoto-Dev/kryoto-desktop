@@ -53,6 +53,18 @@ const SET_DNS = [
   'netsh interface ipv6 set dnsservers name="Wi-Fi" source=static address=2606:4700:4700::1111 validate=no',
 ]
 export const WINDOWS_DNS_COMMANDS = [...SET_DNS, `netsh dns set encryption server=1.1.1.1 ${DOH}`, `netsh dns set encryption server=2606:4700:4700::1111 ${DOH}`]
+/** Back to the DNS the network hands out (DHCP), as before. */
+export const WINDOWS_DNS_UNDO_STEP = 'To go back: the same place, DNS server assignment, Edit, then Automatic (DHCP). Then Save.'
+const UNSET_DNS = [
+  'netsh interface ipv4 set dnsservers name="Wi-Fi" source=dhcp',
+  'netsh interface ipv6 set dnsservers name="Wi-Fi" source=dhcp',
+]
+/** Windows 11's own setting for 1.1.1.1 again: plain DNS allowed when the encrypted one cannot be reached. */
+export const WINDOWS_DNS_UNDO_COMMANDS = [
+  ...UNSET_DNS,
+  'netsh dns set encryption server=1.1.1.1 autoupgrade=no udpfallback=yes',
+  'netsh dns set encryption server=2606:4700:4700::1111 autoupgrade=no udpfallback=yes',
+]
 /**
  * Windows 10 has no encrypted DNS: its settings and netsh change plain DNS
  * only, which still gets around a provider that does no more than answer
@@ -65,21 +77,38 @@ export const WINDOWS_10_DNS_STEPS = [
   'Do the same for Internet Protocol Version 6 (TCP/IPv6) with 2606:4700:4700::1111 and 2606:4700:4700::1001.',
 ]
 export const WINDOWS_10_DNS_COMMANDS = SET_DNS
-/** systemd-resolved, which most Linux desktops use, does DNS over TLS. */
+export const WINDOWS_10_DNS_UNDO_STEP = 'To go back: the same places, choose Obtain DNS server address automatically, for IPv4 and IPv6. Then OK.'
+export const WINDOWS_10_DNS_UNDO_COMMANDS = UNSET_DNS
+/**
+ * systemd-resolved does DNS over TLS. Ubuntu and Fedora run it; Debian, Arch
+ * and many others do not unless it was turned on, so the player checks first.
+ */
 export const LINUX_DNS_LINE =
-  'On Linux with systemd-resolved: in /etc/systemd/resolved.conf set DNS=1.1.1.1#cloudflare-dns.com 2606:4700:4700::1111#cloudflare-dns.com and DNSOverTLS=yes, then run sudo systemctl restart systemd-resolved.'
+  'On Linux, first check that your system uses systemd-resolved: Ubuntu and Fedora do, while Debian, Arch and many others do not unless it was turned on, and resolvectl status answers only when it is running. If it is: in /etc/systemd/resolved.conf set DNS=1.1.1.1#cloudflare-dns.com 2606:4700:4700::1111#cloudflare-dns.com and DNSOverTLS=yes, then run sudo systemctl restart systemd-resolved. If not, set the DNS in your network settings instead.'
+export const LINUX_DNS_UNDO = 'To go back: take those two lines out of /etc/systemd/resolved.conf and run sudo systemctl restart systemd-resolved again.'
+/** Said before the steps: this is the whole PC's setting, and how to put it back is right below. */
+export const DNS_WARNING =
+  'This changes DNS for your whole PC, not only Kryoto. If the new DNS stops answering, websites stop loading until you change it back, so keep the way back that follows each set of steps.'
 /** What DNS cannot do, so a player whose block is deeper does not keep trying it. */
 export const DNS_LIMIT =
   'Your provider can intercept a plain DNS change, but not an encrypted one (DNS over HTTPS or TLS). If the block is on kryo.to’s name in the connection itself or on its address (an SNI or IP block), no DNS gets around it: use a VPN or another network, such as your phone’s hotspot.'
 
-/** The same change as lines to paste, for a player who would rather. */
-function Commands({ lines }: { lines: string[] }) {
+function CommandBlock({ lines }: { lines: string[] }) {
+  return (
+    <code className="kryo-radius block select-all whitespace-pre-wrap break-all border border-border bg-background px-2 py-1.5 font-mono text-[11px] text-foreground">
+      {lines.join('\n')}
+    </code>
+  )
+}
+
+/** The same change as lines to paste, for a player who would rather, and the lines that undo it. */
+function Commands({ lines, undo }: { lines: string[]; undo: string[] }) {
   return (
     <>
       <p>Or in a terminal run as administrator, with your connection’s name in place of Wi-Fi:</p>
-      <code className="kryo-radius block select-all whitespace-pre-wrap break-all border border-border bg-background px-2 py-1.5 font-mono text-[11px] text-foreground">
-        {lines.join('\n')}
-      </code>
+      <CommandBlock lines={lines} />
+      <p>To go back the same way:</p>
+      <CommandBlock lines={undo} />
     </>
   )
 }
@@ -102,6 +131,7 @@ function DnsHowTo() {
         Show me how
       </summary>
       <div className="mt-1.5 grid gap-1.5 text-xs leading-relaxed text-muted-foreground">
+        <p className="text-foreground">{DNS_WARNING}</p>
         {windows ? (
           <>
             <p className="text-foreground">{eleven ? 'On Windows 11, encrypted DNS:' : 'On Windows 10:'}</p>
@@ -110,10 +140,16 @@ function DnsHowTo() {
                 <li key={s}>{s}</li>
               ))}
             </ol>
-            <Commands lines={eleven ? WINDOWS_DNS_COMMANDS : WINDOWS_10_DNS_COMMANDS} />
+            <p>{eleven ? WINDOWS_DNS_UNDO_STEP : WINDOWS_10_DNS_UNDO_STEP}</p>
+            <Commands lines={eleven ? WINDOWS_DNS_COMMANDS : WINDOWS_10_DNS_COMMANDS} undo={eleven ? WINDOWS_DNS_UNDO_COMMANDS : WINDOWS_10_DNS_UNDO_COMMANDS} />
           </>
         ) : null}
-        {isLinuxHost() ? <p>{LINUX_DNS_LINE}</p> : null}
+        {isLinuxHost() ? (
+          <>
+            <p>{LINUX_DNS_LINE}</p>
+            <p>{LINUX_DNS_UNDO}</p>
+          </>
+        ) : null}
         <p>{DNS_LIMIT}</p>
       </div>
     </details>

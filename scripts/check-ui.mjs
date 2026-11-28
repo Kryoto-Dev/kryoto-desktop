@@ -1153,10 +1153,18 @@ try {
         if (ten) await dialog.getByText('On Windows 10:', { exact: true }).waitFor()
         assert.equal(await dialog.getByText('Preferred DNS: 1.1.1.1', { exact: false }).isVisible(), eleven)
         assert.equal(await dialog.getByText('Turn on IPv6', { exact: false }).isVisible(), eleven)
-        assert.equal(await dialog.getByText('netsh dns set encryption', { exact: false }).isVisible(), eleven)
+        assert.equal(await dialog.getByText('netsh dns set encryption server=1.1.1.1 dohtemplate=', { exact: false }).isVisible(), eleven)
         assert.equal(await dialog.getByText('Network and Sharing Center', { exact: false }).isVisible(), ten)
-        assert.equal(await dialog.getByText('netsh interface ipv6 set dnsservers', { exact: false }).isVisible(), eleven || ten)
+        assert.equal(await dialog.getByText('netsh interface ipv6 set dnsservers name="Wi-Fi" source=static', { exact: false }).isVisible(), eleven || ten)
         assert.equal(await dialog.getByText('DNSOverTLS=yes', { exact: false }).isVisible(), !platformVersion)
+        // A whole-PC change is said as one, with the way back beside every way there.
+        await dialog.getByText('This changes DNS for your whole PC', { exact: false }).waitFor()
+        assert.equal(await dialog.getByText('Automatic (DHCP)', { exact: false }).isVisible(), eleven)
+        assert.equal(await dialog.getByText('Obtain DNS server address automatically', { exact: false }).isVisible(), ten)
+        assert.equal(await dialog.getByText('netsh interface ipv6 set dnsservers name="Wi-Fi" source=dhcp', { exact: false }).isVisible(), eleven || ten)
+        assert.equal(await dialog.getByText('udpfallback=yes', { exact: false }).isVisible(), eleven)
+        assert.equal(await dialog.getByText('take those two lines out', { exact: false }).isVisible(), !platformVersion)
+        assert.equal(await dialog.getByText('Debian, Arch and many others', { exact: false }).isVisible(), !platformVersion)
       } finally { await context.close() }
     }
   })
