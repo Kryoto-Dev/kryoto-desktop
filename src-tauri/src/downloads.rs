@@ -5498,6 +5498,34 @@ fn archive_shared(list: &[Download], running: &[String], id: &str, path: &str) -
         })
 }
 
+/// The archives earlier installs of the game left, that row `id` (just
+/// installed as `game_id`) replaces: another installed row of the game's own
+/// (not an add-on) for the same file (`file_name`, the name before `claim`
+/// numbered it), with an archive of Kryoto's that is not this row's and that
+/// no other row still holds. An older build's archive under another name is
+/// the player's to keep, as before. Pure, for the tests.
+fn superseded_archives(list: &[Download], running: &[String], id: &str, game_id: &str) -> Vec<String> {
+    let Some(this) = list.iter().find(|d| d.id == id && d.addon.is_none() && d.addon_release.is_none() && !d.file_name.is_empty()) else { return Vec::new() };
+    let old = |d: &Download| {
+        d.id != id
+            && d.status == Status::Installed
+            && d.game_id.as_deref() == Some(game_id)
+            && d.addon.is_none()
+            && d.addon_release.is_none()
+            && !d.repair
+            && d.file_name.eq_ignore_ascii_case(&this.file_name)
+    };
+    // Rows outside the replaced ones that could still hold a file.
+    let others: Vec<Download> = list.iter().filter(|d| !old(d)).cloned().collect();
+    let mut paths: Vec<String> = Vec::new();
+    for path in list.iter().filter(|d| old(d)).filter_map(own_archive) {
+        if !crate::settings::same_path(&path, &this.archive_path) && !archive_shared(&others, running, id, &path) && !paths.iter().any(|p| crate::settings::same_path(p, &path)) {
+            paths.push(path);
+        }
+    }
+    paths
+}
+
 /// The rows with a task behind them. Read before the list is locked, never
 /// while it is.
 fn running_ids<R: Runtime>(app: &AppHandle<R>) -> Vec<String> {
@@ -6033,6 +6061,17 @@ async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate::set
     }
     if let Some(path) = unshared_archive(app, &item).filter(|_| settings.delete_archives) {
         let _ = std::fs::remove_file(path);
+    }
+    // The archive an earlier install of this game kept (archive deletion
+    // off) is replaced by this one: a second download of the same file gets
+    // a name of its own (`claim`), and the old one was left on the disk with
+    // nothing to use it. Only once this install is in place.
+    let running = running_ids(app);
+    let replaced = app.state::<Downloads>().list.lock().map(|list| superseded_archives(&list, &running, id, &game.id)).unwrap_or_default();
+    for path in replaced {
+        crate::logging::info("install", &format!("{title}: removing the archive this install replaced, {path}"));
+        let _ = std::fs::remove_file(&path);
+        crate::hatchzip::forget(Path::new(&path));
     }
     // Its art on disk now, so the Library shows it with no connection.
     crate::art::prefetch(app, [&game.cover, &game.hero, &game.logo, &game.header].into_iter().flatten().cloned().collect());
@@ -7874,6 +7913,52 @@ mod tests {
         let installed = Download { id: "a".into(), status: Status::Installed, archive_path: kept.to_string_lossy().into_owned(), ..Default::default() };
         let list = [installed, Download { id: "b".into(), status: Status::Queued, ..Default::default() }];
         assert_eq!(claim_archive_path(&list, &[], "b", &dir, "X.7z"), dir.join("X (2).7z"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// With archive deletion off, a new download of a game gets `X (2).7z`
+    /// beside the archive the last install kept: once it is installed, the
+    /// old one is replaced and goes, never one an add-on, the player or
+    /// another download still has.
+    #[test]
+    fn the_archive_an_install_replaces_goes_once_it_is_in_place() {
+        let dir = std::env::temp_dir().join(format!("kryoto-superseded-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let at = |name: &str| {
+            let p = dir.join(name);
+            std::fs::write(&p, b"7z").unwrap();
+            p.to_string_lossy().into_owned()
+        };
+        let installed = |id: &str, game: &str, path: &str| Download {
+            id: id.into(),
+            status: Status::Installed,
+            game_id: Some(game.into()),
+            file_name: "X.7z".into(),
+            archive_path: path.into(),
+            ..Default::default()
+        };
+        let (old, new) = (at("X.7z"), at("X (2).7z"));
+        let list = [installed("a", "g", &old), installed("b", "g", &new)];
+        assert_eq!(superseded_archives(&list, &[], "b", "g"), [old.clone()]);
+        // The same file again (deletion was on, or it was reused): nothing goes.
+        assert!(superseded_archives(&[installed("a", "g", &new), installed("b", "g", &new)], &[], "b", "g").is_empty());
+        // Another game's archive, an add-on's, the player's own file: kept.
+        assert!(superseded_archives(&[installed("a", "h", &old), installed("b", "g", &new)], &[], "b", "g").is_empty());
+        let mut addon = installed("a", "g", &old);
+        addon.addon = Some("DLC: Firebird".into());
+        assert!(superseded_archives(&[addon, installed("b", "g", &new)], &[], "b", "g").is_empty());
+        let mut theirs = installed("a", "g", &old);
+        theirs.from_file = true;
+        assert!(superseded_archives(&[theirs, installed("b", "g", &new)], &[], "b", "g").is_empty());
+        // A download going into that same file still needs it.
+        let going = Download { id: "c".into(), status: Status::Downloading, archive_path: old.clone(), ..Default::default() };
+        assert!(superseded_archives(&[installed("a", "g", &old), going, installed("b", "g", &new)], &[], "b", "g").is_empty());
+        // An older build under another name: the player's to keep.
+        let mut older = installed("a", "g", &at("X v1.0.7z"));
+        older.file_name = "X v1.0.7z".into();
+        assert!(superseded_archives(&[older, installed("b", "g", &new)], &[], "b", "g").is_empty());
+        // Two older rows of the game on one file: it goes once.
+        assert_eq!(superseded_archives(&[installed("a", "g", &old), installed("c", "g", &old), installed("b", "g", &new)], &[], "b", "g"), [old.clone()]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
