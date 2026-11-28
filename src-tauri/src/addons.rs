@@ -125,14 +125,46 @@ pub(crate) fn carry_backups(from: &Path, to: &Path) -> Result<(), String> {
     if std::fs::rename(&old, &new).is_ok() {
         return Ok(());
     }
+    // A folder already there (left from an earlier move, or another game's
+    // of the same name) is not this call's: a copy that fails takes back only
+    // what it added, never the kept files that were there before.
+    let there = new.exists().then(|| entries(&new));
     if let Err(e) = crate::storage::copy_tree(&old, &new, &mut |_| {}) {
-        let _ = std::fs::remove_dir_all(&new);
+        match &there {
+            None => {
+                let _ = std::fs::remove_dir_all(&new);
+            }
+            Some(there) => {
+                let mut added: Vec<PathBuf> = entries(&new).into_iter().filter(|p| !there.contains(p)).collect();
+                // The deepest first, so each folder it made is empty when its turn comes.
+                added.sort_by_key(|p| std::cmp::Reverse(p.components().count()));
+                for p in added {
+                    let _ = if p.is_dir() { std::fs::remove_dir(&p) } else { std::fs::remove_file(&p) };
+                }
+            }
+        }
         return Err(format!("Could not move its add-ons' kept files: {e}"));
     }
     if let Err(e) = std::fs::remove_dir_all(&old) {
         crate::logging::warn("addons", &format!("Could not remove the old copy of its add-ons' kept files at {}: {e}", old.display()));
     }
     Ok(())
+}
+
+/// Every file and folder under `dir`, by its full path.
+fn entries(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut todo = vec![dir.to_path_buf()];
+    while let Some(d) = todo.pop() {
+        for entry in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if entry.file_type().is_ok_and(|t| t.is_dir()) {
+                todo.push(path.clone());
+            }
+            out.push(path);
+        }
+    }
+    out
 }
 
 /// The files of `addons` a game update is about to write over: `staging` is
@@ -1172,6 +1204,33 @@ mod tests {
             }
             assert!(!backups_of(&game).exists(), "{then}: no backups left");
         }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// A Move whose copy of the kept files fails takes back what it copied,
+    /// and only that: a kept-files folder already at the new place keeps
+    /// everything it had (it used to be deleted whole).
+    #[test]
+    fn a_failed_carry_leaves_a_kept_files_folder_that_was_there() {
+        let base = std::env::temp_dir().join(format!("kryoto-carry-fail-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let (from, to) = (base.join("Game"), base.join("Moved"));
+        let (old, new) = (backups_of(&from), backups_of(&to));
+        std::fs::create_dir_all(old.join("ja.7z")).unwrap();
+        std::fs::write(old.join("ja.7z").join("a.txt"), "ja").unwrap();
+        std::fs::write(old.join("ja.7z").join("b.txt"), "ja").unwrap();
+        // There already: another add-on's kept file, and a folder where b.txt
+        // would go, so the rename and the copy both fail.
+        std::fs::create_dir_all(new.join("fr.7z")).unwrap();
+        std::fs::write(new.join("fr.7z").join("text.pak"), "fr").unwrap();
+        std::fs::create_dir_all(new.join("ja.7z").join("b.txt").join("inside")).unwrap();
+        let before = entries(&new).len();
+        assert!(carry_backups(&from, &to).is_err());
+        assert_eq!(std::fs::read_to_string(new.join("fr.7z").join("text.pak")).unwrap(), "fr");
+        assert!(new.join("ja.7z").join("b.txt").join("inside").is_dir());
+        assert!(!new.join("ja.7z").join("a.txt").exists(), "what the copy added is taken back");
+        assert_eq!(entries(&new).len(), before);
+        assert!(old.join("ja.7z").join("a.txt").is_file() && old.join("ja.7z").join("b.txt").is_file(), "the originals stay where they were");
         let _ = std::fs::remove_dir_all(&base);
     }
 
