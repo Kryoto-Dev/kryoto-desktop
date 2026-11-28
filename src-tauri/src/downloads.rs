@@ -3346,6 +3346,20 @@ fn next_source(order: &[String], failed: &str, has: &[&str], ours: bool, tried: 
     order[from..].iter().find(|o| open(o)).cloned().or_else(|| open(OWN_SOURCE).then(|| OWN_SOURCE.to_string()))
 }
 
+/// The mirrors a failed row may be handed on to, as (host, page): only those
+/// that open no page (`resolvers::opens_no_page`), the rule a takeover from
+/// our own server keeps too (`take_over_from_mirror`). Nobody picked the next
+/// host and the player may be in a game: a page host's check window would
+/// pop up and take the focus. The row is asked there without a page
+/// (`fetch_source`), so a page host could only fail.
+fn hand_on_pages(pages: Vec<String>) -> Vec<(String, String)> {
+    pages
+        .into_iter()
+        .filter(|p| crate::resolvers::opens_no_page(p))
+        .filter_map(|p| crate::resolvers::classify(&p).map(|(_, h)| (h.to_string(), p)))
+        .collect()
+}
+
 /// What `hand_on` did with a failed row.
 enum HandOn {
     /// It is on its next source, to be fetched from there.
@@ -3382,10 +3396,7 @@ async fn hand_on<R: Runtime>(app: &AppHandle<R>, id: &str, flag: &AtomicU8, sett
     if stopped() {
         return HandOn::Stopped;
     }
-    let pages: Vec<(String, String)> = mirror_pages(&listing, d.release.as_deref())
-        .into_iter()
-        .filter_map(|p| crate::resolvers::classify(&p).map(|(_, h)| (h.to_string(), p)))
-        .collect();
+    let pages = hand_on_pages(mirror_pages(&listing, d.release.as_deref()));
     let has: Vec<&str> = pages.iter().map(|(h, _)| h.as_str()).collect();
     let mut tried = d.tried_sources.clone();
     tried.push(failed.host.clone());
@@ -7719,6 +7730,21 @@ mod tests {
         // Everything tried: the failure stands.
         assert_eq!(next("VikingFile", &has, false, &["VikingFile"]), None);
         assert_eq!(next_source(&[], "Gofile", &has, true, &[]), None);
+    }
+
+    /// A row handed on goes only to a mirror that opens no page: a page
+    /// host's check window would pop up over whatever the player is doing.
+    #[test]
+    fn a_failed_mirror_is_handed_on_only_to_hosts_that_open_no_page() {
+        let pages = ["https://1fichier.com/?abc", "https://pixeldrain.com/u/abcd1234", "https://mega.nz/file/abc", "https://filez.stream/Ab12Cd34#AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "https://gofile.io/d/dc1V9W"]
+            .map(String::from)
+            .to_vec();
+        let hosts: Vec<String> = hand_on_pages(pages).into_iter().map(|(h, _)| h).collect();
+        assert_eq!(hosts, ["Pixeldrain", "Gofile"]);
+        let order: Vec<String> = ["1fichier", "Pixeldrain", "Gofile"].map(String::from).into();
+        let has: Vec<&str> = hosts.iter().map(String::as_str).collect();
+        // 1fichier is first in the order, but wants its page: never the next one.
+        assert_eq!(next_source(&order, "Buzzheavier", &has, false, &[]).as_deref(), Some("Pixeldrain"));
     }
 
     /// Suggestion #110: when our own server keeps cutting a download, the
