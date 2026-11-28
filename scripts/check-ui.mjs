@@ -1168,6 +1168,19 @@ try {
       } finally { await context.close() }
     }
   })
+  await check('with the status page unreachable too, the pop-up says Kryoto may be down instead of blaming the network', async () => {
+    const ui = await browser.newPage()
+    ui.on('pageerror', e => failures.push(e.message))
+    try {
+      await ui.goto(`${base}/test/ui.html`)
+      await ui.locator('#blocked-unsure').click()
+      const dialog = ui.getByRole('dialog', { name: 'kryo.to cannot be reached', exact: true })
+      await dialog.getByText('Kryoto may be down, or this network blocks it', { exact: false }).waitFor()
+      assert.equal(await dialog.getByText('Kryoto itself is up', { exact: false }).count(), 0)
+      // What gets around a block is still there, for when it is one.
+      await dialog.getByText('Turn on a VPN.', { exact: true }).waitFor()
+    } finally { await ui.close() }
+  })
   await check('a saved game whose adult lookup failed once is asked again, and its cover clears', async () => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } })
     page.on('pageerror', e => failures.push(e.message))

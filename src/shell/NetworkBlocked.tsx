@@ -35,6 +35,28 @@ export const BLOCKED_HELP_URL = 'https://kryo.to/help/blocked'
 export const BLOCKED_LINE = 'Your network seems to be blocking kryo.to. A VPN, your phone’s hotspot or other DNS gets around it.'
 
 /**
+ * health.rs says blocked also when the status page, which watches kryo.to
+ * from outside, cannot be reached either: a block usually takes both, but so
+ * does Kryoto being down with its status page. Then nobody is blamed outright.
+ */
+export const maybeDown = (h: Pick<ServiceHealth, 'blocked' | 'statusUp'>) => !!h.blocked && !h.statusUp
+
+export const BLOCKED_TITLE = 'Your network is blocking kryo.to'
+export const UNSURE_TITLE = 'kryo.to cannot be reached'
+const UNSURE_LINE =
+  'Kryoto may be down, or your network may be blocking kryo.to: its status page cannot be reached either. If it is your network, a VPN, your phone’s hotspot or other DNS gets around it.'
+
+/** The title for a blocked network, or for one where Kryoto may be down as well. */
+export const blockedTitle = (h: Pick<ServiceHealth, 'blocked' | 'statusUp'>) => (maybeDown(h) ? UNSURE_TITLE : BLOCKED_TITLE)
+/** `BLOCKED_LINE`, or the line that says Kryoto may be down as well. */
+export const blockedLine = (h: Pick<ServiceHealth, 'blocked' | 'statusUp'>) => (maybeDown(h) ? UNSURE_LINE : BLOCKED_LINE)
+/** Why kryo.to does not answer, for the pop-up and the Store. */
+export const blockedWhy = (h: Pick<ServiceHealth, 'blocked' | 'statusUp'>) =>
+  maybeDown(h)
+    ? 'Neither kryo.to nor its status page answers here. Kryoto may be down, or this network blocks it: internet providers in some countries block sites like Kryoto, and some routers, school and work networks do too.'
+    : 'Internet providers in some countries block sites like Kryoto, and some routers, school and work networks do too. Kryoto itself is up.'
+
+/**
  * Windows 11's encrypted DNS, step by step (Settings, or four lines in a
  * terminal). Encrypted, so a provider that rewrites plain DNS answers cannot
  * see or change it. 1.1.1.1's DNS over HTTPS address is built into Windows 11.
@@ -177,7 +199,7 @@ export function NetworkBlocked({ health }: { health: ServiceHealth }) {
   if (!open) return null
   return (
     <Modal
-      title="Your network is blocking kryo.to"
+      title={blockedTitle(health)}
       onClose={() => setOpen(false)}
       footer={
         <>
@@ -195,10 +217,7 @@ export function NetworkBlocked({ health }: { health: ServiceHealth }) {
         </>
       }
     >
-      <p className="text-sm text-foreground">
-        Kryoto Desktop reaches the internet, but not kryo.to. Internet providers in some countries block sites like Kryoto, and some
-        routers, school and work networks do too. Kryoto itself is up.
-      </p>
+      <p className="text-sm text-foreground">Kryoto Desktop reaches the internet, but not kryo.to. {blockedWhy(health)}</p>
       <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">What gets around it</p>
       <ul className="grid list-disc gap-1 pl-5 text-sm text-foreground marker:text-muted-foreground">
         {WAYS_AROUND.map((w) => (

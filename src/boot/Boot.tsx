@@ -13,7 +13,7 @@ import { settledOn } from '@/boot/sign-in-page'
 import { DevEndpointNotice } from '@/ui/DevEndpointNotice'
 import { isTauri, exitApp, mountStore, navigateCatalog, openExternal, setStoreVisible, signOut, STORE_HOME } from '@/lib/window'
 import { isOutage, pokeHealth, useServiceHealth } from '@/lib/health'
-import { BLOCKED_LINE, ESSENTIAL_STEPS } from '@/shell/NetworkBlocked'
+import { BLOCKED_LINE, blockedLine, ESSENTIAL_STEPS } from '@/shell/NetworkBlocked'
 import { HelpButton } from '@/shell/WebView'
 import type { Account } from '@/hooks/useAccount'
 import type { BrowserPageState } from '@/hooks/useBrowserPage'
@@ -137,6 +137,9 @@ export function Welcome({
   const outage = isOutage(health)
   // This network, not Kryoto: said here as the Store says it, and before "down".
   const blocked = !!health.blocked || page.error?.kind === 'blocked'
+  // Something answered in kryo.to's place: a block for certain. Otherwise
+  // Kryoto may be down too when its status page cannot be reached either.
+  const blockedSay = page.error?.kind === 'blocked' ? BLOCKED_LINE : blockedLine(health)
   const [retrying, setRetrying] = useState(false)
   const [noAnswer, setNoAnswer] = useState(false)
   const retry = useRef(onRetry)
@@ -235,7 +238,7 @@ export function Welcome({
                 </p>
                 {page.error || slow || outage || blocked ? (
                   <>
-                    {blocked ? <BlockedLine /> : null}
+                    {blocked ? <BlockedLine line={blockedSay} /> : null}
                     <Button size="sm" busy={retrying} busyLabel="Trying again" onClick={tryAgain}>
                       <RotateCw className="size-3" />
                       Try again
@@ -283,7 +286,7 @@ export function Welcome({
                 <GuestButton onGuest={onGuest} />
                 {blocked ? (
                   <>
-                    <BlockedLine />
+                    <BlockedLine line={blockedSay} />
                     <HelpButton />
                   </>
                 ) : null}
@@ -299,11 +302,11 @@ export function Welcome({
   )
 }
 
-/** This network blocks kryo.to, and what gets around it. */
-function BlockedLine() {
+/** This network blocks kryo.to (or Kryoto may be down as well: `line`), and what gets around it. */
+function BlockedLine({ line }: { line: string }) {
   return (
     <div className="grid max-w-72 gap-1 text-[11px] leading-relaxed text-muted-foreground">
-      <p className="text-center">{BLOCKED_LINE}</p>
+      <p className="text-center">{line}</p>
       <ul className="grid list-disc gap-0.5 pl-5 text-left">
         {ESSENTIAL_STEPS.map((s) => (
           <li key={s}>{s}</li>
