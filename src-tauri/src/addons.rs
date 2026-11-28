@@ -50,6 +50,10 @@ pub struct InstalledAddon {
 pub struct WrittenOver {
     pub files: Vec<String>,
     pub replaced: Vec<String>,
+    /// The update that took them: its journal's folder (game_update.rs
+    /// `Journal::dir`). Only that update's rollback gives them back.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub journal: Option<String>,
 }
 
 impl WrittenOver {
@@ -150,12 +154,14 @@ pub(crate) fn shipped(addons: &[InstalledAddon], root: &Path, staging: &Path, de
 /// is noted in `updated`, and the originals it kept stay (Undo clears them
 /// with the rest): Go back to the previous build makes them its own again.
 /// Run on every update, even one that writes over none, so `updated` is only
-/// ever the last update's.
-pub(crate) fn let_go(addons: &mut [InstalledAddon], paths: &[String]) {
+/// ever the last update's; `journal` names it (its journal's folder, none
+/// when the update kept no backup and cannot be gone back on).
+pub(crate) fn let_go(addons: &mut [InstalledAddon], paths: &[String], journal: Option<&str>) {
     for a in addons.iter_mut() {
         a.updated = WrittenOver {
             files: a.files.iter().filter(|r| paths.contains(r)).cloned().collect(),
             replaced: a.replaced.iter().filter(|r| paths.contains(r)).cloned().collect(),
+            journal: journal.map(str::to_string),
         };
         a.files.retain(|r| !paths.contains(r));
         a.replaced.retain(|r| !paths.contains(r));
@@ -166,7 +172,12 @@ pub(crate) fn let_go(addons: &mut [InstalledAddon], paths: &[String]) {
 /// its backup put back the files it had replaced (`restored`, relative to
 /// `dest`), the add-ons' copies among them. Those are the add-ons' again, so
 /// Undo takes them out and puts the game's originals back.
-pub(crate) fn take_back(addons: &mut [InstalledAddon], root: &Path, dest: &Path, restored: &[String]) {
+///
+/// Only what that update (`journal`, its folder) took: an update cut off
+/// after its merge but before the library was saved never let go of
+/// anything, and `updated` is still the update before it, whose files are
+/// that build's and stay the game's.
+pub(crate) fn take_back(addons: &mut [InstalledAddon], root: &Path, dest: &Path, restored: &[String], journal: &str) {
     let (root, dest) = (dunce::simplified(root), dunce::simplified(dest));
     let put_back = |rel: &String| {
         crate::launch::inside(root, rel)
@@ -174,7 +185,7 @@ pub(crate) fn take_back(addons: &mut [InstalledAddon], root: &Path, dest: &Path,
             .and_then(|p| p.strip_prefix(dest).ok().map(|r| r.to_string_lossy().replace('\\', "/")))
             .is_some_and(|r| restored.contains(&r))
     };
-    for a in addons.iter_mut() {
+    for a in addons.iter_mut().filter(|a| a.updated.journal.as_deref() == Some(journal)) {
         let over = std::mem::take(&mut a.updated);
         a.files.extend(over.files.into_iter().filter(|r| put_back(r)));
         a.replaced.extend(over.replaced.into_iter().filter(|r| put_back(r)));
@@ -191,7 +202,7 @@ pub(crate) fn update_undone<R: Runtime>(app: &AppHandle<R>, journal: &crate::gam
     let _ = library::update(app, |games| {
         if let Some(g) = games.iter_mut().find(|g| g.slug.as_deref() == Some(journal.slug.as_str())) {
             let root = game_root(app, g);
-            take_back(&mut g.addons, &root, &dest, &journal.replaced);
+            take_back(&mut g.addons, &root, &dest, &journal.replaced, &journal.dir);
         }
         Ok(())
     });
@@ -1061,8 +1072,54 @@ mod tests {
         for rel in journal.replaced.iter().chain(&journal.added) {
             std::fs::rename(staging.join(rel), game.join(rel)).unwrap();
         }
-        let_go(list, &written);
+        let_go(list, &written, Some(&journal.dir));
         journal
+    }
+
+    /// An update cut off after its merge, before the library was saved: it
+    /// never let go of the add-on's files, and `updated` is still the update
+    /// before it. Its rollback at the next start must not hand that one's
+    /// files (the build's own now) to the add-on, whose Undo would delete them.
+    #[test]
+    fn an_update_cut_off_before_the_library_was_saved_gives_back_nothing() {
+        let base = std::env::temp_dir().join(format!("kryoto-addon-cut-update-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let game = base.join("Game");
+        std::fs::create_dir_all(game.join("bin")).unwrap();
+        std::fs::write(game.join("bin/text.pak"), "old build").unwrap();
+        let mut list = vec![apply(&game, "Language: Japanese", "ja.7z", &[("bin/text.pak", "ja"), ("bin/font.ttf", "ja")])];
+        let staging = base.join(".Game.installing");
+        std::fs::create_dir_all(staging.join("bin")).unwrap();
+        std::fs::write(staging.join("bin/text.pak"), "new build").unwrap();
+        let first = update(&game, &mut list, &staging, &base.join("Backups"));
+        assert_eq!(list[0].files, ["bin/font.ttf"]);
+        let after_first = list.clone();
+        // The second update merges, and the app stops before `let_go` is saved.
+        std::fs::create_dir_all(staging.join("bin")).unwrap();
+        std::fs::write(staging.join("bin/text.pak"), "newer build").unwrap();
+        let mut cut = crate::game_update::prepare(crate::game_update::Prepare {
+            slug: "game",
+            title: "Game",
+            staging: &staging,
+            dest: &game,
+            backup_root: &base.join("Backups 2"),
+            from_version: None,
+            to_version: None,
+        })
+        .unwrap();
+        for rel in cut.replaced.iter().chain(&cut.added) {
+            std::fs::rename(staging.join(rel), game.join(rel)).unwrap();
+        }
+        // The next start rolls it back (`recover_on_start`).
+        crate::game_update::restore(&mut cut).unwrap();
+        take_back(&mut list, &game, &game, &cut.replaced, &cut.dir);
+        let lists = |l: &[InstalledAddon]| l.iter().map(|a| (a.files.clone(), a.replaced.clone(), a.updated.clone())).collect::<Vec<_>>();
+        assert_eq!(lists(&list), lists(&after_first), "the first update's files stay the build's");
+        assert_eq!(list[0].updated.journal.as_deref(), Some(first.dir.as_str()));
+        undo(&game, &mut list, "ja.7z");
+        let now = tree(&game);
+        assert_eq!((now.len(), now["bin/text.pak"].as_str()), (1, "new build"), "{now:?}");
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]
@@ -1095,7 +1152,7 @@ mod tests {
                 "gone back" => {
                     // Go back to the previous build (or the rollback, at the next start, of an update cut off).
                     crate::game_update::restore(&mut journal).unwrap();
-                    take_back(&mut list, &game, &game, &journal.replaced);
+                    take_back(&mut list, &game, &game, &journal.replaced, &journal.dir);
                     assert_eq!((&list[0].files, &list[0].replaced), (&applied.files, &applied.replaced));
                     undo(&game, &mut list, "ja.7z");
                     assert_eq!(tree(&game), vanilla, "the old build's own files, the add-on's gone");
@@ -1106,7 +1163,7 @@ mod tests {
                     std::fs::write(staging.join("bin/text.pak"), "newer build").unwrap();
                     let mut second = update(&game, &mut list, &staging, &base.join("Backups 2"));
                     crate::game_update::restore(&mut second).unwrap();
-                    take_back(&mut list, &game, &game, &second.replaced);
+                    take_back(&mut list, &game, &game, &second.replaced, &second.dir);
                     assert_eq!(list[0].files, ["bin/font.ttf"], "the first update's files stay the game's");
                     undo(&game, &mut list, "ja.7z");
                     let now = tree(&game);

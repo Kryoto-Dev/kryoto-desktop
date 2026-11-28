@@ -6068,7 +6068,7 @@ async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate::set
     if addons.is_some() {
         let _ = library::update(app, |games| {
             if let Some(g) = games.iter_mut().find(|g| g.id == game.id) {
-                crate::addons::let_go(&mut g.addons, &over_addons);
+                crate::addons::let_go(&mut g.addons, &over_addons, journal.as_ref().map(|j| j.dir.as_str()));
             }
             Ok(())
         });
