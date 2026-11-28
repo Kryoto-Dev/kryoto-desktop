@@ -85,6 +85,16 @@ export function ownFileLatest(installed: string | null | undefined, version: str
   return `${version || installed || 'This build'}${newUpload}`
 }
 
+/**
+ * Whether "Update my games automatically" may replace a game's files. One
+ * installed from the player's own file (`unverified`) is their copy, perhaps
+ * a repack of their own: kryo.to's build is still offered on its page
+ * ({@link ownFileLatest}), but only the player starts it.
+ */
+export function updatesByItself(game: { unverified?: boolean }): boolean {
+  return !game.unverified
+}
+
 /** The kinds of file a drop or the picker hands over: Kryoto's own downloads are .7z. */
 export const ARCHIVE_EXTENSIONS = ['7z']
 

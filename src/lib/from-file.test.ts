@@ -1,7 +1,7 @@
 // `pnpm test`: node's own runner, which reads TypeScript as it is.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { fileVerdict, ownFileLatest, pickDropped, type ArchiveLook } from './from-file.ts'
+import { fileVerdict, ownFileLatest, pickDropped, updatesByItself, type ArchiveLook } from './from-file.ts'
 
 const look = (over: Partial<ArchiveLook> = {}): ArchiveLook => ({
   path: 'D:\\Downloads\\Captain Hardcore - kryoto.7z',
@@ -65,4 +65,13 @@ test("a copy from the player's own file is offered kryo.to's build, even under t
   assert.equal(ownFileLatest(null, null, mark), 'This build (new upload)')
   assert.equal(ownFileLatest(null, '1.2', mark), '1.2')
   assert.equal(ownFileLatest('1.1', '1.2', mark), '1.2')
+})
+
+test("kryo.to's build is offered for a copy from the player's own file, but never put over it automatically", () => {
+  // Offered (the page's Update button)...
+  assert.notEqual(ownFileLatest('1.2', '1.2', ' (new upload)'), '1.2')
+  // ...yet "Update my games automatically" leaves the player's repack alone, at any number.
+  assert.equal(updatesByItself({ unverified: true }), false)
+  assert.equal(updatesByItself({ unverified: false }), true)
+  assert.equal(updatesByItself({}), true)
 })

@@ -31,7 +31,7 @@ export function GameUpdatesSection({
   return (
     <Section
       title="Game updates"
-      hint="A new build can stop working with its emulator setup, a fix or a mod made for the old one, so this is off unless you turn it on. Kept builds (Properties > Builds) are never updated."
+      hint="A new build can stop working with its emulator setup, a fix or a mod made for the old one, so this is off unless you turn it on. Kept builds (Properties > Builds) and games installed from your own file are never updated."
     >
       <Check checked={s.autoUpdateGames} onChange={(v) => set('autoUpdateGames', v)} label="Update my games automatically" />
       <div className="grid gap-1.5">
