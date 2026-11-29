@@ -9,7 +9,8 @@ import { CoverWall } from '@/ui/CoverWall'
 import { WORDMARK } from '@/ui/ascii/cells'
 import { SplashScene } from '@/boot/SplashScene'
 import { RuntimesPrompt, useStartupRuntimes } from '@/boot/RuntimesPrompt'
-import { settledOn } from '@/boot/sign-in-page'
+import { settledOn, signInShows, SIGN_IN_PATIENCE_MS } from '@/boot/sign-in-page'
+import { call, errorText } from '@/lib/bridge'
 import { DevEndpointNotice } from '@/ui/DevEndpointNotice'
 import { isTauri, exitApp, mountStore, navigateCatalog, openExternal, setStoreVisible, signOut, STORE_HOME } from '@/lib/window'
 import { isOutage, pokeHealth, useServiceHealth } from '@/lib/health'
@@ -345,10 +346,10 @@ export function SignInPanel({ page, onBack, onRetry }: { page: BrowserPageState;
     const place = () => {
       const r = el.getBoundingClientRect()
       if (r.width < 2 || r.height < 2) return
-      void mountStore(`${STORE_HOME}login?next=/`, { x: r.left, y: r.top, width: r.width, height: r.height }, true).then(() => {
+      // Placed hidden: the page shows once it is a sign-in page (`signInShows`).
+      void mountStore(`${STORE_HOME}login?next=/`, { x: r.left, y: r.top, width: r.width, height: r.height }, false).then(() => {
         if (!first) return
         first = false
-        void setStoreVisible(true)
         void navigateCatalog('/login?next=/').finally(() => setOpened(true))
       })
     }
@@ -363,32 +364,40 @@ export function SignInPanel({ page, onBack, onRetry }: { page: BrowserPageState;
     }
   }, [])
 
-  // Signed in on the page: it moves on from the sign-in pages while the app
-  // takes the account in. Said here, over the page, until the account arrives
-  // (Welcome then goes on by itself); a page that stays somewhere else for long
-  // is shown again.
+  // How long the page has been on its way: since the box opened, or since
+  // Try again. Past `SIGN_IN_PATIENCE_MS` the box says so (KB-0404).
+  const [since, setSince] = useState(() => Date.now())
+  const [now, setNow] = useState(() => Date.now())
   const settled = settledOn(page, opened)
-  const finishing = settled === 'elsewhere'
+  // Signed in on the page: it moves on from the sign-in pages while the app
+  // takes the account in, said over the page until the account arrives
+  // (Welcome then goes on by itself). Somewhere else for long is stuck too.
   const [stale, setStale] = useState(false)
   useEffect(() => {
     setStale(false)
-    if (!finishing || !isTauri()) return
-    void setStoreVisible(false)
-    const t = window.setTimeout(() => {
-      setStale(true)
-      void setStoreVisible(true)
-    }, FINISH_WAIT_MS)
+    if (settled !== 'elsewhere') return
+    const t = window.setTimeout(() => setStale(true), FINISH_WAIT_MS)
     return () => window.clearTimeout(t)
-  }, [finishing])
-  // Sent back to a sign-in page before the account arrived (the site bounced
-  // it to /login, or wants the email checked): the page shows again, or the
-  // box would sit empty. Only once it has loaded there, so a page on its way
-  // never flashes over "Signing you in".
-  const backOnSignIn = settled === 'sign-in'
+  }, [settled])
+  const shows = signInShows(settled, !!page.error || stale, now - since)
   useEffect(() => {
-    if (backOnSignIn && isTauri()) void setStoreVisible(true)
-  }, [backOnSignIn])
-  const ready = opened && !page.loading
+    if (shows !== 'loading') return
+    const t = window.setTimeout(() => setNow(Date.now()), Math.max(0, since + SIGN_IN_PATIENCE_MS - Date.now()) + 50)
+    return () => window.clearTimeout(t)
+  }, [shows, since])
+  // The web view is shown for the sign-in page alone: on its way, failed or
+  // somewhere else, the box's own words are what the player sees, never an
+  // empty frame. Sent back to a sign-in page later (the site bounced it to
+  // /login, or wants the email checked), it shows again.
+  useEffect(() => {
+    if (isTauri()) void setStoreVisible(shows === 'page')
+  }, [shows])
+  const retry = () => {
+    setSince(Date.now())
+    setNow(Date.now())
+    setStale(false)
+    onRetry()
+  }
   return (
     <section className="no-drag kryo-pop kryo-radius grid min-h-0 w-[460px] grid-rows-[auto_1fr] overflow-hidden border border-border bg-background shadow-2xl shadow-black/70">
       <header className="flex items-center gap-2 border-b border-border px-2 py-2">
@@ -406,32 +415,68 @@ export function SignInPanel({ page, onBack, onRetry }: { page: BrowserPageState;
           type="button"
           aria-label="Reload"
           title="Reload"
-          onClick={onRetry}
+          onClick={retry}
           className="kryo-pill grid size-7 place-items-center text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
         >
           <RotateCw className="size-3.5" />
         </button>
       </header>
-      <div ref={slot} className="relative grid min-h-0 place-content-center justify-items-center gap-3 bg-background">
-        {page.error ? (
-          <>
-            <p className="text-xs uppercase tracking-[0.25em] text-primary">kryo.to did not open</p>
-            <p className="max-w-xs text-center text-xs text-muted-foreground">{page.error.message}</p>
-            <Button variant="primary" onClick={onRetry}>
-              Try again
-            </Button>
-          </>
-        ) : finishing && !stale ? (
+      <div ref={slot} className="relative grid min-h-0 place-content-center justify-items-center gap-3 bg-background px-6">
+        {shows === 'stuck' ? (
+          <SignInStuck reason={page.error?.message ?? null} onRetry={retry} />
+        ) : shows === 'finishing' ? (
           <>
             <Matrix state="busy" className="size-5 text-foreground/70" />
             <p role="status" className="text-[10px] uppercase tracking-[0.25em] text-muted-foreground">
               Signing you in
             </p>
           </>
-        ) : !ready ? (
+        ) : shows === 'loading' ? (
           <AsciiBar fraction={null} cells={16} showPct={false} className="text-muted-foreground" />
         ) : null}
       </div>
     </section>
+  )
+}
+
+/**
+ * kryo.to's sign-in page did not come (it failed, hung, or went somewhere
+ * else): Try again, or sign in in the browser instead, which approves a
+ * sign-in code for this app (src-tauri signin_handoff.rs `sign_in_in_browser`)
+ * and needs nothing from the box's web view.
+ */
+function SignInStuck({ reason, onRetry }: { reason: string | null; onRetry: () => void }) {
+  const [browser, setBrowser] = useState<'idle' | 'waiting' | string>('idle')
+  const inBrowser = () => {
+    setBrowser('waiting')
+    // Signed in, the account arrives as it does from the page, and Welcome goes on by itself.
+    void call<void>('sign_in_in_browser')
+      .then(() => setBrowser('idle'))
+      .catch((e: unknown) => setBrowser(errorText(e)))
+  }
+  return (
+    <>
+      <p className="text-xs uppercase tracking-[0.25em] text-primary">The sign-in page did not open</p>
+      <p className="max-w-xs text-center text-xs leading-relaxed text-muted-foreground">
+        {reason ?? 'kryo.to did not show its sign-in page here.'} Try again, or sign in in your browser: Kryoto signs in by itself once you approve it there.
+      </p>
+      <div className="flex flex-wrap justify-center gap-2">
+        <Button variant="primary" onClick={onRetry}>
+          Try again
+        </Button>
+        <Button busy={browser === 'waiting'} disabled={browser === 'waiting'} onClick={inBrowser}>
+          Sign in in your browser
+        </Button>
+      </div>
+      {browser === 'waiting' ? (
+        <p role="status" className="max-w-xs text-center text-[11px] text-muted-foreground">
+          Approve the sign-in on the kryo.to page that opened in your browser.
+        </p>
+      ) : browser !== 'idle' ? (
+        <p role="alert" className="max-w-xs text-center text-[11px] text-destructive">
+          {browser}
+        </p>
+      ) : null}
+    </>
   )
 }
