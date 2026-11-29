@@ -68,6 +68,7 @@ mod resolvers;
 mod runtimes;
 mod safe_delete;
 mod saves;
+mod screenshots;
 mod settings;
 mod shortcuts;
 mod storage;
@@ -2387,6 +2388,13 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             community_offer::community_offer_state,
             preview_report::preview_report_screenshot,
+            screenshots::screenshots_list,
+            screenshots::screenshots_all,
+            screenshots::screenshot_delete,
+            screenshots::screenshot_open,
+            screenshots::screenshot_reveal,
+            screenshots::screenshots_forget_game,
+            screenshots::screenshots_set_dir,
             preview_report::preview_report_send,
             preview_report::preview_reports_mine,
             community_offer::community_offer_add_shot,

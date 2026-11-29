@@ -43,6 +43,50 @@ pub fn capture_window_png(_hwnd: usize) -> Option<Vec<u8>> {
     None
 }
 
+/// One game window by its handle, as RGBA with its size: the same safe copy
+/// as [`capture_png`] (its own drawing, else the screen only while it is in
+/// front and uncovered; nothing black), for Kryoto Desktop's screenshot key,
+/// which already knows the window. The rectangle is the whole window's.
+#[cfg(windows)]
+pub fn capture_rgba(hwnd: usize) -> Option<(u32, u32, Vec<u8>)> {
+    let (w, h, mut px) = windows_impl::capture(hwnd)?;
+    for p in px.chunks_exact_mut(4) {
+        p.swap(0, 2);
+        p[3] = 255;
+    }
+    Some((w, h, px))
+}
+
+/// Every process each of `roots` started, itself first, from one look at the
+/// process table. Windows only; elsewhere each root alone.
+pub fn process_trees(roots: &[u32]) -> Vec<Vec<u32>> {
+    #[cfg(windows)]
+    {
+        let all = windows_impl::processes();
+        roots
+            .iter()
+            .map(|&root| {
+                let mut tree = vec![root];
+                let mut i = 0;
+                while i < tree.len() {
+                    let parent = tree[i];
+                    i += 1;
+                    for p in all.iter().filter(|p| p.parent == parent && p.pid != parent) {
+                        if !tree.contains(&p.pid) {
+                            tree.push(p.pid);
+                        }
+                    }
+                }
+                tree
+            })
+            .collect()
+    }
+    #[cfg(not(windows))]
+    {
+        roots.iter().map(|&r| vec![r]).collect()
+    }
+}
+
 /// RGBA, top row first, as a PNG.
 pub fn encode(w: u32, h: u32, rgba: &[u8]) -> Option<Vec<u8>> {
     let mut out = Vec::new();

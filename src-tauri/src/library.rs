@@ -2074,6 +2074,8 @@ fn launch_reserved(app: AppHandle, id: String, entry: Option<usize>, join_lobby:
     crate::achievements::watch(app.clone(), &game, crate::achievements::roots_for(&plan.env).with_game(Path::new(&game.install_dir)));
     // A community update's playtest: its screenshots, taken from the game itself.
     crate::community_offer::during_play(&app, &game, pid);
+    // The screenshot key, listened for while a game Kryoto started runs.
+    crate::screenshots::sync(&app);
     // Where it writes while it runs, to find its saves (saves/tracer.rs).
     let tracer = crate::saves::tracer::start(&app, &game, session.clone(), precise);
     if crate::settings::load(&app).minimize_on_play {
@@ -2138,6 +2140,7 @@ fn launch_reserved(app: AppHandle, id: String, entry: Option<usize>, join_lobby:
             }
         }
         open_session.close();
+        crate::screenshots::sync(&app);
         let counted = update(&app, |games| {
             if let Some(g) = games.iter_mut().find(|g| g.id == id) {
                 add_playtime(g, seconds);

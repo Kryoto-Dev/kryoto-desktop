@@ -56,6 +56,9 @@ base64 = "0.22"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 percent-encoding = "2"
 notify-rust = "4"
+# Screenshots saved as JPEG when the player picks it, and their thumbnails
+# (screenshots/). Pure Rust, no dependencies of its own.
+jpeg-encoder = { version = "0.7", default-features = false, features = ["std"] }
 tauri-plugin-updater = "2.13"
 tauri-plugin-process = "2.4"
 # Controllers (kryo.to feature flag `controller`): SDL2, built from source and

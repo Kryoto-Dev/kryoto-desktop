@@ -28,6 +28,7 @@ import { FindGamesButton } from '@/library/FoundGames'
 import { VrPane } from '@/settings/VrPane'
 import { Bridge } from '@/library/Bridge'
 import { DiscordPane } from '@/settings/DiscordPane'
+import { ScreenshotsSection } from '@/settings/ScreenshotsSection'
 import { GameUpdatesSection } from '@/settings/GameUpdatesSection'
 import { DownloadOrderSection } from '@/settings/DownloadOrderSection'
 import { DefenderSection } from '@/settings/DefenderSection'
@@ -350,7 +351,7 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
         {section === 'storage' ? (
           <>
             <StoragePane onChanged={() => void settingsApi.get().then((v) => setS((cur) => (cur ? { ...cur, libraryDir: v.libraryDir, libraryFolders: v.libraryFolders } : v)))} />
-            <Section title="Bring games in" anchor="find-games" hint="Find games Kryoto installed that your library lost, or bring them over from Steam, Playnite, Lutris and Hydra with Bridge.">
+            <Section title="Bring games in" anchor="find-games" hint="Find games Kryoto installed that your library lost, or bring them over from Steam, Epic Games, GOG, Playnite, Lutris and Hydra with Bridge.">
               <span className="flex flex-wrap items-center gap-2">
                 <FindGamesButton />
                 <span id={anchorId('bridge')}>
@@ -477,6 +478,7 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
             <Section title="While a game runs">
               <Check checked={s.minimizeOnPlay} onChange={(v) => set('minimizeOnPlay', v)} label="Minimize Kryoto while a game runs" />
             </Section>
+            <ScreenshotsSection s={s} patch={patch} onSaved={synced} />
             <PlayerNameSection s={s} patch={patch} />
             <Section title="Game language" hint="The language games start in, when they have it, in games built with gbe_fork or RUNE (most of the catalog). Set it per game under Properties. Game's own leaves each game's files as they are now.">
               <Dropdown

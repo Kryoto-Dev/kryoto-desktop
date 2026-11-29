@@ -526,9 +526,9 @@ pub fn bin_for(plan: &Plan) -> Bin {
 }
 
 #[cfg(windows)]
-const BIN_NAME: &str = "Recycle Bin";
+pub(crate) const BIN_NAME: &str = "Recycle Bin";
 #[cfg(not(windows))]
-const BIN_NAME: &str = "Trash";
+pub(crate) const BIN_NAME: &str = "Trash";
 
 #[cfg(windows)]
 fn bin_on(folder: &Path, bytes: u64) -> Bin {
@@ -733,12 +733,12 @@ pub(crate) fn prune(plan: &Plan) {
 }
 
 #[cfg(windows)]
-fn trash(paths: &[PathBuf]) -> Result<(), String> {
+pub(crate) fn trash(paths: &[PathBuf]) -> Result<(), String> {
     windows_bin::recycle(paths)
 }
 
 #[cfg(target_os = "linux")]
-fn trash(paths: &[PathBuf]) -> Result<(), String> {
+pub(crate) fn trash(paths: &[PathBuf]) -> Result<(), String> {
     gio_runs()?;
     for chunk in paths.chunks(200) {
         let mut cmd = gio_command().ok_or("no gio")?;
@@ -753,7 +753,7 @@ fn trash(paths: &[PathBuf]) -> Result<(), String> {
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]
-fn trash(_paths: &[PathBuf]) -> Result<(), String> {
+pub(crate) fn trash(_paths: &[PathBuf]) -> Result<(), String> {
     Err("no Trash".into())
 }
 

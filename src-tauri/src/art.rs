@@ -135,6 +135,19 @@ fn respond(status: StatusCode, bytes: Vec<u8>) -> Response<Vec<u8>> {
 
 /// Answer one `kimg` request: from disk, else from the network (and keep it).
 pub async fn serve<R: Runtime>(app: AppHandle<R>, request: Request<Vec<u8>>) -> Response<Vec<u8>> {
+    // A screenshot of the player's own (screenshots/): from its folder, never
+    // the network, and never cached here as art.
+    if let Some(rest) = percent_decode(request.uri().path().trim_start_matches('/')).and_then(|p| p.strip_prefix(crate::screenshots::SERVE_PREFIX).map(str::to_string)) {
+        let bytes = tauri::async_runtime::spawn_blocking(move || crate::screenshots::serve(&app, &rest)).await.ok().flatten();
+        return match bytes {
+            Some(b) => {
+                let mut res = respond(StatusCode::OK, b);
+                res.headers_mut().insert("Cache-Control", tauri::http::HeaderValue::from_static("no-cache"));
+                res
+            }
+            None => respond(StatusCode::NOT_FOUND, Vec::new()),
+        };
+    }
     let Some(url) = target(&request) else {
         return respond(StatusCode::BAD_REQUEST, Vec::new());
     };

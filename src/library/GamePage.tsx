@@ -3,7 +3,7 @@ import { gameContext } from './context'
 import { ChevronDown, CircleHelp, Download, FolderOpen, Glasses, Globe, History, NotebookPen, Play, Settings2, Square, X } from '@/ui/pixel-icons'
 import { PROBLEM_LABEL, problemPath } from '@/lib/game-help'
 import { AsciiBar, Button, Caption, Card, CommandLine, Fact, IconButton, iconButtonCls, Floating, Label, MenuButton, MenuList, Stat, useDismiss, type MenuEntry } from '@/ui'
-import { fetchCatalogGame, hasChoice, knowsBuild, latestFor, library, NEW_UPLOAD, normalEntry, playTarget, startFileTypes, vrKind, waysToPlay, withExecutable, type CatalogGame, type LibraryGame, type UpdateBackup } from '@/lib/library'
+import { fetchCatalogGame, hasChoice, isWindowsHost, knowsBuild, latestFor, library, NEW_UPLOAD, normalEntry, playTarget, startFileTypes, vrKind, waysToPlay, withExecutable, type CatalogGame, type LibraryGame, type UpdateBackup } from '@/lib/library'
 import { VrTag } from '@/library/VrTag'
 import { isActive, phaseOf, progressOf, type Download as DownloadItem } from '@/lib/downloads'
 import { pickPath } from '@/lib/pick'
@@ -18,6 +18,7 @@ import { AddonsCard } from '@/library/AddonsCard'
 import { AntivirusCard } from '@/library/AntivirusCard'
 import { AchievementsCard } from '@/library/AchievementsCard'
 import { CloudSavesCard } from '@/library/CloudSavesCard'
+import { ScreenshotsCard, useShotKey } from '@/library/Screenshots'
 import { CommunityOfferCard } from '@/library/CommunityOfferCard'
 import { CompatibilityFacts } from '@/library/Compatibility'
 import { LibraryWriteups } from '@/library/Writeups'
@@ -221,6 +222,7 @@ export function GamePage({
   }, [game.id, game.slug, online])
 
   const playtime = useLivePlaytime(game, running)
+  const shotKey = useShotKey()
   // Under the bar the page is banners and cards that each ask for their own
   // data: shown together, so none of them lands on top of the others.
   const settled = useSettled(game.id, !asked)
@@ -292,9 +294,13 @@ export function GamePage({
               <Square className="size-3.5 fill-current" />
               Stop
             </Button>
-            <span className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.25em] text-success">
-              <span className="kryo-blink size-2 rounded-full bg-success" />
-              Running
+            <span className="grid gap-1">
+              <span className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.25em] text-success">
+                <span className="kryo-blink size-2 rounded-full bg-success" />
+                Running
+              </span>
+              {/* The screenshot key, where the game is running (library/Screenshots.tsx). */}
+              {isWindowsHost() && !game.launcher ? <span className="text-[10px] text-muted-foreground">{`${shotKey} takes a screenshot`}</span> : null}
             </span>
           </div>
         ) : (
@@ -495,6 +501,7 @@ export function GamePage({
           <AddonsCard game={game} onGet={onGetUpdate} onChanged={(g) => onGameChanged?.(g)} />
           <AchievementsCard game={game} running={running} />
           <CloudSavesCard game={game} running={running} />
+          <ScreenshotsCard game={game} running={running} />
           {game.keepFiles ? null : <CommunityOfferCard game={game} running={running} />}
         </div>
         <Card className="grid gap-3">

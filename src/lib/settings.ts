@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { call, on } from '@/lib/bridge'
 import { clearCatalogEndpointCache } from '@/lib/endpoint'
+import type { ShotSettings } from '@/lib/screenshots'
 
 export type Palette = 'monochrome' | 'oled' | 'amber' | 'emerald' | 'nord' | 'sepia' | 'blossom'
 export type Radius = 'sharp' | 'soft' | 'rounded' | 'round' | 'pill'
@@ -104,6 +105,8 @@ export type Settings = {
   /** Where it stands, in physical pixels; pet.rs keeps it. */
   petPos?: [number, number] | null
   discord: DiscordPresence
+  /** Screenshots of running games: the key, the format, the folder (src-tauri screenshots/). */
+  screenshots?: ShotSettings
   /** Patchbay: a cloud saves server of your own instead of kryo.to. Blank is kryo.to. */
   savesEndpoint: string
   /**

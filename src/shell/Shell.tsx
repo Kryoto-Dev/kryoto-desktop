@@ -10,6 +10,7 @@ import {
   FlaskConical,
   FolderHeart,
   FolderInput,
+  Images,
   FolderPlus,
   HeartHandshake,
   Eye,
@@ -74,6 +75,7 @@ import { GameProperties } from '@/library/GameProperties'
 import { UninstallDialog } from '@/library/UninstallDialog'
 import { AddGameDialog } from '@/library/AddGameDialog'
 import { Bridge } from '@/library/Bridge'
+import { ScreenshotsPage } from '@/library/Screenshots'
 import { carry, launcherName, merges } from '@/lib/launchers'
 import { discordGames, useDiscord } from '@/lib/discord'
 import { SITE_ORIGIN } from '@/lib/endpoint'
@@ -1099,6 +1101,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
       items: [
         { label: 'Home', icon: <House />, onSelect: () => go({ kind: 'home' }) },
         { label: 'Downloads', icon: <DownloadIcon />, onSelect: () => go({ kind: 'downloads' }) },
+        { label: 'Screenshots', icon: <Images />, onSelect: () => go({ kind: 'screenshots' }) },
         { label: 'Bridge', icon: <FolderInput />, onSelect: () => setOverlay({ kind: 'bridge' }) },
       ],
     },
@@ -1267,6 +1270,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
     else if (place.kind === 'bridge') setOverlay({ kind: 'bridge' })
     else if (place.kind === 'library') go({ kind: 'home' })
     else if (place.kind === 'downloads') go({ kind: 'downloads' })
+    else if (place.kind === 'screenshots') go({ kind: 'screenshots' })
     else openWeb('/')
   }
 
@@ -1369,6 +1373,12 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
     content = (
       <div className="absolute inset-0 flex bg-background">
         <FriendsPage account={account} onProfile={guest ? signIn : () => openWeb(`/user/${username}`)} onWeb={openWeb} chatWith={chatWith} games={inviteGames} onJoinInvite={joinInvite} />
+      </div>
+    )
+  } else if (view.kind === 'screenshots') {
+    content = (
+      <div className="absolute inset-0 flex bg-background">
+        <ScreenshotsPage games={lib.games} onOpenGame={(id) => go({ kind: 'game', id })} />
       </div>
     )
   } else if (view.kind === 'downloads') {

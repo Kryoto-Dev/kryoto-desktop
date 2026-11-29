@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowUpRight, BookOpen, CircleHelp, Download, FileArchive, FileWarning, FolderInput, Layers, Settings, Trash2, X } from '@/ui/pixel-icons'
+import { ArrowUpRight, BookOpen, Camera, CircleHelp, Download, FileArchive, FileWarning, FolderInput, Layers, Settings, Trash2, X } from '@/ui/pixel-icons'
 import { Button, Caption, IconButton } from '@/ui'
 import { SceneMotion, type AnyScene } from '@/ui/ascii/SceneMotion'
 import { HATCH } from '@/ui/ascii/motion'
@@ -59,7 +59,7 @@ export const NEW_IN_SETTINGS: Partial<Record<SettingsSection, NewSetting>> = {
 }
 
 /** Where a row of What's new goes when it is pressed. */
-export type WhatsNewPlace = (SettingsTarget & { kind: 'settings' }) | { kind: 'library' } | { kind: 'bridge' } | { kind: 'store' } | { kind: 'downloads' }
+export type WhatsNewPlace = (SettingsTarget & { kind: 'settings' }) | { kind: 'library' } | { kind: 'bridge' } | { kind: 'store' } | { kind: 'downloads' } | { kind: 'screenshots' }
 
 /**
  * What this version is about, in the words the app itself uses, each with the
@@ -70,6 +70,20 @@ export type WhatsNewPlace = (SettingsTarget & { kind: 'settings' }) | { kind: 'l
  * 0.4.1 brought, and the update after them.
  */
 export const WHATS_NEW: { title: string; body: string; where: string; icon: ReactNode; place: WhatsNewPlace }[] = [
+  {
+    title: 'Screenshots',
+    body: 'Press F12 while a game you started from Kryoto is in front: the picture goes in a folder for that game, on this PC only. Its page shows them, and the Library has them all. Windows for now.',
+    where: 'Library, Screenshots',
+    icon: <Camera />,
+    place: { kind: 'screenshots' },
+  },
+  {
+    title: 'Bridge: Epic Games and GOG',
+    body: 'Bring in the games you installed with the Epic Games Launcher or GOG, and play them from your Library. One that signs in to Epic stays in Epic and starts through it.',
+    where: 'Library, Bridge',
+    icon: <FolderInput />,
+    place: { kind: 'bridge' },
+  },
   {
     title: 'Install from a file',
     body: "Already have a game's archive? Drop it on the Library or Downloads: Kryoto checks it against kryo.to's files and installs it like a download.",

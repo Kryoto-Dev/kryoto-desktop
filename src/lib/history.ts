@@ -24,6 +24,8 @@ export type View =
   /** A kryo.to game on one of your lists that is not on this PC. */
   | { kind: 'catalog'; slug: string }
   | { kind: 'downloads' }
+  /** Every game's screenshots (library/Screenshots.tsx). */
+  | { kind: 'screenshots' }
   | { kind: 'friends' }
   | { kind: 'settings'; section: SettingsSection }
 
