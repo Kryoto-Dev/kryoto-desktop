@@ -526,7 +526,7 @@ function JoyConPair({ pair, onChoose }: { pair: PadPair; onChoose: (key: string,
   if (pair.combined) {
     return (
       <div className="kryo-radius flex flex-wrap items-center gap-4 border border-border p-4">
-        <Gamepad2 className="size-5 shrink-0 text-success" aria-hidden />
+        <Gamepad2 className="size-6 shrink-0 text-success" aria-hidden />
         <div className="min-w-0 grow">
           <p className="text-sm font-bold text-foreground">Two Joy-Cons, one controller</p>
           <p className="mt-0.5 text-xs text-muted-foreground">{pair.reach}</p>
@@ -542,7 +542,7 @@ function JoyConPair({ pair, onChoose }: { pair: PadPair; onChoose: (key: string,
   }
   return (
     <div className={cn('kryo-radius flex flex-wrap items-center gap-4 border p-4', pair.keptApart ? 'border-border' : 'border-primary/50 bg-primary/5')}>
-      <Gamepad2 className={cn('size-5 shrink-0', pair.keptApart ? 'text-muted-foreground' : 'text-primary')} aria-hidden />
+      <Gamepad2 className={cn('size-6 shrink-0', pair.keptApart ? 'text-muted-foreground' : 'text-primary')} aria-hidden />
       <div className="min-w-0 grow">
         <p className="text-sm font-bold text-foreground">{pair.keptApart ? 'Two Joy-Cons, kept as two controllers' : 'Use these two Joy-Cons as one controller?'}</p>
         <p className="mt-0.5 text-xs text-muted-foreground">

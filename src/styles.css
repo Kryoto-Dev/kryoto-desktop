@@ -404,7 +404,8 @@ html[data-window='tray'] #root {
 .tray-game img { transition: transform 140ms ease, filter 140ms ease; }
 .tray-game:hover img { filter: brightness(1.12); transform: translateY(-2px); }
 .tray-game-empty { color: var(--muted-foreground); }
-.tray-game-empty svg { width: 22px; }
+/* 24 px: the icons' large tier (pixel-icons.tsx `tierCells`); under 24 draws the 12 px picture. */
+.tray-game-empty svg { width: 24px; }
 .tray-game > span:last-child {
   overflow: hidden;
   font-size: 10px;
@@ -545,13 +546,6 @@ html[data-motion='reduced'] .kryo-matrix > i { animation: none !important; }
 [data-touch] .drag {
   -webkit-app-region: no-drag;
   app-region: no-drag;
-}
-
-/* The window buttons: Windows 11's own glyphs and sizes. */
-.kryo-caption {
-  font-family: 'Segoe Fluent Icons', 'Segoe MDL2 Assets', sans-serif;
-  font-size: 10px;
-  line-height: 1;
 }
 
 /* Game art over the page: a fade into the background, in whatever palette. */

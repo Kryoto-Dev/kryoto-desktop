@@ -195,7 +195,7 @@ function Countdown({ state, onError }: { state: WhenDone; onError: (e: string | 
   const Icon = state.action === 'sleep' ? Moon : Power
   return (
     <section role="alert" className="kryo-radius flex items-center gap-4 border border-warning/50 bg-warning/10 px-4 py-3">
-      <Icon className="size-5 shrink-0 text-warning" aria-hidden />
+      <Icon className="size-6 shrink-0 text-warning" aria-hidden />
       <p className="grow text-xs leading-relaxed text-foreground">
         Downloads finished. {state.action === 'sleep' ? 'Going to sleep' : 'Shutting down'} in {left} s.
       </p>
@@ -234,7 +234,7 @@ function Donate({ onDonate }: { onDonate: () => void }) {
   }, [])
   return (
     <section className="kryo-radius flex items-center gap-4 border border-border bg-card px-4 py-3">
-      <HeartHandshake className="size-5 shrink-0 text-muted-foreground" aria-hidden />
+      <HeartHandshake className="size-6 shrink-0 text-muted-foreground" aria-hidden />
       <p className="grow text-xs leading-relaxed text-muted-foreground">
         {fact}
       </p>

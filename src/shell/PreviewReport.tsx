@@ -159,7 +159,7 @@ export function ReportDialog({ page, username, shot, dropShot, onClose }: { page
         <Yours />
       ) : sent ? (
         <div className="grid justify-items-center gap-2 py-6 text-center">
-          <Send className="size-5 text-muted-foreground" />
+          <Send className="size-6 text-muted-foreground" />
           <p className="text-sm font-bold text-foreground">Sent. Thank you.</p>
           <p className="max-w-xs text-xs text-muted-foreground">Staff read every one. You will hear when they decide, and an accepted one can earn Kryos.</p>
           <Button onClick={() => setKind('yours')}>See it under Yours</Button>

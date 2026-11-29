@@ -26,7 +26,7 @@
  */
 
 import { useEffect, useRef, useState, type CSSProperties, type ReactElement } from 'react'
-import { ANIM, GRID, PIXEL_ICONS, artOffset, gridPaths, parseArt, type IconAnim, type LucideIcon, type PixelIconName } from './pixel-icons'
+import { ANIM, GRID, PIXEL_ICONS, artOffset, deviceCell, gridPaths, parseArt, type IconAnim, type LucideIcon, type PixelIconName } from './pixel-icons'
 
 type Grid = number[][]
 type Frame = [string, string]
@@ -336,13 +336,12 @@ function snapIcon(svg: SVGSVGElement) {
   const dpr = window.devicePixelRatio || 1
   const across = box.width * dpr
   // Device pixels per cell: whole numbers, never under one (a cell under a
-  // pixel loses whole lines to crisp edges). Rounded to the nearest, not
-  // down: at 125% or 150% a 14 px icon covers 17.5 or 21 device pixels, and
-  // flooring drew it with one-pixel cells, 8-10 CSS pixels across, far
-  // smaller than the text beside it. Most pictures leave a cell free on each
-  // side, so a slightly bigger grid spills only its empty margin past the box
-  // (the CSS lets it).
-  const cell = Math.max(1, Math.round(across / 11.5))
+  // pixel loses whole lines to crisp edges), from the box's size tier so a
+  // 12 px and a 14 px icon side by side are one size (`deviceCell`). At 125%
+  // and 150% the small tier keeps rounding to the nearest fit, not down:
+  // flooring drew 14 px icons 8-10 CSS pixels across, far smaller than the
+  // text beside them. The CSS lets a bigger grid spill past the box there.
+  const cell = deviceCell(Math.round(box.width * 100) / 100, dpr)
   const span = across / cell
   // Centre the picture on what it draws (`data-kp-o`, half a cell for an odd
   // width), then nudge it so its edges sit on a device pixel wherever the

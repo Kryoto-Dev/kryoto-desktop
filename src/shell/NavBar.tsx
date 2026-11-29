@@ -265,7 +265,9 @@ function NavTab({
           current ? 'text-primary-foreground' : 'text-muted-foreground hover:bg-secondary hover:text-foreground',
         )}
       >
-        {noIcon ? null : <TabIcon className="size-3.5 shrink-0" />}
+        {/* The profile tab's User has a filled picture for the on state (pixel-icons.tsx FILLED);
+            Store, Library and Community have none, so they stay outlined. */}
+        {noIcon ? null : <TabIcon className={cn('size-3.5 shrink-0', current && tab.id === 'profile' && 'fill-current')} />}
         {iconOnly ? null : <span className="truncate">{tab.label}</span>}
       </button>
       {!native && domOpen ? (
