@@ -252,12 +252,14 @@ function WebPane({ fragment, page }: { fragment: string; page: BrowserPageState 
 function DesktopPane({ section, account, reveal }: { section: SettingsSection; account: Account; reveal: { anchor: string; at: number } | null }) {
   const stored = useSettings()
   const ready = !!stored
-  useEffect(() => {
-    if (reveal && ready) return revealSetting(reveal.anchor)
-  }, [reveal, section, ready])
   const [s, setS] = useState<Settings | null>(stored)
   // A section's parts each ask for their own data: shown together, so none pushes the next.
   const settled = useSettled(section, !s)
+  // Light the asked-for row once the page it is on is actually shown, not while
+  // its panes still fade in: the pulse should be seen, as a phone's search does.
+  useEffect(() => {
+    if (reveal && ready && settled) return revealSetting(reveal.anchor)
+  }, [reveal, section, ready, settled])
   const [state, setState] = useState<'idle' | 'saving' | 'saved' | string>('idle')
   const [endpointDraft, setEndpointDraft] = useState(stored?.catalogEndpoint ?? '')
   const timer = useRef<number | undefined>(undefined)
@@ -412,8 +414,12 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
                 onChange={(v) => set('speedInBits', v === 'bits')}
               />
             </Section>
-            <Check checked={s.deleteArchives} onChange={(v) => set('deleteArchives', v)} label="Delete the archive once a game is installed" />
-            <Check checked={s.notifyDownloads} onChange={(v) => set('notifyDownloads', v)} label="Tell me when a game is ready to play" />
+            <div id={anchorId('delete-archives')}>
+              <Check checked={s.deleteArchives} onChange={(v) => set('deleteArchives', v)} label="Delete the archive once a game is installed" />
+            </div>
+            <div id={anchorId('install-ready')}>
+              <Check checked={s.notifyDownloads} onChange={(v) => set('notifyDownloads', v)} label="Tell me when a game is ready to play" />
+            </div>
             <GameUpdatesSection settings={s} set={set} />
             <DebridSection s={s} onSaved={synced} />
           </>
@@ -436,9 +442,15 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
             <Section title="Built-in browser" hint="Sites you open from the Store's address bar load without their ad servers. kryo.to itself is never filtered, and its ads open in your own browser.">
               <Check checked={s.blockAds} onChange={(v) => set('blockAds', v)} label="Block ads on other sites" />
             </Section>
-            <Check checked={s.closeToTray} onChange={(v) => set('closeToTray', v)} label="Closing the window keeps Kryoto running in the tray" />
-            <Check checked={s.startWithSystem} onChange={(v) => set('startWithSystem', v)} label={`Start Kryoto when I sign in to ${isWindowsHost() ? 'Windows' : 'my computer'}`} />
-            <Check checked={s.minimizeOnPlay} onChange={(v) => set('minimizeOnPlay', v)} label="Minimize Kryoto while a game runs" />
+            <div id={anchorId('tray')}>
+              <Check checked={s.closeToTray} onChange={(v) => set('closeToTray', v)} label="Closing the window keeps Kryoto running in the tray" />
+            </div>
+            <div id={anchorId('start-with-system')}>
+              <Check checked={s.startWithSystem} onChange={(v) => set('startWithSystem', v)} label={`Start Kryoto when I sign in to ${isWindowsHost() ? 'Windows' : 'my computer'}`} />
+            </div>
+            <div id={anchorId('minimize-on-play')}>
+              <Check checked={s.minimizeOnPlay} onChange={(v) => set('minimizeOnPlay', v)} label="Minimize Kryoto while a game runs" />
+            </div>
             <Section title="Desktop pet" hint="Drag it anywhere; right-click it to switch or hide it. It steps aside while a game runs.">
               <Check checked={s.pet} onChange={(v) => set('pet', v)} label="Show the pet on my desktop" />
               <PetDesktopNote />

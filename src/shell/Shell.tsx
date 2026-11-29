@@ -1098,22 +1098,22 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   // `keywords` are the other words people use for them ("theme", "saves").
   // Picking a setting opens its page and lights the row it lives in.
   const searchActions: SearchAction[] = [
-    { id: 'settings:general', group: 'Settings', label: 'General', keywords: 'start page startup pet mascot sounds language motion animations text size', onSelect: () => openSettings('general') },
-    { id: 'settings:appearance', group: 'Settings', label: 'Appearance', keywords: 'theme colour color palette dark light radius corners font', onSelect: () => openSettings('appearance') },
-    { id: 'settings:downloads', group: 'Settings', label: 'Downloads', keywords: 'speed limit bandwidth folder install queue location', onSelect: () => openSettings('downloads') },
-    { id: 'settings:storage', group: 'Settings', label: 'Storage', keywords: 'disk space leftovers cache clean uninstall', onSelect: () => openSettings('storage') },
-    { id: 'settings:cloud', group: 'Settings', label: 'Cloud', keywords: 'save saves achievements backup sync', onSelect: () => openSettings('cloud') },
-    { id: 'settings:devices', group: 'Settings', label: 'Devices', keywords: 'phone controller qr pad mobile link', onSelect: () => openSettings('devices') },
-    { id: 'settings:notifications', group: 'Settings', label: 'Notifications', keywords: 'alert alerts inbox email push', onSelect: () => openSettings('notifications') },
-    { id: 'settings:profile', group: 'Settings', label: 'Profile', keywords: 'name username avatar picture display', onSelect: () => openSettings('profile') },
-    { id: 'settings:security', group: 'Settings', label: 'Security', keywords: 'password login sessions devices two factor 2fa', onSelect: () => openSettings('security') },
-    { id: 'settings:support', group: 'Settings', label: 'Support', keywords: 'donate supporter', onSelect: () => openSettings('support') },
-    { id: 'settings:logs', group: 'Settings', label: 'Troubleshooting', keywords: 'log logs errors debug report crash', onSelect: () => openSettings('logs') },
+    { id: 'settings:general', group: 'Settings', label: 'General', hint: 'Section', keywords: 'start page startup pet mascot sounds language motion animations text size', onSelect: () => openSettings('general') },
+    { id: 'settings:appearance', group: 'Settings', label: 'Appearance', hint: 'Section', keywords: 'theme colour color palette dark light radius corners font', onSelect: () => openSettings('appearance') },
+    { id: 'settings:downloads', group: 'Settings', label: 'Downloads', hint: 'Section', keywords: 'speed limit bandwidth folder install queue location', onSelect: () => openSettings('downloads') },
+    { id: 'settings:storage', group: 'Settings', label: 'Storage', hint: 'Section', keywords: 'disk space leftovers cache clean uninstall', onSelect: () => openSettings('storage') },
+    { id: 'settings:cloud', group: 'Settings', label: 'Cloud', hint: 'Section', keywords: 'save saves achievements backup sync', onSelect: () => openSettings('cloud') },
+    { id: 'settings:devices', group: 'Settings', label: 'Devices', hint: 'Section', keywords: 'phone controller qr pad mobile link', onSelect: () => openSettings('devices') },
+    { id: 'settings:notifications', group: 'Settings', label: 'Notifications', hint: 'Section', keywords: 'alert alerts inbox email push', onSelect: () => openSettings('notifications') },
+    { id: 'settings:profile', group: 'Settings', label: 'Profile', hint: 'Section', keywords: 'name username avatar picture display', onSelect: () => openSettings('profile') },
+    { id: 'settings:security', group: 'Settings', label: 'Security', hint: 'Section', keywords: 'password login sessions devices two factor 2fa', onSelect: () => openSettings('security') },
+    { id: 'settings:support', group: 'Settings', label: 'Support', hint: 'Section', keywords: 'donate supporter', onSelect: () => openSettings('support') },
+    { id: 'settings:logs', group: 'Settings', label: 'Troubleshooting', hint: 'Section', keywords: 'log logs errors debug report crash', onSelect: () => openSettings('logs') },
     ...(isWindowsHost()
-      ? [{ id: 'settings:runtimes', group: 'Settings', label: 'Running games', keywords: 'wine proton runtime prefix dll compatibility', onSelect: () => openSettings('runtimes') }]
-      : [{ id: 'settings:compat', group: 'Settings', label: 'Running games', keywords: 'wine proton runtime prefix dll compatibility', onSelect: () => openSettings('compat') }]),
+      ? [{ id: 'settings:runtimes', group: 'Settings', label: 'Running games', hint: 'Section', keywords: 'wine proton runtime prefix dll compatibility', onSelect: () => openSettings('runtimes') }]
+      : [{ id: 'settings:compat', group: 'Settings', label: 'Running games', hint: 'Section', keywords: 'wine proton runtime prefix dll compatibility', onSelect: () => openSettings('compat') }]),
     ...(account.chat && !guest
-      ? [{ id: 'settings:chat', group: 'Settings', label: 'Chat & calls', keywords: 'friends voice mic call messages', onSelect: () => openSettings('chat') }]
+      ? [{ id: 'settings:chat', group: 'Settings', label: 'Chat & calls', hint: 'Section', keywords: 'friends voice mic call messages', onSelect: () => openSettings('chat') }]
       : []),
     ...SETTING_INDEX.filter((e) => e.section !== 'chat' || (account.chat && !guest)).map<SearchAction>((e) => {
       const anchor = e.anchor ?? anchorOf(e.label)
