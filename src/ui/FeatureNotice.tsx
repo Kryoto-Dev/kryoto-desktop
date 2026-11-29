@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowUpRight, BookOpen, Cloud, FolderInput, Glasses, HardDrive, History, Layers, Server, Settings, Shield, X } from '@/ui/pixel-icons'
+import { ArrowUpRight, BookOpen, CircleHelp, Download, FileArchive, FileWarning, FolderInput, Layers, Settings, Trash2, X } from '@/ui/pixel-icons'
 import { Button, Caption, IconButton } from '@/ui'
 import { SceneMotion, type AnyScene } from '@/ui/ascii/SceneMotion'
 import { HATCH } from '@/ui/ascii/motion'
@@ -59,70 +59,72 @@ export const NEW_IN_SETTINGS: Partial<Record<SettingsSection, NewSetting>> = {
 }
 
 /** Where a row of What's new goes when it is pressed. */
-export type WhatsNewPlace = (SettingsTarget & { kind: 'settings' }) | { kind: 'library' } | { kind: 'bridge' } | { kind: 'store' }
+export type WhatsNewPlace = (SettingsTarget & { kind: 'settings' }) | { kind: 'library' } | { kind: 'bridge' } | { kind: 'store' } | { kind: 'downloads' }
 
 /**
  * What this version is about, in the words the app itself uses, each with the
  * place it lives. The setup opens with it after an update (setup/FirstStart.tsx)
- * and the account menu has it for good. Rewritten for each version that changes
- * how the app is used; the full list is the changelog.
+ * and the account menu has it for good. Rewritten for each minor version
+ * (`WHATS_NEW_FOR` in lib/whats-new.ts, which a test holds to the app's
+ * version); the full list is the changelog. This one is 0.4: what 0.4.0 and
+ * 0.4.1 brought, and the update after them.
  */
 export const WHATS_NEW: { title: string; body: string; where: string; icon: ReactNode; place: WhatsNewPlace }[] = [
   {
-    title: 'Bridge',
-    body: 'Your Steam and Hydra games in your Library, and your Kryoto games in Steam.',
+    title: 'Install from a file',
+    body: "Already have a game's archive? Drop it on the Library or Downloads: Kryoto checks it against kryo.to's files and installs it like a download.",
+    where: 'Library, Install from a file',
+    icon: <FileArchive />,
+    place: { kind: 'library' },
+  },
+  {
+    title: 'Missing files, named and brought back',
+    body: "A game's page says which files are missing or damaged, and Get the files back fetches only those.",
+    where: "A game's page, Properties",
+    icon: <FileWarning />,
+    place: { kind: 'library' },
+  },
+  {
+    title: 'Uninstall says what goes',
+    body: 'Before anything is removed you see the folder, how much it holds and what stays. It goes to the Recycle Bin or Trash.',
+    where: "A game's page, Manage",
+    icon: <Trash2 />,
+    place: { kind: 'library' },
+  },
+  {
+    title: 'Bridge: Playnite and Lutris',
+    body: 'Bring your games in from Playnite and Lutris too, beside Steam and Hydra, and send your Kryoto games to Lutris.',
     where: 'Library, Bridge',
     icon: <FolderInput />,
     place: { kind: 'bridge' },
   },
   {
-    title: 'Saves and achievements for everyone',
-    body: 'Versions of your saves and your achievements, kept on this PC or on your own server.',
-    where: 'Settings, Cloud',
-    icon: <Cloud />,
-    place: { kind: 'settings', section: 'cloud' },
-  },
-  {
-    title: 'Collections in your Library',
-    body: 'Yours and the ones you follow are in the side rail, and one press installs a whole collection.',
-    where: 'Library, side rail',
+    title: 'Language packs',
+    body: "A game's Add-ons card offers your language first. Add or remove it like a DLC.",
+    where: "A game's page, Add-ons",
     icon: <Layers />,
     place: { kind: 'library' },
   },
   {
-    title: 'Game updates you can undo',
-    body: 'Kryoto can update your games by itself and put the last build back if one does not run right.',
-    where: 'Settings, Downloads',
-    icon: <History />,
-    place: { kind: 'settings', section: 'downloads', anchor: 'game-updates' },
+    title: 'Downloads that keep going',
+    body: "Through networks that block kryo.to by name, on a mirror when our server keeps dropping, and with a short pause when Kryoto's storage is busy.",
+    where: 'Downloads',
+    icon: <Download />,
+    place: { kind: 'downloads' },
   },
   {
-    title: 'Room for the game alone',
-    body: 'When a drive is short a game unpacks in place, so it needs about its own size and not twice that.',
-    where: 'Settings, Downloads',
-    icon: <HardDrive />,
-    place: { kind: 'settings', section: 'downloads', anchor: 'unpacking' },
+    title: 'Problem with a game?',
+    body: 'Report a broken game from its page, or request one a search did not find, without leaving the app.',
+    where: "A game's page, Info",
+    icon: <CircleHelp />,
+    place: { kind: 'library' },
   },
   {
-    title: 'Your own servers and debrid',
-    body: 'Keep saves and achievements on a server of yours, and put Real-Debrid or TorBox in front of downloads.',
-    where: 'Settings, Cloud and Downloads',
-    icon: <Server />,
-    place: { kind: 'settings', section: 'patchbay' },
-  },
-  {
-    title: 'VR games start in VR',
-    body: 'A VR game gets Play in VR, and Kryoto starts SteamVR first.',
-    where: 'Settings, Running games',
-    icon: <Glasses />,
-    place: { kind: 'settings', section: 'vr' },
-  },
-  {
-    title: 'Fewer ads on other sites',
-    body: 'Sites you open from the address bar load without their ad servers. Press its shield to see what it blocked.',
-    where: 'Store, address bar',
-    icon: <Shield />,
-    place: { kind: 'store' },
+    title: 'A tidier top row and Settings',
+    body: 'The menu bar is gone: its pages are in the tabs and the account menu. Settings opens on General, with Display & sound on a page of its own.',
+    where: 'Settings',
+    icon: <Settings />,
+    place: { kind: 'settings', section: 'general' },
   },
 ]
 

@@ -1,7 +1,7 @@
 import { ProfileLink, TeamName } from '@/ui/TeamName'
 import { useEffect, useRef, useState } from 'react'
 import { artSrc } from '@/lib/art'
-import { Wand2, Bell, Cloud, Download, FolderInput, HardDrive, Heart, LogOut, MessageCircle, Palette, Package, ScrollText, Shield, SlidersHorizontal, Smartphone, User, ChevronDown } from '@/ui/pixel-icons'
+import { Wand2, Bell, Cloud, Download, FolderInput, HardDrive, Heart, LogOut, MessageCircle, Monitor, Palette, Package, ScrollText, Shield, SlidersHorizontal, Smartphone, User, ChevronDown } from '@/ui/pixel-icons'
 import { AsciiBar, Button, Caption, Check, Dropdown, Section, Segmented, inputCls } from '@/ui'
 import { call, errorText, on } from '@/lib/bridge'
 import { displayApi, GAME_LANGUAGES, PLAYER_NAME_MAX, settingsApi, stillBackgrounds, useDisplayState, useSettings, type DisplayMode, PET_MASCOTS, PET_SIZES, type PetMascot, type Settings } from '@/lib/settings'
@@ -58,6 +58,8 @@ export type SettingsSection =
   | 'security'
   | 'support'
   | 'general'
+  /** How the app looks and sounds: theme, text size, graphics, the pet, sounds. */
+  | 'display'
   /** Phone and Controller. */
   | 'devices'
   | 'storage'
@@ -124,10 +126,12 @@ export function SettingsPage({
     { id: 'appearance', label: 'Appearance', icon: <Palette /> },
     { id: 'notifications', label: 'Notifications', icon: <Bell /> },
     { id: 'security', label: 'Security', icon: <Shield /> },
-    { id: 'support', label: 'Support', icon: <Heart /> },
+    // Donations and Kryos, not help: help is Support, in the account menu.
+    { id: 'support', label: 'Kryos and perks', icon: <Heart /> },
   ]
   const desktop: RailItem[] = [
     { id: 'general', label: 'General', icon: <SlidersHorizontal /> },
+    { id: 'display', label: 'Display & sound', icon: <Monitor /> },
     { id: 'storage', label: 'Storage', icon: <HardDrive /> },
     { id: 'downloads', label: 'Downloads', icon: <Download /> },
     // Saves and achievements can be kept on this PC, so Cloud is for guests too.
@@ -303,6 +307,7 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
   if (!s) return <div className="grid place-items-center"><AsciiBar fraction={null} cells={16} showPct={false} /></div>
   const title: Record<string, string> = {
     general: 'General',
+    display: 'Display & sound',
     storage: 'Storage',
     downloads: 'Downloads',
     cloud: 'Cloud',
@@ -420,32 +425,57 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
             <DebridSection s={s} onSaved={synced} />
           </>
         ) : null}
+        {/* General: how Kryoto starts and stays, and what it shares. What it
+            looks and sounds like is Display & sound; what games are told is
+            Running games (lib/settings-links.ts FROM_GENERAL keeps the old links). */}
         {section === 'general' ? (
           <>
-            <Section title="Setup" hint={`Where games go, ${isWindowsHost() ? 'Windows Security' : 'Proton for Windows games'}, the theme and the extras, one step at a time.`}>
+            <Section title="Open on">
+              <Segmented label="Open on" value={s.startPage} options={[{ value: 'library', label: 'Library' }, { value: 'store', label: 'Store' }]} onChange={(v) => set('startPage', v)} />
+            </Section>
+            <Section title="Starting and closing">
+              <Check checked={s.startWithSystem} onChange={(v) => set('startWithSystem', v)} label={`Start Kryoto when I sign in to ${isWindowsHost() ? 'Windows' : 'my computer'}`} />
+              <Check checked={s.closeToTray} onChange={(v) => set('closeToTray', v)} label="Closing the window keeps Kryoto running in the tray" />
+            </Section>
+            <Section title="Built-in browser" hint="Sites you open from the Store's address bar load without their ad servers. kryo.to itself is never filtered, and its ads open in your own browser.">
+              <Check checked={s.blockAds} onChange={(v) => set('blockAds', v)} label="Block ads on other sites" />
+            </Section>
+            <Section title="Play time and activity" hint="Share anonymous totals of Desktop players online, playing or idle. Signed-in play time counts toward community statistics; the play-time board only shows public profiles. Games kryo.to does not list are never shared: their play time stays on this PC.">
+              <Check checked={s.sharePlaytime} onChange={(v) => set('sharePlaytime', v)} label="Share my play time and Desktop activity with kryo.to" />
+            </Section>
+            <Section title="Setup" hint={`Where games go, ${isWindowsHost() ? 'Windows Security' : 'Proton for Windows games'} and the extras, one step at a time.`}>
               <Button className="w-fit" onClick={openSetup}>
                 <Wand2 className="size-3.5" />
                 Open setup
               </Button>
             </Section>
-            <Section title="Desktop theme" hint="Applies to the library, downloads, settings and menus.">
+          </>
+        ) : null}
+        {section === 'display' ? (
+          <>
+            {/* The one place the app's theme is set; Follow kryo.to takes the
+                site's own Appearance (the setup no longer asks). */}
+            <Section title="Desktop theme" hint="Applies to the library, downloads, settings and menus. Follow kryo.to uses the theme you picked on kryo.to, under Appearance.">
               <Segmented label="Desktop theme" value={s.theme ?? 'account'} options={[{ value: 'account', label: 'Follow kryo.to' }, { value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} onChange={(v) => set('theme', v)} />
             </Section>
             <TextSizeSection />
-            <Section title="Open on">
-              <Segmented label="Open on" value={s.startPage} options={[{ value: 'library', label: 'Library' }, { value: 'store', label: 'Store' }]} onChange={(v) => set('startPage', v)} />
-            </Section>
-            <Section title="Built-in browser" hint="Sites you open from the Store's address bar load without their ad servers. kryo.to itself is never filtered, and its ads open in your own browser.">
-              <Check checked={s.blockAds} onChange={(v) => set('blockAds', v)} label="Block ads on other sites" />
-            </Section>
-            <Check checked={s.closeToTray} onChange={(v) => set('closeToTray', v)} label="Closing the window keeps Kryoto running in the tray" />
-            <Check checked={s.startWithSystem} onChange={(v) => set('startWithSystem', v)} label={`Start Kryoto when I sign in to ${isWindowsHost() ? 'Windows' : 'my computer'}`} />
-            <Check checked={s.minimizeOnPlay} onChange={(v) => set('minimizeOnPlay', v)} label="Minimize Kryoto while a game runs" />
+            <GraphicsSection s={s} set={set} />
             <Section title="Desktop pet" hint="Drag it anywhere; right-click it to switch or hide it. It steps aside while a game runs.">
               <Check checked={s.pet} onChange={(v) => set('pet', v)} label="Show the pet on my desktop" />
               <PetDesktopNote />
               {s.pet ? <Segmented label="Desktop pet" value={s.petMascot} options={PET_MASCOTS.map((m) => ({ value: m.id, label: m.label }))} onChange={(v) => set('petMascot', v)} /> : null}
               {s.pet ? <Segmented label="Size" value={s.petSize ?? 'normal'} options={PET_SIZES.map((z) => ({ value: z.id, label: z.label }))} onChange={(v) => set('petSize', v)} /> : null}
+            </Section>
+            <SoundsPane />
+          </>
+        ) : null}
+        {section === 'compat' ? <CompatPane s={s} set={set} /> : null}
+        {section === 'runtimes' ? <RuntimesPane /> : null}
+        {/* What a game is told as it starts, beside how it is run. */}
+        {section === 'compat' || section === 'runtimes' ? (
+          <>
+            <Section title="While a game runs">
+              <Check checked={s.minimizeOnPlay} onChange={(v) => set('minimizeOnPlay', v)} label="Minimize Kryoto while a game runs" />
             </Section>
             <PlayerNameSection s={s} patch={patch} />
             <Section title="Game language" hint="The language games start in, when they have it, in games built with gbe_fork or RUNE (most of the catalog). Set it per game under Properties. Game's own leaves each game's files as they are now.">
@@ -456,12 +486,7 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
                 onChange={(gameLanguage) => patch({ gameLanguage })}
               />
             </Section>
-            <Section title="Play time and activity" hint="Share anonymous totals of Desktop players online, playing or idle. Signed-in play time counts toward community statistics; the play-time board only shows public profiles. Games kryo.to does not list are never shared: their play time stays on this PC.">
-              <Check checked={s.sharePlaytime} onChange={(v) => set('sharePlaytime', v)} label="Share my play time and Desktop activity with kryo.to" />
-            </Section>
             <DiscordPane s={s} patch={patch} />
-            <GraphicsSection s={s} set={set} />
-            <SoundsPane />
           </>
         ) : null}
         {section === 'cloud' ? (
@@ -493,8 +518,6 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
             ) : null}
           </>
         ) : null}
-        {section === 'compat' ? <CompatPane s={s} set={set} /> : null}
-        {section === 'runtimes' ? <RuntimesPane /> : null}
         {section === 'compat' || section === 'runtimes' ? (
           <div id={anchorId('vr')} className="grid gap-7 border-t border-border pt-7">
             <h2 className="text-sm font-bold text-foreground">VR</h2>
@@ -504,7 +527,7 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
         {section === 'logs' ? (
           <>
             <LogsPane sendReports={s.sendReports} onSendReports={(v) => set('sendReports', v)} />
-          <Section title="Kryo.to endpoint" hint="Blank uses production. For local testing, use http://localhost:3000.">
+          <Section title="kryo.to endpoint" hint="Blank uses production. For local testing, use http://localhost:3000.">
             <div className="grid gap-3">
               <label className="grid gap-1.5 text-[10px] uppercase tracking-wider text-muted-foreground">
                 Site origin

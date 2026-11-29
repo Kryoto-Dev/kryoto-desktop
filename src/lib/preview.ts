@@ -11,6 +11,7 @@
 import { PREVIEW_FRIENDS, type FriendsState } from '@/hooks/useFriends'
 import type { WhenDone } from '@/lib/downloads'
 import { storeAnswer } from '@/lib/store-answer'
+import { setupId, WHATS_NEW_FOR } from '@/lib/whats-new'
 
 type Handler = (p: unknown) => void
 const listeners = new Map<string, Set<Handler>>()
@@ -171,9 +172,9 @@ const settings: Record<string, unknown> = {
     typeof location !== 'undefined' && location.search.includes('whatsnew')
       ? []
       : [
-          ...['setup', 'intro', 'found-games'].map((n) => `${n}-${__APP_VERSION__.replace(/\./g, '-')}`),
-          // What's new is the 0.3.0 one until a version brings its own (FirstStart's SETUP_ID).
-          'setup-0-3-0',
+          ...['intro', 'found-games'].map((n) => `${n}-${__APP_VERSION__.replace(/\./g, '-')}`),
+          // This version's What's new (FirstStart's SETUP_ID, one per minor version).
+          setupId(WHATS_NEW_FOR),
         ],
   // `?firststart` in the preview shows the first-start setup (setup/FirstStart.tsx).
   welcomed: typeof location === 'undefined' || !location.search.includes('firststart'),

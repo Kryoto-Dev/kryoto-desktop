@@ -21,6 +21,7 @@ export const SETTINGS_SECTIONS = [
   'security',
   'support',
   'general',
+  'display',
   'devices',
   'storage',
   'downloads',
@@ -54,7 +55,7 @@ const MOVED: Partial<Record<SettingsSection, SettingsTarget>> = {
   achievements: { section: 'cloud' },
   patchbay: { section: 'cloud', anchor: 'patchbay' },
   developer: { section: 'logs', anchor: 'kryo-to-endpoint' },
-  sounds: { section: 'general', anchor: 'sounds' },
+  sounds: { section: 'display', anchor: 'sounds' },
   phone: { section: 'devices', anchor: 'phone' },
   controller: { section: 'devices', anchor: 'controller' },
   vr: { section: running, anchor: 'vr' },
@@ -62,8 +63,38 @@ const MOVED: Partial<Record<SettingsSection, SettingsTarget>> = {
   compat: { section: running },
 }
 
+/**
+ * General held fifteen unrelated sections until 0.4.2: how the app looks and
+ * sounds went to Display & sound, and what games are told (the name, the
+ * language, Discord, minimizing while one runs) to Running games, beside the
+ * rest of what happens when a game starts. Their old addresses
+ * (`general#desktop-pet`, a toast, kryo.to's links) still arrive.
+ */
+const FROM_GENERAL: Record<string, SettingsSection> = {
+  'desktop-theme': 'display',
+  'text-size': 'display',
+  graphics: 'display',
+  'desktop-pet': 'display',
+  sounds: 'display',
+  volume: 'display',
+  'hear-them': 'display',
+  'in-game-name': running,
+  'game-language': running,
+  discord: running,
+  'while-a-game-runs': running,
+}
+
+/** The section a setting's anchor lives in, when it left General (`FROM_GENERAL`). */
+export function generalMoved(anchor: string | undefined): SettingsSection | null {
+  return (anchor && FROM_GENERAL[anchor]) || null
+}
+
 /** Where a section lives now. */
 export function settingsHome(target: SettingsTarget): SettingsTarget {
+  if (target.section === 'general') {
+    const to = generalMoved(target.anchor)
+    return to ? { section: to, anchor: target.anchor } : target
+  }
   const moved = MOVED[target.section]
   if (!moved) return target
   // Debrid was under Patchbay; it runs downloads, so Downloads has it.

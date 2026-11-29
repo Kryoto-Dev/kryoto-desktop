@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { ArrowLeft, ChevronRight, FolderOpen, ScrollText } from '@/ui/pixel-icons'
-import { Button, Check, Matrix, Modal, Segmented } from '@/ui'
+import { Button, Check, Matrix, Modal } from '@/ui'
 import { PixelSplash } from '@/ui/pixel-icons-motion'
 import { SceneMotion } from '@/ui/ascii/SceneMotion'
 import { HATCH, SCAN_SKIP, SOUND } from '@/ui/ascii/motion'
@@ -15,6 +15,7 @@ import { isWindowsHost } from '@/lib/library'
 import { setSoundsOn, soundsOn, play } from '@/lib/sound'
 import { fetchReleaseIntro, introId, IntroVideo, markShown, type ReleaseIntroData } from '@/ui/ReleaseIntro'
 import { WHATS_NEW, type WhatsNewPlace } from '@/ui/FeatureNotice'
+import { setupId, WHATS_NEW_FOR } from '@/lib/whats-new'
 import { usePromptTurn } from '@/lib/prompts'
 import { openStorePage } from '@/lib/window'
 import { cn } from '@/lib/utils'
@@ -38,13 +39,19 @@ import { cn } from '@/lib/utils'
  */
 type Folder = { path: string; isDefault: boolean; exists: boolean; total: number; free: number }
 
-/** Seen by everyone who has been through the setup, in whichever way. */
-export const SETUP_ID = 'setup-0-3-0'
+/**
+ * Seen by everyone who has been through the setup, in whichever way: one per
+ * version that has its own What's new (`WHATS_NEW_FOR`), so an update shows
+ * it once. It was fixed at 0.3.0, and 0.4.x showed nothing, or 0.3.0's list.
+ */
+export const SETUP_ID = setupId(WHATS_NEW_FOR)
 
 const PLATFORM_STEP: Step = isWindowsHost() ? 'defender' : 'proton'
-type Step = 'welcome' | 'news' | 'folder' | 'unpack' | 'defender' | 'proton' | 'look' | 'extras' | 'games' | 'done'
-const FRESH: readonly Step[] = ['welcome', 'folder', PLATFORM_STEP, 'look', 'extras', 'games', 'done']
-const AGAIN: readonly Step[] = ['folder', PLATFORM_STEP, 'look', 'extras', 'games']
+// The theme is set in one place, Settings, Display & sound (and kryo.to's
+// Appearance, which "Follow kryo.to" there takes): the setup no longer asks.
+type Step = 'welcome' | 'news' | 'folder' | 'unpack' | 'defender' | 'proton' | 'extras' | 'games' | 'done'
+const FRESH: readonly Step[] = ['welcome', 'folder', PLATFORM_STEP, 'extras', 'games', 'done']
+const AGAIN: readonly Step[] = ['folder', PLATFORM_STEP, 'extras', 'games']
 
 /** After an update: what changed, then only what is still to do. */
 async function stepsAfterUpdate(extractInPlace: boolean): Promise<Step[]> {
@@ -154,30 +161,13 @@ function StepBody({ step, settings, intro, news }: { step: Step; settings: Setti
   if (step === 'unpack') return <UnpackStep extractInPlace={settings.extractInPlace} />
   if (step === 'defender') return <DefenderStep />
   if (step === 'proton') return <ProtonStep settings={settings} />
-  if (step === 'look') {
-    return (
-      <Page icon="Palette" title="How it looks" text="Kryoto Desktop can follow kryo.to's theme, your system, or always be light or dark.">
-        <Segmented
-          label="Theme"
-          value={settings.theme ?? 'account'}
-          options={[
-            { value: 'account', label: 'Follow kryo.to' },
-            { value: 'system', label: 'System' },
-            { value: 'light', label: 'Light' },
-            { value: 'dark', label: 'Dark' },
-          ]}
-          onChange={(v) => void save({ theme: v as Settings['theme'] })}
-        />
-      </Page>
-    )
-  }
   if (step === 'extras') return <ExtrasStep settings={settings} />
   if (step === 'games') {
     return (
       <Page
         icon="FolderSearch"
         title="Games you already have"
-        text="Games on this PC from Steam, other launchers or anywhere else can join your library: Library, then Add a game, finds them and lets you pick. Their play time stays on this PC."
+        text="Games on this PC from Steam, other launchers or anywhere else can join your library: Add a game, at the bottom of the Library, finds them and lets you pick. Their play time stays on this PC."
       />
     )
   }

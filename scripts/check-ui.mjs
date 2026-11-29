@@ -300,6 +300,9 @@ try {
     failed = false
     await page.getByRole('dialog').getByRole('button', { name: 'Retry', exact: true }).click()
     await expectText('[role="dialog"]', 'Nothing on kryo.to by that name')
+    // Nothing found: Request a game, with what was typed (F8).
+    await page.getByRole('dialog').getByRole('button', { name: 'Request a game', exact: true }).click()
+    assert.equal(await page.evaluate(() => window.requested), 'Fixture title')
     await page.keyboard.press('Escape')
   })
   await check("What's new counts as seen when it opens, and stays until it is closed (KB-0259)", async () => {
@@ -313,12 +316,15 @@ try {
       const dialog = news.getByRole('dialog', { name: /^What's new in Kryoto Desktop/ })
       await dialog.waitFor()
       const seen = () => news.evaluate(async () => (await (await import('/src/lib/bridge.ts')).call('settings_get')).seenNotices)
+      // This version's id (lib/whats-new.ts), never the old fixed one.
+      const id = await news.evaluate(async () => (await import('/src/setup/FirstStart.tsx')).SETUP_ID)
+      assert.notEqual(id, 'setup-0-3-0')
       let saved = []
-      for (let i = 0; i < 20 && !saved.includes('setup-0-3-0'); i++) {
+      for (let i = 0; i < 20 && !saved.includes(id); i++) {
         await news.waitForTimeout(100)
         saved = await seen()
       }
-      assert.ok(saved.includes('setup-0-3-0'), `saved as seen while open: ${JSON.stringify(saved)}`)
+      assert.ok(saved.includes(id), `saved as seen while open: ${JSON.stringify(saved)}`)
       assert.equal(await dialog.count(), 1)
     } finally {
       await news.close()
@@ -1276,8 +1282,8 @@ try {
       await page.getByRole('complementary', { name: 'Your games' }).waitFor()
       await page.getByRole('button', { name: 'Account menu' }).click()
       await page.getByRole('menuitem', { name: /Settings/ }).click()
-      await page.getByRole('button', { name: 'General', exact: true }).click()
-      await page.getByText('Built-in browser', { exact: true }).waitFor()
+      await page.getByRole('button', { name: 'Display & sound', exact: true }).click()
+      await page.getByText('Desktop theme', { exact: true }).waitFor()
     }
     try {
       const software = await context.newPage()
@@ -1329,7 +1335,7 @@ try {
       await page.getByRole('complementary', { name: 'Your games' }).waitFor()
       await page.getByRole('button', { name: 'Account menu' }).click()
       await page.getByRole('menuitem', { name: /Settings/ }).click()
-      await page.getByRole('button', { name: 'General', exact: true }).click()
+      await page.getByRole('button', { name: 'Display & sound', exact: true }).click()
       return page.getByRole('checkbox', { name: 'Still backgrounds' })
     }
     try {
@@ -1368,7 +1374,7 @@ try {
       await page.getByRole('complementary', { name: 'Your games' }).waitFor()
       await page.getByRole('button', { name: 'Account menu' }).click()
       await page.getByRole('menuitem', { name: /Settings/ }).click()
-      await page.getByRole('button', { name: 'General', exact: true }).click()
+      await page.getByRole('button', { name: 'Display & sound', exact: true }).click()
       await page.getByText(/^Now: Automatic/).waitFor()
       return page.locator('p', { hasText: 'Window black or flickering?' })
     }
