@@ -4,10 +4,10 @@ import {
   Bell as BellIcon,
   Bookmark,
   ChartColumn,
+  CircleHelp,
   Cloud,
   Download as DownloadIcon,
   FlaskConical,
-  FileArchive,
   FolderHeart,
   FolderInput,
   FolderPlus,
@@ -18,6 +18,7 @@ import {
   Globe,
   House,
   LayoutGrid,
+  LifeBuoy,
   LogOut,
   MessageCircle,
   MessageSquarePlus,
@@ -105,8 +106,8 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { logError, logWarn } from '@/lib/log'
 import { flushPlays, isExpectedReportError, reportPlay } from '@/lib/play-reports'
 import { syncPlaytime } from '@/lib/playtime-sync'
-import { usePersisted } from '@/hooks/usePersisted'
 import { DISCORD_URL, REDDIT_URL, SOURCE_URL, YOUTUBE_URL } from '@/lib/community'
+import { PROBLEM_LABEL, problemPath, requestPath } from '@/lib/game-help'
 import { entryIsVr, entryLabel, folderName, gameLogs, isWindowsHost, knowsBuild, library, plainPath, playTarget, type LibraryGame } from '@/lib/library'
 import {
   exitApp,
@@ -533,9 +534,9 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
       if (p.pet) return
       push({
         title: 'Pet hidden',
-        body: 'Bring it back in Settings, under General.',
+        body: 'Bring it back in Settings, under Display & sound.',
         gameId: null,
-        settings: { section: 'general', anchor: 'desktop-pet' },
+        settings: { section: 'display', anchor: 'desktop-pet' },
         action: { label: 'Undo', run: () => settingsApi.get().then((s) => settingsApi.save({ ...s, pet: true })) },
       })
     }).then((fn) => (cancelled ? fn() : (stop = fn)))
@@ -957,8 +958,10 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
     // when it crashed: here, not three clicks down in Properties.
     { label: 'Logs', icon: <ScrollText />, onSelect: () => setOverlay({ kind: 'props', id: g.id, tab: 'logs' }) },
     ...(g.slug && !onBar ? [{ label: 'Store page', icon: <Globe />, onSelect: () => openWeb(`/game/${g.slug}`) }] : []),
+    // kryo.to's help with the game filled in (lib/game-help.ts).
+    ...(g.slug ? [{ label: PROBLEM_LABEL, icon: <CircleHelp />, onSelect: () => openWeb(problemPath(g.slug!)) }] : []),
     // A game of the player's own (or from Hydra) that kryo.to does not list: only sent when they press this.
-    ...(!g.slug ? [{ label: 'Request on Kryoto', icon: <MessageSquarePlus />, onSelect: () => openWeb(`/requests/new?q=${encodeURIComponent(g.title.slice(0, 200))}`) }] : []),
+    ...(!g.slug ? [{ label: 'Request a game', icon: <MessageSquarePlus />, onSelect: () => openWeb(requestPath(g.title)) }] : []),
     { separator: true },
     { label: 'Uninstall', icon: <Trash2 />, danger: true, onSelect: () => setOverlay({ kind: 'uninstall', id: g.id }) },
   ]
@@ -1010,20 +1013,20 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   const shelfMenu = (slug: string): MenuEntry[] => {
     const now = saved.find(e => e.slug === slug)?.status
     return [
-      { label: 'Track', icon: <Bookmark />, hint: now ? STATUS_LABEL[now] : undefined, onSelect: () => setCtx(ctx && { ...ctx, track: true }) },
+      { label: 'Add to library', icon: <Bookmark />, hint: now ? STATUS_LABEL[now] : undefined, onSelect: () => setCtx(ctx && { ...ctx, track: true }) },
       // Steam-style categories are kryo.to collections; they show as groups in the Library (suggestion #71).
       { label: 'Add to collection', icon: <FolderPlus />, hint: ownLists.filter((c) => inList(c, slug)).length ? String(ownLists.filter((c) => inList(c, slug)).length) : undefined, onSelect: () => setCtx(ctx && { ...ctx, collect: true }) },
       { separator: true },
     ]
   }
   const trackMenu = (slug: string, game?: Pick<LibraryGame, 'title' | 'cover'>): MenuEntry[] => [
-    { heading: 'Track on kryo.to' },
+    { heading: 'Library on kryo.to' },
     ...STATUSES.map(status => ({
       label: STATUS_LABEL[status],
       checked: saved.some(e => e.slug === slug && e.status === status),
       onSelect: () => void setSavedStatus(slug, status, game).catch(e => lib.setError(errorText(e))),
     })),
-    ...(saved.some(e => e.slug === slug) ? [{ separator: true } as MenuEntry, { label: 'Remove from list', onSelect: () => removeSaved(slug, game) }] : []),
+    ...(saved.some(e => e.slug === slug) ? [{ separator: true } as MenuEntry, { label: 'Remove from library', onSelect: () => removeSaved(slug, game) }] : []),
   ]
   const collectMenu = (slug: string): MenuEntry[] => [
     { heading: 'Your collections' },
@@ -1086,7 +1089,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
       items: [
         { label: 'Home', icon: <House />, onSelect: () => openWeb('/') },
         { label: 'Browse', icon: <LayoutGrid />, onSelect: () => openWeb('/browse') },
-        { label: 'Requests', icon: <MessageSquarePlus />, onSelect: () => openWeb('/requests') },
+        { label: 'Request a game', icon: <MessageSquarePlus />, onSelect: () => openWeb('/requests') },
       ],
     },
     {
@@ -1104,11 +1107,11 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
       label: 'Community',
       onOpen: () => openWeb('/community'),
       items: [
-        ...(account.friends && !guest ? [{ label: 'Friends & chat', icon: <MessageCircle />, onSelect: () => go({ kind: 'friends' }) }, { separator: true as const }] : []),
+        ...(account.friends && !guest ? [{ label: 'Friends', icon: <MessageCircle />, onSelect: () => go({ kind: 'friends' }) }, { separator: true as const }] : []),
         { label: 'Statistics', icon: <ChartColumn />, onSelect: () => openWeb('/community?tab=stats') },
         { label: 'Blog', icon: <Newspaper />, onSelect: () => openWeb('/blog') },
         { label: 'Collections', icon: <Layers />, onSelect: () => openWeb('/collections/discover') },
-        { label: 'Playtest', icon: <FlaskConical />, onSelect: () => openWeb('/testers') },
+        { label: 'Game testers', icon: <FlaskConical />, onSelect: () => openWeb('/testers') },
         { label: 'Art', icon: <Palette />, onSelect: () => openWeb('/art') },
         { label: 'Contribute', icon: <HeartHandshake />, onSelect: () => openWeb('/contribute') },
         { separator: true },
@@ -1125,9 +1128,9 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
           onOpen: () => openWeb(`/user/${username}`),
           items: [
             { label: 'Profile', icon: <User />, onSelect: () => openWeb(`/user/${username}`) },
-            { label: 'Saved games', icon: <Bookmark />, onSelect: () => openWeb('/library') },
+            { label: 'Library on kryo.to', icon: <Bookmark />, onSelect: () => openWeb('/library') },
             { label: 'My collections', icon: <FolderHeart />, onSelect: () => openWeb('/library?tab=collections') },
-            ...(account.friends ? [{ label: 'Friends & chat', icon: <MessageCircle />, onSelect: () => go({ kind: 'friends' }) }] : []),
+            ...(account.friends ? [{ label: 'Friends', icon: <MessageCircle />, onSelect: () => go({ kind: 'friends' }) }] : []),
             { label: 'Notifications', icon: <BellIcon />, onSelect: () => openWeb('/notifications') },
           ],
         },
@@ -1211,100 +1214,33 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
 
   const newSettings = useNewSettings(guest)
   // The window's one row folds on a narrow window; what left it is here instead.
-  // View > Compact menu bar: Kryoto, View, Games and Help stay in the menu on
-  // the K// whatever the room, as they fold on a narrow window (suggestion #103).
-  const [compactMenus, setCompactMenus] = usePersisted<'on' | 'off'>('kryoto.menus.compact', 'off', (v): v is 'on' | 'off' => v === 'on' || v === 'off')
-  const { row, fold } = useRowFold([account.displayName, account.username, account.kryos, news?.version, online, compactMenus, view.kind === 'web' ? view.url : ''].join('|'))
+  const { row, fold } = useRowFold([account.displayName, account.username, account.kryos, news?.version, online, view.kind === 'web' ? view.url : ''].join('|'))
   const folded: MenuEntry[] = [
     ...(fold >= FOLD.fullscreen ? [{ label: 'Full screen', hint: 'F11', onSelect: () => void toggleFullscreen() }] : []),
   ]
   const foldedProfile: MenuEntry[] =
     fold >= FOLD.profile
       ? [
-          { label: 'Saved games', icon: <Bookmark />, onSelect: () => openWeb('/library') },
+          { label: 'Library on kryo.to', icon: <Bookmark />, onSelect: () => openWeb('/library') },
           { label: 'My collections', icon: <FolderHeart />, onSelect: () => openWeb('/library?tab=collections') },
-          ...(account.friends ? [{ label: 'Friends & chat', icon: <MessageCircle />, onSelect: () => go({ kind: 'friends' }) }] : []),
+          ...(account.friends ? [{ label: 'Friends', icon: <MessageCircle />, onSelect: () => go({ kind: 'friends' }) }] : []),
           { label: 'Notifications', icon: <BellIcon />, onSelect: () => openWeb('/notifications') },
         ]
       : []
-  // What a menu bar held, and nothing else has a place for: help and leaving.
+  // There is no menu bar (owner, 2026-11-06): its pages are the tabs' own
+  // (Store, Library with Downloads and Bridge, Community with Discord, Reddit
+  // and YouTube), the Library's bottom bar adds a game or installs one from a
+  // file, and the rest, help and leaving, is here.
   const common: MenuEntry[] = [
     ...(account.controller ? [{ label: 'Big Picture', onSelect: () => setBigPicture(true) }] : []),
     { separator: true },
-    { label: 'Kryoto support', onSelect: () => openWeb('/support') },
+    { label: 'Support', icon: <LifeBuoy />, onSelect: () => openWeb('/support') },
     { label: "What's new", onSelect: () => setOverlay({ kind: 'news' }) },
     { label: 'About Kryoto Desktop', onSelect: () => setOverlay({ kind: 'about' }) },
     { separator: true },
   ]
-  // The menu bar beside the mark (it folds into one menu on the mark when the row is short).
-  const recent = lib.games
-    .filter((g) => g.lastPlayed)
-    .sort((a, b) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0))
-    .slice(0, 4)
-  const titleMenus: { label: string; items: MenuEntry[] }[] = [
-    {
-      label: 'Kryoto',
-      items: [
-        { label: 'Settings', icon: <SettingsIcon />, hint: 'Ctrl ,', onSelect: () => openSettings() },
-        { label: 'Downloads', icon: <DownloadIcon />, onSelect: () => go({ kind: 'downloads' }) },
-        { separator: true },
-        guest
-          ? { label: 'Sign in to kryo.to', icon: <User />, onSelect: signIn }
-          : { label: `Sign out ${account.username}`, icon: <LogOut />, onSelect: leaveAccount },
-        { label: 'Exit Kryoto', onSelect: () => void exitApp() },
-      ],
-    },
-    {
-      label: 'View',
-      items: [
-        { label: 'Store', onSelect: openStore },
-        { label: 'Library', onSelect: () => go({ kind: 'home' }) },
-        { label: 'Downloads', onSelect: () => go({ kind: 'downloads' }) },
-        { label: 'Community', onSelect: () => openWeb('/community') },
-        { label: 'Blog', onSelect: () => openWeb('/blog') },
-        ...(account.friends && !guest ? [{ label: 'Friends & chat', onSelect: () => go({ kind: 'friends' }) }] : []),
-        { separator: true },
-        { label: 'Reload page', hint: 'Ctrl R', disabled: view.kind !== 'web', onSelect: () => web.reload() },
-        { label: 'Full screen', hint: 'F11', onSelect: () => void toggleFullscreen().catch(() => {}) },
-        ...(account.controller ? [{ label: 'Big Picture', onSelect: () => setBigPicture(true) }] : []),
-        { separator: true },
-        { label: 'Compact menu bar', checked: compactMenus === 'on', onSelect: () => setCompactMenus(compactMenus === 'on' ? 'off' : 'on') },
-      ],
-    },
-    {
-      label: 'Games',
-      items: [
-        { label: 'View games library', onSelect: () => go({ kind: 'home' }) },
-        {
-          label: 'Search your games',
-          hint: 'Ctrl F',
-          onSelect: () => {
-            go({ kind: 'home' })
-            setTimeout(() => document.getElementById('library-search')?.focus(), 30)
-          },
-        },
-        { label: 'Add a game on this PC', icon: <Plus />, onSelect: () => setOverlay({ kind: 'add', slug: null }) },
-        { label: 'Install a game from a file', icon: <FileArchive />, onSelect: () => installFromFile(null) },
-        { label: 'Bridge', icon: <FolderInput />, onSelect: () => setOverlay({ kind: 'bridge' }) },
-        ...(recent.length
-          ? [{ separator: true } as MenuEntry, { heading: 'Recent' } as MenuEntry, ...recent.map((g) => ({ label: titleWithBranch(g.title, g.steamBranch), icon: <Play />, onSelect: () => play(g) }))]
-          : []),
-      ],
-    },
-    {
-      label: 'Help',
-      items: [
-        { label: 'Kryoto support', onSelect: () => openWeb('/support') },
-        { label: "What's new", onSelect: () => setOverlay({ kind: 'news' }) },
-        { separator: true },
-        { label: 'Discord', icon: <ArrowUpRight />, onSelect: () => void openExternal(DISCORD_URL) },
-        { label: 'Reddit', icon: <ArrowUpRight />, onSelect: () => void openExternal(REDDIT_URL) },
-        { label: 'YouTube', icon: <ArrowUpRight />, onSelect: () => void openExternal(YOUTUBE_URL) },
-        { separator: true },
-        { label: 'About Kryoto Desktop', onSelect: () => setOverlay({ kind: 'about' }) },
-      ],
-    },
-  ]
+  // Settings always opens on General, from here, Ctrl+, the tray or a link;
+  // a section with something new carries its own dot in the rail.
   const accountMenu: MenuEntry[] = guest
     ? [
         { label: 'Sign in to kryo.to', icon: <User />, onSelect: signIn },
@@ -1318,7 +1254,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
         ...foldedProfile,
         { label: 'Kryos and perks', icon: <Sparkles />, hint: fold >= FOLD.kryos && typeof account.kryos === 'number' ? compactKryos(account.kryos) : undefined, onSelect: () => openWeb('/perks') },
         { label: 'Saves & achievements', icon: <Cloud />, onSelect: () => openSettings('cloud') },
-        { label: 'Settings', icon: <SettingsIcon />, hint: newSettings.length ? 'New' : 'Ctrl ,', onSelect: () => openSettings(newSettings[0] ?? 'profile') },
+        { label: 'Settings', icon: <SettingsIcon />, hint: newSettings.length ? 'New' : 'Ctrl ,', onSelect: () => openSettings() },
         ...folded,
         ...common,
         { label: 'Sign out', icon: <LogOut />, onSelect: leaveAccount },
@@ -1330,6 +1266,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
     if (place.kind === 'settings') openSettings(place.section, place.anchor)
     else if (place.kind === 'bridge') setOverlay({ kind: 'bridge' })
     else if (place.kind === 'library') go({ kind: 'home' })
+    else if (place.kind === 'downloads') go({ kind: 'downloads' })
     else openWeb('/')
   }
 
@@ -1570,12 +1507,10 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
         account={account}
         inbox={inbox}
         news={news}
-        menus={titleMenus}
         accountMenu={accountMenu}
         newSettings={newSettings.length > 0}
         rowRef={row}
         fold={fold}
-        compactMenus={compactMenus === 'on'}
         onNews={() => openWeb('/changelog')}
         onOpenNotification={openNotification}
         onMarkRead={markAllRead}
@@ -1657,6 +1592,10 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
           onClose={() => setOverlay(null)}
           onImport={() => setOverlay({ kind: 'bridge' })}
           onInstallFile={installFromFile}
+          onRequest={(title) => {
+            setOverlay(null)
+            openWeb(requestPath(title))
+          }}
           onDownload={(slug) => {
             setOverlay(null)
             openOurs(slug)

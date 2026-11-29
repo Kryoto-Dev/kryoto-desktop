@@ -82,7 +82,7 @@ function Harness() {
     <button id="reload-library" onClick={() => void lib.reload()}>Reload library</button>
     <section id="downloads"><DownloadsPage list={dl.list} loading={dl.loading} error={dl.error} onRetry={dl.retry} onOpenGame={() => {}} onStore={() => {}} onDonate={null} /></section>
     <section id="library"><LibraryHome games={[game]} running={new Set()} onOpen={() => {}} onPlay={() => {}} onContext={() => {}} /></section>
-    {search ? <AddGameDialog onClose={() => setSearch(false)} onAdded={() => {}} /> : null}
+    {search ? <AddGameDialog onClose={() => setSearch(false)} onAdded={() => {}} onRequest={(title: string) => { (window as unknown as { requested?: string }).requested = title }} /> : null}
     {blocked ? <NetworkBlocked health={{ state: 'unreachable', parts: [], answering: false, statusUp: true, statusUrl: '', blocked: true }} /> : null}
     {unsure ? <NetworkBlocked health={{ state: 'unreachable', parts: [], answering: false, statusUp: false, statusUrl: '', blocked: true }} /> : null}
     {report ? <ReportDialog key={report} page="fixture" username={report} shot={null} dropShot={() => {}} onClose={() => setReport(null)} /> : null}

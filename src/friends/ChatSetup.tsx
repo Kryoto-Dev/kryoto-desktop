@@ -318,7 +318,7 @@ export function ChatSetup({ available, onScan }: { available: boolean; onScan?: 
           </p>
           <ol className="grid list-decimal gap-2 pl-5 text-sm text-foreground marker:text-muted-foreground">
             <li>
-              Open Kryoto Desktop and choose <b className="font-semibold">Friends &amp; chat</b> in the sidebar.
+              Open Kryoto Desktop and open <b className="font-semibold">Friends</b>, at the bottom of the window.
             </li>
             <li>
               In the <b className="font-semibold">Chat on this PC</b> card, click{' '}

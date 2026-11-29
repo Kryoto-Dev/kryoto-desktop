@@ -3,7 +3,7 @@ import { ProfileLink, TeamName } from '@/ui/TeamName'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { Bell, ChevronDown, Expand, Megaphone, Shrink } from '@/ui/pixel-icons'
+import { Bell, ChevronDown, Copy, Expand, Megaphone, Minus, Shrink, Square, X } from '@/ui/pixel-icons'
 import { artSrc } from '@/lib/art'
 import { Matrix, MenuButton, MenuList, type MenuEntry } from '@/ui'
 import { KryoMark } from '@/ui/ascii/KryoMark'
@@ -13,19 +13,18 @@ import { KryosCoin, compactKryos } from '@/ui/KryosCoin'
 import { closeWindow, isTauri, minimizeWindow, toggleFullscreen, toggleMaximize, useWindowState } from '@/lib/window'
 import { openInbox } from '@/lib/popup'
 import { cn } from '@/lib/utils'
-import { isWindowsHost } from '@/lib/library'
 import type { Account } from '@/hooks/useAccount'
 import type { Inbox, News } from '@/hooks/useInbox'
 
 /**
  * What gives way when the row is short, in order. First room is won back: the
  * tabs drop their icons, Add to library becomes its icon, the address may get
- * narrower than it likes. Then the menus (Kryoto, View, Games, Help) fold into
- * one menu on the K// mark, and the rest folds into the account menu. The row
+ * narrower than it likes. Then the rest folds into the account menu. The row
  * never wraps: each step is one thing a menu can do too, so a narrow window
- * loses room and not features.
+ * loses room and not features. There is no menu bar: what it held lives in
+ * the tabs, the account menu and the Library (owner, 2026-11-06).
  */
-export const FOLD = { tabIcons: 1, addIcon: 2, menus: 3, address: 4, news: 5, kryos: 6, fullscreen: 7, profile: 8, labels: 9 }
+export const FOLD = { tabIcons: 1, addIcon: 2, address: 3, news: 4, kryos: 5, fullscreen: 6, profile: 7, labels: 8 }
 
 /**
  * How far the row has to fold to fit, measured and not guessed from the window:
@@ -59,7 +58,7 @@ export function useRowFold(content: string) {
 }
 
 /**
- * The window's one row: the mark, the menus, the client's navigation (`nav`), then what is
+ * The window's one row: the mark, the client's navigation (`nav`), then what is
  * new on kryo.to, the bell, the Kryos, the account, full screen and the window
  * buttons. The empty parts drag the window and a double-click on them
  * maximizes. They are `.drag` areas beside the controls, never around them:
@@ -71,13 +70,11 @@ export function TitleBar({
   account,
   inbox,
   news,
-  menus,
   accountMenu,
   newSettings = false,
   nav,
   rowRef,
   fold = 0,
-  compactMenus = false,
   onNews,
   onOpenNotification,
   onMarkRead,
@@ -90,8 +87,6 @@ export function TitleBar({
   account: Account
   inbox: Inbox
   news: News | null
-  /** Kryoto, View, Games, Help: their own buttons, or one menu on the mark when the row is short. */
-  menus: { label: string; items: MenuEntry[] }[]
   accountMenu: MenuEntry[]
   /** A dot on the account menu: something new in Settings the player has not opened. */
   newSettings?: boolean
@@ -100,8 +95,6 @@ export function TitleBar({
   rowRef: RefObject<HTMLElement | null>
   /** How much has folded away (`useRowFold`). */
   fold?: number
-  /** View > Compact menu bar: the menus stay in the one on the mark at any width. */
-  compactMenus?: boolean
   onNews: () => void
   /** `id`: the notification opened, so it is marked read (KB-0291). */
   onOpenNotification: (url: string | null, id?: string) => void
@@ -118,34 +111,9 @@ export function TitleBar({
 
   return (
     <header ref={rowRef} className="relative z-50 flex h-13 shrink-0 select-none items-stretch border-b border-border bg-background">
-      {fold >= FOLD.menus || compactMenus ? (
-        <div className="no-drag flex shrink-0 items-center pl-2 pr-1">
-          <MenuButton
-            native="title:menus"
-            label="Menu"
-            trigger={<KryoMark className="pointer-events-none h-3.5" />}
-            items={menus.flatMap((m, i) => [...(i ? [{ separator: true } as MenuEntry] : []), { heading: m.label } as MenuEntry, ...m.items])}
-            className="kryo-pill flex h-8 items-center px-1.5 hover:bg-secondary aria-expanded:bg-secondary"
-          />
-        </div>
-      ) : (
-        <>
-          <div data-maximize className="drag flex shrink-0 items-center pl-3.5 pr-2">
-            <KryoMark className="pointer-events-none h-3.5" />
-          </div>
-          <div role="group" aria-label="Menus" className="no-drag flex shrink-0 items-center pr-2">
-            {menus.map((m) => (
-              <MenuButton
-                key={m.label}
-                native={`title:${m.label}`}
-                trigger={m.label}
-                items={m.items}
-                className="kryo-pill h-7 px-2.5 text-[11px] uppercase tracking-wider text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground aria-expanded:bg-secondary aria-expanded:text-foreground"
-              />
-            ))}
-          </div>
-        </>
-      )}
+      <div data-maximize className="drag flex shrink-0 items-center pl-3.5 pr-2">
+        <KryoMark className="pointer-events-none h-3.5" />
+      </div>
       {nav}
       <div data-maximize className="drag min-w-6 flex-1" />
 
@@ -166,7 +134,7 @@ export function TitleBar({
           <button
             type="button"
             onClick={onNews}
-            title={`What's new on kryo.to - ${news.version}`}
+            title={`kryo.to changelog - ${news.version}`}
             className="kryo-pill flex h-7 items-center gap-1.5 px-2.5 text-[10px] uppercase tracking-wider text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
           >
             <Megaphone className="size-3.5" />
@@ -256,40 +224,29 @@ export function TitleBar({
 }
 
 /**
- * Minimize, maximize or restore, and close, as Windows 11 draws them: its own
- * glyphs (Segoe Fluent Icons, or MDL2 Assets on Windows 10), 46 pixels wide
- * and the bar's full height, the red close, and dimmed while the window is
- * not the one in front. Elsewhere the same buttons drawn as one-pixel lines.
- * Maximize follows the window (a drag to the top of the screen, a double-click
- * on the bar, Win+Up), not just this button, and hides in full screen.
+ * Minimize, maximize or restore, and close, where Windows 11 has them: 46
+ * pixels wide and the bar's full height, the red close, and dimmed while the
+ * window is not the one in front. Drawn with Kryoto's own pixel icons on every
+ * system (they were Segoe's font glyphs on Windows, typed characters standing
+ * in for icons). Maximize follows the window (a drag to the top of the
+ * screen, a double-click on the bar, Win+Up), not just this button, and hides
+ * in full screen.
  */
 export function WindowControls() {
   const { maximized, fullscreen } = useWindowState()
   const active = useWindowFocus()
-  const glyphs = isWindowsHost()
   return (
     <div className={cn('no-drag flex items-stretch', !active && 'opacity-60')}>
-      <WindowButton label="Minimize" onClick={() => void minimizeWindow()} glyph={glyphs ? '' : undefined}>
-        <path d="M0 5.5h10" />
+      <WindowButton label="Minimize" onClick={() => void minimizeWindow()}>
+        <Minus className="size-3" aria-hidden />
       </WindowButton>
       {fullscreen ? null : (
-        <WindowButton
-          label={maximized ? 'Restore down' : 'Maximize'}
-          onClick={() => void toggleMaximize()}
-          glyph={glyphs ? (maximized ? '' : '') : undefined}
-        >
-          {maximized ? (
-            <>
-              <path d="M2.5 2.5V0.5h7v7h-2" />
-              <rect x="0.5" y="2.5" width="7" height="7" />
-            </>
-          ) : (
-            <rect x="0.5" y="0.5" width="9" height="9" />
-          )}
+        <WindowButton label={maximized ? 'Restore down' : 'Maximize'} onClick={() => void toggleMaximize()}>
+          {maximized ? <Copy className="size-3" aria-hidden /> : <Square className="size-3" aria-hidden />}
         </WindowButton>
       )}
-      <WindowButton label="Close" onClick={() => void closeWindow()} danger glyph={glyphs ? '' : undefined}>
-        <path d="M0.5 0.5l9 9M9.5 0.5l-9 9" />
+      <WindowButton label="Close" onClick={() => void closeWindow()} danger>
+        <X className="size-3" aria-hidden />
       </WindowButton>
     </div>
   )
@@ -317,14 +274,12 @@ function WindowButton({
   label,
   onClick,
   danger = false,
-  glyph,
   children,
 }: {
   label: string
   onClick: () => void
   danger?: boolean
-  /** A Segoe glyph (Windows), else `children` as one-pixel lines. */
-  glyph?: string
+  /** Its pixel icon. */
   children: React.ReactNode
 }) {
   return (
@@ -343,23 +298,7 @@ function WindowButton({
           : 'hover:bg-foreground/[0.06] active:bg-foreground/[0.04] active:text-foreground/60',
       )}
     >
-      {glyph ? (
-        <span className="kryo-caption" aria-hidden>
-          {glyph}
-        </span>
-      ) : (
-        // One device pixel wide at any display scale.
-        <svg
-          viewBox="0 0 10 10"
-          className="size-2.5 overflow-visible [&_*]:[vector-effect:non-scaling-stroke]"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1"
-          aria-hidden
-        >
-          {children}
-        </svg>
-      )}
+      {children}
     </button>
   )
 }

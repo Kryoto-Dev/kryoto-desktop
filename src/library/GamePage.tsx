@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { gameContext } from './context'
-import { ChevronDown, Download, FolderOpen, Glasses, Globe, History, NotebookPen, Play, Settings2, Square, X } from '@/ui/pixel-icons'
+import { ChevronDown, CircleHelp, Download, FolderOpen, Glasses, Globe, History, NotebookPen, Play, Settings2, Square, X } from '@/ui/pixel-icons'
+import { PROBLEM_LABEL, problemPath } from '@/lib/game-help'
 import { AsciiBar, Button, Caption, Card, CommandLine, Fact, IconButton, iconButtonCls, Floating, Label, MenuButton, MenuList, Stat, useDismiss, type MenuEntry } from '@/ui'
 import { fetchCatalogGame, hasChoice, knowsBuild, latestFor, library, NEW_UPLOAD, normalEntry, playTarget, startFileTypes, vrKind, waysToPlay, withExecutable, type CatalogGame, type LibraryGame, type UpdateBackup } from '@/lib/library'
 import { VrTag } from '@/library/VrTag'
@@ -39,16 +40,16 @@ export function ListStatusMenu({ status, onSet }: { status: SavedStatus | null |
       className="kryo-square grid gap-1 text-left"
       trigger={
         <>
-          <Caption>Track</Caption>
+          <Caption>Library on kryo.to</Caption>
           <span className="flex items-center gap-1 text-sm text-foreground">
-            {status ? STATUS_LABEL[status] : 'Not tracked'}
+            {status ? STATUS_LABEL[status] : 'Add to library'}
             <ChevronDown className="size-3 text-muted-foreground" />
           </span>
         </>
       }
       items={[
         ...STATUSES.map((st) => ({ label: STATUS_LABEL[st], checked: status === st, hint: status === st ? 'now' : undefined, onSelect: () => onSet(st) })),
-        ...(status ? [{ separator: true } as const, { label: 'Take off my list', onSelect: () => onSet(null) }] : []),
+        ...(status ? [{ separator: true } as const, { label: 'Remove from library', onSelect: () => onSet(null) }] : []),
       ]}
     />
   )
@@ -464,6 +465,11 @@ export function GamePage({
               )}
             </>
           )}
+          {game.slug && onWeb && !folderGone ? (
+            <Button size="sm" variant="ghost" onClick={() => onWeb(problemPath(game.slug!))}>
+              Get help
+            </Button>
+          ) : null}
           {error ? (
             <IconButton label="Dismiss" onClick={onDismissError} className="size-7">
               <X className="size-3.5" />
@@ -539,6 +545,14 @@ export function GamePage({
           </dl>
           {exeError ? <p className="text-[11px] text-destructive">{exeError}</p> : null}
           {game.slug && onWeb ? <CompatibilityFacts slug={game.slug} onWeb={onWeb} /> : null}
+          {/* kryo.to's help for this game, with it filled in: a broken game is
+              reported from where it broke, not from the site (F4). */}
+          {game.slug && onWeb ? (
+            <Button size="sm" variant="ghost" className="w-fit" onClick={() => onWeb(problemPath(game.slug!))}>
+              <CircleHelp className="size-3" />
+              {PROBLEM_LABEL}
+            </Button>
+          ) : null}
           {/* What Play starts, for when a game will not: there when it is
               wanted, folded away when it is not. The Store page and the ways
               to play are in the bar above (the globe, and Play's own menu). */}

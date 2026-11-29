@@ -15,6 +15,7 @@ import { gameContext } from '@/library/context'
 import { BranchTag, copyLabel } from '@/library/BranchTag'
 import { askInstall, collections, useCollections, type Collection, type CollectionGame } from '@/lib/collections'
 import { NewDot } from '@/ui/FeatureNotice'
+import { requestPath } from '@/lib/game-help'
 
 type Shelf = 'installed' | 'saved' | SavedStatus
 
@@ -546,7 +547,18 @@ export function Sidebar({
         ) : null}
 
         {shelf === 'installed' && games.length > 0 && list.length === 0 && pending.length === 0 && shownLists.length === 0 ? (
-          <p className="px-2 py-3 text-xs text-muted-foreground">Nothing matches &quot;{query}&quot;.</p>
+          <div className="grid gap-1 px-2 py-3 text-xs text-muted-foreground">
+            <p>Nothing matches &quot;{query}&quot;.</p>
+            {/* Not in the Library: perhaps on kryo.to, else asked for (lib/game-help.ts). */}
+            <span className="flex flex-wrap gap-x-3 gap-y-1">
+              <button type="button" className="kryo-square text-foreground underline-offset-4 hover:underline" onClick={() => onWeb(`/catalog?q=${encodeURIComponent(query.trim())}`)}>
+                Search kryo.to
+              </button>
+              <button type="button" className="kryo-square text-foreground underline-offset-4 hover:underline" onClick={() => onWeb(requestPath(query))}>
+                Request a game
+              </button>
+            </span>
+          </div>
         ) : null}
       </div>
       {menu ? <ContextMenu x={menu.x} y={menu.y} items={collectionMenu(menu.collection, menu.missing)} onClose={() => setMenu(null)} /> : null}

@@ -1,4 +1,4 @@
-import { Bell, Download, FileArchive, Play, Plus, Users } from '@/ui/pixel-icons'
+import { Bell, Download, FileArchive, MessageCircle, Play, Plus } from '@/ui/pixel-icons'
 import { asciiTrack } from '@/ui'
 import { formatSpeed, isWorking, phaseOf, progressOf, type Download as Dl } from '@/lib/downloads'
 import { useSettings } from '@/lib/settings'
@@ -97,16 +97,16 @@ export function BottomBar({
           type="button"
           className={`${chip} ${friendsActive ? 'bg-secondary text-foreground' : ''}`}
           aria-current={friendsActive ? 'page' : undefined}
-          aria-label={waitingSocial ? `Friends & chat, ${waitingSocial} new` : 'Friends & chat'}
+          aria-label={waitingSocial ? `Friends, ${waitingSocial} new` : 'Friends'}
           onClick={onFriends}
         >
-          Friends &amp; chat
+          Friends
           {waitingSocial ? (
             <span className="kryo-pill bg-primary px-1.5 text-[10px] font-bold tabular-nums tracking-normal text-primary-foreground" aria-hidden>
               {waitingSocial > 99 ? '99+' : waitingSocial}
             </span>
           ) : (
-            <Users className="size-3" />
+            <MessageCircle className="size-3" />
           )}
         </button> : null}
       </div>

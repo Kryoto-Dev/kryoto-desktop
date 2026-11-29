@@ -730,13 +730,13 @@ export function FriendsPage({
           <AsciiArt lines={CHAT} mode="reveal" revealMs={800} className="h-24 text-muted-foreground" />
           {!account.friends ? (
             <div className="grid max-w-sm gap-2">
-              <Label>Friends &amp; chat</Label>
+              <Label>Friends</Label>
               <p className="text-sm text-muted-foreground">Friends and chat are not on for your account yet.</p>
             </div>
           ) : noFriendsYet ? (
             <div className="grid w-full max-w-md gap-5 text-left">
               <div className="grid gap-2 text-center">
-                <Label>Friends &amp; chat</Label>
+                <Label>Friends</Label>
                 <p className="text-2xl font-bold text-foreground">Add your first friend</p>
                 <p className="text-sm text-muted-foreground">See what they are playing, chat end-to-end encrypted, call, and invite them to your games.</p>
               </div>
@@ -747,7 +747,7 @@ export function FriendsPage({
             </div>
           ) : (
             <div className="grid gap-2">
-              <Label>Friends &amp; chat</Label>
+              <Label>Friends</Label>
               <p className="text-2xl font-bold text-foreground">{chatOn ? 'Pick someone to talk to' : 'Your friends, in one place'}</p>
             </div>
           )}
