@@ -198,9 +198,92 @@ fn serve(listener: &TcpListener, current: impl Fn() -> bool, wait: Duration, mut
     false
 }
 
+/// kryo.to's session cookie (lib/session.ts `SESSION_COOKIE`, phone.rs).
+const SESSION_COOKIE: &str = "kryo_session";
+
+/// How long a person has to approve the browser sign-in: a device code's life
+/// on kryo.to (lib/device-auth.ts), at most.
+const BROWSER_WAIT: Duration = Duration::from_secs(10 * 60);
+
+/// The session cookie for the Store's web view, for kryo.to at `endpoint`,
+/// as kryo.to itself sets it (lib/auth-cookie.ts `setSessionCookie`): its
+/// host, every path, never to scripts, https only on https, lax.
+fn session_cookie(endpoint: &str, token: &str) -> Option<tauri::webview::Cookie<'static>> {
+    use tauri::webview::cookie::{time::Duration as CookieAge, Cookie, SameSite};
+    let url = Url::parse(endpoint).ok()?;
+    let host = url.host_str()?.to_string();
+    if token.is_empty() || !token.bytes().all(|b| b.is_ascii_graphic() && b != b';' && b != b',') {
+        return None;
+    }
+    Some(
+        Cookie::build((SESSION_COOKIE, token.to_string()))
+            .domain(host)
+            .path("/")
+            .http_only(true)
+            .secure(url.scheme() == "https")
+            .same_site(SameSite::Lax)
+            .max_age(CookieAge::days(30))
+            .build(),
+    )
+}
+
+/// Sign in in the browser, for when the sign-in box's page does not come
+/// (KB-0404: an empty box with only Back and Reload). kryo.to's device
+/// sign-in (lib/device-auth.ts, client `desktop`, the one Sign in with your
+/// phone and Chat use): this app asks for a code, the player approves it on
+/// kryo.to's page in their own browser, where they are signed in or sign in
+/// any way the site has, and the session kryo.to hands back goes into the
+/// Store's web view as kryo.to's own cookie. The Store is then sent home; its
+/// page reports the account, and the welcome screen goes on as after a
+/// sign-in in the box. Nothing in the box's web view is needed, and nothing
+/// is run in a page. The code never comes from a page, so it cannot be a
+/// phishing code; the session never travels in an address.
+#[tauri::command]
+pub async fn sign_in_in_browser(app: AppHandle) -> Result<(), String> {
+    let endpoint = crate::settings::catalog_endpoint(&crate::settings::load(&app));
+    let started = crate::chat::auth::start(&endpoint, "Kryoto Desktop").await?;
+    let mut link = Url::parse(&format!("{endpoint}/link")).map_err(|e| e.to_string())?;
+    link.query_pairs_mut().append_pair("code", &started.user_code);
+    crate::open_with_system(link.as_str())?;
+    crate::logging::info("sign-in", "sign-in in the browser started (the box's page did not come)");
+    let token = crate::chat::auth::wait_for_token_within(&endpoint, &started, BROWSER_WAIT)
+        .await
+        .map_err(|e| if e.starts_with("The Store did not confirm") { "Nobody approved the sign-in in time. Try again.".to_string() } else { e })?;
+    let cookie = session_cookie(&endpoint, &token).ok_or("kryo.to sent a sign-in Kryoto cannot use. Try again.")?;
+    let store = app.get_webview(crate::STORE).ok_or("The Store is not open.")?;
+    store.set_cookie(cookie).map_err(|e| e.to_string())?;
+    let home = Url::parse(&format!("{endpoint}/")).map_err(|e| e.to_string())?;
+    store.navigate(home).map_err(|e| e.to_string())?;
+    if let Some(main) = app.get_window("main") {
+        let _ = main.unminimize();
+        let _ = main.set_focus();
+    }
+    crate::logging::info("sign-in", "signed in in the browser");
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// KB-0404: the browser sign-in's session goes into the Store as kryo.to
+    /// sets it, for kryo.to's host only, and nothing odd gets into a cookie.
+    #[test]
+    fn the_browser_sign_in_sets_kryo_tos_own_session_cookie() {
+        let c = session_cookie("https://kryo.to", "abc.DEF-123_x").unwrap();
+        assert_eq!((c.name(), c.value()), ("kryo_session", "abc.DEF-123_x"));
+        assert_eq!(c.domain(), Some("kryo.to"));
+        assert_eq!(c.path(), Some("/"));
+        assert_eq!((c.http_only(), c.secure()), (Some(true), Some(true)));
+        assert_eq!(c.same_site(), Some(tauri::webview::cookie::SameSite::Lax));
+        // A local kryo.to over http (Settings > Troubleshooting's endpoint).
+        assert_eq!(session_cookie("http://localhost:3000", "t").unwrap().secure(), Some(false));
+        assert!(session_cookie("https://kryo.to", "").is_none());
+        assert!(session_cookie("https://kryo.to", "a; Domain=evil").is_none());
+        assert!(session_cookie("not a url", "t").is_none());
+        // The box offers it from its stuck state, and the shell may call it.
+        assert!(include_str!("../permissions/shell.toml").contains("\"sign_in_in_browser\""));
+    }
 
     fn u(s: &str) -> Url {
         s.parse().unwrap()

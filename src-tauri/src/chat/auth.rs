@@ -76,15 +76,23 @@ pub fn approve_script(user_code: &str) -> Result<String, String> {
     ))
 }
 
-/// Poll until the code is approved; returns the new session token.
+/// Poll until the code is approved; returns the new session token. The Store
+/// approves it within seconds, so this waits a minute and a half at most.
 pub async fn wait_for_token(base: &str, started: &Started) -> Result<Zeroizing<String>, String> {
+    wait_for_token_within(base, started, Duration::from_secs(90)).await
+}
+
+/// `wait_for_token`, waiting up to `max` (and never past the code's own life):
+/// a person approving it in their browser (signin_handoff.rs
+/// `sign_in_in_browser`) takes longer than the Store does.
+pub async fn wait_for_token_within(base: &str, started: &Started, max: Duration) -> Result<Zeroizing<String>, String> {
     #[derive(Deserialize)]
     struct Poll {
         status: String,
         token: Option<String>,
     }
     let http = client(base);
-    let deadline = Instant::now() + Duration::from_secs(started.expires_in.min(90));
+    let deadline = Instant::now() + Duration::from_secs(started.expires_in).min(max);
     let mut interval = started.interval;
     while Instant::now() < deadline {
         tokio::time::sleep(Duration::from_secs(interval)).await;
