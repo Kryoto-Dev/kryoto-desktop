@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ChevronDown, Cloud, EyeOff, Trophy, Wrench } from 'lucide-react'
-import { AsciiBar, Button, Caption, Card, Label, Modal } from '@/ui'
+import { ChevronDown, Cloud, EyeOff, Trophy, Wrench } from '@/ui/pixel-icons'
+import { AsciiBar, Busy, Button, Caption, Card, Label, Modal } from '@/ui'
 import { call, errorText, on } from '@/lib/bridge'
 import type { LibraryGame } from '@/lib/library'
 import { cn } from '@/lib/utils'
@@ -25,8 +25,13 @@ type GameAchievements = {
   total: number
   unlocked: number
   list: GameAchievement[]
-  tracking: 'supported' | 'unsupported' | 'unknown'
+  /** `fixable`: published DRM-free, so nothing records until the switch puts
+   *  Kryoto's emulator in (achievements_turn_on). `absent`: no Steam API in
+   *  the game at all, so there is nothing to show. */
+  tracking: 'supported' | 'unsupported' | 'unknown' | 'fixable' | 'absent'
   emulator: string | null
+  /** What Steam lists for the game, tracked or not. */
+  available: number
 }
 
 const SHOWN = 8
@@ -54,7 +59,8 @@ function useCloudStatus() {
  * rest, rarest last. Read from the emulator's own save, so it fills in as you
  * play, here and in a notification. Hidden ones keep their secret until
  * they are unlocked. An incompatible emulator gets an explanation and a way
- * into Repair; a game with no achievements still needs no card.
+ * into Repair; a game published DRM-free gets one button that turns them on;
+ * a game with no achievements, or no Steam API to report any, needs no card.
  */
 export function AchievementsCard({ game, running = false }: { game: LibraryGame; running?: boolean }) {
   const [data, setData] = useState<GameAchievements | null>(null)
@@ -123,7 +129,9 @@ export function AchievementsCard({ game, running = false }: { game: LibraryGame;
 
   return (
     <>
-      {data?.tracking === 'unsupported' && ignored !== notice ? (
+      {data?.tracking === 'fixable' && data.available > 0 ? (
+        <TurnOn game={game} available={data.available} running={running} />
+      ) : data?.tracking === 'unsupported' && ignored !== notice ? (
         <Card className="grid gap-3">
           <Label>Achievements</Label>
           <p className="text-sm font-bold text-foreground">Achievement tracking is unavailable</p>
@@ -178,16 +186,81 @@ export function AchievementsCard({ game, running = false }: { game: LibraryGame;
           ) : null}
         </Card>
       ) : null}
-      {repairOpen ? <Modal title="Switch emulator for achievements" onClose={() => setRepairOpen(false)}><GameRepair gameId={game.id} purpose="achievements" /></Modal> : null}
+      {repairOpen ? <Modal title="Switch emulator for achievements" onClose={() => setRepairOpen(false)}><GameRepair gameId={game.id} slug={game.slug} purpose="achievements" onLeave={() => setRepairOpen(false)} /></Modal> : null}
     </>
   )
 }
 
-function Row({ a }: { a: GameAchievement }) {
-  const secret = a.hidden && !a.unlocked
-  const picture = a.unlocked ? a.icon : (a.iconGray ?? a.icon)
+/**
+ * A game published DRM-free: Valve's own Steam files, which count
+ * achievements only while Steam runs. One button puts Kryoto's emulator in
+ * their place through Repair (backed up, undone under Properties > Repair);
+ * the card then becomes the list, as for any other game.
+ */
+function TurnOn({ game, available, running }: { game: LibraryGame; available: number; running: boolean }) {
+  const [busy, setBusy] = useState(false)
+  const [status, setStatus] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!busy) return
+    let stop: (() => void) | undefined
+    let cancelled = false
+    void on<{ gameId: string; text: string }>('repair-progress', (p) => {
+      if (!cancelled && p.gameId === game.id) setStatus(p.text)
+    }).then((fn) => (cancelled ? fn() : (stop = fn))).catch(() => {})
+    return () => {
+      cancelled = true
+      stop?.()
+    }
+  }, [busy, game.id])
+
+  async function turnOn() {
+    if (busy) return
+    setBusy(true)
+    setError(null)
+    setStatus(null)
+    // On success the library changes and the card reloads as the list.
+    try { await call('achievements_turn_on', { id: game.id }) }
+    catch (e) { setError(errorText(e)) }
+    finally { setBusy(false); setStatus(null) }
+  }
+
   return (
-    <li className={cn('grid grid-cols-[40px_1fr_auto] items-center gap-3', !a.unlocked && 'opacity-60')}>
+    <Card className="grid gap-3">
+      <div className="flex items-baseline justify-between gap-3">
+        <Label>Achievements</Label>
+        <Caption>{available} on Steam</Caption>
+      </div>
+      <p className="text-sm font-bold text-foreground">This copy does not record achievements</p>
+      <p className="text-xs leading-relaxed text-muted-foreground">
+        It came without a Steam emulator, so its achievements only count while Steam runs. Kryoto can add one so they unlock and show here. You can undo it under Properties &gt; Repair.
+      </p>
+      {game.slug ? (
+        <Button size="sm" className="justify-self-start" disabled={busy || running} onClick={() => void turnOn()}>
+          {busy ? <Busy className="size-3" /> : <Trophy className="size-3" aria-hidden />} Turn on achievements
+        </Button>
+      ) : (
+        <p className="text-[11px] text-muted-foreground">Link this game to its Kryoto page under Properties &gt; kryo.to first.</p>
+      )}
+      {running ? <p className="text-[11px] text-muted-foreground">Close the game first.</p> : null}
+      {busy && status ? <p className="text-[11px] text-muted-foreground" role="status" aria-live="polite">{status}</p> : null}
+      {error ? <p className="break-words text-[11px] text-destructive" role="alert">{error}</p> : null}
+    </Card>
+  )
+}
+
+/**
+ * A locked hidden achievement keeps its secret until it is clicked: the row is
+ * then a button, and a second click hides it again (kryo.to suggestion #78).
+ */
+function Row({ a }: { a: GameAchievement }) {
+  const [revealed, setRevealed] = useState(false)
+  const hiddenLocked = a.hidden && !a.unlocked
+  const secret = hiddenLocked && !revealed
+  const picture = a.unlocked ? a.icon : (a.iconGray ?? a.icon)
+  const body = (
+    <>
       <span className="grid size-10 place-items-center overflow-hidden border border-border bg-background">
         {secret ? (
           <EyeOff className="size-4 text-muted-foreground" aria-hidden />
@@ -200,12 +273,29 @@ function Row({ a }: { a: GameAchievement }) {
       <span className="min-w-0">
         <span className="block truncate text-xs font-bold text-foreground">{secret ? 'Hidden achievement' : a.displayName || a.name}</span>
         <span className="block text-[11px] leading-snug text-muted-foreground">
-          {secret ? 'Keep playing to find out.' : a.description}
+          {secret ? 'Keep playing to find out, or click to see it.' : a.description}
         </span>
       </span>
-      <span className="text-right text-[10px] tabular-nums text-muted-foreground">
-        {a.unlocked && a.unlockedAt ? new Date(a.unlockedAt * 1000).toLocaleDateString() : a.percent != null ? `${a.percent.toFixed(1)}%` : null}
+      {/* When it was unlocked and how rare it is, both (kryo.to suggestion #85). */}
+      <span className="grid justify-items-end text-[10px] leading-snug tabular-nums text-muted-foreground">
+        {a.unlocked && a.unlockedAt ? <span>{new Date(a.unlockedAt * 1000).toLocaleDateString()}</span> : null}
+        {a.percent != null ? <span>{`${a.percent.toFixed(1)}%`}</span> : null}
       </span>
+    </>
+  )
+  const grid = cn('grid grid-cols-[40px_1fr_auto] items-center gap-3', !a.unlocked && 'opacity-60')
+  if (!hiddenLocked) return <li className={grid}>{body}</li>
+  return (
+    <li>
+      <button
+        type="button"
+        aria-expanded={revealed}
+        title={revealed ? 'Hide it again' : 'Show this hidden achievement'}
+        onClick={() => setRevealed((r) => !r)}
+        className={cn(grid, 'w-full text-left outline-none hover:bg-secondary/50 focus-visible:ring-1 focus-visible:ring-foreground')}
+      >
+        {body}
+      </button>
     </li>
   )
 }

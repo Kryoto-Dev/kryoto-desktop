@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
-import { ArrowUpRight, RotateCw } from 'lucide-react'
+import { ArrowUpRight, RotateCw } from '@/ui/pixel-icons'
 import { AsciiBar, Busy, Button, Caption, Modal } from '@/ui'
-import { explainUpdateError, updateFraction, updates, useUpdates } from '@/lib/updates'
+import { DIRECT_DOWNLOAD, explainUpdateError, updateFraction, updates, useUpdates } from '@/lib/updates'
 import { openExternal } from '@/lib/window'
 import { errorText } from '@/lib/bridge'
+import { usePromptTurn } from '@/lib/prompts'
 
 /**
  * Offer a new version; never take the decision. Installing means restarting,
@@ -31,8 +32,45 @@ export function UpdatePrompt({ busy }: { busy: { games: number; downloads: numbe
   }, [])
 
   const { update } = state
-  if (!update || dismissed) return null
   const working = state.status === 'downloading' || state.status === 'ready'
+  // The check at launch reached neither GitHub nor kryo.to: said once in a few
+  // days, with the download by hand, rather than never (KB-0352).
+  const [unreachableSeen, setUnreachableSeen] = useState(() => recentlyTold())
+  const unreachable = !update && state.status === 'failed' && state.unreachable && !unreachableSeen
+  const turn = usePromptTurn('update', (!!update && (!dismissed || working)) || unreachable)
+  if (!turn) return null
+  if (unreachable) {
+    const close = () => {
+      remember()
+      setUnreachableSeen(true)
+    }
+    return (
+      <Modal
+        title="Could not check for updates"
+        onClose={close}
+        footer={
+          <>
+            <Button onClick={close}>Later</Button>
+            <Button
+              variant="primary"
+              onClick={() => {
+                close()
+                void openExternal(DIRECT_DOWNLOAD).catch(() => {})
+              }}
+            >
+              Download page <ArrowUpRight className="size-3" aria-hidden />
+            </Button>
+          </>
+        }
+      >
+        <p className="text-xs leading-relaxed text-foreground">
+          This network lets Kryoto Desktop reach neither GitHub nor kryo.to, so it cannot tell whether a new version is out. Your library and
+          games still work. The newest version is always on its download page.
+        </p>
+      </Modal>
+    )
+  }
+  if (!update) return null
   const problem = state.status === 'failed' ? explainUpdateError(state.error) : null
 
   return (
@@ -44,7 +82,7 @@ export function UpdatePrompt({ busy }: { busy: { games: number; downloads: numbe
           <Button onClick={() => setDismissed(true)} disabled={working}>
             Later
           </Button>
-          <Button variant="primary" onClick={() => void updates.install()} disabled={working}>
+          <Button variant="primary" onClick={() => updates.install()} disabled={working}>
             {state.status === 'failed' ? 'Try again' : 'Update now'}
           </Button>
         </>
@@ -59,13 +97,13 @@ export function UpdatePrompt({ busy }: { busy: { games: number; downloads: numbe
           <Row k="New version" v={update.version} strong />
           {update.date && Number.isFinite(Date.parse(update.date)) ? <Row k="Released" v={new Date(update.date).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })} /> : null}
         </dl>
-        <Button size="sm" className="justify-self-start" onClick={() => void openChangelog()}>
+        <Button size="sm" className="justify-self-start" onClick={() => openChangelog()}>
           View changelog <ArrowUpRight className="size-3" aria-hidden />
         </Button>
         {changelogError ? <p role="alert" className="text-[11px] text-destructive">{changelogError}</p> : null}
         {busy.games > 0 || busy.downloads > 0 ? (
           <p className="text-[11px] leading-relaxed text-muted-foreground">
-            {busy.games > 0 ? `${busy.games === 1 ? 'A game is' : `${busy.games} games are`} running: close it first, or this session's play time is not counted. ` : ''}
+            {busy.games > 0 ? `${busy.games === 1 ? 'A game is' : `${busy.games} games are`} running: close it first, or the last minute of play time is not counted. ` : ''}
             {busy.downloads > 0 ? 'Downloads pause for the restart; press Resume in Downloads afterwards and they carry on from where they were.' : ''}
           </p>
         ) : null}
@@ -76,15 +114,20 @@ export function UpdatePrompt({ busy }: { busy: { games: number; downloads: numbe
           </div>
         ) : null}
         {state.status === 'failed' ? (
-          <p className="text-[11px] leading-relaxed text-destructive">{problem?.headline ?? state.error}</p>
+          <div className="grid gap-2">
+            <p role="alert" className="text-[11px] leading-relaxed text-destructive">
+              {problem?.headline ?? state.error}
+            </p>
+            {problem?.manual ? <ManualDownload /> : null}
+          </div>
         ) : null}
       </div>
     </Modal>
   )
 }
 
-/** "Check for updates" with its answer, for About. */
-export function UpdateCheck() {
+/** "Check for updates" with its answer, for About. `onInstall` closes About: the prompt shows the progress. */
+export function UpdateCheck({ onInstall }: { onInstall: () => void }) {
   const state = useUpdates()
   useEffect(() => void updates.loadVersion(), [])
   const problem = state.status === 'failed' ? explainUpdateError(state.error) : null
@@ -103,19 +146,55 @@ export function UpdateCheck() {
   return (
     <div className="grid justify-items-center gap-2">
       <div className="flex gap-2">
-        <Button size="sm" onClick={() => void updates.check()} disabled={state.status === 'checking' || state.status === 'downloading'}>
+        <Button size="sm" onClick={() => updates.check()} disabled={state.status === 'checking' || state.status === 'downloading'}>
           {state.status === 'checking' ? <Busy className="size-3" /> : <RotateCw className="size-3" />}
           Check for updates
         </Button>
         {state.status === 'available' ? (
-          <Button size="sm" variant="primary" onClick={() => void updates.install()}>
+          <Button
+            size="sm"
+            variant="primary"
+            onClick={() => {
+              void updates.install()
+              onInstall()
+            }}
+          >
             Update now
           </Button>
         ) : null}
       </div>
       {line ? <p className="max-w-xs text-[11px] leading-relaxed text-muted-foreground">{line}</p> : null}
+      {problem?.manual ? <ManualDownload /> : null}
     </div>
   )
+}
+
+/** The newest version's download page, for when the app cannot update itself. */
+function ManualDownload() {
+  return (
+    <Button size="sm" className="justify-self-start" onClick={() => void openExternal(DIRECT_DOWNLOAD).catch(() => {})}>
+      Download it yourself <ArrowUpRight className="size-3" aria-hidden />
+    </Button>
+  )
+}
+
+const TOLD_KEY = 'kryoto.update-unreachable-told'
+const TOLD_EVERY_MS = 3 * 24 * 3600 * 1000
+
+function recentlyTold(): boolean {
+  try {
+    return Date.now() - Number(localStorage.getItem(TOLD_KEY) ?? 0) < TOLD_EVERY_MS
+  } catch {
+    return false
+  }
+}
+
+function remember() {
+  try {
+    localStorage.setItem(TOLD_KEY, String(Date.now()))
+  } catch {
+    /* only a reminder */
+  }
 }
 
 function Row({ k, v, strong = false }: { k: string; v: string; strong?: boolean }) {

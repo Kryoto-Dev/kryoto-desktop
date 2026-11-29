@@ -20,6 +20,7 @@
 //! agent, referer) and how many connections the host tolerates.
 
 mod browser;
+pub mod filez;
 #[cfg(windows)]
 mod ublock;
 mod buzzheavier;
@@ -36,6 +37,7 @@ use std::sync::LazyLock;
 use tauri::{AppHandle, Runtime};
 
 pub use browser::cancel as cancel_browser;
+pub use browser::save_in_window;
 
 /// The user agent resolvers present, a current desktop Chrome: hosts that
 /// sniff for a browser get one, and it is replayed on the download itself.
@@ -72,7 +74,7 @@ pub(crate) fn host_matches(url: &str, re: &Regex) -> bool {
     url::Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_string)).is_some_and(|h| re.is_match(&h))
 }
 
-fn hostname(url: &str) -> String {
+pub(crate) fn hostname(url: &str) -> String {
     url::Url::parse(url).ok().and_then(|u| u.host_str().map(|h| h.to_ascii_lowercase())).unwrap_or_default()
 }
 
@@ -98,17 +100,6 @@ pub(crate) fn num(v: Option<&serde_json::Value>) -> Option<u64> {
 static DIRECT_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)(^|\.)(files\.catbox\.moe|litter\.catbox\.moe)$").unwrap());
 
-/// A 0807.st file link: `0807.st/<id>.<ext>`, the file itself. Never its
-/// `/d/<token>` link - opening that DELETES the file - nor the `/p/` viewer.
-pub(crate) fn st0807_file(url: &str) -> bool {
-    let Ok(u) = url::Url::parse(url) else { return false };
-    if !u.host_str().is_some_and(|h| h.eq_ignore_ascii_case("0807.st") || h.eq_ignore_ascii_case("www.0807.st")) {
-        return false;
-    }
-    let segs: Vec<&str> = u.path_segments().map(|s| s.filter(|x| !x.is_empty()).collect()).unwrap_or_default();
-    matches!(segs.as_slice(), [one] if one.contains('.') && !one.starts_with('.'))
-}
-
 /// Page hosts, by domain, and what stands in the way.
 const PAGE_HOSTS: &[(&str, &str)] = &[
     #[cfg(windows)]
@@ -130,7 +121,7 @@ const PAGE_HOSTS: &[(&str, &str)] = &[
     ("send.cm", "Send.cm"),
 ];
 
-fn domain_match(host: &str, domain: &str) -> bool {
+pub(crate) fn domain_match(host: &str, domain: &str) -> bool {
     host == domain || host.strip_suffix(domain).is_some_and(|rest| rest.ends_with('.'))
 }
 
@@ -139,45 +130,86 @@ fn page_host(url: &str) -> Option<&'static str> {
     PAGE_HOSTS.iter().find(|(d, _)| domain_match(&host, d)).map(|(_, name)| *name)
 }
 
+/// Whether a link is one host's.
+type LinkTest = fn(&str) -> bool;
+
+/// The hosts a resolver answers for by their links, in the order `classify`
+/// checks them, before the page hosts. `known_hosts` reads the names from
+/// here too, so a host added or renamed here is one a player can rank.
+const RESOLVED_HOSTS: &[(LinkTest, Kind, &str)] = &[
+    // filez.stream: a file link with its key, fetched and decrypted here
+    // (filez.rs). Without the key nothing can open it (see `never_opened`).
+    (filez_link, Kind::Api, "filez.stream"),
+    (pixeldrain::matches, Kind::Api, "Pixeldrain"),
+    (gofile::matches, Kind::Api, "Gofile"),
+    (buzzheavier::matches, Kind::Api, "Buzzheavier"),
+    (mediafire::matches, Kind::Api, "MediaFire"),
+    (simple::fuckingfast_matches, Kind::Api, "FuckingFast"),
+    // Our own Mocha shares: dl.kryo.to signs a direct link (mocha.rs). Any
+    // other Mocha link is a page host below.
+    (mocha_share, Kind::Api, "Mocha"),
+    (direct_link, Kind::Direct, "catbox"),
+];
+
+fn filez_link(url: &str) -> bool {
+    filez::matches(url) && filez::parse(url).is_some()
+}
+
+fn mocha_share(url: &str) -> bool {
+    mocha::share_token(url).is_some()
+}
+
+fn direct_link(url: &str) -> bool {
+    host_matches(url, &DIRECT_RE) || dev_direct(url)
+}
+
+/// Every host name `classify` can give, once each, in the order it checks
+/// them: what a player can rank in Settings > Downloads (suggestion #110).
+pub fn known_hosts() -> Vec<&'static str> {
+    let mut names: Vec<&'static str> = Vec::new();
+    for name in RESOLVED_HOSTS.iter().map(|(_, _, n)| *n).chain(PAGE_HOSTS.iter().map(|(_, n)| *n)) {
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names
+}
+
 /// What kind of mirror `url` is, and the host's name. `None` for a link no
 /// resolver knows (MEGA's encrypted transfers, torrents, unknown sites).
 pub fn classify(url: &str) -> Option<(Kind, &'static str)> {
     if !url.starts_with("https://") && !url.starts_with("http://") {
         return None;
     }
-    if pixeldrain::matches(url) {
-        return Some((Kind::Api, "Pixeldrain"));
-    }
-    if gofile::matches(url) {
-        return Some((Kind::Api, "Gofile"));
-    }
-    if buzzheavier::matches(url) {
-        return Some((Kind::Api, "Buzzheavier"));
-    }
-    if mediafire::matches(url) {
-        return Some((Kind::Api, "MediaFire"));
-    }
-    if simple::fuckingfast_matches(url) {
-        return Some((Kind::Api, "FuckingFast"));
-    }
-    // Our own Mocha shares: dl.kryo.to signs a direct link (mocha.rs). Any
-    // other Mocha link is a page host below.
-    if mocha::share_token(url).is_some() {
-        return Some((Kind::Api, "Mocha"));
-    }
-    if host_matches(url, &DIRECT_RE) {
-        return Some((Kind::Direct, "catbox"));
-    }
-    if st0807_file(url) {
-        return Some((Kind::Direct, "0807.st"));
+    if let Some(&(_, kind, name)) = RESOLVED_HOSTS.iter().find(|(matches, _, _)| matches(url)) {
+        return Some((kind, name));
     }
     page_host(url).map(|name| (Kind::Page, name))
 }
 
-/// Links never opened for a download. MEGA and filez.stream decrypt their
-/// files inside their own page and hand the browser a `blob:`, which nothing
-/// outside the page can fetch; any 0807.st link that is not the file itself
-/// (its `/d/` link deletes the file when opened).
+/// Debug builds only: a local file server standing in for a direct mirror
+/// host (`KRYOTO_DEV_DIRECT_ORIGIN`), so a mirror taking over a download our
+/// own server keeps cutting can be run for real. Compiled out of releases.
+fn dev_direct(url: &str) -> bool {
+    #[cfg(debug_assertions)]
+    {
+        std::env::var("KRYOTO_DEV_DIRECT_ORIGIN").is_ok_and(|o| {
+            let o = o.trim().trim_end_matches('/');
+            !o.is_empty() && url.strip_prefix(o).is_some_and(|rest| rest.starts_with('/'))
+        })
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        let _ = url;
+        false
+    }
+}
+
+/// Links never opened for a download. MEGA decrypts its files inside its own
+/// page and hands the browser a `blob:`, which nothing outside the page can
+/// fetch; a filez.stream address without its key (a file link with one is
+/// `classify`'s, filez.rs) is the same. 0807.st has shut down; links to it
+/// can still sit in old downloads, and a dead host's domain is never opened.
 fn never_opened(url: &str) -> bool {
     let host = hostname(url);
     ["mega.nz", "mega.io", "mega.co.nz", "filez.stream", "0807.st"].iter().any(|d| domain_match(&host, d))
@@ -200,8 +232,52 @@ pub fn classify_any(url: &str) -> Option<(Kind, String)> {
 /// person would get past whatever the API would not do (a Cloudflare check
 /// in front of Buzzheavier, say).
 pub async fn resolve<R: Runtime>(app: &AppHandle<R>, url: &str) -> Result<Resolved, String> {
+    resolve_with(app, url, true).await
+}
+
+/// A mirror that hands its file over without a page: an API host or a direct
+/// link. Any other opens its page for a check, which is shown and takes the
+/// focus when it wants a person.
+pub fn opens_no_page(url: &str) -> bool {
+    matches!(classify(url), Some((Kind::Api | Kind::Direct, name)) if name != "filez.stream")
+}
+
+/// `resolve`, never opening a page: only a mirror that `opens_no_page`, and an
+/// API that fails is a failure. For a mirror taking over a download already
+/// going (downloads.rs `take_over_from_mirror`), which nobody asked for: a
+/// page shown then took the focus from whatever was in front, a game too.
+pub async fn resolve_without_page<R: Runtime>(app: &AppHandle<R>, url: &str) -> Result<Resolved, String> {
+    resolve_with(app, url, false).await
+}
+
+async fn resolve_with<R: Runtime>(app: &AppHandle<R>, url: &str, pages: bool) -> Result<Resolved, String> {
     let (kind, name) = classify_any(url).ok_or_else(|| format!("Kryoto can't download from {}. Open it in your browser instead.", hostname(url)))?;
+    if !pages && !opens_no_page(url) {
+        return Err(format!("{name}: opens its page for a check"));
+    }
     let started = std::time::Instant::now();
+    // filez.stream has a way of its own end to end (its key, its check, its
+    // grants), and no page button to fall back to.
+    if name == "filez.stream" {
+        let result = filez::resolve(app, url).await;
+        match &result {
+            Ok(_) => crate::logging::info("resolver", &format!("filez.stream ready in {}ms", started.elapsed().as_millis())),
+            Err(e) => crate::logging::error("resolver", &format!("filez.stream: {e}")),
+        }
+        return result.map_err(|e| format!("filez.stream: {e}"));
+    }
+    // Patchbay: the player's debrid service first, for a host it supports.
+    // Whatever it can't do, the usual way below still can.
+    if kind != Kind::Direct {
+        match crate::patchbay::debrid::try_resolve(app, url).await {
+            Some((service, Ok(r))) => {
+                crate::logging::info("resolver", &format!("{name} through {service} in {}ms", started.elapsed().as_millis()));
+                return Ok(r);
+            }
+            Some((service, Err(e))) => crate::logging::warn("resolver", &format!("{name}: {service}: {e}; the usual way instead")),
+            None => {}
+        }
+    }
     let result = match kind {
         Kind::Direct => Ok(Resolved {
             url: url.to_string(),
@@ -226,6 +302,7 @@ pub async fn resolve<R: Runtime>(app: &AppHandle<R>, url: &str) -> Result<Resolv
             };
             match api {
                 Ok(r) => Ok(r),
+                Err(e) if !pages => Err(e),
                 Err(e) => {
                     crate::logging::info("resolver", &format!("{name}: {e}; trying its page"));
                     browser::solve(app, url, &name, browser::Mode::Host).await.map_err(|b| format!("{e}; {b}"))
@@ -247,7 +324,7 @@ pub async fn resolve<R: Runtime>(app: &AppHandle<R>, url: &str) -> Result<Resolv
 
 /// A client that looks like a browser, with a cookie jar of its own.
 pub(crate) fn client(redirects: bool) -> reqwest::Client {
-    let mut b = reqwest::Client::builder()
+    let mut b = crate::net::builder()
         .user_agent(UA)
         .cookie_store(true)
         .timeout(std::time::Duration::from_secs(30));
@@ -261,6 +338,39 @@ pub(crate) fn client(redirects: bool) -> reqwest::Client {
 mod tests {
     use super::*;
 
+    /// Suggestion #110: the hosts a player can rank are exactly the names
+    /// `classify` gives, once each. A link of every host's, by the name it
+    /// must come back as: a host renamed in `classify` and not here fails.
+    #[test]
+    fn every_host_classify_names_can_be_ranked_once() {
+        let mut seen: Vec<&str> = Vec::new();
+        for (url, want) in [
+            ("https://filez.stream/Ab12Cd34#AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "filez.stream"),
+            ("https://pixeldrain.com/u/abcd1234", "Pixeldrain"),
+            ("https://gofile.io/d/dc1V9W", "Gofile"),
+            ("https://buzzheavier.com/AbCd1234", "Buzzheavier"),
+            ("https://www.mediafire.com/file/abc/x.7z/file", "MediaFire"),
+            ("https://fuckingfast.co/abc123", "FuckingFast"),
+            ("https://mocha.my/share/pvpgaoYk-6So_SEvo", "Mocha"),
+            ("https://files.catbox.moe/x.7z", "catbox"),
+        ] {
+            assert_eq!(classify(url).map(|c| c.1), Some(want), "{url}");
+            seen.push(want);
+        }
+        for &(domain, want) in PAGE_HOSTS {
+            assert_eq!(classify(&format!("https://{domain}/f/abc")).map(|c| c.1), Some(want), "{domain}");
+            seen.push(want);
+        }
+        // Mocha is both an API host (our shares) and a page host.
+        let mut once: Vec<&str> = Vec::new();
+        for name in seen {
+            if !once.contains(&name) {
+                once.push(name);
+            }
+        }
+        assert_eq!(known_hosts(), once);
+    }
+
     #[test]
     fn classifies_the_hosts_kryo_mirrors_to() {
         assert_eq!(classify("https://pixeldrain.com/u/abcd1234").map(|c| c.1), Some("Pixeldrain"));
@@ -271,10 +381,6 @@ mod tests {
         assert_eq!(classify("https://files.catbox.moe/x.7z").map(|c| c.0), Some(Kind::Direct));
         assert_eq!(classify("https://dropdrive.org/d/YIJaPhMI"), Some((Kind::Page, "DropDrive")));
         assert_eq!(classify("https://dropdrive.qsnetwork.dev/d/YIJaPhMI"), Some((Kind::Page, "DropDrive")));
-        assert_eq!(classify("https://0807.st/Ab3dEfG.7z"), Some((Kind::Direct, "0807.st")));
-        // 0807's deletion link deletes the file when opened: never a download.
-        assert_eq!(classify("https://0807.st/d/deletiontoken"), None);
-        assert_eq!(classify("https://0807.st/p/Ab3dEfG"), None);
         assert_eq!(classify("https://mega.nz/file/abc"), None);
         assert_eq!(classify("magnet:?xt=urn:btih:abc"), None);
     }
@@ -301,13 +407,33 @@ mod tests {
         );
         assert_eq!(classify_any("https://www.example.org/get"), Some((Kind::Web, "example.org".into())));
         assert_eq!(classify_any("https://pixeldrain.com/u/abcd1234"), Some((Kind::Api, "Pixeldrain".into())));
-        assert_eq!(classify_any("https://0807.st/Ab3dEfG.7z"), Some((Kind::Direct, "0807.st".into())));
-        // Never opened: MEGA's files only exist inside its page, and 0807's
-        // deletion link deletes the file.
+        // Never opened: MEGA's files only exist inside its page.
         assert_eq!(classify_any("https://mega.nz/file/abc#key"), None);
-        assert_eq!(classify_any("https://0807.st/d/deletiontoken"), None);
+        // filez.stream: a file link with its key is Kryoto's to fetch; anything else there is not.
+        assert_eq!(classify_any("https://filez.stream/Ab12Cd34#AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"), Some((Kind::Api, "filez.stream".into())));
+        assert_eq!(classify_any("https://filez.stream/Ab12Cd34"), None);
+        assert_eq!(classify_any("https://0807.st/Ab3dEfG.7z"), None);
         assert_eq!(classify_any("magnet:?xt=urn:btih:abc"), None);
         assert_eq!(classify_any("file:///C:/Windows"), None);
+    }
+
+    /// A mirror taking over a download asks only these: a page host's check
+    /// window used to pop up over a fullscreen game mid-download.
+    #[test]
+    fn only_a_mirror_with_no_page_takes_over_quietly() {
+        for url in ["https://pixeldrain.com/u/abcd1234", "https://gofile.io/d/dc1V9W", "https://mocha.my/share/pvpgaoYk-6So_SEvo", "https://files.catbox.moe/x.7z"] {
+            assert!(opens_no_page(url), "{url}");
+        }
+        for url in [
+            "https://1fichier.com/?abc",
+            "https://mocha.my/share/tok",
+            "https://dropdrive.org/d/YIJaPhMI",
+            "https://filez.stream/Ab12Cd34#AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "https://www.example.org/get",
+            "https://mega.nz/file/abc",
+        ] {
+            assert!(!opens_no_page(url), "{url}");
+        }
     }
 
     #[test]
@@ -340,7 +466,7 @@ mod live {
             };
             println!("{url} -> {r:?}");
             let r = r.expect("resolves");
-            let mut req = reqwest::Client::new().get(&r.url).header("Range", "bytes=0-0");
+            let mut req = crate::net::builder().build().unwrap_or_default().get(&r.url).header("Range", "bytes=0-0");
             for (k, v) in &r.headers {
                 req = req.header(k, v);
             }

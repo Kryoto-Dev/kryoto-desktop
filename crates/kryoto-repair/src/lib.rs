@@ -2,9 +2,12 @@ extern crate self as kryoto_core;
 pub mod achievements;
 pub mod child_guard;
 pub mod clipboard;
+pub mod community;
 pub mod crack;
 pub mod detection;
 pub mod error;
+pub mod fixpack;
+pub mod fixsite;
 pub mod hubcap;
 pub mod journal;
 pub mod peversion;
@@ -12,6 +15,7 @@ pub mod release;
 pub mod repair;
 pub mod settings;
 pub mod tools;
+pub mod window_capture;
 use std::path::Path;
 #[derive(Default)]
 pub struct Cancel(std::sync::atomic::AtomicBool);
@@ -40,7 +44,8 @@ pub fn find_executables(root: &Path) -> Vec<(String, u64)> {
         .max_depth(12)
         .into_iter()
         .filter_entry(|e| {
-            ![".kryoto-repair", ".kryoto-orig"].contains(&e.file_name().to_string_lossy().as_ref())
+            ![".kryoto-repair", ".kryoto-orig", ".kryoto-mods"]
+                .contains(&e.file_name().to_string_lossy().as_ref())
         })
         .filter_map(|e| e.ok())
         .filter(|e| e.file_type().is_file())

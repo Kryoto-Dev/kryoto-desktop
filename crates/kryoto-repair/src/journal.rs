@@ -47,15 +47,27 @@ pub fn make_writable(path: &Path) -> Result<(), String> {
     permissions.set_readonly(false);
     fs::set_permissions(path, permissions).map_err(|e| e.to_string())
 }
+/// What the lock's holder is doing, said both to a second change and to
+/// Play. Not only Repair holds it: the online fix, the release's emulator
+/// swap, Get the files back, add-ons and the installer do too.
+const BUSY: &str = "Kryoto is changing this game's files (a repair, an add-on, an update or Get the files back). Wait for it to finish, then try again.";
 pub fn check_idle(root: &Path) -> Result<(), String> {
     let path = safe_path(root, ".kryoto-repair/lock")?;
     if !path.exists() {
         return Ok(());
     }
     let file = File::open(path).map_err(|e| e.to_string())?;
-    FileExt::try_lock_shared(&file)
-        .map_err(|_| "A repair is running. Wait for it to finish before starting the game.")?;
-    Ok(())
+    match FileExt::try_lock_shared(&file) {
+        Err(e) if held(&e) => Err(BUSY.into()),
+        // A drive with no file locks (a network share, some FUSE mounts) has no
+        // repair to wait for: this used to say one was running, for good.
+        _ => Ok(()),
+    }
+}
+
+/// The lock is someone else's, rather than a drive that cannot lock at all.
+fn held(e: &std::io::Error) -> bool {
+    e.raw_os_error() == fs2::lock_contended_error().raw_os_error()
 }
 pub fn lock(root: &Path) -> Result<Lock, String> {
     fs::create_dir_all(safe_path(root, ".kryoto-repair")?).map_err(|e| e.to_string())?;
@@ -66,8 +78,11 @@ pub fn lock(root: &Path) -> Result<Lock, String> {
         .write(true)
         .open(safe_path(root, ".kryoto-repair/lock")?)
         .map_err(|e| e.to_string())?;
-    file.try_lock_exclusive()
-        .map_err(|_| "Another repair is already using this game folder.")?;
+    if let Err(e) = file.try_lock_exclusive() {
+        if held(&e) {
+            return Err(BUSY.into());
+        }
+    }
     Ok(Lock { _file: file })
 }
 
@@ -304,7 +319,13 @@ impl Journal {
         for directory in dirs {
             let p = safe_path(root, &directory)?;
             if p.is_dir() {
-                let _ = fs::remove_dir(p);
+                // Icons fetched into a list folder the repair made are only
+                // ever Kryoto's; anything else made inside a new folder stays.
+                if p.file_name().is_some_and(|n| n == crate::achievements::GBE_IMAGES) {
+                    let _ = fs::remove_dir_all(p);
+                } else {
+                    let _ = fs::remove_dir(p);
+                }
             }
         }
         self.state = "undone".into();
@@ -319,4 +340,49 @@ pub fn undo(root: &Path) -> Result<(), String> {
         return Ok(());
     }
     record.restore(root)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_lock_really_held_means_a_repair_is_running() {
+        let dir = std::env::temp_dir().join(format!("kryoto-repair-lock-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        assert!(check_idle(&dir).is_ok(), "no lock file yet");
+        let held = lock(&dir).unwrap();
+        assert!(check_idle(&dir).is_err());
+        assert!(lock(&dir).is_err());
+        drop(held);
+        assert!(check_idle(&dir).is_ok());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Undo of gbe_fork on a game published DRM-free: Valve's dll back, and
+    /// nothing of the emulator's folder left, icons fetched later included.
+    #[test]
+    fn undo_leaves_no_emulator_folder_behind() {
+        let dir = std::env::temp_dir().join(format!("kryoto-repair-undo-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("steam_api64.dll"), b"valve").unwrap();
+        fs::write(dir.join("game.sav"), b"keep").unwrap();
+        let settings = dir.join("steam_settings");
+        let images = settings.join("achievement_images");
+        let files = [dir.join("steam_api64.dll"), settings.join("achievements.json"), settings.join("configs.main.ini")];
+        let mut record = Journal::prepare(&dir, &files, &[settings.clone(), images.clone()], "gbe_fork", "test").unwrap();
+        fs::create_dir_all(&images).unwrap();
+        fs::write(dir.join("steam_api64.dll"), b"gbe").unwrap();
+        for f in &files[1..] {
+            fs::write(f, b"x").unwrap();
+        }
+        fs::write(images.join("a1b2.jpg"), b"icon").unwrap();
+        record.restore(&dir).unwrap();
+        assert_eq!(fs::read(dir.join("steam_api64.dll")).unwrap(), b"valve");
+        assert!(!settings.exists(), "the emulator's folder is gone");
+        assert_eq!(fs::read(dir.join("game.sav")).unwrap(), b"keep");
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

@@ -63,6 +63,25 @@ fn log_path(dir: &std::path::Path) -> PathBuf {
     dir.join("kryoto-desktop.log")
 }
 
+/// The last few things the window loop handled (a window event, a tray
+/// click, a menu pick), for a crash report: short labels, never content.
+static TRAIL: Mutex<std::collections::VecDeque<&'static str>> = Mutex::new(std::collections::VecDeque::new());
+const TRAIL_LEN: usize = 8;
+
+/// Note one step of the window loop, for the next crash report.
+pub fn step(what: &'static str) {
+    if let Ok(mut t) = TRAIL.try_lock() {
+        if t.len() == TRAIL_LEN {
+            t.pop_front();
+        }
+        t.push_back(what);
+    }
+}
+
+fn trail() -> String {
+    TRAIL.try_lock().map(|t| t.iter().copied().collect::<Vec<_>>().join(" > ")).unwrap_or_default()
+}
+
 /// Start logging. Call once, first thing in `setup`.
 pub fn init<R: Runtime>(app: &AppHandle<R>) {
     let dir = app
@@ -94,7 +113,14 @@ pub fn init<R: Runtime>(app: &AppHandle<R>) {
             .map(|s| s.to_string())
             .or_else(|| info.payload().downcast_ref::<String>().cloned())
             .unwrap_or_else(|| "panic".into());
-        let text = format!("v{} {payload}{location}", env!("CARGO_PKG_VERSION"));
+        // What the window loop was doing just before (KB-0370: tao's
+        // "event handler is re-entrant" comes with no stack of ours).
+        let trail = trail();
+        let text = if trail.is_empty() {
+            format!("v{} {payload}{location}", env!("CARGO_PKG_VERSION"))
+        } else {
+            format!("v{} {payload}{location} (just before: {trail})", env!("CARGO_PKG_VERSION"))
+        };
         write_line("crash", "panic", &text);
         if let Some(l) = LOGGER.get() {
             let _ = std::fs::write(l.dir.join("last-crash.txt"), &text);
@@ -103,6 +129,24 @@ pub fn init<R: Runtime>(app: &AppHandle<R>) {
     }));
 
     info("app", &format!("Kryoto Desktop {} started on {}", env!("CARGO_PKG_VERSION"), std::env::consts::OS));
+    // What a report about this PC needs to be read without asking the player:
+    // the system, the web view the Store runs in, and whether a proxy is set
+    // (the app follows the system's, as the web view does).
+    let proxy = ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"]
+        .iter()
+        .find(|k| std::env::var(k).is_ok_and(|v| !v.trim().is_empty()))
+        .map(|k| format!("{k} set"))
+        .unwrap_or_else(|| "no proxy variable".into());
+    info(
+        "app",
+        &format!(
+            "system: {} {} ({}), web view {}, {proxy}",
+            sysinfo::System::name().unwrap_or_default(),
+            sysinfo::System::long_os_version().unwrap_or_default(),
+            std::env::consts::ARCH,
+            tauri::webview_version().unwrap_or_else(|e| format!("unknown ({e})")),
+        ),
+    );
 }
 
 fn write_line(level: &str, scope: &str, message: &str) {
@@ -151,6 +195,13 @@ pub(crate) fn redact_report(message: &str) -> String {
     text = bearer.replace_all(&text, "Bearer [redacted]").into_owned();
     text = fields.replace_all(&text, "$1=[redacted]").into_owned();
     text = cookies.replace_all(&text, "Cookie: [redacted]").into_owned();
+    // The player's own games (not on kryo.to) by name and folder: longest
+    // first, so a folder goes before the title inside it.
+    if let Ok(private) = PRIVATE.lock() {
+        for value in private.iter() {
+            text = text.replace(value.as_str(), "[own game]").replace(&value.replace('\\', "/"), "[own game]");
+        }
+    }
     for name in ["USERPROFILE", "HOME", "APPDATA", "LOCALAPPDATA"] {
         if let Ok(value) = std::env::var(name) {
             if !value.is_empty() {
@@ -161,6 +212,20 @@ pub(crate) fn redact_report(message: &str) -> String {
     text
 }
 
+static PRIVATE: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Names and folders of games kryo.to does not list, kept out of error
+/// reports: a game Kryoto does not know stays on the PC (library.rs keeps
+/// this current).
+pub(crate) fn keep_private(mut values: Vec<String>) {
+    values.retain(|v| v.chars().count() >= 3);
+    values.sort_by_key(|v| std::cmp::Reverse(v.len()));
+    values.dedup();
+    if let Ok(mut private) = PRIVATE.lock() {
+        *private = values;
+    }
+}
+
 pub fn info(scope: &str, message: &str) {
     write_line("info", scope, message);
 }
@@ -169,8 +234,78 @@ pub fn warn(scope: &str, message: &str) {
     write_line("warn", scope, message);
 }
 
+/// An error with every cause under it, and what it usually means in plain
+/// words. reqwest says only "error sending request for url (...)" on its own;
+/// the reason (a firewall closing the connection, a certificate an antivirus
+/// put in, a name that did not resolve, a timeout) is in its sources, and
+/// without it a report cannot say why kryo.to "could not be reached".
+pub fn why<E: std::error::Error + ?Sized>(e: &E) -> String {
+    let mut text = e.to_string();
+    let mut source = e.source();
+    while let Some(cause) = source {
+        let next = cause.to_string();
+        if !text.contains(&next) {
+            text.push_str(": ");
+            text.push_str(&next);
+        }
+        source = cause.source();
+    }
+    match hint(&text) {
+        Some(h) => format!("{text} [{h}]"),
+        None => text,
+    }
+}
+
+/// What a network or disk failure usually means on a player's PC.
+fn hint(text: &str) -> Option<&'static str> {
+    let t = text.to_ascii_lowercase();
+    let has = |needles: &[&str]| needles.iter().any(|n| t.contains(n));
+    if has(&["os error 10053", "os error 10013", "os error 10054", "connection reset", "connection aborted", "forcibly closed"]) {
+        Some("the connection was cut on the way: a network that blocks the site (internet provider, router, VPN) or security software")
+    } else if has(&["unknownissuer", "handshakefailure", "handshake failure", "invalid peer certificate", "certificate verify failed", "invalidcertificate", "self signed", "self-signed"]) {
+        Some("the secure connection was refused or not trusted: a network filter, HTTPS scanning or a company proxy in between")
+    } else if has(&["dns error", "no such host", "failed to lookup", "name or service not known", "os error 11001", "temporary failure in name resolution"]) {
+        Some("the name could not be looked up: DNS blocking by the internet provider, or no internet")
+    } else if has(&["os error 10061", "connection refused"]) {
+        Some("the server refused the connection")
+    } else if has(&["timed out", "os error 10060", "deadline has elapsed"]) {
+        Some("no answer in time: a slow connection or a network that drops the site")
+    } else if has(&["os error 112", "no space left", "not enough space"]) {
+        Some("the drive is full")
+    } else if has(&["os error 5)", "access is denied", "permission denied"]) {
+        Some("access denied: an antivirus or folder permissions")
+    } else {
+        None
+    }
+}
+
+/// The browser's notice that a resize was carried to the next frame
+/// ("ResizeObserver loop completed with undelivered notifications"): no
+/// script failed and nothing was lost. It drowned out real crash reports
+/// (KB-0251: 318 from 143 PCs in half a day), so it stays on this PC.
+fn benign(message: &str) -> bool {
+    message.trim_start().starts_with("ResizeObserver loop")
+}
+
+/// A network that blocks or filters kryo.to, as `hint` reads it: the
+/// connection cut on the way, a certificate that is not the site's (a block
+/// page answering in its place), or the name not looked up. Not a fault in this
+/// app: the player is shown what to do (the Store's blocked screen, health.rs),
+/// and it stays in this PC's log rather than being reported as an app error.
+pub fn network_block(message: &str) -> bool {
+    let t = message.to_ascii_lowercase();
+    let has = |needles: &[&str]| needles.iter().any(|n| t.contains(n));
+    has(&["os error 10053", "os error 10054", "connection reset", "connection aborted", "forcibly closed"])
+        || has(&["unknownissuer", "invalid peer certificate", "certificate verify failed", "invalidcertificate", "self signed", "self-signed"])
+        || has(&["dns error", "no such host", "failed to lookup", "name or service not known", "os error 11001", "temporary failure in name resolution"])
+}
+
 /// Written to the log, and queued for kryo.to.
 pub fn error(scope: &str, message: &str) {
+    if benign(message) || network_block(message) {
+        write_line("warn", scope, message);
+        return;
+    }
     write_line("error", scope, message);
     queue(Entry { at: now(), level: "error".into(), scope: scope.into(), message: message.into() });
 }
@@ -197,14 +332,16 @@ async fn flush<R: Runtime>(app: &AppHandle<R>) {
         "account": l.account.lock().ok().and_then(|a| a.clone()),
         "entries": batch,
     });
-    let Ok(client) = reqwest::Client::builder()
+    let endpoint = crate::settings::catalog_endpoint(&settings);
+    // kryo.to's name encrypted where that works (net.rs `kryoto_tls`, KB-0347):
+    // a network that cuts the app's own requests would cut its reports too.
+    let Ok(client) = crate::net::kryoto_tls(&endpoint, crate::net::builder())
         .user_agent(concat!("KryotoDesktop/", env!("CARGO_PKG_VERSION")))
         .timeout(std::time::Duration::from_secs(15))
         .build()
     else {
         return;
     };
-    let endpoint = crate::settings::catalog_endpoint(&settings);
     if let Ok(res) = client.post(format!("{endpoint}/api/desktop/reports")).json(&body).send().await {
         if res.status().is_success() {
             if let Ok(mut q) = l.queue.lock() {
@@ -295,6 +432,66 @@ pub async fn logs_send(app: AppHandle) -> Result<usize, String> {
 
 #[cfg(test)]
 mod tests {
+    /// A network failure says its whole cause and what it usually means (2026-11-15:
+    /// a player's log showed only "error sending request" while their network blocked kryo.to).
+    #[test]
+    fn a_failure_carries_its_causes_and_a_plain_hint() {
+        #[derive(Debug)]
+        struct E(&'static str, Option<Box<E>>);
+        impl std::fmt::Display for E {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str(self.0)
+            }
+        }
+        impl std::error::Error for E {
+            fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+                self.1.as_deref().map(|e| e as &(dyn std::error::Error + 'static))
+            }
+        }
+        let cut = E("error sending request for url (https://kryo.to/api/health)", Some(Box::new(E("client error (Connect)", Some(Box::new(E("aborted (os error 10053)", None)))))));
+        let text = super::why(&cut);
+        assert!(text.starts_with("error sending request for url (https://kryo.to/api/health): client error (Connect): aborted (os error 10053)"));
+        assert!(text.contains("a network that blocks the site"));
+        assert!(super::why(&E("received fatal alert: HandshakeFailure", None)).contains("secure connection was refused"));
+        assert!(super::why(&E("dns error: No such host is known. (os error 11001)", None)).contains("DNS blocking"));
+        assert_eq!(super::why(&E("something else", None)), "something else");
+    }
+
+    /// A network that blocks kryo.to is the player's network, not an app error
+    /// (46 installs on 0.3.11 reported these as errors): kept in the log only.
+    #[test]
+    fn a_blocked_network_is_not_an_app_error() {
+        for message in [
+            "kryo.to answers the Store but not this app's own requests: error sending request: invalid peer certificate: UnknownIssuer",
+            "could not reach kryo.to: An existing connection was forcibly closed by the remote host. (os error 10054)",
+            "dns error: No such host is known. (os error 11001)",
+            "error trying to connect: failed to lookup address information: Name or service not known",
+        ] {
+            assert!(super::network_block(message), "{message}");
+        }
+        for message in ["TypeError: x is undefined", "operation timed out", "could not write the library: Access is denied. (os error 5)"] {
+            assert!(!super::network_block(message), "{message}");
+        }
+    }
+
+    /// KB-0251: from any window, however the page words its report.
+    #[test]
+    fn a_resize_carried_to_the_next_frame_is_not_reported() {
+        assert!(super::benign("ResizeObserver loop completed with undelivered notifications. (:0:0)"));
+        assert!(super::benign("ResizeObserver loop limit exceeded"));
+        assert!(!super::benign("TypeError: x is undefined (index.js:1:2)"));
+        assert!(!super::benign("unhandled: ResizeObserver loop in a promise is still a failure of ours"));
+    }
+
+    #[test]
+    fn reports_never_name_the_players_own_games() {
+        super::keep_private(vec![r"D:\Games\Lantern Rite".into(), "Lantern Rite".into(), "ab".into()]);
+        let out = super::redact_report(r"Could not start D:\Games\Lantern Rite\LanternRite.exe: Lantern Rite failed (D:/Games/Lantern Rite) ab");
+        assert!(!out.contains("Lantern Rite"), "{out}");
+        assert!(out.contains("[own game]") && out.ends_with(" ab"), "{out}");
+        super::keep_private(Vec::new());
+    }
+
     #[test]
     fn outbound_reports_redact_credentials_and_signed_links() {
         let input = "GET https://user:pw@dl.kryo.to/d/signed-secret?token=query-secret#fragment Authorization: Bearer abc123 password=hunter2 api_key=secret456";

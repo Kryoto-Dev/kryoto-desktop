@@ -40,10 +40,37 @@ pub struct LaunchEntry {
 }
 
 impl LaunchEntry {
+    /// An entry this app can start: for Windows, and a file rather than a
+    /// launcher link. Steam lists `link2ea://launchgame/...` entries for EA
+    /// games; stored as the exe, they made Play "close again straight away"
+    /// (1,252 reports in two weeks), since nothing at that path can run.
+    ///
+    /// And a program: Steam opens anything with the system, so a game can
+    /// list a page (`Cosplay DLC/index.html`, a DLC's artbook) as an entry.
+    /// Started as the game it failed with "%1 is not a valid Win32
+    /// application" (KB-0263).
     pub fn is_windows(&self) -> bool {
         let os = self.oslist.to_ascii_lowercase();
-        os.is_empty() || os.contains("windows")
+        (os.is_empty() || os.contains("windows")) && !is_url_scheme(&self.executable) && is_program(&self.executable)
     }
+}
+
+/// A file Play can start: an `.exe`, or a batch file a game ships to be
+/// started with. Not a page, a document or a picture.
+pub fn is_program(executable: &str) -> bool {
+    Path::new(executable.trim()).extension().is_some_and(|e| ["exe", "bat", "cmd", "com"].iter().any(|x| e.eq_ignore_ascii_case(x)))
+}
+
+/// A launcher link (`link2ea://`, `steam://`, `com.epicgames.launcher://`)
+/// rather than a file in the game's folder.
+pub fn is_url_scheme(executable: &str) -> bool {
+    let e = executable.trim();
+    e.split_once("://").is_some_and(|(scheme, _)| !scheme.is_empty() && scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')))
+}
+
+/// A shell script: started by this system's shell, never through Wine.
+pub fn is_shell_script(executable: &str) -> bool {
+    Path::new(executable.trim()).extension().is_some_and(|e| e.eq_ignore_ascii_case("sh"))
 }
 
 /// What a Play press runs.
@@ -188,6 +215,19 @@ pub fn wine_overrides_for(source: Option<&str>) -> Option<&'static str> {
     }
 }
 
+/// The online layer's overrides from the game's own files, for a release
+/// whose source label does not name it (kryoto-bugs KB-0010: an online-fix
+/// build labelled only "Steam" launched without them and never started).
+/// Looks beside the exe and at the top of the folder.
+pub fn wine_overrides_from_files(install_dir: &Path, exe: &Path) -> Option<&'static str> {
+    let dirs = [exe.parent(), Some(install_dir)];
+    let has = |name: &str| dirs.iter().flatten().any(|d| d.join(name).is_file());
+    if has("OnlineFix64.dll") || has("OnlineFix.dll") || has("OnlineFix.ini") {
+        return wine_overrides_for(Some("online-fix"));
+    }
+    None
+}
+
 /// Join a relative path from Steam or the user onto the install folder,
 /// refusing anything that climbs out of it.
 pub fn inside(root: &Path, relative: &str) -> Result<PathBuf, String> {
@@ -229,6 +269,12 @@ pub struct PlanInput<'a> {
     pub wrappers: Vec<String>,
     /// Linux: environment from Settings; the launch options line still wins.
     pub env: Vec<(String, String)>,
+    /// Linux: DLL overrides for files the release did not ship, joined with
+    /// the release's rather than set through `env`, where the first value
+    /// would replace the online layer's. Used whether or not
+    /// `apply_overrides`, which is about the release's own; the launch
+    /// options line still replaces everything.
+    pub extra_overrides: Option<String>,
 }
 
 pub fn plan(input: &PlanInput) -> Result<LaunchPlan, String> {
@@ -238,6 +284,9 @@ pub fn plan(input: &PlanInput) -> Result<LaunchPlan, String> {
     };
     if exe_rel.trim().is_empty() {
         return Err("No executable is set for this game. Pick one in Properties.".into());
+    }
+    if is_url_scheme(exe_rel) {
+        return Err("This game is set to start through a launcher link, which Kryoto cannot run. Pick the game's own .exe in Properties.".into());
     }
     let exe = inside(input.install_dir, exe_rel)?;
     let cwd = if workdir.trim().is_empty() {
@@ -266,6 +315,10 @@ pub fn plan(input: &PlanInput) -> Result<LaunchPlan, String> {
         for (k, v) in &input.env {
             set_default(&mut env, k, v);
         }
+        if is_shell_script(exe_rel) {
+            // A game's own start script: Wine could only fail on it.
+            chain.push("sh".to_string());
+        } else {
         let tool = input.compat_tool.ok_or_else(|| {
             if cfg!(target_os = "macos") {
                 "This is a Windows game. Get Sikarugir Wine in Settings > Compatibility, or select a Sikarugir wrapper in Settings > Compatibility or Properties > Compatibility.".to_string()
@@ -311,9 +364,13 @@ pub fn plan(input: &PlanInput) -> Result<LaunchPlan, String> {
             }
             set_default(&mut env, "WINEPREFIX", &wine_prefix.to_string_lossy());
         }
-        if input.apply_overrides {
-            if let Some(o) = wine_overrides_for(input.source) {
-                set_default(&mut env, "WINEDLLOVERRIDES", o);
+            let release = if input.apply_overrides {
+                wine_overrides_for(input.source).or_else(|| wine_overrides_from_files(input.install_dir, &exe))
+            } else {
+                None
+            };
+            if let Some(o) = join_overrides(release, input.extra_overrides.as_deref()) {
+                set_default(&mut env, "WINEDLLOVERRIDES", &o);
             }
         }
         chain.push(exe.to_string_lossy().into_owned());
@@ -325,6 +382,34 @@ pub fn plan(input: &PlanInput) -> Result<LaunchPlan, String> {
         (PathBuf::from(&chain[0]), chain[1..].to_vec())
     };
     Ok(LaunchPlan { program, lead_args, game_args, env, cwd, exe })
+}
+
+/// The release's overrides followed by the extra ones it does not already
+/// name. For a dll both name the release's entry is kept: the online layer
+/// stops working without its own setting, and `compat::steam_client_for`
+/// looks for its names in the result. An entry with no `=` is left out:
+/// Wine skips it, but written back as `name=` it would turn that dll off.
+/// None when neither has any.
+fn join_overrides(release: Option<&str>, extra: Option<&str>) -> Option<String> {
+    let mut taken: Vec<String> = Vec::new();
+    let mut out: Vec<String> = Vec::new();
+    for part in [release, extra].into_iter().flatten().flat_map(|v| v.split(';')) {
+        let Some((names, mode)) = part.trim().split_once('=') else {
+            continue;
+        };
+        // Wine takes several dlls before one `=`: keep the ones not set yet.
+        let names: Vec<&str> = names
+            .split(',')
+            .map(str::trim)
+            .filter(|n| !n.is_empty() && !taken.contains(&n.to_ascii_lowercase()))
+            .collect();
+        if names.is_empty() {
+            continue;
+        }
+        taken.extend(names.iter().map(|n| n.to_ascii_lowercase()));
+        out.push(format!("{}={mode}", names.join(",")));
+    }
+    (!out.is_empty()).then(|| out.join(";"))
 }
 
 /// An explicit value in the launch options line wins over ours.
@@ -368,6 +453,9 @@ pub fn command(plan: &LaunchPlan) -> std::process::Command {
     {
         use std::os::unix::process::CommandExt;
         cmd.process_group(0);
+        // Nothing types into a game. A Run Me.bat under Wine reads what it was
+        // handed instead of its script, and on an open pipe it waits for good.
+        cmd.stdin(std::process::Stdio::null());
     }
     cmd
 }
@@ -376,6 +464,7 @@ pub fn command(plan: &LaunchPlan) -> std::process::Command {
 /// entries under its mount are removed; host paths and explicit launch options
 /// survive. Never mutate Kryoto's own environment while other threads use it.
 pub fn clean_appimage_env(cmd: &mut std::process::Command) {
+    crate::display_env::remove_font_shim(cmd);
     #[cfg(target_os = "linux")]
     if let Some(root) = std::env::var_os("APPDIR").map(PathBuf::from) {
         apply_appimage_env(cmd, &root, std::env::vars_os());
@@ -384,39 +473,79 @@ pub fn clean_appimage_env(cmd: &mut std::process::Command) {
     let _ = cmd;
 }
 
+/// The variables an AppImage's start script points into itself.
+pub const APPIMAGE_VARS: [&str; 24] = [
+    "PATH",
+    "LD_LIBRARY_PATH",
+    "LD_PRELOAD",
+    "PYTHONHOME",
+    "PYTHONPATH",
+    "PERLLIB",
+    "PERL5LIB",
+    "GIO_EXTRA_MODULES",
+    "GIO_MODULE_DIR",
+    "GI_TYPELIB_PATH",
+    "GSETTINGS_SCHEMA_DIR",
+    "GDK_PIXBUF_MODULE_FILE",
+    "QT_PLUGIN_PATH",
+    "QT_QPA_PLATFORM_PLUGIN_PATH",
+    "GTK_PATH",
+    "GTK_EXE_PREFIX",
+    "GTK_DATA_PREFIX",
+    "XDG_DATA_DIRS",
+    "GST_PLUGIN_PATH",
+    "GST_PLUGIN_SYSTEM_PATH",
+    // The AppImage's own GStreamer plugins (bundleMediaFramework, KB-0292):
+    // Wine and Proton play game videos through the system's.
+    "GST_PLUGIN_PATH_1_0",
+    "GST_PLUGIN_SYSTEM_PATH_1_0",
+    "GST_PLUGIN_SCANNER",
+    "GST_PLUGIN_SCANNER_1_0",
+];
+
+/// A folder inside some AppImage as it runs: its FUSE mount
+/// (`/tmp/.mount_Kryoto1a2B3c`), or where it unpacked itself on a PC without
+/// FUSE (`/tmp/appimage_extracted_<hash>`, `squashfs-root`).
+pub fn in_an_appimage(path: &Path) -> bool {
+    path.components().any(|c| {
+        let name = c.as_os_str().to_string_lossy();
+        name.starts_with(".mount_") || name.starts_with("appimage_extracted_") || name == "squashfs-root"
+    })
+}
+
+/// One of `APPIMAGE_VARS` without what another copy of the AppImage left in
+/// it. `None`: nothing of the kind in it. `Some(None)`: nothing else in it.
+///
+/// After an in-app update the new copy is started by the old one and takes
+/// its environment with it: the new AppImage puts its own folders in front,
+/// and the old copy's stay behind them (its bundled libraries, Python and
+/// Perl). Everything this app cleans for a game or a tool is "under this
+/// AppImage's folder", so the old copy's entries passed straight through to
+/// Wine, Proton and umu, which do not start on another distro's libraries
+/// and Python (KB-0311 measured that for curl and python3): every game ended
+/// with exit code 1 until Kryoto was started fresh (KB-0327).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn without_old_copies(value: &std::ffi::OsStr, current: Option<&Path>) -> Option<Option<std::ffi::OsString>> {
+    let paths: Vec<_> = std::env::split_paths(value).collect();
+    let old = |p: &PathBuf| in_an_appimage(p) && !current.is_some_and(|root| p.starts_with(root));
+    if !paths.iter().any(old) {
+        return None;
+    }
+    let kept: Vec<_> = paths.into_iter().filter(|p| !old(p)).collect();
+    Some(if kept.is_empty() { None } else { std::env::join_paths(kept).ok() })
+}
+
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn apply_appimage_env(cmd: &mut std::process::Command, root: &Path, vars: impl IntoIterator<Item = (std::ffi::OsString, std::ffi::OsString)>) {
     if !root.is_absolute() {
         return;
     }
     for (key, value) in vars {
-        if !matches!(
-            key.to_str(),
-            Some(
-                "PATH"
-                    | "LD_LIBRARY_PATH"
-                    | "LD_PRELOAD"
-                    | "PYTHONHOME"
-                    | "PYTHONPATH"
-                    | "GIO_EXTRA_MODULES"
-                    | "GIO_MODULE_DIR"
-                    | "GI_TYPELIB_PATH"
-                    | "GSETTINGS_SCHEMA_DIR"
-                    | "QT_PLUGIN_PATH"
-                    | "QT_QPA_PLATFORM_PLUGIN_PATH"
-                    | "GTK_PATH"
-                    | "GTK_EXE_PREFIX"
-                    | "GTK_DATA_PREFIX"
-                    | "XDG_DATA_DIRS"
-                    | "PERL5LIB"
-                    | "GST_PLUGIN_PATH"
-                    | "GST_PLUGIN_SYSTEM_PATH"
-            )
-        ) {
+        if !key.to_str().is_some_and(|k| APPIMAGE_VARS.contains(&k)) {
             continue;
         }
         let paths: Vec<_> = std::env::split_paths(&value).collect();
-        let kept: Vec<_> = paths.iter().filter(|p| !p.starts_with(root)).collect();
+        let kept: Vec<_> = paths.iter().filter(|p| !p.starts_with(root) && !crate::appimage_tls::is_ours(p) && !in_an_appimage(p)).collect();
         if kept.len() == paths.len() {
             continue;
         }
@@ -452,6 +581,7 @@ mod tests {
             umu: None,
             wrappers: Vec::new(),
             env: Vec::new(),
+            extra_overrides: None,
         }
     }
 
@@ -515,6 +645,8 @@ mod tests {
 
     #[cfg(not(windows))]
     fn check_forwarded_args(line: &str, expected: &[&str]) {
+        // The handoff tests' Stop ends anything new run from this folder.
+        let _turn = crate::handoff::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         let exe = std::env::current_exe().unwrap();
         // libtest's --skip takes a value just like a game's --profile. Using
         // it lets the same executable inspect the actual child process argv.
@@ -698,6 +830,39 @@ mod tests {
     }
 
     #[test]
+    fn extra_overrides_join_the_release_ones_and_the_release_keeps_its_dlls() {
+        let mut i = input(None, "", false);
+        i.extra_overrides = Some("winhttp=n,b;STEAM_API64=b".into());
+        let p = plan(&i).unwrap();
+        let env: std::collections::HashMap<_, _> = p.env.iter().cloned().collect();
+        assert_eq!(env["WINEDLLOVERRIDES"], "steam_api64=n,b;steam_api=n,b;kryotoO=n,b;kryotoO32=n,b;photon_universal=n,b;winhttp=n,b");
+        // Proton still gets Steam's client files for the online layer.
+        let mut env = p.env.clone();
+        assert!(crate::compat::steam_client_for(&mut env, Path::new("/nonexistent-home")).is_some());
+        // A release with none: the extra ones alone, also with the switch off.
+        i.source = Some("Steam + gbe_fork");
+        i.extra_overrides = Some("winhttp,version=n,b;winhttp=b".into());
+        let env: std::collections::HashMap<_, _> = plan(&i).unwrap().env.into_iter().collect();
+        assert_eq!(env["WINEDLLOVERRIDES"], "winhttp,version=n,b");
+        // An entry with no `=` is dropped, not turned into one that turns the dll off.
+        i.extra_overrides = Some("dinput8;winhttp=n,b;".into());
+        let env: std::collections::HashMap<_, _> = plan(&i).unwrap().env.into_iter().collect();
+        assert_eq!(env["WINEDLLOVERRIDES"], "winhttp=n,b");
+        i.extra_overrides = Some("dinput8".into());
+        assert!(!plan(&i).unwrap().env.iter().any(|(k, _)| k == "WINEDLLOVERRIDES"));
+        i.extra_overrides = Some("winhttp,version=n,b;winhttp=b".into());
+        i.source = Some("Steam + Kryoto Online");
+        i.apply_overrides = false;
+        let env: std::collections::HashMap<_, _> = plan(&i).unwrap().env.into_iter().collect();
+        assert_eq!(env["WINEDLLOVERRIDES"], "winhttp,version=n,b");
+        // The player's own line still replaces everything.
+        i.apply_overrides = true;
+        i.launch_options = r#"WINEDLLOVERRIDES="winmm=n,b" %command%"#;
+        let env: std::collections::HashMap<_, _> = plan(&i).unwrap().env.into_iter().collect();
+        assert_eq!(env["WINEDLLOVERRIDES"], "winmm=n,b");
+    }
+
+    #[test]
     fn a_proton_runs_through_umu_with_the_settings_wrappers() {
         let mut i = input(None, "gamemoderun %command%", false);
         i.compat_tool = Some(Path::new("/data/compat/GE-Proton10-3/proton"));
@@ -713,6 +878,22 @@ mod tests {
         assert_eq!(env["PROTONPATH"], "/data/compat/GE-Proton10-3");
         assert_eq!(env["WINE_FULLSCREEN_FSR"], "1");
         assert!(!env.contains_key("STEAM_COMPAT_DATA_PATH"));
+    }
+
+    #[test]
+    fn a_start_script_runs_in_the_shell_and_needs_no_wine() {
+        let mut i = input(None, "", false);
+        i.executable = "start.sh";
+        i.compat_tool = None;
+        let p = plan(&i).unwrap();
+        assert_eq!(p.program, PathBuf::from("sh"));
+        assert!(p.lead_args[0].ends_with("start.sh"));
+        assert!(!p.env.iter().any(|(k, _)| k == "WINEPREFIX"));
+        // A .bat is Windows' and goes through Wine like any .exe.
+        let mut i = input(None, "", false);
+        i.executable = "Run Me.bat";
+        let p = plan(&i).unwrap();
+        assert_eq!(p.program, PathBuf::from("/usr/bin/wine"));
     }
 
     #[test]
@@ -753,12 +934,17 @@ mod tests {
             ("PYTHONHOME".into(), root.join("usr").into_os_string()),
             ("PYTHONPATH".into(), std::env::join_paths([root.join("usr/share/pyshared"), host.clone()]).unwrap()),
             ("PATH".into(), std::env::join_paths([root.join("usr/bin"), host.clone()]).unwrap()),
-            ("LD_LIBRARY_PATH".into(), root.join("usr/lib").into_os_string()),
+            ("LD_LIBRARY_PATH".into(), std::env::join_paths([std::path::Path::new("/tmp/kryoto-ca-1000"), &root.join("usr/lib")]).unwrap()),
             ("DISPLAY".into(), ":0".into()),
+            // The AppImage's GStreamer plugins (KB-0292) stay with Kryoto, not the game.
+            ("GST_PLUGIN_SYSTEM_PATH_1_0".into(), root.join("usr/lib/gstreamer-1.0").into_os_string()),
+            ("GST_PLUGIN_SCANNER_1_0".into(), root.join("usr/lib/gstreamer1.0/gstreamer-1.0/gst-plugin-scanner").into_os_string()),
         ];
         let mut cmd = std::process::Command::new("unused");
         apply_appimage_env(&mut cmd, &root, vars);
         let env: std::collections::HashMap<_, _> = cmd.get_envs().collect();
+        assert_eq!(env[std::ffi::OsStr::new("GST_PLUGIN_SYSTEM_PATH_1_0")], None);
+        assert_eq!(env[std::ffi::OsStr::new("GST_PLUGIN_SCANNER_1_0")], None);
         assert_eq!(env[std::ffi::OsStr::new("PYTHONHOME")], None);
         assert_eq!(env[std::ffi::OsStr::new("LD_LIBRARY_PATH")], None);
         assert_eq!(env[std::ffi::OsStr::new("PYTHONPATH")], Some(host.as_os_str()));
@@ -766,6 +952,69 @@ mod tests {
         assert!(!env.contains_key(std::ffi::OsStr::new("DISPLAY")));
         cmd.env("PYTHONHOME", "explicit-player-setting");
         assert_eq!(cmd.get_envs().find(|(k, _)| *k == "PYTHONHOME").unwrap().1, Some(std::ffi::OsStr::new("explicit-player-setting")));
+    }
+
+    /// KB-0327: an update's relaunch hands the old AppImage's folders to the
+    /// new copy; they are dropped at the start and never reach a game.
+    #[test]
+    fn another_copys_appimage_folders_are_dropped() {
+        // Under the temp folder, so the paths are absolute on every system.
+        let tmp = std::env::temp_dir();
+        let (new, old, unpacked, system) = (tmp.join(".mount_KryotoNEW"), tmp.join(".mount_KryotoOLD"), tmp.join("appimage_extracted_0a1b2c"), tmp.join("usr"));
+        let join = |parts: &[PathBuf]| std::env::join_paths(parts).unwrap();
+        // The old copy's entries go, the current copy's and the system's stay.
+        let value = join(&[new.join("usr/lib"), old.join("usr/lib"), system.join("lib")]);
+        assert_eq!(without_old_copies(&value, Some(&new)), Some(Some(join(&[new.join("usr/lib"), system.join("lib")]))));
+        // A PC without FUSE unpacks the AppImage instead of mounting it.
+        let value = join(&[unpacked.join("usr/bin"), system.join("bin")]);
+        assert_eq!(without_old_copies(&value, Some(&new)), Some(Some(join(&[system.join("bin")]))));
+        // A single path into the old copy (PYTHONHOME): the variable goes.
+        assert_eq!(without_old_copies(old.join("usr").as_os_str(), Some(&new)), Some(None));
+        // Nothing of the kind: left exactly as it is.
+        assert_eq!(without_old_copies(&join(&[system.join("local/bin"), system.join("bin"), tmp.join("me/.mount/bin")]), Some(&new)), None);
+        assert_eq!(without_old_copies(&join(&[new.join("usr/bin"), system.join("bin")]), Some(&new)), None);
+        // The .deb or .rpm started by an AppImage: no folder of its own.
+        assert_eq!(without_old_copies(&join(&[old.join("usr/lib")]), None), Some(None));
+
+        // And whatever is still there when a game starts is dropped then too.
+        let mut cmd = std::process::Command::new("unused");
+        let vars = vec![
+            ("LD_LIBRARY_PATH".into(), join(&[new.join("usr/lib"), old.join("usr/lib")])),
+            ("PYTHONHOME".into(), old.join("usr").into_os_string()),
+            ("PATH".into(), join(&[unpacked.join("usr/bin"), system.join("bin")])),
+        ];
+        apply_appimage_env(&mut cmd, &new, vars);
+        let env: std::collections::HashMap<_, _> = cmd.get_envs().collect();
+        assert_eq!(env[std::ffi::OsStr::new("LD_LIBRARY_PATH")], None);
+        assert_eq!(env[std::ffi::OsStr::new("PYTHONHOME")], None);
+        assert_eq!(env[std::ffi::OsStr::new("PATH")], Some(system.join("bin").as_os_str()));
+    }
+
+    #[test]
+    fn launcher_links_are_never_an_exe() {
+        assert!(is_url_scheme("link2ea://launchgame/1234?theme=fifa"));
+        assert!(is_url_scheme(" steam://rungameid/620"));
+        assert!(!is_url_scheme("bin/win64/Game.exe"));
+        assert!(!is_url_scheme("C:\\Games\\Game.exe"));
+        assert!(!is_url_scheme("http.exe"));
+        let ea = LaunchEntry { executable: "link2ea://launchgame/1234".into(), oslist: "windows".into(), ..Default::default() };
+        assert!(!ea.is_windows(), "an EA launcher link is not something this app starts");
+        let mut i = input(None, "", true);
+        i.executable = "link2ea://launchgame/1234";
+        assert!(plan(&i).unwrap_err().contains("launcher link"));
+    }
+
+    /// KB-0263: Living With Sister lists its Cosplay DLC's artbook page as a
+    /// Steam entry; Play started it as the game (os error 193).
+    #[test]
+    fn a_page_listed_as_an_entry_is_never_started() {
+        let page = LaunchEntry { executable: "Cosplay DLC/index.html".into(), description: "Cosplay DLC".into(), ..Default::default() };
+        assert!(!page.is_windows());
+        assert!(LaunchEntry { executable: "Game.exe".into(), ..Default::default() }.is_windows());
+        assert!(LaunchEntry { executable: "Run Me.BAT".into(), ..Default::default() }.is_windows());
+        for not in ["manual.pdf", "readme.txt", "Soundtrack/cover.png", ""] {
+            assert!(!is_program(not), "{not}");
+        }
     }
 
     #[test]
@@ -815,6 +1064,7 @@ mod tests {
                 umu: None,
                 wrappers: Vec::new(),
                 env: Vec::new(),
+                extra_overrides: None,
             })
             .unwrap();
             let mut child = command(&p).spawn().unwrap();
@@ -845,6 +1095,18 @@ mod tests {
         assert!(wine_overrides_for(Some("Steam + Kryoto Online + Steamless")).unwrap().contains("kryotoO"));
         assert!(wine_overrides_for(Some("Steam + online-fix")).unwrap().contains("OnlineFix64"));
         assert!(wine_overrides_for(Some("OFME")).unwrap().contains("OnlineFix64"));
+    }
+
+    #[test]
+    fn online_fix_is_found_by_its_files_when_the_label_does_not_say() {
+        let dir = std::env::temp_dir().join(format!("kryo-of-{}", std::process::id()));
+        let bin = dir.join("Game").join("Binaries");
+        std::fs::create_dir_all(&bin).unwrap();
+        let exe = bin.join("Game.exe");
+        assert!(wine_overrides_from_files(&dir, &exe).is_none());
+        std::fs::write(bin.join("OnlineFix64.dll"), b"").unwrap();
+        assert!(wine_overrides_from_files(&dir, &exe).unwrap().contains("OnlineFix64=n"));
+        let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(wine_overrides_for(Some("Steam + gbe_fork")), None);
         assert_eq!(wine_overrides_for(None), None);
         assert!(wine_overrides_for(Some("Steam + RUNE steakclient")).unwrap().contains("winmm=n,b"));

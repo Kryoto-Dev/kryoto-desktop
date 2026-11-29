@@ -7,6 +7,7 @@ import {
   Check,
   Ellipsis,
   Globe,
+  History,
   MessageSquare,
   MessageSquarePlus,
   Phone,
@@ -21,9 +22,9 @@ import {
   UserPlus,
   Users,
   X,
-} from 'lucide-react'
+} from '@/ui/pixel-icons'
 import { artSrc } from '@/lib/art'
-import { Button, Caption, ContextMenu, IconButton, inputCls, Label, Modal, type MenuEntry } from '@/ui'
+import { AsciiBar, Button, Caption, ContextMenu, IconButton, inputCls, Label, Modal, type MenuEntry } from '@/ui'
 import type { Account } from '@/hooks/useAccount'
 import { friendName, useFriends, type Friend, type FriendFace } from '@/hooks/useFriends'
 import { AsciiArt } from '@/ui/ascii/AsciiArt'
@@ -35,6 +36,10 @@ import { ChatSettingsDialog } from './ChatSettings'
 import {
   chatConversations,
   chatGroups,
+  chatHistoryAnswer,
+  chatHistoryAskAgain,
+  chatHistoryDismiss,
+  useChatHistory,
   chatMessageRequest,
   chatMessageRequestRespond,
   chatPeople,
@@ -51,14 +56,16 @@ import {
   type ChatStatus,
   type Conversation,
   type GroupView,
+  type HistoryState,
   type Invite,
 } from '@/lib/chat'
 import { startCall } from '@/lib/calls'
-import { friendAction } from '@/lib/friends'
+import { followEmojiUsage, friendAction } from '@/lib/friends'
 import { GroupCreateDialog, GroupMembersDialog } from './GroupDialogs'
 import { RoomPane } from './RoomPane'
 import type { InviteGame } from './InvitePicker'
 import { call, errorText, on } from '@/lib/bridge'
+import { plainRich } from '@/rich/rich-text'
 import { cn } from '@/lib/utils'
 
 /** Below this width the list and the conversation take turns (the web chat in a side panel, a phone). */
@@ -81,6 +88,8 @@ export function FriendsPage({
   games = [],
   onJoinInvite,
   list = 'friends',
+  onConversation,
+  onScanCode,
 }: {
   account: Account
   onProfile: () => void
@@ -97,6 +106,10 @@ export function FriendsPage({
    * where the site's own Friends tab lists the friends).
    */
   list?: 'friends' | 'chats'
+  /** A conversation filled a narrow page, or left it: `close` goes back to the list (Kryoto Mobile's Back and tab bar). */
+  onConversation?: (close: (() => void) | null) => void
+  /** Read a QR code from a device that has the chat identity (a phone's camera); null when cancelled. */
+  onScanCode?: () => Promise<string | null>
 }) {
   const state = useFriends()
   const [search, setSearch] = useState('')
@@ -116,11 +129,24 @@ export function FriendsPage({
   useLayoutEffect(() => {
     const el = root.current
     if (!el) return
-    const measure = () => setNarrow(el.getBoundingClientRect().width < NARROW)
+    const measure = () => {
+      const next = el.getBoundingClientRect().width < NARROW
+      setNarrow((was) => (was === next ? was : next))
+    }
     measure()
-    const ro = new ResizeObserver(measure)
+    // Changing the layout inside the observer's own callback is what browsers
+    // report as "ResizeObserver loop completed with undelivered notifications"
+    // (KB-0251): the change waits for the next frame instead.
+    let frame = 0
+    const ro = new ResizeObserver(() => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(measure)
+    })
     ro.observe(el)
-    return () => ro.disconnect()
+    return () => {
+      cancelAnimationFrame(frame)
+      ro.disconnect()
+    }
   }, [])
 
   // Chat: who this device is in chat (kept through a short disconnect), which
@@ -129,9 +155,11 @@ export function FriendsPage({
   const myIdRef = useRef<string | null>(null)
   if (chat?.state === 'online') myIdRef.current = chat.userId
   const chatOn = chat != null && ['online', 'connecting', 'offline'].includes(chat.state) && myIdRef.current != null
+  const history = useChatHistory(chatOn)
   const [selected, setSelected] = useState<string | null>(null)
   const [unread, setUnread] = useState<Record<string, number>>({})
   const [conversations, setConversations] = useState<Conversation[]>([])
+  const [chatsError, setChatsError] = useState<string | null>(null)
   // Group chats: the list, names of members who are not friends, dialogs.
   const groupsOn = !!account.groups
   const [groups, setGroups] = useState<GroupView[]>([])
@@ -225,6 +253,8 @@ export function FriendsPage({
     const e = extraPeople[id]
     return e ? e.displayName || e.username : 'Someone'
   }
+  // Your donation rank for rank emoji and stickers; an older kryo.to only says "a supporter".
+  const myRank = account.rank !== undefined ? account.rank : account.supporter ? 'supporter' : null
   const usernameOf = (id: string): string | null => (live ? state.friends.find(f => f.id === id)?.username : null) ?? extraPeople[id]?.username ?? null
 
   // The engine learns names, supporter status and mutes from the lists.
@@ -241,6 +271,11 @@ export function FriendsPage({
     }
     void chatSetContext(people, !!account.supporter).catch(() => {})
   }, [live, state, strangers, extraPeople, account.supporter])
+
+  // The picker's "Frequently used" row follows the account (lib/friends.ts).
+  useEffect(() => {
+    if (live && !account.guest) followEmojiUsage(account.username || null)
+  }, [live, account.username, account.guest])
 
   const refreshLists = () => void call('store_refresh_account').catch(() => {})
 
@@ -298,10 +333,11 @@ export function FriendsPage({
           // People by their id; groups by their conversation id.
           setUnread(Object.fromEntries(list.map((c) => [c.peerUserId ?? c.id, c.unread])))
           setConversations(list)
+          setChatsError(null)
         })
-        .catch(() => {})
+        .catch((e) => alive && setChatsError(errorText(e)))
     refresh()
-    const stops = [on('chat-message', refresh), on('chat-updated', refresh), on('chat-read', refresh)]
+    const stops = [on('chat-message', refresh), on('chat-updated', refresh), on('chat-read', refresh), on('chat-history-merged', refresh)]
     return () => {
       alive = false
       stops.forEach((p) => void p.then((f) => f()))
@@ -374,16 +410,18 @@ export function FriendsPage({
   const showList = !narrow || !selected
   const showPane = !narrow || !!selected
   const back = narrow ? () => setSelected(null) : undefined
+  const paneOpen = narrow && !!selected
+  useEffect(() => onConversation?.(paneOpen ? () => setSelected(null) : null), [paneOpen, onConversation])
   const noFriendsYet = live && state.friends.length === 0 && state.incoming.length === 0 && strangers.requests.length === 0
   const chatReady = chat?.state === 'online'
 
   return (
-    <div ref={root} className={cn('grid min-h-0 min-w-0 grow', narrow ? 'grid-cols-1' : 'grid-cols-[300px_1fr]')}>
+    <div ref={root} className={cn('grid h-full min-h-0 min-w-0 grow grid-rows-[minmax(0,1fr)] overflow-hidden', narrow ? 'grid-cols-[minmax(0,1fr)]' : 'grid-cols-[300px_minmax(0,1fr)]')}>
       {showList ? (
-        <aside className={cn('grid min-h-0', list === 'chats' ? 'grid-rows-[auto_auto_1fr]' : 'grid-rows-[auto_auto_auto_1fr]', narrow ? 'bg-background' : 'border-r border-border bg-card/40')}>
+        <aside className={cn('grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] overflow-hidden', list === 'chats' ? 'grid-rows-[auto_auto_1fr]' : 'grid-rows-[auto_auto_auto_1fr]', narrow ? 'bg-background' : 'border-r border-border bg-card/40')}>
           {list === 'friends' ? <SelfCard account={account} chat={chat} onProfile={onProfile} /> : null}
-          <div className="flex gap-2 border-b border-border p-3">
-            <label className={`kryo-pill flex h-8 min-w-0 grow items-center gap-2 border border-border px-3 text-[11px] text-muted-foreground focus-within:border-foreground${live ? '' : ' opacity-60'}`}>
+          <div className="flex min-w-0 gap-2 border-b border-border p-3">
+            <label className={`kryo-pill flex h-8 w-0 min-w-0 grow items-center gap-2 border border-border px-3 text-[11px] text-muted-foreground focus-within:border-foreground${live ? '' : ' opacity-60'}`}>
               <Search className="size-3 shrink-0" aria-hidden />
               <input
                 value={search}
@@ -442,15 +480,17 @@ export function FriendsPage({
                 <p className="text-[11px] text-muted-foreground">Not a friend? They get a message request, if they accept messages from everyone.</p>
               </form>
             ) : null}
+            {chatOn ? <HistoryNotice history={history} /> : null}
             {narrow && live && !chatReady && account.chat ? (
               <div className="border-b border-border p-3">
-                <ChatSetup available />
+                <ChatSetup available onScan={onScanCode} />
               </div>
             ) : null}
           </div>
           {live && list === 'chats' ? (
             <ChatsList
               conversations={conversations}
+              error={chatsError}
               needle={needle}
               faceOf={(id) => state.friends.find((f) => f.id === id) ?? [...strangers.requests, ...strangers.chats].find((p) => p.id === id) ?? extraPeople[id]}
               requests={strangers.requests}
@@ -652,13 +692,14 @@ export function FriendsPage({
         : null}
 
       {!showPane ? null : selected === 'room' && chatOn && account.room ? (
-        <RoomPane myUsername={account.username} onProfile={(u) => onWeb(`/user/${encodeURIComponent(u)}`)} onBack={back} />
+        <RoomPane myUsername={account.username} meSupporter={!!account.supporter} meRank={myRank} onProfile={(u) => onWeb(`/user/${encodeURIComponent(u)}`)} onBack={back} />
       ) : openGroup && chatOn && myIdRef.current ? (
         <ChatPane
           key={selected ?? ''}
           peer={{ id: groupTarget(openGroup.id), name: openGroup.name, supporter: false }}
           myId={myIdRef.current}
           meSupporter={!!account.supporter}
+          meRank={myRank}
           onProfile={() => {}}
           games={games}
           onJoinInvite={onJoinInvite}
@@ -671,10 +712,11 @@ export function FriendsPage({
       ) : peer && chatOn && myIdRef.current ? (
         <ChatPane
           key={peer.id}
-          peer={{ id: peer.id, name: friendName(peer), supporter: peer.supporter }}
+          peer={{ id: peer.id, name: friendName(peer), supporter: peer.supporter, rank: peer.rank }}
           face={peer}
           myId={myIdRef.current}
           meSupporter={!!account.supporter}
+          meRank={myRank}
           onProfile={() => profileOf(peer)}
           request={requestOf(peer.id)}
           onRespond={(accept) => respond(peer.id, accept)}
@@ -684,7 +726,7 @@ export function FriendsPage({
           onBack={back}
         />
       ) : narrow ? null : (
-        <section className="grid min-h-0 place-content-center justify-items-center gap-6 overflow-auto p-10 text-center">
+        <section className="grid min-h-0 min-w-0 place-content-center justify-items-center gap-6 overflow-auto p-10 text-center">
           <AsciiArt lines={CHAT} mode="reveal" revealMs={800} className="h-24 text-muted-foreground" />
           {!account.friends ? (
             <div className="grid max-w-sm gap-2">
@@ -709,7 +751,7 @@ export function FriendsPage({
               <p className="text-2xl font-bold text-foreground">{chatOn ? 'Pick someone to talk to' : 'Your friends, in one place'}</p>
             </div>
           )}
-          {account.friends ? <ChatSetup available={!!account.chat} /> : null}
+          {account.friends ? <ChatSetup available={!!account.chat} onScan={onScanCode} /> : null}
         </section>
       )}
 
@@ -754,17 +796,120 @@ export function FriendsPage({
   )
 }
 
+/** "Set up 4 min ago", "Set up on 3 Nov": when a device joined the account. */
+function setUpWhen(ms: number): string {
+  const ago = Date.now() - ms
+  if (!ms || ago < 0) return 'Set up'
+  if (ago < 60_000) return 'Set up just now'
+  if (ago < 3_600_000) return `Set up ${Math.round(ago / 60_000)} min ago`
+  return `Set up on ${new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}`
+}
+
+/**
+ * Past messages between this account's devices (KB-0254): on a new device,
+ * that they are on their way; on an older one, the question whether to send
+ * them, then how far it got. One line each, in the list's own space.
+ */
+function HistoryNotice({ history }: { history: HistoryState }) {
+  const { incoming, outgoing } = history
+  if (!incoming && outgoing.length === 0) return null
+  const row = 'grid gap-2 border-b border-border p-3 text-[11px] text-muted-foreground'
+  const head = (text: string, done?: string) => (
+    <div className="flex items-start gap-2">
+      <History className="mt-px size-3.5 shrink-0 text-foreground" aria-hidden />
+      <p className="min-w-0 grow text-foreground" role="status">{text}</p>
+      {done ? (
+        <IconButton label="Close" className="size-6 shrink-0" onClick={() => void chatHistoryDismiss(done)}>
+          <X className="size-3" />
+        </IconButton>
+      ) : null}
+    </div>
+  )
+  return (
+    <>
+      {incoming ? (
+        <div className={row} data-history="incoming">
+          {incoming.state === 'waiting' && !incoming.quiet ? (
+            <>
+              {head('Your past messages are on your other devices.')}
+              <p>They arrive here as soon as one of them is online with chat, after you say yes there. You can chat meanwhile.</p>
+            </>
+          ) : incoming.state === 'waiting' ? (
+            <>
+              {head(
+                incoming.expired ? 'None of your other devices sent your past messages.' : 'No device has sent your past messages yet.',
+                incoming.expired ? incoming.transferId : undefined,
+              )}
+              <p>
+                {incoming.expired
+                  ? "They are only on your own devices, never on Kryoto's servers. Open Kryoto chat on one that has them, then ask again."
+                  : "They are only on your own devices, never on Kryoto's servers. Open Kryoto chat on one that has them and choose Send there. Chose Not now there? Ask again."}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" variant="outline" onClick={() => void chatHistoryAskAgain()}>
+                  Ask again
+                </Button>
+              </div>
+            </>
+          ) : incoming.state === 'receiving' ? (
+            <>
+              {head(`Restoring your history from ${incoming.from ?? 'your other device'}`)}
+              <AsciiBar fraction={incoming.total ? incoming.received / incoming.total : null} cells={22} className="text-foreground/80" />
+              {incoming.quiet ? <p>{incoming.from ?? 'Your other device'} stopped sending. The rest comes when it, or another of your devices, is online with chat.</p> : null}
+            </>
+          ) : (
+            head(`History restored from ${incoming.from ?? 'your other device'}.`, incoming.transferId)
+          )}
+        </div>
+      ) : null}
+      {outgoing.map((o) => (
+        <div key={o.transferId} className={row} data-history="outgoing">
+          {o.state === 'asking' ? (
+            <>
+              {head(`Send your chat history to ${o.deviceName}?`)}
+              <p>
+                {setUpWhen(o.createdAtMs)} on your account. It goes end-to-end encrypted, from this device to that one only.
+                {o.fresh ? '' : ' Only say yes if you set it up.'}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" variant={o.fresh ? 'primary' : 'outline'} onClick={() => chatHistoryAnswer(o.transferId, true)}>
+                  Send
+                </Button>
+                <Button size="sm" variant={o.fresh ? 'outline' : 'primary'} onClick={() => chatHistoryAnswer(o.transferId, false)}>
+                  Not now
+                </Button>
+              </div>
+            </>
+          ) : o.state === 'sending' ? (
+            <>
+              {head(`Sending your history to ${o.deviceName}`)}
+              <AsciiBar fraction={o.total ? o.sent / o.total : null} cells={22} className="text-foreground/80" />
+            </>
+          ) : o.state === 'waiting' ? (
+            <>
+              {head(`${o.deviceName} went offline.`)}
+              <p>The rest of your history goes when it is back. Keep chat open here.</p>
+            </>
+          ) : (
+            head(`History sent to ${o.deviceName}.`, o.transferId)
+          )}
+        </div>
+      ))}
+    </>
+  )
+}
+
 /** You: picture, name, and whether chat is connected on this device. */
 function SelfCard({ account, chat, onProfile }: { account: Account; chat: ChatStatus | null; onProfile: () => void }) {
   const name = account.displayName || account.username
   const line: { text: string; tone: 'on' | 'wait' | 'off' } =
     chat?.state === 'online'
       ? { text: 'Online', tone: 'on' }
-      : chat?.state === 'connecting'
+      : !chat || chat.state === 'connecting'
         ? { text: 'Connecting', tone: 'wait' }
-        : chat?.state === 'offline'
+        : chat.state === 'offline'
           ? { text: 'Reconnecting', tone: 'wait' }
-          : chat?.state === 'locked'
+          : chat.state === 'locked'
             ? { text: 'Chat is locked', tone: 'off' }
             : { text: 'Chat is off', tone: 'off' }
   return (
@@ -968,7 +1113,8 @@ function preview(m: ChatMessage | null, myId: string | null, nameOf: (id: string
     const c = parseCall(m.body)
     return c ? callLine(c, myId, nameOf(m.outgoing ? '' : m.senderUser)) : 'Call'
   }
-  return who + m.body.replace(/\s+/g, ' ')
+  // As it reads, not as it was typed: no marks or ids, and spoilers stay hidden.
+  return who + plainRich(m.body.replace(/<@(\d{1,20})>/g, (_, id: string) => `@${nameOf(id)}`)).replace(/\s+/g, ' ')
 }
 
 /** When, as short as a list row allows: a time today, else a date. */
@@ -985,6 +1131,7 @@ function when(ms: number): string {
  */
 function ChatsList({
   conversations,
+  error,
   needle,
   faceOf,
   requests,
@@ -1001,6 +1148,8 @@ function ChatsList({
   onMenu,
 }: {
   conversations: Conversation[]
+  /** Why the list could not be read: it is not an empty one. */
+  error: string | null
   needle: string
   faceOf: (id: string) => (FriendFace & Partial<Pick<Friend, 'online' | 'playing' | 'nickname'>>) | undefined
   requests: FriendFace[]
@@ -1051,7 +1200,9 @@ function ChatsList({
       ) : null}
       <div className="grid gap-0.5">
         <GroupTitle title="Messages" />
-        {rows.length === 0 && quiet.length === 0 ? (
+        {error ? (
+          <p role="alert" className="px-1 text-[11px] text-destructive">{error}</p>
+        ) : rows.length === 0 && quiet.length === 0 ? (
           <div className="kryo-radius grid justify-items-start gap-2 border border-dashed border-border px-3 py-2.5 text-[11px] text-muted-foreground">
             {needle ? 'Nothing matches.' : 'No conversations yet. Message a friend to start one.'}
             {needle ? null : (

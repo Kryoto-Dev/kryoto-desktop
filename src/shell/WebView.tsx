@@ -1,8 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
-import { Lock, LockOpen, Plus, RotateCw, X, Library } from 'lucide-react'
-import { AsciiBar, Button, Matrix } from '@/ui'
-import { isTauri, mountStore, setMainPlacer, STORE_HOME } from '@/lib/window'
+import { ArrowUpRight, BookOpen, Lock, LockOpen, Plus, RotateCw, ShieldBan, X, Library } from '@/ui/pixel-icons'
+import { AsciiBar, Button, Matrix, Modal } from '@/ui'
+import { SceneMotion } from '@/ui/ascii/SceneMotion'
+import { ADSWEEP } from '@/ui/ascii/motion'
+import { settingsApi, useSettings } from '@/lib/settings'
+import { logWarn } from '@/lib/log'
+import { isTauri, mountStore, openExternal, setMainPlacer, STORE_HOME } from '@/lib/window'
+import type { ServiceHealth } from '@/lib/health'
+import { BLOCKED_HELP_URL, blockedTitle, blockedWhy, WAYS_AROUND } from '@/shell/NetworkBlocked'
 import { resolveUserInputToUrl } from '@/lib/browser'
+import { cn } from '@/lib/utils'
 import type { BrowserPageState } from '@/hooks/useBrowserPage'
 
 /**
@@ -18,12 +25,15 @@ export function WebSlot({
   page,
   onRetry,
   offline = false,
+  outage = null,
   onLibrary,
 }: {
   page: BrowserPageState
   onRetry: () => void
   /** No connection: the Store says so, once, and points at what still works. */
   offline?: boolean
+  /** Kryoto is out and its status page cannot stand in: this slot says so instead. */
+  outage?: ServiceHealth | null
   onLibrary?: () => void
 }) {
   const slot = useRef<HTMLDivElement | null>(null)
@@ -90,6 +100,66 @@ export function WebSlot({
             </Button>
           ) : null}
         </>
+      ) : outage ? (
+        <>
+          <Matrix state="connect" className="size-6 text-muted-foreground" />
+          <p className="text-xs uppercase tracking-[0.25em] text-primary">
+            {outage.blocked ? blockedTitle(outage) : outage.state === 'down' ? 'Kryoto is down' : 'Kryoto is not answering'}
+          </p>
+          {outage.blocked ? (
+            <div className="grid max-w-sm gap-2 text-left text-xs leading-relaxed text-muted-foreground">
+              <p>{blockedWhy(outage)}</p>
+              <ul className="grid list-disc gap-0.5 pl-5">
+                {WAYS_AROUND.map((w) => (
+                  <li key={w}>{w}</li>
+                ))}
+              </ul>
+              <p>Your library and installed games still work, and the Store comes back by itself once kryo.to answers.</p>
+            </div>
+          ) : (
+            <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">
+              Your library, installed games and settings all still work, and the Store comes back by itself, on the page you were on.
+            </p>
+          )}
+          <div className="flex flex-wrap justify-center gap-2">
+            {onLibrary ? (
+              <Button variant="primary" onClick={onLibrary}>
+                Go to your library
+              </Button>
+            ) : null}
+            {outage.statusUp ? <Button onClick={() => openExternal(outage.statusUrl)}>Status page</Button> : null}
+            {outage.blocked ? <HelpButton /> : null}
+          </div>
+        </>
+      ) : page.error?.kind === 'blocked' ? (
+        <>
+          <Matrix state="connect" className="size-6 text-muted-foreground" />
+          <p className="text-xs uppercase tracking-[0.25em] text-primary">kryo.to did not load here</p>
+          <div className="grid max-w-sm gap-2 text-left text-xs leading-relaxed text-muted-foreground">
+            <p>
+              Something on your network answered in its place: an internet provider&apos;s block, a DNS filter or a web filter (in a VPN app,
+              a router, a school or work network). Kryoto itself is up.
+            </p>
+            <ul className="grid list-disc gap-0.5 pl-5">
+              {WAYS_AROUND.map((w) => (
+                <li key={w}>{w}</li>
+              ))}
+            </ul>
+            <p>Your library, installed games and downloads already on this PC still work.</p>
+          </div>
+          <div className="flex flex-wrap justify-center gap-2">
+            {onLibrary ? (
+              <Button variant="primary" onClick={onLibrary}>
+                Go to your library
+              </Button>
+            ) : null}
+            <Button onClick={onRetry}>
+              <RotateCw className="size-3" />
+              Try again
+            </Button>
+            <HelpButton />
+          </div>
+        </>
       ) : problem ? (
         <>
           <p className="text-xs uppercase tracking-[0.25em] text-primary">The store did not open</p>
@@ -97,6 +167,13 @@ export function WebSlot({
           <Button variant="primary" onClick={onRetry}>
             Try again
           </Button>
+        </>
+      ) : page.retrying ? (
+        <>
+          <Matrix state="busy" className="size-6 text-muted-foreground" />
+          <p role="status" className="text-[10px] uppercase tracking-[0.25em] text-muted-foreground">
+            Trying again
+          </p>
         </>
       ) : shown ? null : isTauri() ? (
         <>
@@ -112,6 +189,15 @@ export function WebSlot({
         </>
       )}
     </div>
+  )
+}
+
+/** kryo.to's page on getting past a block, in the browser (which may get through where this app does not); the steps that matter are on the screen already. */
+export function HelpButton() {
+  return (
+    <Button onClick={() => void openExternal(BLOCKED_HELP_URL).catch(() => {})}>
+      More on kryo.to <ArrowUpRight className="size-3" aria-hidden />
+    </Button>
   )
 }
 
@@ -144,25 +230,36 @@ function LoadLine({ loading }: { loading: boolean }) {
 /**
  * The Store's address, as a pill in the nav row: secure or not, the address
  * (editable - a search falls back to a search engine), reload or stop, a thin
- * load line, and "Add to Library" on a kryo.to game page.
+ * load line, the ad blocker's switch, and "Add to Library" on a kryo.to game
+ * page.
  */
 export function UrlPill({
   page,
   actions,
   onLibrary,
   inLibrary,
+  onAdblock,
+  compact = false,
+  narrow = false,
 }: {
   page: BrowserPageState
   actions: { navigate: (url: string) => void; reload: () => void; stop: () => void }
   onLibrary: (() => void) | null
   inLibrary: boolean
+  /** Opens `AdblockDialog`. */
+  onAdblock: () => void
+  /** The row has folded all it can: Add to library is its icon alone. */
+  compact?: boolean
+  /** Short of room: the address may be narrower than it likes. */
+  narrow?: boolean
 }) {
   const [draft, setDraft] = useState<string | null>(null)
+  const blocking = useSettings()?.blockAds ?? true
   const secure = page.url.startsWith('https://')
   const shown = draft ?? page.url.replace(/^https:\/\//, '')
   return (
     <>
-      <div className="kryo-pill relative flex h-9 min-w-0 max-w-xl grow items-center gap-2 overflow-hidden border border-border bg-card pl-3 pr-1">
+      <div className={cn('kryo-pill relative flex h-9 grow items-center gap-2 overflow-hidden border border-border bg-card pl-3 pr-1', narrow ? 'min-w-40' : 'min-w-56')}>
         {secure ? <Lock className="size-3 shrink-0 text-muted-foreground" /> : <LockOpen className="size-3 shrink-0 text-warning" />}
         <input
           aria-label="Address"
@@ -180,8 +277,17 @@ export function UrlPill({
               ;(e.target as HTMLInputElement).blur()
             } else if (e.key === 'Escape') (e.target as HTMLInputElement).blur()
           }}
-          className="kryo-square min-w-0 grow bg-transparent text-[11px] tracking-wide text-muted-foreground outline-none focus:text-foreground"
+          className="kryo-square min-w-0 grow truncate bg-transparent text-[11px] tracking-wide text-muted-foreground outline-none focus:text-foreground"
         />
+        <button
+          type="button"
+          aria-label={blocking ? 'Ad blocker: on' : 'Ad blocker: off'}
+          title={blocking ? 'Ad blocker: on' : 'Ad blocker: off'}
+          onClick={onAdblock}
+          className={`kryo-pill grid size-7 shrink-0 place-items-center transition-colors hover:bg-secondary hover:text-foreground ${blocking ? 'text-primary' : 'text-muted-foreground'}`}
+        >
+          <ShieldBan className="size-3.5" />
+        </button>
         <button
           type="button"
           aria-label={page.loading ? 'Stop' : 'Reload'}
@@ -193,11 +299,57 @@ export function UrlPill({
         <LoadLine loading={page.loading} />
       </div>
       {onLibrary ? (
-        <Button variant={inLibrary ? 'outline' : 'primary'} onClick={onLibrary}>
+        <Button variant={inLibrary ? 'outline' : 'primary'} className="shrink-0" onClick={onLibrary} title={compact ? (inLibrary ? 'In your library' : 'Add to library') : undefined}>
           {inLibrary ? <Library className="size-3.5" /> : <Plus className="size-3.5" />}
-          {inLibrary ? 'In your library' : 'Add to library'}
+          {compact ? null : inLibrary ? 'In your library' : 'Add to library'}
         </Button>
       ) : null}
     </>
+  )
+}
+
+/**
+ * The built-in ad blocker, from its shield in the address pill: what it is, and
+ * the switch (Settings, General has the same one). It filters requests natively
+ * (src-tauri adblock.rs); kryo.to is never filtered, and its own ads open in the
+ * player's browser.
+ */
+export function AdblockDialog({ onClose, onLearnMore }: { onClose: () => void; onLearnMore: () => void }) {
+  const on = useSettings()?.blockAds ?? true
+  const [saving, setSaving] = useState(false)
+  const flip = () => {
+    setSaving(true)
+    void settingsApi
+      .get()
+      .then((latest) => settingsApi.save({ ...latest, blockAds: !latest.blockAds }))
+      .catch((e: unknown) => logWarn('adblock', `could not switch the ad blocker: ${String(e)}`))
+      .finally(() => setSaving(false))
+  }
+  return (
+    <Modal
+      title="Ad blocker"
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onLearnMore}>
+            <BookOpen className="size-3" />
+            Learn more
+          </Button>
+          <Button variant={on ? 'outline' : 'primary'} disabled={saving} onClick={flip}>
+            {on ? 'Turn it off' : 'Turn it on'}
+          </Button>
+        </>
+      }
+    >
+      <div className="grid gap-4">
+        <SceneMotion scene={ADSWEEP} className="h-[72px] text-foreground" label="Ads swept off a web page" />
+        <p className="text-xs leading-relaxed text-foreground">
+          Kryoto Desktop has a built-in adblocker, so you can browse the web ad-free. Want to turn it off for some reason?
+        </p>
+        <p className="text-[11px] leading-relaxed text-muted-foreground">
+          It is {on ? 'on' : 'off'}. kryo.to itself is never filtered: Kryoto&apos;s own ads keep it free, and they open in your own browser.
+        </p>
+      </div>
+    </Modal>
   )
 }

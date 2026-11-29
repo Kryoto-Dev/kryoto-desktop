@@ -7,17 +7,22 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
+// The tray's menu, built only where the tray delivers clicks to it (see build_tray).
+#[cfg(not(windows))]
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{
     AppHandle, Emitter, Manager, Runtime, WindowEvent,
 };
+#[cfg(windows)]
+use tauri::{window::Color, PhysicalPosition, WebviewUrl, WebviewWindowBuilder};
 
 /* ── One copy at a time ───────────────────────────────────── */
 
 /// Debug builds use their own port, so a development copy runs beside an
 /// installed one instead of handing over to it.
-const INSTANCE_PORT: u16 = if cfg!(debug_assertions) { 47_632 } else { 47_631 };
+/// Kryoto Desktop Preview has its own as well (src/channel.rs).
+const INSTANCE_PORT: u16 = if cfg!(debug_assertions) { 47_632 } else if crate::channel::PREVIEW { 47_633 } else { 47_631 };
 
 /// The port, which a debug build can move with `KRYOTO_INSTANCE_PORT` so two
 /// development copies (two sessions testing at once) never hand links or
@@ -32,6 +37,40 @@ fn instance_port() -> u16 {
 }
 const HELLO: &str = "kryoto-desktop show";
 const ANSWER: &str = "kryoto-desktop ok";
+/// A later start with `--safe-graphics` (KB-0377). Not `HELLO` and more: a
+/// copy that runs reads anything after `HELLO ` as a link.
+const SAFE_HELLO: &str = "kryoto-desktop safe-graphics";
+
+/// What a later copy asks of the running one.
+#[derive(Debug, PartialEq, Eq)]
+enum Ask {
+    Show,
+    Link(String),
+    SafeGraphics,
+}
+
+/// A link wins over `--safe-graphics`: with `KRYOTO_SAFE_GRAPHICS` set for
+/// good, every game shortcut and browser link carries both, and the copy that
+/// runs already draws on the CPU.
+fn hello_line(link: Option<String>, safe: bool) -> String {
+    match (link, safe) {
+        (Some(link), _) => format!("{HELLO} {link}"),
+        (None, true) => SAFE_HELLO.to_string(),
+        (None, false) => HELLO.to_string(),
+    }
+}
+
+fn read_hello(line: &str) -> Option<Ask> {
+    let line = line.trim();
+    if line == SAFE_HELLO {
+        return Some(Ask::SafeGraphics);
+    }
+    match line.strip_prefix(HELLO)? {
+        "" => Some(Ask::Show),
+        rest if rest.starts_with(' ') => Some(Ask::Link(rest.trim().to_string())),
+        _ => None,
+    }
+}
 
 /// Take the instance port, or - when a Kryoto is already running - ask it to
 /// come to the front and say so. Anything else on the port that does not
@@ -43,28 +82,59 @@ pub enum Instance {
 }
 
 pub fn claim_instance() -> Instance {
+    // A copy started by the one before it to replace it (display_env.rs restarts
+    // with hardware rendering off): that one is quitting, so wait for its port
+    // rather than hand over to it and end with no window at all.
+    if crate::display_env::relaunched().is_some() {
+        for _ in 0..50 {
+            if let Ok(l) = TcpListener::bind(("127.0.0.1", instance_port())) {
+                return Instance::First(l);
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
     match TcpListener::bind(("127.0.0.1", instance_port())) {
         Ok(l) => Instance::First(l),
         Err(_) => {
-            let Ok(mut s) = TcpStream::connect_timeout(&([127, 0, 0, 1], instance_port()).into(), Duration::from_millis(600))
-            else {
-                return Instance::Unguarded;
-            };
-            let _ = s.set_read_timeout(Some(Duration::from_millis(1200)));
             // A `kryoto://` link this copy was started for rides on the same
-            // line, so the running copy opens it (see links.rs).
-            let hello = match crate::links::from_args() {
-                Some(link) => format!("{HELLO} {link}"),
-                None => HELLO.to_string(),
-            };
-            if writeln!(s, "{hello}").is_err() {
-                return Instance::Unguarded;
-            }
-            let mut line = String::new();
-            let _ = BufReader::new(&s).read_line(&mut line);
-            if line.trim() == ANSWER { Instance::AlreadyRunning } else { Instance::Unguarded }
+            // line, so the running copy opens it (see links.rs). So does
+            // `--safe-graphics`, which this copy cannot act on itself: without
+            // it the player got the same black window back, and no word why.
+            // Not from a copy the app started, whose old one is quitting.
+            let args: Vec<String> = std::env::args().collect();
+            let safe = cfg!(target_os = "linux")
+                && crate::display_env::relaunched().is_none()
+                && crate::display_env::env_mode(&args, None, crate::display_env::safe_var().map(str::to_string)).is_some();
+            hand_over(instance_port(), &hello_line(crate::links::from_args(), safe))
         }
     }
+}
+
+/// Say `hello` to the copy on `port`. One from before `SAFE_HELLO` hangs up
+/// on it without a word: asked to come to the front instead, as it was
+/// before, rather than a second copy starting beside it.
+fn hand_over(port: u16, hello: &str) -> Instance {
+    let mut answer = say(port, hello);
+    if hello == SAFE_HELLO && answer.as_deref() == Some("") {
+        answer = say(port, HELLO);
+    }
+    match answer {
+        Some(line) if line.trim() == ANSWER => Instance::AlreadyRunning,
+        _ => Instance::Unguarded,
+    }
+}
+
+/// The running copy's answer to `hello`: empty when it hung up without one.
+fn say(port: u16, hello: &str) -> Option<String> {
+    let mut s = TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_millis(600)).ok()?;
+    // A slow while: the first copy takes the port at once, but only answers
+    // once it has started, and on a hard disk that takes seconds. Giving up
+    // early started a second copy beside it.
+    let _ = s.set_read_timeout(Some(Duration::from_secs(6)));
+    writeln!(s, "{hello}").ok()?;
+    let mut line = String::new();
+    BufReader::new(&s).read_line(&mut line).ok()?;
+    Some(line)
 }
 
 /// Answer later copies: bring the window back, and open the link one carried.
@@ -77,20 +147,29 @@ pub fn serve_instance<R: Runtime>(app: AppHandle<R>, listener: TcpListener) {
             if reader.read_line(&mut line).is_err() {
                 continue;
             }
-            let line = line.trim();
-            let link = match line.strip_prefix(HELLO) {
-                Some("") => None,
-                Some(rest) if rest.starts_with(' ') => Some(rest.trim().to_string()),
-                _ => continue,
-            };
+            let Some(ask) = read_hello(&line) else { continue };
             let mut w = &stream;
             let _ = writeln!(w, "{ANSWER}");
-            match link {
-                Some(url) => crate::links::deliver(&app, &url),
-                None => show_main(&app),
+            match ask {
+                Ask::Link(url) => crate::links::deliver(&app, &url),
+                Ask::Show => show_main(&app),
+                Ask::SafeGraphics => safe_graphics(&app),
             }
         }
     });
+}
+
+/// `--safe-graphics` given to a later start: on the main thread, as the
+/// tray's "Start in compatible graphics" is.
+fn safe_graphics<R: Runtime>(app: &AppHandle<R>) {
+    #[cfg(target_os = "linux")]
+    {
+        let handle = app.clone();
+        if app.run_on_main_thread(move || crate::display_env::restart_safe(&handle)).is_ok() {
+            return;
+        }
+    }
+    show_main(app);
 }
 
 pub fn show_main<R: Runtime>(app: &AppHandle<R>) {
@@ -156,6 +235,7 @@ pub static SHELL_READY: AtomicBool = AtomicBool::new(false);
 /// Whether the tray icon exists. Without one (a desktop with no tray),
 /// closing must quit: a hidden window with no icon to bring it back is lost.
 pub static TRAY_OK: AtomicBool = AtomicBool::new(false);
+pub const TRAY_PANEL_LABEL: &str = "tray";
 
 #[tauri::command]
 pub fn shell_ready(ready: bool) {
@@ -173,8 +253,9 @@ pub fn shell_ready(ready: bool) {
 pub fn os_notify(app: AppHandle, title: String, body: Option<String>) {
     let mut note = notify_rust::Notification::new();
     note.summary(&title);
-    if let Some(body) = body.filter(|b| !b.trim().is_empty()) {
-        note.body(&body);
+    let body = body.filter(|b| !b.trim().is_empty());
+    if let Some(body) = &body {
+        note.body(body);
     }
     note.auto_icon();
     // Windows files a toast under the installed app's ID; a build run from
@@ -183,18 +264,61 @@ pub fn os_notify(app: AppHandle, title: String, body: Option<String>) {
     if !cfg!(debug_assertions) {
         note.app_id(&app.config().identifier);
     }
-    #[cfg(not(windows))]
-    let _ = &app;
+    let fallback = crate::downloads::Notice::new(&title, body.as_deref().unwrap_or(""), None);
     tauri::async_runtime::spawn_blocking(move || {
         if let Err(e) = note.show() {
-            crate::logging::error("notify", &e.to_string());
+            // Windows without its notification platform (a stripped install,
+            // notifications turned off for the app) or a Linux desktop with no
+            // notification service: the app's own toast says it instead. This
+            // PC's log keeps the reason; it is not a fault to report.
+            crate::logging::warn("notify", &format!("{e}; shown in the app instead"));
+            let _ = tauri::Emitter::emit_to(&app, "main", "notify-fallback", fallback);
         }
     });
+}
+
+/// A file or folder picker is open. One at a time on Windows, where the
+/// picker holds the whole window while it is up: a second press (one that got
+/// through while it opened behind Kryoto, KB-0020) says where it is instead of
+/// stacking another out of sight.
+#[cfg(windows)]
+static PICKING: AtomicBool = AtomicBool::new(false);
+
+/// Holds `PICKING` for one picker and lets go however it ends: picked,
+/// cancelled, closed, failed or panicked.
+#[cfg(windows)]
+struct PickerOpen;
+
+#[cfg(windows)]
+impl PickerOpen {
+    fn take() -> Result<Self, String> {
+        PICKING
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .map(|_| PickerOpen)
+            .map_err(|_| "Another file window is still open. It may be behind Kryoto: press Alt+Tab to find it, then pick a file or cancel.".to_string())
+    }
+}
+
+#[cfg(windows)]
+impl Drop for PickerOpen {
+    fn drop(&mut self) {
+        PICKING.store(false, Ordering::SeqCst);
+    }
 }
 
 /// The system's file or folder picker, over the main window. Our own for the
 /// same reason as `os_notify`: the dialog plugin also swaps `alert` and
 /// `confirm` in every frame of the Store.
+///
+/// Every way it ends answers the page: a path, or null for Cancel (and for
+/// the window's own close button). Add a game's Browse, Find the .exe and
+/// Choose picture opened once and then never again (KB-0020, firesync), which
+/// is what a first answer that never arrives looks like: Choose picture stays
+/// busy waiting for it. On Windows the dialog now runs start to end on a
+/// thread of its own with rfd's plain blocking call, not rfd's future driven
+/// from the main thread: that future can lose its wake-up when the dialog ends
+/// while it is first checked (a dialog that fails to show ends at once), and
+/// then nothing answers.
 #[tauri::command]
 pub async fn pick_path(
     window: tauri::Window,
@@ -202,61 +326,236 @@ pub async fn pick_path(
     directory: bool,
     default_path: Option<String>,
     extensions: Option<Vec<String>>,
+    filter_name: Option<String>,
 ) -> Result<Option<String>, String> {
+    #[cfg(windows)]
+    let open = PickerOpen::take()?;
     let (tx, rx) = tokio::sync::oneshot::channel();
     let parent = window.clone();
-    // Built on the main thread (GTK insists), awaited off it.
-    window
-        .run_on_main_thread(move || {
-            let mut dialog = rfd::AsyncFileDialog::new().set_parent(&parent).set_can_create_directories(true);
-            if let Some(title) = title {
-                dialog = dialog.set_title(title);
-            }
-            if let Some(dir) = default_path.filter(|p| std::path::Path::new(p).is_dir()) {
-                dialog = dialog.set_directory(dir);
-            }
-            if let Some(ext) = extensions.filter(|e| !e.is_empty()) {
-                let ext: Vec<&str> = ext.iter().map(String::as_str).collect();
-                dialog = dialog.add_filter("Games", &ext);
-            }
-            type Picked = std::pin::Pin<Box<dyn std::future::Future<Output = Option<rfd::FileHandle>> + Send>>;
-            let picked: Picked = if directory { Box::pin(dialog.pick_folder()) } else { Box::pin(dialog.pick_file()) };
-            std::thread::spawn(move || {
-                let path = tauri::async_runtime::block_on(picked).map(|h| h.path().display().to_string());
-                let _ = tx.send(path);
-            });
-        })
-        .map_err(|e| e.to_string())?;
-    rx.await.map_err(|_| "The picker closed unexpectedly.".to_string())
+    let directory_ok = default_path.filter(|p| std::path::Path::new(p).is_dir());
+    #[cfg(windows)]
+    {
+        std::thread::Builder::new()
+            .name("file picker".into())
+            .spawn(move || {
+                let _open = open;
+                let mut dialog = rfd::FileDialog::new().set_parent(&parent).set_can_create_directories(true);
+                if let Some(title) = title {
+                    dialog = dialog.set_title(title);
+                }
+                if let Some(dir) = directory_ok {
+                    dialog = dialog.set_directory(dir);
+                }
+                if let Some(ext) = extensions.filter(|e| !e.is_empty()) {
+                    let ext: Vec<&str> = ext.iter().map(String::as_str).collect();
+                    dialog = dialog.add_filter(filter_name.as_deref().unwrap_or("Games"), &ext);
+                }
+                let picked = if directory { dialog.pick_folder() } else { dialog.pick_file() };
+                let _ = tx.send(picked.map(|p| p.display().to_string()));
+            })
+            .map_err(|e| format!("The file window could not open: {e}"))?;
+    }
+    // Linux: made and answered on Tauri's own GTK thread, the desktop's
+    // portal first, never rfd's second GTK loop (KB-0042, linux_pick.rs).
+    #[cfg(target_os = "linux")]
+    {
+        let ask = crate::linux_pick::Ask {
+            title: title.unwrap_or_else(|| if directory { "Choose a folder".into() } else { "Choose a file".into() }),
+            directory,
+            folder: directory_ok,
+            extensions: extensions.unwrap_or_default(),
+            filter_name: filter_name.unwrap_or_else(|| "Games".into()),
+        };
+        window
+            .run_on_main_thread(move || {
+                let gtk_parent = parent.gtk_window().ok().map(gtk::prelude::Cast::upcast::<gtk::Window>);
+                crate::linux_pick::open(gtk_parent, ask, tx);
+            })
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        // Built on the main thread (GTK insists), awaited off it.
+        window
+            .run_on_main_thread(move || {
+                let mut dialog = rfd::AsyncFileDialog::new().set_parent(&parent).set_can_create_directories(true);
+                if let Some(title) = title {
+                    dialog = dialog.set_title(title);
+                }
+                if let Some(dir) = directory_ok {
+                    dialog = dialog.set_directory(dir);
+                }
+                if let Some(ext) = extensions.filter(|e| !e.is_empty()) {
+                    let ext: Vec<&str> = ext.iter().map(String::as_str).collect();
+                    dialog = dialog.add_filter(filter_name.as_deref().unwrap_or("Games"), &ext);
+                }
+                type Picked = std::pin::Pin<Box<dyn std::future::Future<Output = Option<rfd::FileHandle>> + Send>>;
+                let picked: Picked = if directory { Box::pin(dialog.pick_folder()) } else { Box::pin(dialog.pick_file()) };
+                std::thread::spawn(move || {
+                    let path = tauri::async_runtime::block_on(picked).map(|h| h.path().display().to_string());
+                    let _ = tx.send(path);
+                });
+            })
+            .map_err(|e| e.to_string())?;
+    }
+    rx.await.map_err(|_| "The file window closed unexpectedly. Try again.".to_string())
 }
 
 #[tauri::command]
 pub fn app_exit(app: AppHandle) {
-    crate::presence::disconnect(&app);
+    quit(&app);
+}
+
+/// Every way out: friends stop seeing this PC online at once, rather than when
+/// its last beat runs out.
+fn quit<R: Runtime>(app: &AppHandle<R>) {
+    crate::presence::disconnect(app);
     crate::logging::info("app", "exit");
     app.exit(0);
 }
 
+/// The tray's indicator library. The tray crate panics when it finds none, which
+/// stopped the app at start on a Linux without it, so look first.
+#[cfg(target_os = "linux")]
+fn indicator_library_present() -> bool {
+    [c"libayatana-appindicator3.so.1", c"libappindicator3.so.1", c"libayatana-appindicator3.so", c"libappindicator3.so"]
+        .iter()
+        .any(|name| !unsafe { libc::dlopen(name.as_ptr(), libc::RTLD_LAZY) }.is_null())
+}
+
+/// The tray panel's size, in logical pixels.
+#[cfg(windows)]
+const TRAY_PANEL: (f64, f64) = (336.0, 430.0);
+
+/// Open the tray panel beside the pointer that opened it, kept inside the
+/// screen's work area whatever the scale and wherever the taskbar is.
+/// Windows only: elsewhere the tray opens its native menu.
+#[cfg(windows)]
+pub fn show_tray_panel<R: Runtime>(app: &AppHandle<R>, position: tauri::PhysicalPosition<f64>) {
+    let (panel_width, panel_height) = TRAY_PANEL;
+    let monitor = app.monitor_from_point(position.x, position.y).ok().flatten().or_else(|| app.primary_monitor().ok().flatten());
+    let scale = monitor.as_ref().map_or(1.0, |m| m.scale_factor());
+    let (w, h) = ((panel_width * scale).round() as i32, (panel_height * scale).round() as i32);
+    let gap = (10.0 * scale).round() as i32;
+    let (px, py) = (position.x.round() as i32, position.y.round() as i32);
+    let (x, y) = match monitor {
+        Some(m) => {
+            let area = m.work_area();
+            let (left, top) = (area.position.x, area.position.y);
+            let (right, bottom) = (left + area.size.width as i32, top + area.size.height as i32);
+            // Above the pointer when the taskbar is at the bottom, below it otherwise.
+            let y = if py - gap - h >= top { py - gap - h } else { py + gap };
+            ((px - w).clamp(left, (right - w).max(left)), y.clamp(top, (bottom - h).max(top)))
+        }
+        None => (px - w, py - gap - h),
+    };
+    let panel = match app.get_webview_window(TRAY_PANEL_LABEL) {
+        Some(panel) => panel,
+        None => match WebviewWindowBuilder::new(app, TRAY_PANEL_LABEL, WebviewUrl::default())
+            .title("Kryoto")
+            .inner_size(panel_width, panel_height)
+            .resizable(false)
+            .decorations(false)
+            .transparent(true)
+            .background_color(Color(0, 0, 0, 0))
+            .shadow(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .visible(false)
+            .build()
+        {
+            Ok(panel) => panel,
+            Err(error) => {
+                crate::logging::error("tray", &format!("tray panel: {error}"));
+                return;
+            }
+        },
+    };
+    let _ = panel.set_position(PhysicalPosition::new(x, y));
+    let _ = panel.show();
+    let _ = panel.set_focus();
+}
+
+#[tauri::command]
+pub fn tray_action(app: AppHandle, action: String) -> Result<(), String> {
+    if action == "exit" {
+        // The same way out as the tray menu's Exit Kryoto.
+        quit(&app);
+        return Ok(());
+    }
+    if action == "close" {
+        if let Some(panel) = app.get_webview_window(TRAY_PANEL_LABEL) {
+            let _ = panel.hide();
+        }
+        return Ok(());
+    }
+    // From the tray, which opens when nothing else can be clicked (KB-0369).
+    if action == "hide-pet" {
+        crate::pet::hide(&app);
+        if let Some(panel) = app.get_webview_window(TRAY_PANEL_LABEL) {
+            let _ = panel.hide();
+        }
+        return Ok(());
+    }
+    show_main(&app);
+    if action != "open" {
+        app.emit_to("main", "tray-go", action).map_err(|e| e.to_string())?;
+    }
+    if let Some(panel) = app.get_webview_window(TRAY_PANEL_LABEL) {
+        let _ = panel.hide();
+    }
+    Ok(())
+}
+
 pub fn build_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
-    // First, because some desktop shells only open the menu from a tray click;
-    // the icon click handler below makes the window return everywhere else.
-    let open = MenuItem::with_id(app, "tray-open", "Open Kryoto", true, None::<&str>)?;
-    let store = MenuItem::with_id(app, "tray-store", "Store", true, None::<&str>)?;
-    let library = MenuItem::with_id(app, "tray-library", "Library", true, None::<&str>)?;
-    let downloads = MenuItem::with_id(app, "tray-downloads", "Downloads", true, None::<&str>)?;
-    let settings = MenuItem::with_id(app, "tray-settings", "Settings", true, None::<&str>)?;
-    let sep = PredefinedMenuItem::separator(app)?;
-    let quit = MenuItem::with_id(app, "tray-exit", "Exit Kryoto", true, None::<&str>)?;
-    let sep_top = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(app, &[&open, &sep_top, &store, &library, &downloads, &settings, &sep, &quit])?;
+    #[cfg(target_os = "linux")]
+    if !indicator_library_present() {
+        crate::logging::info("tray", "no appindicator library on this system, so no tray icon");
+        return Ok(());
+    }
+    // The panel's menu, where the tray opens it: on Linux a click on the icon
+    // itself is not delivered, so this is the only way in. Windows opens the
+    // panel on either button, so it builds no menu.
+    #[cfg(not(windows))]
+    let menu = {
+        let open = MenuItem::with_id(app, "tray-open", "Open Kryoto", true, None::<&str>)?;
+        let store = MenuItem::with_id(app, "tray-store", "Store", true, None::<&str>)?;
+        let library = MenuItem::with_id(app, "tray-library", "Library", true, None::<&str>)?;
+        let downloads = MenuItem::with_id(app, "tray-downloads", "Downloads", true, None::<&str>)?;
+        let settings = MenuItem::with_id(app, "tray-settings", "Settings", true, None::<&str>)?;
+        let sep = PredefinedMenuItem::separator(app)?;
+        // For when the window cannot be used: the pet in the way (KB-0369),
+        // or a window that stays black on NVIDIA (KB-0377).
+        let hide_pet = MenuItem::with_id(app, "tray-hide-pet", "Hide the pet", true, None::<&str>)?;
+        let safe = MenuItem::with_id(app, "tray-safe-graphics", "Start in compatible graphics", true, None::<&str>)?;
+        let sep_safe = PredefinedMenuItem::separator(app)?;
+        let exit = MenuItem::with_id(app, "tray-exit", "Exit Kryoto", true, None::<&str>)?;
+        let sep_top = PredefinedMenuItem::separator(app)?;
+        Menu::with_items(app, &[&open, &sep_top, &store, &library, &downloads, &settings, &sep, &hide_pet, &safe, &sep_safe, &exit])?
+    };
     let mut builder = TrayIconBuilder::with_id("kryoto")
-        .tooltip(if cfg!(debug_assertions) { "Kryoto Desktop Dev" } else { "Kryoto Desktop" })
-        .menu(&menu)
+        // The channel keeps the name right in a dev or Preview build (channel.rs).
+        .tooltip(crate::channel::APP_NAME)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| {
+            crate::logging::step("menu pick");
             let id = event.id().as_ref();
+            // Every menu's clicks arrive here, the pet's right-click menu
+            // included: only the tray's own items bring Kryoto up.
+            if !id.starts_with("tray-") {
+                return;
+            }
             if id == "tray-exit" {
-                app.exit(0);
+                quit(app);
+                return;
+            }
+            if id == "tray-hide-pet" {
+                crate::pet::hide(app);
+                return;
+            }
+            #[cfg(target_os = "linux")]
+            if id == "tray-safe-graphics" {
+                crate::display_env::restart_compatible(app);
                 return;
             }
             show_main(app);
@@ -265,10 +564,31 @@ pub fn build_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
             }
         })
         .on_tray_icon_event(|tray, event| {
+            #[cfg(windows)]
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left | MouseButton::Right,
+                button_state: MouseButtonState::Up,
+                position,
+                ..
+            } = event {
+                crate::logging::step("tray click");
+                // Not from inside the tray's event: making the panel's web view
+                // the first time runs Windows' message loop, which handed tao
+                // its next event while this one was still being handled ("event
+                // handler is re-entrant", KB-0370). From a thread, the window is
+                // made the way every other window is, through the event loop.
+                let app = tray.app_handle().clone();
+                std::thread::spawn(move || show_tray_panel(&app, position));
+            }
+            #[cfg(not(windows))]
             if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
                 show_main(tray.app_handle());
             }
         });
+    #[cfg(not(windows))]
+    {
+        builder = builder.menu(&menu);
+    }
     if let Some(icon) = app.default_window_icon() {
         builder = builder.icon(icon.clone());
     }
@@ -280,7 +600,7 @@ pub fn build_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
 /// Unread chat messages, on the tray icon's tooltip and (Windows) as a dot on
 /// the taskbar button; elsewhere as the dock/launcher badge where supported.
 pub fn set_unread_badge<R: Runtime>(app: &AppHandle<R>, unread: u32) {
-    let base = if cfg!(debug_assertions) { "Kryoto Desktop Dev" } else { "Kryoto Desktop" };
+    let base = crate::channel::APP_NAME;
     if let Some(tray) = app.tray_by_id("kryoto") {
         let tip = match unread {
             0 => base.to_string(),
@@ -294,7 +614,13 @@ pub fn set_unread_badge<R: Runtime>(app: &AppHandle<R>, unread: u32) {
     let Some(window) = app.get_window("main") else { return };
     #[cfg(windows)]
     {
-        let _ = window.set_overlay_icon((unread > 0).then(unread_dot));
+        // Only when the dot comes or goes. Every icon made here stays until the
+        // app closes, so making one per chat event ran the process out of window
+        // handles after hours open, and then no window could open at all.
+        static SHOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if SHOWN.swap(unread > 0, Ordering::SeqCst) != (unread > 0) {
+            let _ = window.set_overlay_icon((unread > 0).then(unread_dot));
+        }
     }
     #[cfg(not(windows))]
     {
@@ -335,7 +661,7 @@ pub fn on_main_window_event<R: Runtime>(window: &tauri::Window<R>, event: &Windo
                 let _ = window.hide();
                 rest_views(window, true);
             } else {
-                app.exit(0);
+                quit(app);
             }
         }
         // Only a real move or resize: desktop window managers can send the
@@ -343,13 +669,21 @@ pub fn on_main_window_event<R: Runtime>(window: &tauri::Window<R>, event: &Windo
         WindowEvent::Moved(p) if changed(&LAST_POS, (p.x, p.y)) => crate::menus::close(app),
         WindowEvent::Resized(s) if changed(&LAST_SIZE, (s.width as i32, s.height as i32)) => {
             crate::menus::close(app);
-            report_window_state(window);
-            refresh_corners(window);
+            // Into or out of full screen or maximized: the corners and the
+            // border follow (KB-0266); otherwise only the Windows 10 region.
+            if report_window_state(window) {
+                apply_corners(window);
+            } else {
+                refresh_corners(window);
+            }
             // Minimizing is a resize too; so is coming back.
             rest_views(window, window.is_minimized().unwrap_or(false));
         }
         // Back from the taskbar or the tray without a resize.
-        WindowEvent::Focused(true) => rest_views(window, false),
+        WindowEvent::Focused(true) => {
+            rest_views(window, false);
+            crate::menus::window_focused(app);
+        }
         _ => {}
     }
 }
@@ -370,12 +704,16 @@ fn window_state<R: Runtime>(window: &tauri::Window<R>) -> WindowState {
     }
 }
 
-fn report_window_state<R: Runtime>(window: &tauri::Window<R>) {
+/// Tell the shell when the window is maximized or full screen, or stops being.
+/// True when that changed.
+fn report_window_state<R: Runtime>(window: &tauri::Window<R>) -> bool {
     let now = window_state(window);
-    let Ok(mut last) = LAST_STATE.lock() else { return };
-    if last.replace(now) != Some(now) {
+    let Ok(mut last) = LAST_STATE.lock() else { return false };
+    let changed = last.replace(now) != Some(now);
+    if changed {
         let _ = window.app_handle().emit_to("main", "window-state", now);
     }
+    changed
 }
 
 /// Whether the main window is maximized or full screen right now.
@@ -402,9 +740,15 @@ fn changed(last: &Mutex<Option<(i32, i32)>>, now: (i32, i32)) -> bool {
 /// full screen, tiled), where a rounded corner would show the desktop behind.
 static RADIUS: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(16);
 
-#[cfg(any(windows, target_os = "linux"))]
 pub fn corner() -> i32 {
     RADIUS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The same corner as the page draws it, grown or shrunk with the text size
+/// (text_size.rs): what a shape or region cut around the page must follow.
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+pub fn corner_drawn() -> i32 {
+    (f64::from(corner()) * crate::text_size::factor()).round() as i32
 }
 
 /// A corner style as pixels: the same `--kryo-radius` the pages use (styles.css).
@@ -415,6 +759,55 @@ pub fn radius_for(style: &str) -> i32 {
         "rounded" => 5,
         "round" => 10,
         _ => 16,
+    }
+}
+
+/// A desktop that lays windows out itself (Hyprland, sway, i3, river, niri
+/// and the like), by what it puts in the environment.
+pub fn tiling_desktop(var: impl Fn(&str) -> Option<String>) -> bool {
+    if ["HYPRLAND_INSTANCE_SIGNATURE", "SWAYSOCK", "I3SOCK", "NIRI_SOCKET"].iter().any(|k| var(k).is_some_and(|v| !v.is_empty())) {
+        return true;
+    }
+    let names = [var("XDG_CURRENT_DESKTOP"), var("XDG_SESSION_DESKTOP"), var("DESKTOP_SESSION")];
+    names.iter().flatten().flat_map(|v| v.split(':')).any(|d| {
+        let d = d.trim().to_ascii_lowercase();
+        ["hyprland", "sway", "i3", "river", "niri", "dwl", "bspwm", "awesome", "qtile", "xmonad", "herbstluftwm", "labwc-tiling"].contains(&d.as_str())
+    })
+}
+
+/// What Settings says about the pet on this desktop: on a tiling one the
+/// desktop decides where every window goes, so the pet is laid out as a tile
+/// unless the desktop is told to let it float (KB-0336). `None` elsewhere.
+#[tauri::command]
+pub fn pet_desktop_note() -> Option<String> {
+    if !cfg!(target_os = "linux") || !tiling_desktop(|k| std::env::var(k).ok()) {
+        return None;
+    }
+    let hyprland = std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some()
+        || std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.to_ascii_lowercase().contains("hyprland"));
+    Some(if hyprland {
+        "Your desktop tiles windows, so it decides where the pet goes. To let it float above everything, add this line to hyprland.conf: windowrulev2 = float, pin, noborder, noshadow, title:^(Kryoto pet)$".to_string()
+    } else {
+        "Your desktop tiles windows, so it decides where the pet goes. To let it float above everything, add a rule for the window titled \"Kryoto pet\" to make it floating and sticky (in sway: for_window [title=\"^Kryoto pet$\"] floating enable, sticky enable).".to_string()
+    })
+}
+
+/// The sign-in box has become the client. A tiling desktop decides once, as a
+/// window first appears, whether it floats, and floats one of a fixed size:
+/// the box is one, so the client it grew into stayed floating over the tiles
+/// (KB-0336). Taken off the screen and put back, it is looked at again as the
+/// resizable window it now is, and tiled. Nowhere else: other desktops would
+/// only see it blink.
+#[tauri::command]
+pub fn window_became_client(window: tauri::Window) {
+    if !cfg!(target_os = "linux") || !tiling_desktop(|k| std::env::var(k).ok()) {
+        return;
+    }
+    if window.is_visible().unwrap_or(false) {
+        let _ = window.hide();
+        let _ = window.show();
+        let _ = window.set_focus();
+        crate::logging::info("window", "tiling desktop: the client window was shown again so it is tiled");
     }
 }
 
@@ -470,19 +863,19 @@ pub fn round_corners<R: Runtime>(window: &tauri::Window<R>, small: bool) {
     apply_corners(window);
 }
 
-/// Draw the corners at the current style.
-fn apply_corners<R: Runtime>(window: &tauri::Window<R>) {
+/// Draw the corners at the current style (and text size, which sizes them).
+pub fn apply_corners<R: Runtime>(window: &tauri::Window<R>) {
     #[cfg(windows)]
     {
-        use windows_sys::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE};
+        use windows_sys::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE};
         if let Ok(hwnd) = window.hwnd() {
-            // DWMWCP_DONOTROUND = 1, DWMWCP_ROUND = 2, DWMWCP_ROUNDSMALL = 3:
-            // Windows 11 offers these three, so the styles map onto them.
-            let pref: i32 = match corner() {
-                0 => 1,
-                1..=5 => 3,
-                _ => 2,
-            };
+            let fills = window.label() == "main" && (window.is_maximized().unwrap_or(false) || window.is_fullscreen().unwrap_or(false));
+            let (pref, border) = dwm_frame(corner(), fills);
+            // SAFETY: a live window handle and a pointer to a 4-byte value.
+            // Refused before Windows 11, where there is no such border.
+            unsafe {
+                DwmSetWindowAttribute(hwnd.0 as _, DWMWA_BORDER_COLOR as u32, (&border as *const u32).cast(), std::mem::size_of::<u32>() as u32);
+            }
             // SAFETY: a live window handle and a pointer to a 4-byte value.
             let result = unsafe {
                 DwmSetWindowAttribute(
@@ -514,6 +907,26 @@ fn apply_corners<R: Runtime>(window: &tauri::Window<R>) {
     let _ = window;
 }
 
+/// Windows 11's corner preference and border colour for a frameless window.
+///
+/// Rounded, Windows draws a one-pixel border in the accent colour around the
+/// window. Full screen or maximized it has to be gone and the corners square,
+/// or Big Picture showed a thin frame with a gap at the screen's edge
+/// (KB-0266). DWMWCP_DONOTROUND = 1, DWMWCP_ROUND = 2, DWMWCP_ROUNDSMALL = 3;
+/// DWMWA_COLOR_NONE = 0xFFFFFFFE, DWMWA_COLOR_DEFAULT = 0xFFFFFFFF.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn dwm_frame(radius: i32, fills_screen: bool) -> (i32, u32) {
+    if fills_screen {
+        return (1, 0xFFFF_FFFE);
+    }
+    let pref = match radius {
+        0 => 1,
+        1..=5 => 3,
+        _ => 2,
+    };
+    (pref, 0xFFFF_FFFF)
+}
+
 /// Windows 10: the window's corners are a region, which follows the size.
 #[cfg(windows)]
 static WIN10_REGION: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -530,7 +943,7 @@ pub fn refresh_corners<R: Runtime>(window: &tauri::Window<R>) {
         let square = corner() == 0 || window.is_maximized().unwrap_or(false) || window.is_fullscreen().unwrap_or(false);
         let Ok(size) = window.outer_size() else { return };
         let scale = window.scale_factor().unwrap_or(1.0);
-        let d = (f64::from(corner() * 2) * scale).round() as i32;
+        let d = (f64::from(corner_drawn() * 2) * scale).round() as i32;
         // SAFETY: a live window handle; SetWindowRgn takes ownership of the region.
         unsafe {
             if square {
@@ -570,7 +983,7 @@ pub mod linux_shape {
     pub fn window(win: &impl IsA<gtk::Widget>) {
         const SQUARE: WindowState = WindowState::MAXIMIZED.union(WindowState::FULLSCREEN).union(WindowState::TILED);
         let widget = win.as_ref();
-        let radius = super::corner();
+        let radius = super::corner_drawn();
         let square = radius == 0 || widget.window().is_none_or(|g| g.state().intersects(SQUARE));
         let (w, h) = (widget.allocated_width(), widget.allocated_height());
         if square || w <= 2 * radius || h <= 2 * radius {
@@ -581,6 +994,13 @@ pub mod linux_shape {
     }
 
     /// A child view (the menu): rounded at `radius` at the size it was given.
+    ///
+    /// KB-0273: the view's GDK window is client-side, and WebKit's drawing does
+    /// not honour this shape, so it cuts nothing; the menu page fills its corners
+    /// with the window's background instead (styles.css). Making the window
+    /// native so X cuts it was tried: on WebKitGTK 2.50 and 2.52 nothing redrew
+    /// what it uncovered and the corners came out black. Kept for any system
+    /// that does honour it.
     pub fn view(widget: &gtk::Widget, w: i32, h: i32, radius: i32) {
         if radius > 0 && w > 2 * radius && h > 2 * radius {
             widget.shape_combine_region(Some(&rounded(w, h, radius)));
@@ -630,7 +1050,7 @@ pub fn set_autostart(on: bool) -> Result<(), String> {
     use windows_sys::Win32::System::Registry::{RegDeleteKeyValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ};
     let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
     let key = wide(r"Software\Microsoft\Windows\CurrentVersion\Run");
-    let name = wide(if cfg!(debug_assertions) { "Kryoto Desktop Dev" } else { "Kryoto Desktop" });
+    let name = wide(crate::channel::APP_NAME);
     if on {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let value = wide(&format!("\"{}\" --tray", exe.display()));
@@ -744,11 +1164,95 @@ pub fn os_dark() -> Option<bool> {
 /// GNOME's (and most desktops') color-scheme preference.
 #[cfg(not(windows))]
 pub fn os_dark() -> Option<bool> {
-    let out = std::process::Command::new("gsettings").args(["get", "org.gnome.desktop.interface", "color-scheme"]).output().ok()?;
+    let mut cmd = std::process::Command::new("gsettings");
+    cmd.args(["get", "org.gnome.desktop.interface", "color-scheme"]);
+    // The system's gsettings is GLib's: on the AppImage's older GLib it fails
+    // like gio did (KB-0005, the uninstall's Trash).
+    crate::launch::clean_appimage_env(&mut cmd);
+    let out = cmd.output().ok()?;
     let scheme = String::from_utf8_lossy(&out.stdout);
     match scheme.trim().trim_matches('\'') {
         "prefer-dark" => Some(true),
         "prefer-light" | "default" => Some(false),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod instance_tests {
+    use super::{hand_over, hello_line, read_hello, Ask, Instance, ANSWER, HELLO, SAFE_HELLO};
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
+
+    /// KB-0377: `--safe-graphics` given while Kryoto runs reaches the running
+    /// copy, and is never taken for a link. A link still opens with the flag
+    /// or the variable set: that start was for the link.
+    #[test]
+    fn a_second_start_with_safe_graphics_says_so() {
+        assert_eq!(read_hello(&hello_line(None, true)), Some(Ask::SafeGraphics));
+        assert_eq!(read_hello(&hello_line(Some("kryoto://game/x".into()), true)), Some(Ask::Link("kryoto://game/x".into())));
+        assert_eq!(read_hello(&hello_line(None, false)), Some(Ask::Show));
+        assert_eq!(read_hello(&hello_line(Some("kryoto://game/x".into()), false)), Some(Ask::Link("kryoto://game/x".into())));
+        assert_eq!(read_hello("kryoto-desktop showing"), None);
+        assert_eq!(read_hello("something else"), None);
+    }
+
+    /// A copy from before the safe-graphics ask, still running after an
+    /// update, hangs up on it: it is asked to come to the front instead, and
+    /// no second copy starts beside it.
+    #[test]
+    fn an_older_copy_still_comes_to_the_front() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten().take(2) {
+                let mut line = String::new();
+                let _ = BufReader::new(&stream).read_line(&mut line);
+                // As 0.4.0 reads it.
+                if matches!(line.trim().strip_prefix(HELLO), Some(rest) if rest.is_empty() || rest.starts_with(' ')) {
+                    let mut w = &stream;
+                    let _ = writeln!(w, "{ANSWER}");
+                }
+            }
+        });
+        assert!(matches!(hand_over(port, SAFE_HELLO), Instance::AlreadyRunning));
+    }
+}
+
+#[cfg(test)]
+mod frame_tests {
+    use super::{dwm_frame, radius_for};
+
+    /// KB-0266: full screen (Big Picture) and maximized are square and
+    /// borderless whatever the corner style; otherwise the style decides.
+    #[test]
+    fn filling_the_screen_is_square_and_borderless() {
+        for style in ["sharp", "soft", "rounded", "round", "pill"] {
+            assert_eq!(dwm_frame(radius_for(style), true), (1, 0xFFFF_FFFE), "{style}");
+        }
+        assert_eq!(dwm_frame(radius_for("pill"), false), (2, 0xFFFF_FFFF));
+        assert_eq!(dwm_frame(radius_for("rounded"), false), (3, 0xFFFF_FFFF));
+        assert_eq!(dwm_frame(radius_for("sharp"), false).0, 1);
+    }
+}
+
+#[cfg(test)]
+mod tiling_tests {
+    use super::tiling_desktop;
+
+    fn env<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
+        move |k| pairs.iter().find(|(name, _)| *name == k).map(|(_, v)| v.to_string())
+    }
+
+    #[test]
+    fn tiling_desktops_are_known_by_their_environment() {
+        assert!(tiling_desktop(env(&[("HYPRLAND_INSTANCE_SIGNATURE", "abc123")])));
+        assert!(tiling_desktop(env(&[("SWAYSOCK", "/run/user/1000/sway-ipc.sock")])));
+        assert!(tiling_desktop(env(&[("XDG_CURRENT_DESKTOP", "Hyprland")])));
+        assert!(tiling_desktop(env(&[("XDG_CURRENT_DESKTOP", "sway:wlroots")])));
+        for desktop in ["KDE", "GNOME", "ubuntu:GNOME", "X-Cinnamon", "XFCE", ""] {
+            assert!(!tiling_desktop(env(&[("XDG_CURRENT_DESKTOP", desktop)])), "{desktop}");
+        }
+        assert!(!tiling_desktop(env(&[])));
     }
 }

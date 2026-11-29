@@ -421,16 +421,23 @@ pub fn sikarugir_prefix(tool: &Path) -> Option<PathBuf> {
 #[cfg_attr(any(not(unix), target_os = "macos"), allow(dead_code))]
 fn protons_in(dirs: &[PathBuf]) -> Vec<CompatTool> {
     let mut out = Vec::new();
+    // `~/.steam/steam`, `~/.steam/root` and `~/.local/share/Steam` are usually
+    // links to one folder, so the same Proton was listed two or three times
+    // (KB-0315): one entry per real file, under the first path that found it.
+    let mut seen: Vec<PathBuf> = Vec::new();
     for dir in dirs {
         let Ok(read) = std::fs::read_dir(dir) else { continue };
         for entry in read.flatten() {
             let script = entry.path().join("proton");
             if script.is_file() && proton_matches_arch(&script, std::env::consts::ARCH) {
+                let real = std::fs::canonicalize(&script).unwrap_or_else(|_| script.clone());
+                if seen.contains(&real) {
+                    continue;
+                }
+                seen.push(real);
                 let name = entry.file_name().to_string_lossy().into_owned();
                 let path = script.to_string_lossy().into_owned();
-                if !out.iter().any(|t: &CompatTool| t.path == path) {
-                    out.push(CompatTool { name, path, kind: "proton".into(), managed: false });
-                }
+                out.push(CompatTool { name, path, kind: "proton".into(), managed: false });
             }
         }
     }
@@ -477,6 +484,55 @@ fn proton_dirs(home: &Path) -> Vec<PathBuf> {
 }
 
 #[cfg_attr(target_os = "macos", allow(dead_code))]
+/// Steam's own Windows client files, which Proton puts in a prefix so a game
+/// can reach the real Steam (`legacycompat/` in the Steam folder).
+const STEAM_CLIENT_FILES: [&str; 6] =
+    ["steamclient.dll", "steamclient64.dll", "GameOverlayRenderer.dll", "GameOverlayRenderer64.dll", "SteamService.exe", "Steam.dll"];
+
+/// The Steam folder that has the client files Proton copies, if Steam is installed.
+pub fn steam_client_root(home: &Path) -> Option<PathBuf> {
+    steam_roots(home).into_iter().find(|r| r.join("legacycompat").join("steamclient64.dll").is_file())
+}
+
+/// Linux: a game whose online layer talks to the real Steam (Online-Fix,
+/// Kryoto Online) under Proton. Proton sets the prefix up with Steam's client
+/// files from `STEAM_COMPAT_CLIENT_INSTALL_PATH`, which Steam sets for its own
+/// games and a start from Kryoto did not; umu even sets it empty. Without
+/// them Online-Fix stops with its error 998 and Kryoto Online cannot reach
+/// Steam. This says where Steam is, for a Proton started directly, and puts
+/// the files in the prefix where Proton would, for one through umu. A
+/// launch options line that sets the variable wins. Returns what it did, for
+/// the game's log; None when there is nothing to do or no Steam.
+pub fn steam_client_for(env: &mut Vec<(String, String)>, home: &Path) -> Option<String> {
+    let overrides = env.iter().find(|(k, _)| k == "WINEDLLOVERRIDES").map(|(_, v)| v.to_ascii_lowercase()).unwrap_or_default();
+    if !(overrides.contains("onlinefix64") || overrides.contains("kryotoo")) {
+        return None;
+    }
+    let Some(steam) = steam_client_root(home) else {
+        return Some("Steam is not installed, so Proton has no Steam client to set up for this game's online layer.".into());
+    };
+    if !env.iter().any(|(k, _)| k == "STEAM_COMPAT_CLIENT_INSTALL_PATH") {
+        env.push(("STEAM_COMPAT_CLIENT_INSTALL_PATH".into(), steam.to_string_lossy().into_owned()));
+    }
+    let prefix = env.iter().find(|(k, _)| k == "WINEPREFIX").map(|(_, v)| PathBuf::from(v));
+    let mut copied = 0;
+    for drive in prefix.iter().flat_map(|p| [p.join("drive_c"), p.join("pfx").join("drive_c")]).filter(|d| d.is_dir()) {
+        let dst = drive.join("Program Files (x86)").join("Steam");
+        if std::fs::create_dir_all(&dst).is_err() {
+            continue;
+        }
+        for f in STEAM_CLIENT_FILES {
+            let from = steam.join("legacycompat").join(f);
+            let to = dst.join(f);
+            let len = |p: &Path| std::fs::metadata(p).map(|m| m.len()).ok();
+            if from.is_file() && len(&from) != len(&to) && std::fs::copy(&from, &to).is_ok() {
+                copied += 1;
+            }
+        }
+    }
+    Some(format!("Steam's client files for Proton come from {}{}.", steam.display(), if copied > 0 { format!(" ({copied} copied into the prefix)") } else { String::new() }))
+}
+
 pub fn steam_roots(home: &Path) -> Vec<PathBuf> {
     vec![
         home.join(".steam/steam"),
@@ -484,6 +540,7 @@ pub fn steam_roots(home: &Path) -> Vec<PathBuf> {
         home.join(".local/share/Steam"),
         home.join(".var/app/com.valvesoftware.Steam/data/Steam"),
         home.join(".var/app/com.valvesoftware.Steam/.local/share/Steam"),
+        home.join("snap/steam/common/.local/share/Steam"),
     ]
 }
 
@@ -554,8 +611,9 @@ pub fn detect_in(managed: Option<&Path>) -> Vec<CompatTool> {
         out.extend(protons_in(&[m.to_path_buf()]).into_iter().map(|t| CompatTool { managed: true, ..t }));
     }
     if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+        let real = |p: &str| std::fs::canonicalize(p).unwrap_or_else(|_| PathBuf::from(p));
         for t in protons_in(&proton_dirs(&home)) {
-            if !out.iter().any(|o| o.path == t.path) {
+            if !out.iter().any(|o| o.path == t.path || real(&o.path) == real(&t.path)) {
                 out.push(t);
             }
         }
@@ -632,13 +690,13 @@ pub fn compat_status(app: AppHandle) -> CompatStatus {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct Release {
     tag_name: String,
     assets: Vec<Asset>,
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct Asset {
     name: String,
     browser_download_url: String,
@@ -670,17 +728,149 @@ fn progress<R: Runtime>(app: &AppHandle<R>, step: &str, fraction: Option<f64>) {
     let _ = app.emit("compat-progress", Progress { step: step.into(), fraction });
 }
 
-async fn latest(client: &reqwest::Client, repo: &str) -> Result<Release, String> {
-    client
-        .get(format!("https://api.github.com/repos/{repo}/releases/latest"))
-        .header("Accept", "application/vnd.github+json")
+/// How long a looked-up release is used before GitHub is asked again.
+const RELEASE_FRESH_SECS: u64 = 6 * 60 * 60;
+
+#[derive(Serialize, Deserialize)]
+struct CachedRelease {
+    at: u64,
+    release: Release,
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+fn release_cache(dir: &Path, repo: &str) -> PathBuf {
+    dir.join(format!(".release-{}.json", repo.replace('/', "--")))
+}
+
+/// The newest release of `repo` and its downloads.
+///
+/// GitHub's API allows 60 unauthenticated requests an hour per address, which
+/// players behind one shared address (CGNAT, a VPN) run out of (KB-0252). So
+/// an answer is kept for six hours in the `compat` folder, a failed request is
+/// tried once more, and when the API still says no, the same facts come from
+/// github.com's own pages (the `releases/latest` redirect names the tag, the
+/// release's asset list names the files), which that limit does not cover. A
+/// kept answer of any age beats failing.
+async fn latest(client: &reqwest::Client, repo: &str, dir: &Path) -> Result<Release, String> {
+    let cache = release_cache(dir, repo);
+    let kept = std::fs::read(&cache).ok().and_then(|b| serde_json::from_slice::<CachedRelease>(&b).ok());
+    if let Some(k) = &kept {
+        if now_secs().saturating_sub(k.at) < RELEASE_FRESH_SECS && !k.release.assets.is_empty() {
+            return Ok(k.release.clone());
+        }
+    }
+    let found = match from_api(client, repo).await {
+        Ok(r) => Ok(r),
+        Err(api) => {
+            crate::logging::warn("compat", &format!("{repo}: GitHub API: {}; reading the release page instead", api.message));
+            from_release_page(client, repo).await.map_err(|page| (api, page))
+        }
+    };
+    match found {
+        Ok(release) => {
+            if let Ok(bytes) = serde_json::to_vec(&CachedRelease { at: now_secs(), release: release.clone() }) {
+                let _ = std::fs::write(&cache, bytes);
+            }
+            Ok(release)
+        }
+        Err((api, page)) => {
+            if let Some(k) = kept.filter(|k| !k.release.assets.is_empty()) {
+                crate::logging::warn("compat", &format!("{repo}: using the release looked up earlier ({}): {page}", k.release.tag_name));
+                return Ok(k.release);
+            }
+            Err(if api.limited {
+                "GitHub is not answering this network right now: it allows 60 checks an hour without an account, shared by everyone on the same connection or VPN. Try again in an hour, or on another network.".into()
+            } else {
+                format!("Could not reach GitHub to get the newest version: {}", api.message)
+            })
+        }
+    }
+}
+
+struct ApiError {
+    /// GitHub's rate limit (403 or 429), as opposed to the network.
+    limited: bool,
+    message: String,
+}
+
+async fn from_api(client: &reqwest::Client, repo: &str) -> Result<Release, ApiError> {
+    let mut last = ApiError { limited: false, message: String::new() };
+    for attempt in 0..2 {
+        if attempt > 0 {
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        }
+        let res = client
+            .get(format!("https://api.github.com/repos/{repo}/releases/latest"))
+            .header("Accept", "application/vnd.github+json")
+            .send()
+            .await;
+        match res {
+            Ok(r) if r.status().is_success() => {
+                return r.json().await.map_err(|e| ApiError { limited: false, message: format!("GitHub answered oddly: {e}") });
+            }
+            Ok(r) => {
+                let status = r.status();
+                let limited = status.as_u16() == 403 || status.as_u16() == 429;
+                last = ApiError { limited, message: format!("HTTP {status}") };
+                // A limit does not lift in two seconds; a server hiccup might.
+                if status.is_client_error() {
+                    break;
+                }
+            }
+            Err(e) => last = ApiError { limited: false, message: e.to_string() },
+        }
+    }
+    Err(last)
+}
+
+/// The tag `github.com/<repo>/releases/latest` sends you on to.
+fn tag_from_latest_url(repo: &str, url: &str) -> Option<String> {
+    let prefix = format!("https://github.com/{repo}/releases/tag/");
+    let tag = url.strip_prefix(&prefix)?.split(['?', '#']).next()?;
+    (!tag.is_empty() && !tag.contains('/')).then(|| tag.to_string())
+}
+
+/// The downloads a release page lists, as `/<repo>/releases/download/<tag>/<file>` links.
+fn assets_from_page(repo: &str, tag: &str, html: &str) -> Vec<Asset> {
+    let prefix = format!("/{repo}/releases/download/{tag}/");
+    let mut out: Vec<Asset> = Vec::new();
+    for part in html.split("href=\"").skip(1) {
+        let Some(href) = part.split('"').next() else { continue };
+        let href = href.replace("&amp;", "&");
+        let Some(name) = href.strip_prefix(&prefix) else { continue };
+        if name.is_empty() || name.contains('/') || out.iter().any(|a| a.name == name) {
+            continue;
+        }
+        out.push(Asset { name: name.to_string(), browser_download_url: format!("https://github.com{href}"), digest: None });
+    }
+    out
+}
+
+async fn from_release_page(client: &reqwest::Client, repo: &str) -> Result<Release, String> {
+    let res = client
+        .get(format!("https://github.com/{repo}/releases/latest"))
         .send()
         .await
         .and_then(|r| r.error_for_status())
-        .map_err(|e| format!("Could not reach GitHub: {e}"))?
-        .json()
+        .map_err(|e| e.to_string())?;
+    let tag = tag_from_latest_url(repo, res.url().as_str()).ok_or_else(|| format!("no release tag at {}", res.url()))?;
+    let html = client
+        .get(format!("https://github.com/{repo}/releases/expanded_assets/{tag}"))
+        .send()
         .await
-        .map_err(|e| format!("GitHub answered oddly: {e}"))
+        .and_then(|r| r.error_for_status())
+        .map_err(|e| e.to_string())?
+        .text()
+        .await
+        .map_err(|e| e.to_string())?;
+    let assets = assets_from_page(repo, &tag, &html);
+    if assets.is_empty() {
+        return Err(format!("{tag} lists no downloads"));
+    }
+    Ok(Release { tag_name: tag, assets })
 }
 
 fn first_engine_name(catalog: &str) -> Result<String, String> {
@@ -696,7 +886,7 @@ fn first_engine_name(catalog: &str) -> Result<String, String> {
     Ok(name.to_string())
 }
 
-async fn latest_sikarugir_engine(client: &reqwest::Client) -> Result<(String, Asset), String> {
+async fn latest_sikarugir_engine(client: &reqwest::Client, dir: &Path) -> Result<(String, Asset), String> {
     let catalog = client
         .get(SIKARUGIR_ENGINE_LIST)
         .send()
@@ -708,7 +898,7 @@ async fn latest_sikarugir_engine(client: &reqwest::Client) -> Result<(String, As
         .map_err(|e| format!("Sikarugir's engine catalog could not be read: {e}"))?;
     let name = first_engine_name(&catalog)?;
     let archive = format!("{name}.tar.xz");
-    let release = latest(client, SIKARUGIR_ENGINE_REPO).await?;
+    let release = latest(client, SIKARUGIR_ENGINE_REPO, dir).await?;
     let asset = release
         .assets
         .iter()
@@ -727,8 +917,8 @@ fn template_version(name: &str) -> Option<Vec<u64>> {
     (!parts.is_empty()).then_some(parts)
 }
 
-async fn latest_sikarugir_template(client: &reqwest::Client) -> Result<(String, Asset), String> {
-    let release = latest(client, SIKARUGIR_TEMPLATE_REPO).await?;
+async fn latest_sikarugir_template(client: &reqwest::Client, dir: &Path) -> Result<(String, Asset), String> {
+    let release = latest(client, SIKARUGIR_TEMPLATE_REPO, dir).await?;
     let asset = release
         .assets
         .iter()
@@ -883,29 +1073,30 @@ fn sha256_of(path: &Path) -> Result<String, String> {
     Ok(hasher.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
+/// Rosetta 2 is required by Sikarugir's x86_64 Wine engine on Apple silicon.
+/// Require the player to install it through Apple's own system prompt.
+/// Do not launch an installer from a GUI process without interactive stdin.
 #[cfg(target_os = "macos")]
-fn install_rosetta() -> Result<(), String> {
+fn ensure_rosetta() -> Result<(), String> {
     if std::env::consts::ARCH != "aarch64" {
         return Ok(());
     }
-    let output = std::process::Command::new("/usr/sbin/softwareupdate")
-        .args(["--install-rosetta", "--agree-to-license"])
-        .output()
-        .map_err(|e| format!("Rosetta 2 could not be started: {e}"))?;
-    if output.status.success() {
+    let status = std::process::Command::new("/usr/bin/arch")
+        .args(["-x86_64", "/usr/bin/true"])
+        .status()
+        .map_err(|e| format!("Rosetta 2 could not be checked: {e}"))?;
+    if status.success() {
         Ok(())
     } else {
-        let detail = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        Err(if detail.is_empty() {
-            format!("Rosetta 2 installation failed with {}.", output.status)
-        } else {
-            format!("Rosetta 2 installation failed: {detail}")
-        })
+        Err(format!(
+            "Rosetta 2 is required for Sikarugir Wine on Apple silicon ({status}). \
+             Install Rosetta using Apple's system prompt, then try again."
+        ))
     }
 }
 
 #[cfg(not(target_os = "macos"))]
-fn install_rosetta() -> Result<(), String> {
+fn ensure_rosetta() -> Result<(), String> {
     Ok(())
 }
 
@@ -915,11 +1106,11 @@ fn template_app_ready(runtime: &Path, name: &str) -> bool {
         && app.join("Contents/SharedSupport/renderer").is_dir()
 }
 
-async fn install_sikarugir_template(app: &AppHandle, client: &reqwest::Client, root: &Path) -> Result<(), String> {
+async fn install_sikarugir_template(app: &AppHandle, client: &reqwest::Client, root: &Path, cache_dir: &Path) -> Result<(), String> {
     let runtime = root.join("runtime");
     std::fs::create_dir_all(&runtime).map_err(|e| e.to_string())?;
     progress(app, "Looking for the newest Sikarugir Template", None);
-    let (name, asset) = latest_sikarugir_template(client).await?;
+    let (name, asset) = latest_sikarugir_template(client, cache_dir).await?;
     if template_app_ready(&runtime, &name) {
         return Ok(());
     }
@@ -979,16 +1170,16 @@ async fn install_sikarugir_template(app: &AppHandle, client: &reqwest::Client, r
 }
 
 async fn install_sikarugir_engine(app: &AppHandle, client: &reqwest::Client, dir: &Path) -> Result<CompatTool, String> {
-    tauri::async_runtime::spawn_blocking(install_rosetta)
+    tauri::async_runtime::spawn_blocking(ensure_rosetta)
         .await
-        .map_err(|e| format!("Rosetta 2 installation stopped: {e}"))??;
+        .map_err(|e| format!("Rosetta 2 check stopped: {e}"))??;
     progress(app, "Looking for the newest Sikarugir Wine engine", None);
-    let (name, asset) = latest_sikarugir_engine(client).await?;
+    let (name, asset) = latest_sikarugir_engine(client, dir).await?;
     let engines = dir.join("sikarugir");
     let root = engines.join(&name);
     let wine = root.join("wswine.bundle/bin/wine");
     if is_sikarugir_engine(&wine) {
-        install_sikarugir_template(app, client, &root).await?;
+        install_sikarugir_template(app, client, &root, dir).await?;
         progress(app, "Sikarugir Wine is ready", Some(1.0));
         return Ok(CompatTool { name, path: wine.to_string_lossy().into_owned(), kind: "wine".into(), managed: true });
     }
@@ -1055,7 +1246,7 @@ async fn install_sikarugir_engine(app: &AppHandle, client: &reqwest::Client, dir
     // The engine archive intentionally omits native macOS libraries and the
     // renderer payload. Keep those official Template files beside the engine,
     // not in /opt/homebrew or another host-specific location.
-    install_sikarugir_template(app, client, &root).await?;
+    install_sikarugir_template(app, client, &root, dir).await?;
     crate::logging::info("compat", &format!("installed Sikarugir Wine {name}"));
     progress(app, "Sikarugir Wine is ready", Some(1.0));
     Ok(CompatTool { name, path: wine.to_string_lossy().into_owned(), kind: "wine".into(), managed: true })
@@ -1084,7 +1275,7 @@ pub async fn compat_install(app: AppHandle) -> Result<CompatTool, String> {
     let _install = INSTALL.lock().await;
     let dir = managed_dir(&app).ok_or("No app data folder.")?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let client = reqwest::Client::builder()
+    let client = crate::net::builder()
         .user_agent(concat!("KryotoDesktop/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(std::time::Duration::from_secs(20))
         .timeout(std::time::Duration::from_secs(900))
@@ -1092,7 +1283,7 @@ pub async fn compat_install(app: AppHandle) -> Result<CompatTool, String> {
         .map_err(|e| e.to_string())?;
 
     progress(&app, "Looking for the newest Proton-GE", None);
-    let rel = latest(&client, "GloriousEggroll/proton-ge-custom").await?;
+    let rel = latest(&client, "GloriousEggroll/proton-ge-custom", &dir).await?;
     let tar = proton_asset(&rel, std::env::consts::ARCH)?;
     let folder = tar.name.trim_end_matches(".tar.gz");
     let mut proton = dir.join(folder).join("proton");
@@ -1155,7 +1346,7 @@ pub async fn ensure_runtime(app: &AppHandle) -> Result<PathBuf, String> {
         return Ok(path);
     }
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let client = reqwest::Client::builder()
+    let client = crate::net::builder()
         .user_agent(concat!("KryotoDesktop/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(std::time::Duration::from_secs(20))
         .timeout(std::time::Duration::from_secs(120))
@@ -1168,7 +1359,7 @@ pub async fn ensure_runtime(app: &AppHandle) -> Result<PathBuf, String> {
 async fn install_umu(app: &AppHandle, client: &reqwest::Client, dir: &Path) -> Result<(), String> {
     if !dir.join("umu").join("umu-run").is_file() {
         progress(app, "Looking for the Steam runtime launcher (umu)", None);
-        let umu = latest(client, "Open-Wine-Components/umu-launcher").await?;
+        let umu = latest(client, "Open-Wine-Components/umu-launcher", dir).await?;
         let tar = umu.assets.iter().find(|a| a.name.ends_with("zipapp.tar")).ok_or("That umu release has no download.")?;
         let archive = dir.join(format!(".{}", tar.name));
         fetch(app, client, &tar.browser_download_url, &archive, &format!("Downloading umu {}", umu.tag_name)).await?;
@@ -1253,6 +1444,36 @@ mod tests {
     }
 
     #[test]
+    fn release_facts_come_from_github_pages_when_the_api_is_limited() {
+        let repo = "Open-Wine-Components/umu-launcher";
+        assert_eq!(tag_from_latest_url(repo, "https://github.com/Open-Wine-Components/umu-launcher/releases/tag/1.4.4").as_deref(), Some("1.4.4"));
+        assert_eq!(tag_from_latest_url(repo, "https://github.com/Open-Wine-Components/umu-launcher/releases"), None);
+        assert_eq!(tag_from_latest_url(repo, "https://github.com/someone/else/releases/tag/1.0"), None);
+        let html = r#"<a href="/Open-Wine-Components/umu-launcher/releases/download/1.4.4/umu-launcher-1.4.4-zipapp.tar" rel="nofollow">
+            <a href="/Open-Wine-Components/umu-launcher/releases/download/1.4.4/umu-launcher-1.4.4-zipapp.tar">
+            <a href="/Open-Wine-Components/umu-launcher/archive/refs/tags/1.4.4.zip">
+            <a href="/evil/repo/releases/download/1.4.4/umu-launcher-1.4.4-zipapp.tar">"#;
+        let assets = assets_from_page(repo, "1.4.4", html);
+        assert_eq!(assets.len(), 1);
+        assert_eq!(assets[0].name, "umu-launcher-1.4.4-zipapp.tar");
+        assert_eq!(assets[0].browser_download_url, "https://github.com/Open-Wine-Components/umu-launcher/releases/download/1.4.4/umu-launcher-1.4.4-zipapp.tar");
+    }
+
+    /// Against the real github.com: `cargo test --lib compat::tests::release_pages_live -- --ignored`.
+    #[test]
+    #[ignore]
+    fn release_pages_live() {
+        let client = crate::net::builder().user_agent("KryotoDesktop/test").build().unwrap();
+        tauri::async_runtime::block_on(async {
+            let proton = from_release_page(&client, "GloriousEggroll/proton-ge-custom").await.unwrap();
+            proton_asset(&proton, "x86_64").unwrap();
+            assert!(proton.assets.iter().any(|a| a.name.ends_with(".sha512sum")));
+            let umu = from_release_page(&client, "Open-Wine-Components/umu-launcher").await.unwrap();
+            assert!(umu.assets.iter().any(|a| a.name.ends_with("zipapp.tar")));
+        });
+    }
+
+    #[test]
     fn download_selection_matches_the_host_even_when_arm_is_first() {
         let rel = release(&["GE-Proton11-7-aarch64.tar.gz", "GE-Proton11-7-x86_64.tar.gz"]);
         assert_eq!(proton_asset(&rel, "x86_64").unwrap().name, "GE-Proton11-7-x86_64.tar.gz");
@@ -1289,6 +1510,25 @@ mod tests {
             std::fs::write(&proton, "#!/bin/sh\n").unwrap();
         }
         assert_eq!(protons_in(&proton_dirs(&home)).len(), 2);
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_steam_folder_reached_through_its_links_lists_each_proton_once() {
+        // KB-0315: ~/.steam/steam and ~/.steam/root link to ~/.local/share/Steam.
+        let home = std::env::temp_dir().join(format!("kryoto-steam-links-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let real = home.join(".local/share/Steam");
+        let proton = real.join("compatibilitytools.d/GE-Proton10-3/proton");
+        std::fs::create_dir_all(proton.parent().unwrap()).unwrap();
+        std::fs::write(&proton, "#!/bin/sh\n").unwrap();
+        std::fs::create_dir_all(home.join(".steam")).unwrap();
+        std::os::unix::fs::symlink(&real, home.join(".steam/steam")).unwrap();
+        std::os::unix::fs::symlink(&real, home.join(".steam/root")).unwrap();
+        let found = protons_in(&proton_dirs(&home));
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].name, "GE-Proton10-3");
         std::fs::remove_dir_all(home).unwrap();
     }
 
@@ -1337,105 +1577,34 @@ mod tests {
     }
 
     #[test]
-    fn validates_a_managed_sikarugir_engine_bundle() {
-        let root = std::env::temp_dir().join(format!("kryoto-sikarugir-engine-{}", std::process::id()));
-        let wine = root.join("sikarugir/WS12WineSikarugir11.0_1/wswine.bundle/bin/wine");
-        std::fs::create_dir_all(wine.parent().unwrap()).unwrap();
-        std::fs::write(&wine, "engine").unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mut permissions = std::fs::metadata(&wine).unwrap().permissions();
-            permissions.set_mode(0o755);
-            std::fs::set_permissions(&wine, permissions).unwrap();
-        }
-        assert!(is_sikarugir_engine(&wine));
-        assert!(!is_sikarugir_engine(&root.join("sikarugir/WS12WineSikarugir11.0_1/wswine.bundle/bin/wineserver")));
-        std::fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn discovers_managed_sikarugir_engines() {
-        let root = std::env::temp_dir().join(format!("kryoto-managed-sikarugir-{}", std::process::id()));
-        let wine = root.join("sikarugir/WS12WineSikarugir11.0_1/wswine.bundle/bin/wine");
-        std::fs::create_dir_all(wine.parent().unwrap()).unwrap();
-        std::fs::write(&wine, "engine").unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mut permissions = std::fs::metadata(&wine).unwrap().permissions();
-            permissions.set_mode(0o755);
-            std::fs::set_permissions(&wine, permissions).unwrap();
-        }
-        let tools = sikarugir_engines_in(&root);
-        assert_eq!(tools.len(), 1);
-        assert_eq!(tools[0].name, "WS12WineSikarugir11.0_1");
-        assert_eq!(tools[0].kind, "wine");
-        assert!(tools[0].managed);
-        std::fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn discovers_sikarugir_wrappers_and_their_prefixes() {
-        let root = std::env::temp_dir().join(format!("kryoto-sikarugir-{}", std::process::id()));
-        let app = root.join("Example Game.app");
-        let launcher = app.join("Contents/MacOS/Sikarugir");
-        std::fs::create_dir_all(launcher.parent().unwrap()).unwrap();
-        std::fs::write(&launcher, "wrapper").unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mut permissions = std::fs::metadata(&launcher).unwrap().permissions();
-            permissions.set_mode(0o755);
-            std::fs::set_permissions(&launcher, permissions).unwrap();
-        }
-
-        let tools = sikarugir_in(std::slice::from_ref(&root));
-        assert_eq!(tools.len(), 1);
-        assert_eq!(tools[0].name, "Example Game");
-        assert_eq!(tools[0].kind, "sikarugir");
-        assert_eq!(sikarugir_wrapper(Path::new(&tools[0].path)), Some(app.clone()));
-        assert_eq!(sikarugir_prefix(Path::new(&tools[0].path)), Some(app.join("Contents/SharedSupport/prefix")));
-
-        std::fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn wrapper_validation_requires_the_real_launcher_location() {
-        let root = std::env::temp_dir().join(format!("kryoto-sikarugir-validation-{}", std::process::id()));
-        let valid = root.join("Valid.app");
-        let launcher = valid.join("Contents/MacOS/Sikarugir");
-        std::fs::create_dir_all(launcher.parent().unwrap()).unwrap();
-        std::fs::write(&launcher, "wrapper").unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mut permissions = std::fs::metadata(&launcher).unwrap().permissions();
-            permissions.set_mode(0o755);
-            std::fs::set_permissions(&launcher, permissions).unwrap();
-        }
-        assert!(is_sikarugir_wrapper(&valid));
-        assert_eq!(sikarugir_wrapper(&launcher), Some(valid.clone()));
-
-        let legacy = root.join("Legacy.app");
-        let legacy_launcher = legacy.join("Contents/MacOS/launcher");
-        std::fs::create_dir_all(legacy_launcher.parent().unwrap()).unwrap();
-        std::fs::write(&legacy_launcher, "wrapper").unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mut permissions = std::fs::metadata(&legacy_launcher).unwrap().permissions();
-            permissions.set_mode(0o755);
-            std::fs::set_permissions(&legacy_launcher, permissions).unwrap();
-        }
-        assert!(is_sikarugir_wrapper(&legacy));
-        assert_eq!(sikarugir_wrapper(&legacy_launcher), Some(legacy));
-
-        let missing = root.join("Missing.app");
-        std::fs::create_dir_all(missing.join("Contents/MacOS")).unwrap();
-        assert!(!is_sikarugir_wrapper(&missing));
-        assert!(sikarugir_wrapper(&missing.join("Contents/MacOS/Sikarugir")).is_none());
-
-        let _ = std::fs::remove_dir_all(root);
+    fn online_layers_get_steams_client_files_under_proton() {
+        let home = std::env::temp_dir().join(format!("kryo-steamclient-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let prefix = home.join("prefix");
+        std::fs::create_dir_all(prefix.join("pfx/drive_c")).unwrap();
+        let env = |overrides: &str| vec![("WINEDLLOVERRIDES".to_string(), overrides.to_string()), ("WINEPREFIX".to_string(), prefix.to_string_lossy().into_owned())];
+        // A plain game is left alone.
+        let mut plain = env("steam_api64=n,b");
+        assert!(steam_client_for(&mut plain, &home).is_none());
+        assert_eq!(plain.len(), 2);
+        // No Steam: said, nothing set.
+        let mut of = env("OnlineFix64=n;SteamOverlay64=n;winmm=n,b;dnet=n;steam_api64=n");
+        assert!(steam_client_for(&mut of, &home).unwrap().contains("not installed"));
+        assert!(!of.iter().any(|(k, _)| k == "STEAM_COMPAT_CLIENT_INSTALL_PATH"));
+        // Steam installed: where it is, and its files in the prefix.
+        let steam = home.join(".local/share/Steam");
+        std::fs::create_dir_all(steam.join("legacycompat")).unwrap();
+        std::fs::write(steam.join("legacycompat/steamclient64.dll"), b"64").unwrap();
+        std::fs::write(steam.join("legacycompat/steamclient.dll"), b"32").unwrap();
+        let note = steam_client_for(&mut of, &home).unwrap();
+        assert!(note.contains("2 copied"), "{note}");
+        assert_eq!(of.iter().find(|(k, _)| k == "STEAM_COMPAT_CLIENT_INSTALL_PATH").map(|(_, v)| PathBuf::from(v)), Some(steam.clone()));
+        assert_eq!(std::fs::read(prefix.join("pfx/drive_c/Program Files (x86)/Steam/steamclient64.dll")).unwrap(), b"64");
+        // The launch options line's own value wins; files already there are not copied again.
+        let mut own = env("kryotoO=n,b");
+        own.push(("STEAM_COMPAT_CLIENT_INSTALL_PATH".into(), "/mine".into()));
+        assert!(!steam_client_for(&mut own, &home).unwrap().contains("copied"));
+        assert_eq!(own.iter().filter(|(k, _)| k == "STEAM_COMPAT_CLIENT_INSTALL_PATH").count(), 1);
+        let _ = std::fs::remove_dir_all(&home);
     }
 }

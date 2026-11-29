@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { errorText } from '@/lib/bridge'
+import { getCurrentWindow } from '@tauri-apps/api/window'
+import { errorText, isTauri } from '@/lib/bridge'
 import { library, type LibraryGame } from '@/lib/library'
+import { notify } from '@/lib/notify'
+import { alarms, plainSummary } from '@/lib/release-files'
+import { quickExit } from '@/lib/quick-exit'
 
 /**
  * The Library's live state: the saved games, which are running, and the last
@@ -40,10 +44,20 @@ export function useLibrary() {
    * to report to kryo.to (Shell logs the rest).
    */
   const [errorQuiet, setErrorQuiet] = useState(false)
-  const setError = useCallback((message: string | null, quiet = false) => {
+  /** The game it is about, whose page may say it; none is for a notice. */
+  const [errorGame, setErrorGame] = useState<string | null>(null)
+  /** A launch failure's catalog slug, for the logged line only (`reportSlug`). */
+  const [errorSlug, setErrorSlug] = useState<string | null>(null)
+  const setError = useCallback((message: string | null, quiet = false, game: string | null = null, slug: string | null = null) => {
     setErrorState(message)
     setErrorQuiet(quiet)
+    setErrorGame(game)
+    setErrorSlug(slug)
   }, [])
+  const gamesRef = useRef<LibraryGame[]>([])
+  useEffect(() => {
+    gamesRef.current = games
+  }, [games])
 
   const reload = useCallback(async () => {
     const request = ++generation.current
@@ -91,14 +105,16 @@ export function useLibrary() {
           return next
         })
         setStarting((current) => without(current, event.id))
-        if (event.running && stopWhenUp.current.has(event.id)) void library.stop(event.id).catch((e) => setError(errorText(e)))
+        if (event.running && stopWhenUp.current.has(event.id)) void library.stop(event.id).catch((e) => setError(errorText(e), false, event.id))
+        // The list changed with it: lastPlayed is stamped at launch, playtime added at exit.
+        void reload()
         if (!event.running) {
-          void reload()
           // A game gone within seconds almost never ran - say so instead of
           // leaving a Play button that silently did nothing.
           if (!event.stopped && !stopWhenUp.current.has(event.id) && (event.seconds ?? 0) < 5) {
-            const [message, quiet] = quickExit(event.code)
-            setError(message, quiet)
+            const [message, quiet] = quickExit(event.code, event.detail, event.steam)
+            setError(message, quiet, event.id, reportSlug(gamesRef.current.find((g) => g.id === event.id)))
+            checkFilesAfterFailure(gamesRef.current.find((g) => g.id === event.id))
           }
           stopWhenUp.current.delete(event.id)
         }
@@ -114,7 +130,8 @@ export function useLibrary() {
     }
   }, [reload])
 
-  const play = useCallback(async (id: string, entry: number | null, joinLobby?: string) => {
+  /** `vr`: "Play in VR", the headset's runtime made ready first. */
+  const play = useCallback(async (id: string, entry: number | null, joinLobby?: string, vr = false) => {
     if (pendingLaunches.current.has(id)) return
     const request = { cancelled: false, stopped: false }
     pendingLaunches.current.set(id, request)
@@ -122,7 +139,8 @@ export function useLibrary() {
     setError(null)
     setStarting((current) => new Set(current).add(id))
     try {
-      await library.launch(id, entry, joinLobby)
+      if (vr) await library.launchVr(id, entry)
+      else await library.launch(id, entry, joinLobby)
       if (request.cancelled && !request.stopped) await library.stop(id)
       // Reconcile even if the start/exit event arrived before the listener.
       if (pendingLaunches.current.get(id) === request) {
@@ -133,7 +151,14 @@ export function useLibrary() {
       // It never started: back to Play, and say why.
       if (pendingLaunches.current.get(id) === request) {
         setStarting((current) => without(current, id))
-        if (!request.cancelled) setError(errorText(e))
+        // Started from somewhere else (the phone, the Store): that is what was
+        // wanted, and the button only has to catch up.
+        if (errorText(e).includes('already running')) void reload()
+        else if (!request.cancelled) {
+          setError(errorText(e), false, id)
+          // Its file gone or blocked (library.rs start_failure): which ones, exactly.
+          if (FILE_TROUBLE.test(errorText(e))) checkFilesAfterFailure(gamesRef.current.find((g) => g.id === id))
+        }
       }
     } finally {
       if (pendingLaunches.current.get(id) === request) pendingLaunches.current.delete(id)
@@ -167,7 +192,7 @@ export function useLibrary() {
       } else {
         if (pending) pending.cancelled = false
         stopWhenUp.current.delete(id)
-        setError(errorText(e))
+        setError(errorText(e), false, id)
       }
     }
   }, [reload])
@@ -187,48 +212,76 @@ export function useLibrary() {
   // Starting counts as running everywhere the client shows it.
   const live = useMemo(() => (starting.size ? new Set([...running, ...starting]) : running), [running, starting])
 
+  const runningNow = useRef(running)
+  runningNow.current = running
+  const confirmation = useRef(0)
+
+  /**
+   * Which games Rust has running. The list is read again only when that
+   * changed without its event (lastPlayed is stamped at launch, playtime added
+   * at exit). Starting games are left alone: they are not running there yet.
+   */
+  const confirmRunning = useCallback(async () => {
+    const request = ++confirmation.current
+    const revision = runningRevision.current
+    let ids: string[]
+    try {
+      ids = await library.running()
+    } catch {
+      return // asked again on the next tick
+    }
+    if (request !== confirmation.current || revision !== runningRevision.current) return
+    const now = new Set(ids.filter((id) => !stopWhenUp.current.has(id)))
+    const current = runningNow.current
+    if (now.size === current.size && [...now].every((id) => current.has(id))) return
+    // A start or exit went without its event.
+    void reload()
+  }, [reload])
+
   // IPC events can be missed during a remount or a reload. Confirm active
   // sessions against Rust so a lost exit event cannot leave Stop stuck.
   useEffect(() => {
     if (!live.size) return
-    const timer = window.setInterval(() => void reload(), 2_000)
+    const timer = window.setInterval(() => void confirmRunning(), 2_000)
     return () => window.clearInterval(timer)
-  }, [live.size, reload])
+  }, [live.size, confirmRunning])
 
-  return { games, running: live, loaded, error: error ?? refreshError, errorQuiet: error ? errorQuiet : false, setError, reload, play, stop: stopGame, upsert, drop }
+  return { games, running: live, loaded, error: error ?? refreshError, errorQuiet: error ? errorQuiet : false, errorGame: error ? errorGame : null, errorSlug: error ? errorSlug : null, setError, reload, play, stop: stopGame, upsert, drop }
 }
 
 /**
- * What to say when a game was gone within seconds, and whether that is worth
- * reporting. The client already follows a launcher that hands over to the real
- * game (handoff.rs), so reaching this means nothing from the game's folder was
- * running afterwards either.
+ * The slug a logged launch failure carries, so "It closed again straight
+ * away" reports can be grouped by game. Only a kryo.to catalog game's: none
+ * for a game the player added themselves or brought from another launcher,
+ * and none for one they keep hidden.
  */
-function quickExit(code: number | null | undefined): [string, boolean] {
-  // 0x80131700: the .NET runtime could not start, so it is missing.
-  if (code === -2146232576) {
-    return [
-      'It closed straight away because the .NET Framework it needs is not installed. Install .NET Framework 4.8 (and 3.5 for older games) from Microsoft, then press Play again.',
-      true,
-    ]
-  }
-  // 0xC0000135: a DLL it needs is missing, almost always a Visual C++ runtime.
-  if (code === -1073741515) {
-    return [
-      'It closed straight away because a DLL it needs is missing. Install the Visual C++ Redistributables (2015-2022, x64 and x86) and the DirectX runtime, then press Play again.',
-      true,
-    ]
-  }
-  if (code === 0 || code == null) {
-    return [
-      'It started and closed again without an error. If no window opened, pick the game\'s own .exe (not a launcher) in Properties.',
-      true,
-    ]
-  }
-  return [
-    `It closed again straight away (exit code ${code}). Check the launch options and the exe in Properties.`,
-    false,
-  ]
+export function reportSlug(game: Pick<LibraryGame, 'slug' | 'origin' | 'launcher' | 'hidden'> | undefined): string | null {
+  if (!game?.slug || game.origin || game.launcher || game.hidden) return null
+  return /^[a-z0-9-]{1,160}$/.test(game.slug) ? game.slug : null
 }
 
-export type LibraryState = ReturnType<typeof useLibrary>
+/** library.rs `start_failure`'s words for a file that is gone or that an antivirus blocked. */
+const FILE_TROUBLE = /gone from the game's folder|antivirus blocked/i
+
+/**
+ * A start that failed within seconds: the game's files checked against its
+ * release's own list (src-tauri release_files.rs), which names on the game's
+ * page any file an antivirus took. With the window in the background, the
+ * system notification says it too, as for the app's other news (lib/notify.ts).
+ * A release with no list is left as it was: nothing is checked or said.
+ */
+function checkFilesAfterFailure(game: LibraryGame | undefined) {
+  if (!game?.slug || game.launcher || !isTauri()) return
+  void library
+    .filesCheck(game.id)
+    .then(async (s) => {
+      const found = alarms([...(s.report?.missing ?? []), ...(s.report?.broken ?? [])])
+      if (!found.length) return
+      // The window itself, not the page: WebView2 keeps document.hasFocus()
+      // true behind other programs and even minimized, so this never fired.
+      if (await getCurrentWindow().isFocused().catch(() => document.hasFocus())) return
+      const missing = found.some((f) => f.problem === 'missing')
+      void notify(`${game.title} ${missing ? 'is missing files' : 'has damaged files'}`, `${plainSummary(found, 2)} Open the game to get them back.`)
+    })
+    .catch(() => {})
+}

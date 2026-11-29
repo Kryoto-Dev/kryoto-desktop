@@ -11,7 +11,7 @@
 
 /* `dark:` follows the class on <html>, as on kryo.to (site components
    colour themselves with it). The shell follows the selected colour scheme. */
-@custom-variant dark (&:where(.dark, .dark *));
+@custom-variant dark (&:where(.dark, .dark *, .kryo-night, .kryo-night *));
 
 /* ---------------------------------------------------------------------------
    Kryoto design tokens - the same ones kryo.to and Forge use.
@@ -103,8 +103,11 @@
 }
 
 /* Dark, the site's `.dark` - the base every palette overrides. The status
-   colours are the site's and Forge's, so a warning looks the same in all three. */
-:root.dark {
+   colours are the site's and Forge's, so a warning looks the same in all three.
+   `.kryo-night` is a scene drawn on black whatever the theme (the splash and
+   sign-in, Boot.tsx): under a light theme it keeps these colours too. */
+:root.dark,
+:root:not(.dark) .kryo-night {
   color-scheme: dark;
   --background: oklch(0.15 0 0);
   --foreground: oklch(0.96 0 0);
@@ -135,6 +138,8 @@
   html, body, #root { height: 100%; overflow: hidden; }
   body {
     margin: 0;
+    /* A long word or address breaks at the edge of its box, in every list and notice. */
+    overflow-wrap: break-word;
     background: var(--background);
     color: var(--foreground);
     font-family: var(--kryo-text);
@@ -169,6 +174,9 @@
   :disabled { cursor: not-allowed; }
   img { -webkit-user-drag: none; }
 
+  /* The reader's accent on the browser's own sliders, never its blue. */
+  input[type='range'] { accent-color: var(--primary); }
+
   html { scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
   ::-webkit-scrollbar { width: 10px; height: 10px; }
   ::-webkit-scrollbar-track { background: transparent; }
@@ -188,6 +196,34 @@
 @utility kryo-radius { border-radius: var(--kryo-radius); }
 @utility kryo-pill { border-radius: var(--kryo-radius-pill); }
 @utility kryo-square { border-radius: 0; }
+
+/* kryo.to's home page wall (ui/CoverWall.tsx): anchored a quarter of the way
+   down its own height, so one pass of a column always spans the window. */
+@keyframes kryo-wall-in {
+  from { opacity: 0; transform: translate(-50%, -25%) rotate(-8deg) scale(1.1); }
+  to { opacity: 0.45; transform: translate(-50%, -25%) rotate(-8deg) scale(1); }
+}
+.kryo-wall {
+  transform: translate(-50%, -25%) rotate(-8deg);
+  transform-origin: 50% 25%;
+  opacity: 0.45;
+  animation: kryo-wall-in 1600ms var(--kryo-ease-out) both;
+}
+@keyframes kryo-wall-drift {
+  from { transform: translateY(0); }
+  to { transform: translateY(-50%); }
+}
+.kryo-wall-track {
+  will-change: transform;
+  animation: kryo-wall-drift 120s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .kryo-wall, .kryo-wall-track { animation: none !important; }
+}
+html[data-motion='reduced'] .kryo-wall,
+html[data-motion='reduced'] .kryo-wall-track,
+[data-still] .kryo-wall,
+[data-still] .kryo-wall-track { animation: none !important; }
 
 /* Motion, from the site's vocabulary. */
 @keyframes kryo-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
@@ -220,6 +256,190 @@ html[data-os='linux'] .kryo-shimmer {
 }
 .kryo-toast { animation: kryo-toast 260ms var(--kryo-ease-out) both; }
 
+/* A setting a link was sent to (lib/settings-links.ts): a ring in the accent
+   for a moment, then nothing, as on kryo.to. */
+.kryo-deep-link-target {
+  animation: kryo-deep-link-flash 2000ms ease-out;
+  border-radius: var(--kryo-radius);
+}
+@keyframes kryo-deep-link-flash {
+  0%, 70% {
+    box-shadow: 0 0 0 4px color-mix(in oklch, var(--primary) 70%, transparent), 0 0 0 10px color-mix(in oklch, var(--primary) 20%, transparent);
+    background-color: color-mix(in oklch, var(--primary) 8%, transparent);
+  }
+  100% { box-shadow: 0 0 0 4px transparent, 0 0 0 10px transparent; background-color: transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kryo-deep-link-target { animation: none; box-shadow: 0 0 0 4px var(--primary); }
+}
+
+html[data-window='tray'],
+html[data-window='tray'] body,
+html[data-window='tray'] #root {
+  overflow: hidden;
+  background: transparent;
+}
+
+.tray-panel {
+  animation: kryo-pop 180ms var(--kryo-ease-out) both;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-rows: auto auto auto auto auto;
+  gap: 9px;
+  height: 100vh;
+  overflow-y: auto;
+  padding: 12px;
+  color: var(--foreground);
+  font-family: var(--kryo-text);
+  font-weight: var(--kryo-text-weight);
+  word-spacing: var(--kryo-word-spacing);
+  background: color-mix(in oklch, var(--card) 97%, black);
+  border: 1px solid color-mix(in oklch, var(--foreground) 15%, transparent);
+  border-radius: var(--kryo-radius);
+  box-shadow: 0 18px 48px rgb(0 0 0 / 42%), 0 0 0 1px rgb(255 255 255 / 4%);
+}
+
+.tray-header,
+.tray-brand,
+.tray-footer,
+.tray-action {
+  display: flex;
+  align-items: center;
+}
+
+.tray-header,
+.tray-footer {
+  justify-content: space-between;
+}
+
+.tray-brand { gap: 10px; }
+.tray-brand > span:last-child { display: grid; gap: 1px; }
+.tray-brand strong { font-size: 13px; letter-spacing: .18em; }
+.tray-brand small,
+.tray-hero-copy small,
+.tray-section-label {
+  color: var(--muted-foreground);
+  font-size: 9px;
+  letter-spacing: .19em;
+  text-transform: uppercase;
+}
+.tray-brand small { font-size: 8px; letter-spacing: .25em; }
+.tray-mark {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  color: var(--primary-foreground);
+  background: var(--primary);
+  border-radius: min(var(--kryo-radius), 9px);
+}
+.tray-mark svg { width: 17px; height: 17px; }
+.tray-close {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  color: var(--muted-foreground);
+  background: transparent;
+  border: 0;
+  border-radius: min(var(--kryo-radius), 8px);
+}
+.tray-close:hover { color: var(--foreground); background: var(--secondary); }
+.tray-close svg { width: 15px; height: 15px; }
+.tray-section-label { padding: 2px 2px 0; }
+.tray-actions { display: grid; align-content: start; gap: 4px; }
+.tray-action {
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 7px 10px;
+  color: var(--foreground);
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: min(var(--kryo-radius), 10px);
+}
+.tray-action:hover { background: var(--secondary); }
+.tray-action-icon {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  color: var(--muted-foreground);
+  background: color-mix(in oklch, var(--foreground) 7%, transparent);
+  border-radius: min(var(--kryo-radius), 6px);
+}
+.tray-action-icon svg { width: 15px; height: 15px; }
+.tray-action strong { font-size: 12px; }
+.tray-action small { margin-left: auto; color: var(--muted-foreground); font-size: 9px; letter-spacing: .06em; text-transform: uppercase; }
+.tray-action-chevron { color: var(--muted-foreground); width: 14px; height: 14px; }
+.tray-recent { display: grid; gap: 5px; }
+.tray-games {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.tray-game {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  padding: 0;
+  color: var(--foreground);
+  text-align: left;
+  background: transparent;
+  border: 0;
+}
+.tray-game img,
+.tray-game-empty {
+  display: grid;
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  max-height: 92px;
+  place-items: center;
+  overflow: hidden;
+  object-fit: cover;
+  background: var(--secondary);
+  border-radius: min(var(--kryo-radius), 6px);
+}
+.tray-game img { transition: transform 140ms ease, filter 140ms ease; }
+.tray-game:hover img { filter: brightness(1.12); transform: translateY(-2px); }
+.tray-game-empty { color: var(--muted-foreground); }
+.tray-game-empty svg { width: 22px; }
+.tray-game > span:last-child {
+  overflow: hidden;
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tray-error {
+  margin: 0;
+  padding: 7px 9px;
+  color: var(--destructive);
+  font-size: 10px;
+  line-height: 1.35;
+  background: color-mix(in oklch, var(--destructive) 10%, transparent);
+  border: 1px solid color-mix(in oklch, var(--destructive) 24%, transparent);
+  border-radius: min(var(--kryo-radius), 6px);
+}
+.tray-footer {
+  padding-top: 12px;
+  border-top: 1px solid color-mix(in oklch, var(--foreground) 9%, transparent);
+}
+.tray-footer button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 0;
+  color: var(--muted-foreground);
+  font-size: 10px;
+  background: transparent;
+  border: 0;
+}
+.tray-footer button:hover { color: var(--destructive); }
+.tray-footer button svg { width: 13px; height: 13px; }
+.tray-footer > span { color: var(--muted-foreground); font-size: 9px; letter-spacing: .08em; opacity: .7; }
+@media (prefers-reduced-motion: reduce) { .tray-panel { animation: none; } }
+
 /* ---------------------------------------------------------------------------
    The 3x3 matrix (ui/Matrix.tsx, kryo.to's verbatim).
 
@@ -241,10 +461,11 @@ html[data-os='linux'] .kryo-shimmer {
   vertical-align: middle;
 }
 .kryo-matrix > i {
-  border-radius: 20%;
+  border-radius: var(--kryo-m-r, 20%);
   background: currentColor;
   opacity: var(--o, 0.14);
 }
+
 
 /* orbit: a head and a two-step tail, one ring cell per 110ms. */
 @keyframes kryo-m-orbit {
@@ -316,6 +537,12 @@ html[data-motion='reduced'] .kryo-matrix > i { animation: none !important; }
 .drag button,
 .drag a,
 .drag [role='button'] {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+/* A touch screen: no title-bar regions at all, or a tap on a control inside
+   one never arrives (KB-0369). lib/window-drag.ts moves the window instead. */
+[data-touch] .drag {
   -webkit-app-region: no-drag;
   app-region: no-drag;
 }
@@ -527,6 +754,16 @@ html[data-window='popup'] [role='menuitem'] {
   border-radius: min(var(--kryo-radius), 6px);
 }
 
+/* Linux: the menu view's page is opaque in the window's own background, so the
+   corners around its rounded panel are the window's colour. Left transparent,
+   WebKitGTK filled it white: light square corners on every menu, because the
+   view's rounded shape (menus.rs) does not cut a WebKit view (KB-0273). Never
+   see-through: KB-0006. */
+html[data-os='linux'][data-window='popup'],
+html[data-os='linux'][data-window='popup'] body {
+  background: var(--background);
+}
+
 /* Linux cuts the menu view to the reader's corner style with a shape (menus.rs), so the panel takes the same corners. */
 html[data-os='linux'][data-window='popup'] .kryo-square.border.bg-popover {
   border-radius: var(--kryo-radius);
@@ -541,6 +778,12 @@ html[data-os='linux'][data-window='popup'] .kryo-square.border.bg-popover {
 html.kryo-pad :focus {
   outline: 3px solid var(--primary);
   outline-offset: 2px;
+}
+/* A button that covers a whole card (the cover that opens a game) sits in a
+   card that clips what is outside it: the ring goes just inside instead, or
+   the selection on a game card did not show at all. */
+html.kryo-pad .absolute.inset-0:focus {
+  outline-offset: -4px;
 }
 
 /* Tooltips (ui/GlobalTooltip.tsx), as kryo.to draws them. */
@@ -593,7 +836,7 @@ html.kryo-pad .kryo-bp-tile:focus {
   --destructive: oklch(0.55 0.2 25);
   --destructive-foreground: oklch(0.99 0 0);
   /* Shared status colours, adjusted for a light background. */
-  --warning: oklch(0.62 0.15 75);
+  --warning: oklch(0.52 0.13 75);
   --success: oklch(0.56 0.14 150);
   --border: oklch(0.84 0 0);
   --input: oklch(0.86 0 0);

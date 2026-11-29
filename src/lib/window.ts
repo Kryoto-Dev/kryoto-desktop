@@ -1,7 +1,11 @@
 import { useEffect, useState } from 'react'
 import { LogicalSize } from '@tauri-apps/api/dpi'
-import { getCurrentWindow } from '@tauri-apps/api/window'
+import { currentMonitor, getCurrentWindow } from '@tauri-apps/api/window'
 import { call, isTauri, on } from '@/lib/bridge'
+import { noteStore } from '@/lib/popup'
+import { SITE_ORIGIN } from '@/lib/endpoint'
+import { onTextSize, textSizeApi } from '@/lib/text-size'
+import { fitWindow, type Size } from '@/lib/window-fit'
 
 export { isTauri }
 
@@ -26,17 +30,46 @@ const SIZES: Record<WindowKind, { width: number; height: number }> = {
   welcome: { width: 960, height: 640 },
   main: { width: 1280, height: 800 },
 }
+/** The client's smallest size, where the screen has room for it. */
+const MAIN_MIN = { width: 1000, height: 640 }
 
 let currentKind: WindowKind | null = null
+let placing: Promise<unknown> = Promise.resolve()
+/**
+ * The text size's zoom (lib/text-size.ts). The splash and sign-in boxes are
+ * laid out for their size at 100%, so they grow with it (up to the screen);
+ * the client keeps the size the player gave it.
+ */
+let zoom: number | null = null
 
-export async function applyWindow(kind: WindowKind) {
+/**
+ * One at a time. Each is a run of native calls: on a busy PC the splash's were
+ * still going when a quick sign-in started the client's, the two interleaved,
+ * and the client opened in the splash's 340 by 380 with its maximum size stuck
+ * there.
+ */
+export function applyWindow(kind: WindowKind, again = false) {
   if (kind === 'main') delete document.documentElement.dataset.shape
   else document.documentElement.dataset.shape = 'box'
-  if (!isTauri() || currentKind === kind) return
+  const done = placing.then(() => placeWindow(kind, again))
+  placing = done.catch(() => undefined)
+  return done
+}
+
+async function placeWindow(kind: WindowKind, again: boolean) {
+  if (!isTauri() || (currentKind === kind && !again)) return
   const win = getCurrentWindow()
   const first = currentKind === null
   currentKind = kind
-  const size = SIZES[kind]
+  if (zoom === null) {
+    zoom = ((await textSizeApi.get().catch(() => 100)) || 100) / 100
+    // A key pressed on the splash or sign-in box: the box grows or shrinks with it.
+    void onTextSize((percent) => {
+      zoom = percent / 100
+      if (currentKind && currentKind !== 'main') void applyWindow(currentKind, true)
+    })
+  }
+  const size = kind === 'main' ? SIZES.main : await boxSize(SIZES[kind], zoom)
   const logical = new LogicalSize(size.width, size.height)
   if (kind === 'main' && !first) {
     // Keep a size the player chose last time they were in the client.
@@ -50,14 +83,37 @@ export async function applyWindow(kind: WindowKind) {
   }
   await win.setResizable(kind === 'main')
   if (kind === 'main') {
+    // Inside the screen it opens on, whatever its scale (KB-0321).
+    const fitted = fitWindow({ width: logical.width, height: logical.height }, MAIN_MIN, await screenRoom())
+    logical.width = fitted.size.width
+    logical.height = fitted.size.height
     await win.setMaxSize(null)
-    await win.setMinSize(new LogicalSize(1000, 640))
+    await win.setMinSize(new LogicalSize(fitted.min.width, fitted.min.height))
   } else {
     await win.setMinSize(logical)
     await win.setMaxSize(logical)
   }
   await win.setSize(logical)
   await win.center()
+  // A tiling desktop floated the fixed-size box this window was: have it looked at again.
+  if (kind === 'main' && !first) await call('window_became_client').catch(() => undefined)
+}
+
+/** A box's size at the text size, kept inside the screen it is on. */
+async function boxSize(size: Size, z: number) {
+  const scaled = { width: size.width * z, height: size.height * z }
+  const fitted = z > 1 ? fitWindow(scaled, scaled, await screenRoom()).size : scaled
+  return { width: Math.round(fitted.width), height: Math.round(fitted.height) }
+}
+
+/** The work area of the screen the window is on, in logical pixels; null when unknown. */
+async function screenRoom(): Promise<Size | null> {
+  try {
+    const screen = await currentMonitor()
+    return screen ? screen.workArea.size.toLogical(screen.scaleFactor) : null
+  } catch {
+    return null
+  }
 }
 
 /* ── Window controls ───────────────────────────────────── */
@@ -97,15 +153,38 @@ export const toggleMaximize = () => (isTauri() ? getCurrentWindow().toggleMaximi
 export const closeWindow = () => (isTauri() ? getCurrentWindow().close() : Promise.resolve())
 export async function toggleFullscreen() {
   if (!isTauri()) return
+  await setFullscreen(!(await getCurrentWindow().isFullscreen()))
+}
+
+/** Whether full screen was entered from a maximized window, to maximize again on the way out. */
+let maximizedBeforeFullscreen = false
+
+/**
+ * Into or out of full screen, from the title bar or Big Picture. A maximized
+ * window that goes full screen stays flagged maximized, and Windows keeps a
+ * maximized window inside the work area: where the taskbar reserves space, the
+ * page stopped short of it and left a black strip there (KB-0302). So the window
+ * is restored first, and maximized again when it leaves full screen.
+ */
+export async function setFullscreen(on: boolean) {
+  if (!isTauri()) return
   const win = getCurrentWindow()
-  await win.setFullscreen(!(await win.isFullscreen()))
+  if (on) {
+    maximizedBeforeFullscreen = await win.isMaximized()
+    if (maximizedBeforeFullscreen) await win.toggleMaximize()
+    await win.setFullscreen(true)
+    return
+  }
+  await win.setFullscreen(false)
+  if (maximizedBeforeFullscreen && !(await win.isMaximized())) await win.toggleMaximize()
+  maximizedBeforeFullscreen = false
 }
 /** Quit for real (the close button may only hide to the tray). */
 export const exitApp = () => (isTauri() ? call<void>('app_exit') : Promise.resolve())
 
 /* ── Store web view ─────────────────────────────────────── */
 
-export const STORE_HOME = 'https://kryo.to/'
+export const STORE_HOME = `${SITE_ORIGIN}/`
 
 /** Remember the client's size for next time. */
 export function rememberWindowSize(width: number, height: number) {
@@ -123,9 +202,11 @@ export function rememberWindowSize(width: number, height: number) {
  */
 export function mountStore(url: string, rect: { x: number; y: number; width: number; height: number }, visible?: boolean) {
   if (!isTauri()) return Promise.resolve()
+  noteStore(rect)
   // The page's own pixel ratio, so the view lands where it was measured even
   // when Windows reports another scale for the window (src-tauri placement.rs).
-  return call<void>('store_mount', { url, ...rect, visible: visible ?? null, userAgent: navigator.userAgent, scale: window.devicePixelRatio || null })
+  // Linux uses the viewport width to include zoom on older WebKit versions too.
+  return call<void>('store_mount', { url, ...rect, visible: visible ?? null, userAgent: navigator.userAgent, scale: window.devicePixelRatio || null, viewportWidth: window.innerWidth })
 }
 
 /*
@@ -143,6 +224,7 @@ export function placeMainStore() {
 
 export function setStoreVisible(visible: boolean) {
   if (!isTauri()) return Promise.resolve()
+  noteStore(null, visible)
   return call<void>('store_visible', { visible }).catch(() => {})
 }
 
@@ -157,10 +239,37 @@ export function openStorePage(path: string) {
   window.dispatchEvent(new CustomEvent<string>(OPEN_STORE_EVENT, { detail: path }))
 }
 
-/** Open a section of Kryoto Desktop's Settings from anywhere in the app. */
+/**
+ * Open a section of Kryoto Desktop's Settings from anywhere in the app, and
+ * with `anchor` one setting in it (lib/settings-links.ts).
+ */
 export const OPEN_SETTINGS_EVENT = 'kryo:open-settings'
-export function openSettingsSection(section: string) {
-  window.dispatchEvent(new CustomEvent<string>(OPEN_SETTINGS_EVENT, { detail: section }))
+export function openSettingsSection(section: string, anchor?: string) {
+  window.dispatchEvent(new CustomEvent<string>(OPEN_SETTINGS_EVENT, { detail: anchor ? `${section}#${anchor}` : section }))
+}
+
+/** Open the setup again (Settings, General). The Shell owns its dialogs. */
+export const OPEN_SETUP_EVENT = 'kryo:open-setup'
+export function openSetup() {
+  window.dispatchEvent(new CustomEvent(OPEN_SETUP_EVENT))
+}
+
+/** A game's page, and with `anchor` one part of it, lit (lib/settings-links.ts). */
+export const OPEN_GAME_EVENT = 'kryo:open-game'
+export function openGame(id: string, anchor?: string) {
+  window.dispatchEvent(new CustomEvent(OPEN_GAME_EVENT, { detail: { id, anchor } }))
+}
+
+/** Big Picture, from anywhere. */
+export const OPEN_BIG_PICTURE_EVENT = 'kryo:big-picture'
+export function openBigPicture() {
+  window.dispatchEvent(new CustomEvent(OPEN_BIG_PICTURE_EVENT))
+}
+
+/** Open the Library from anywhere. */
+export const OPEN_LIBRARY_EVENT = 'kryo:open-library'
+export function openLibrary() {
+  window.dispatchEvent(new CustomEvent(OPEN_LIBRARY_EVENT))
 }
 
 /** Go to a kryo.to path in the Store. */

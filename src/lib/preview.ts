@@ -9,9 +9,13 @@
  */
 
 import { PREVIEW_FRIENDS, type FriendsState } from '@/hooks/useFriends'
+import type { WhenDone } from '@/lib/downloads'
+import { storeAnswer } from '@/lib/store-answer'
 
 type Handler = (p: unknown) => void
 const listeners = new Map<string, Set<Handler>>()
+
+const remoteConsent = { signedIn: true, enabled: false, decided: false }
 
 export const previewBus = {
   on(event: string, fn: Handler) {
@@ -24,6 +28,17 @@ export const previewBus = {
   },
 }
 
+let displayMode = 'auto'
+
+const TEXT_SIZE_STEPS = [90, 100, 110, 125, 150]
+let textSize = 100
+const setTextSize = (p: number) => {
+  textSize = TEXT_SIZE_STEPS.includes(p) ? p : 100
+  previewBus.emit('text-size', textSize)
+  return textSize
+}
+
+const phone: { lan: boolean; code: string | null; pairUri: string | null } = { lan: false, code: null, pairUri: null }
 const now = () => Math.floor(Date.now() / 1000)
 const steam = (appid: number, file: string) => `https://cdn.cloudflare.steamstatic.com/steam/apps/${appid}/${file}`
 
@@ -78,14 +93,33 @@ const games = [
     nsfw: true,
     version: 'b20488383',
   }),
-  game(367520, 'Hollow Knight', { playtimeSeconds: 162000, lastPlayed: now() - 3600 * 3, source: 'Steam (DRM-free)' }),
+  game(367520, 'Hollow Knight', {
+    // Steam's square icon for the Library list; the other games draw their covers there.
+    icon: 'https://shared.akamai.steamstatic.com/community_assets/images/apps/367520/f6ab055c2366237200b1a31cccbd6cf81e436d72.jpg',
+    playtimeSeconds: 162000,
+    lastPlayed: now() - 3600 * 3,
+    source: 'Steam (DRM-free)',
+    // One of its DLC already in (the Add-ons & DLC card, previewAddons below).
+    addons: [{ label: 'DLC: Hidden Dreams', file: 'Hollow Knight DLC - Hidden Dreams - Kryoto.7z', files: ['DLC/hidden_dreams.pak'], replaced: [], installedAt: now() - 86400 * 5 }],
+  }),
   game(504230, 'Celeste', { playtimeSeconds: 30000, lastPlayed: now() - 86400 * 9 }),
-  game(1145360, 'Hades', { playtimeSeconds: 72000, lastPlayed: now() - 86400 * 30, source: 'Steam + Kryoto Online' }),
-  game(413150, 'Stardew Valley', { playtimeSeconds: 0 }),
+  game(1145360, 'Hades', { playtimeSeconds: 72000, lastPlayed: now() - 86400 * 30, source: 'Steam + Kryoto Online', launcher: 'steam' }),
+  // Installed from the player's own file, which matched nothing kryo.to lists.
+  game(413150, 'Stardew Valley', { playtimeSeconds: 0, version: '1.6', unverified: true }),
   // One Steam game, two listings: the public build and the gb27 beta.
   game(2027330, 'GoreBox', { steamBranch: 'public', playtimeSeconds: 7200, lastPlayed: now() - 86400 * 2 }),
   game(2027330, 'GoreBox27 (early access)', { steamBranch: 'gb27', playtimeSeconds: 3600, lastPlayed: now() - 86400 }),
+  // A beta listed under the very same name: only its tag tells them apart.
+  game(2027330, 'GoreBox', {
+    id: 'gorebox-public-beta',
+    slug: 'gorebox-public-beta',
+    steamBranch: 'public-beta',
+    installDir: 'C:\\Users\\you\\Kryoto Games\\GoreBox (public beta)',
+    playtimeSeconds: 1080,
+    lastPlayed: now() - 86400 * 3,
+  }),
   game(105600, 'Terraria', {
+    launcher: 'steam',
     playtimeSeconds: 900,
     lastPlayed: now() - 86400 * 60,
     source: 'Steam + online-fix',
@@ -93,9 +127,19 @@ const games = [
 ] as Record<string, unknown>[]
 
 const running = new Set<string>()
+/** Settings > Patchbay's own server for `key`, by host, as the native side reports it. */
+function ownHost(key: 'savesEndpoint' | 'achievementsEndpoint'): string | null {
+  try {
+    return settings[key] ? new URL(String(settings[key])).host : null
+  } catch {
+    return null
+  }
+}
+
 const settings: Record<string, unknown> = {
   libraryDir: 'C:\\Users\\you\\Kryoto Games',
   deleteArchives: true,
+  downloadDir: '',
   startPage: 'library',
   defaultCompatTool: null,
   minimizeOnPlay: false,
@@ -107,6 +151,7 @@ const settings: Record<string, unknown> = {
   showAdult: false,
   followAccount: true,
   libraryFolders: ['D:\\Games\\Kryoto'],
+  askInstallFolder: true,
   sendReports: true,
   closeToTray: true,
   startWithSystem: false,
@@ -114,10 +159,33 @@ const settings: Record<string, unknown> = {
   sharePlaytime: true,
   connections: 16,
   speedLimitMb: 0,
+  speedInBits: false,
+  downloadOrder: [] as string[],
   catalogEndpoint: '',
+  savesEndpoint: '',
+  achievementsEndpoint: '',
+  debrid: '',
+  extractInPlace: false,
+  // An everyday player: this version's What's new (setup/FirstStart.tsx) and
+  // found-games check are behind them. `?whatsnew` in the preview shows them.
+  seenNotices:
+    typeof location !== 'undefined' && location.search.includes('whatsnew')
+      ? []
+      : [
+          ...['setup', 'intro', 'found-games'].map((n) => `${n}-${__APP_VERSION__.replace(/\./g, '-')}`),
+          // What's new is the 0.3.0 one until a version brings its own (FirstStart's SETUP_ID).
+          'setup-0-3-0',
+        ],
+  // `?firststart` in the preview shows the first-start setup (setup/FirstStart.tsx).
+  welcomed: typeof location === 'undefined' || !location.search.includes('firststart'),
+  vrRuntime: '',
+  vrStartSteamvr: true,
+  blockAds: true,
   linuxMangohud: false,
   linuxGamemode: false,
   linuxFsr: false,
+  stillBackgrounds: null,
+  gameLanguage: '',
   cloudSaves: true,
   cloudSavesOnExit: true,
   cloudSavesRestore: 'auto',
@@ -127,6 +195,19 @@ const settings: Record<string, unknown> = {
   cloudSavesKeepLocal: 5,
   pet: true,
   petMascot: 'telly',
+  petSize: 'normal',
+  discord: {
+    on: true,
+    browsing: false,
+    line1: '{game}',
+    line2: '{playtime} played',
+    picture: 'cover',
+    elapsed: true,
+    playtime: true,
+    adultNames: false,
+    button1: { kind: 'desktop', label: '', url: '' },
+    button2: { kind: 'rotate', label: '', url: '' },
+  },
 }
 
 const GB = 1_073_741_824
@@ -172,6 +253,22 @@ const dl = (over: Record<string, unknown>) => ({
   ...over,
 })
 
+/** Two lists of the account's and a followed one that gained a game (collections.rs). */
+const collectionGame = (slug: string, title: string, gb: number | null, nsfw = false) => ({ slug, title, cover: null, nsfw, sizeBytes: gb === null ? null : gb * GB })
+const collectionsPreview: { collections: { id: string; name: string; href: string; role: string; games: ReturnType<typeof collectionGame>[] }[]; installed: string[]; updates: { id: string; name: string; href: string; added: ReturnType<typeof collectionGame>[] }[] } = {
+  collections: [
+    { id: '101', name: 'Cozy nights', href: '/user/mira/c/cozy-nights', role: 'owner', games: [collectionGame('stardew-valley', 'Stardew Valley', 0.6), collectionGame('celeste', 'Celeste', 1.2), collectionGame('a-short-hike', 'A Short Hike', 0.4), collectionGame('unpacking', 'Unpacking', 1.1)] },
+    { id: '102', name: 'Finished in a weekend', href: '/user/mira/c/weekend', role: 'owner', games: [collectionGame('celeste', 'Celeste', 1.2)] },
+    { id: '201', name: 'Best of the decade', href: '/user/ren/c/decade', role: 'following', games: [collectionGame('hades-ii', 'Hades II', 9.8), collectionGame('tunic', 'TUNIC', 1.9), collectionGame('outer-wilds', 'Outer Wilds', null), collectionGame('after-dark', 'After Dark', 2.2, true)] },
+  ],
+  installed: ['201'],
+  // The followed list's new game asks on start (library/CollectionInstall.tsx); `?collectionupdate` shows it.
+  updates:
+    typeof location !== 'undefined' && location.search.includes('collectionupdate')
+      ? [{ id: '201', name: 'Best of the decade', href: '/user/ren/c/decade', added: [collectionGame('outer-wilds', 'Outer Wilds', 6.3)] }]
+      : [],
+}
+
 const downloadList: Record<string, unknown>[] = [
   dl({}),
   dl({
@@ -199,7 +296,7 @@ const downloadList: Record<string, unknown>[] = [
     total: 2_075_315_145,
     speed: 0,
     hashMismatch: true,
-    error: "The archive doesn't match kryo.to's checksum. Install it anyway, or Retry to download it again.",
+    error: "The archive from Kryoto's file host (dl.kryo.to) doesn't match kryo.to's checksum. Install it anyway, or Retry to download it again.",
     meta: {
       ...dl({}).meta,
       title: 'Schedule I',
@@ -208,6 +305,49 @@ const downloadList: Record<string, unknown>[] = [
     },
   }),
 ]
+
+/**
+ * kryo.to's add-ons for the sample games (`addons` in /api/games/<slug>/downloads):
+ * Hollow Knight's DLC, more than the card shows unfolded and one with a long
+ * name, and Terraria's language pack and Online-Fix repair. `?addonchallenge`
+ * makes kryo.to want its own check for every add-on (a new account).
+ */
+const addonFixture = (id: number, label: string, size: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  label,
+  note: null,
+  source: 'DLC',
+  version: 'b1',
+  download_size: size,
+  kind: 'addon',
+  offered: true,
+  links: [{ name: `${label.replace(/^DLC: /, 'Hollow Knight DLC - ')} - Kryoto.7z` }],
+  pages: [],
+  hashes: [],
+  ...extra,
+})
+const previewAddons: Record<string, Record<string, unknown>[]> = {
+  'hollow-knight': [
+    addonFixture(9001, 'DLC: Hidden Dreams', '120 MB'),
+    addonFixture(9002, 'DLC: The Grimm Troupe', '340 MB'),
+    addonFixture(9003, 'DLC: Lifeblood', '210 MB'),
+    addonFixture(9004, 'DLC: Godmaster', '480 MB'),
+    addonFixture(9005, 'DLC: Official Soundtrack and Digital Art Book with Concept Sketches', '1.1 GB'),
+    addonFixture(9006, 'DLC: Silksong Preview Pack', '95 MB'),
+    addonFixture(9007, 'DLC: Gods and Glory Costume Set', '60 MB'),
+    addonFixture(9008, 'DLC: Voidheart Edition Extras', '150 MB'),
+    addonFixture(9009, 'Language: Polish', '30 MB', { source: 'Language', language: 'polish', links: [{ name: 'Hollow Knight - Language Polish - Kryoto.7z' }] }),
+  ],
+  terraria: [
+    addonFixture(9101, 'Japanese language pack', '45 MB', { source: 'Language', note: 'Menus and dialogue in Japanese.' }),
+    addonFixture(9102, 'Online-Fix', '12 MB', { source: 'OnlineFix', kind: 'repair', note: 'Online play through Steam.' }),
+  ],
+}
+const SIZE_UNIT: Record<string, number> = { KB: 1024, MB: 1024 ** 2, GB: 1024 ** 3 }
+const sizeOf = (text: unknown) => {
+  const [n, unit] = String(text ?? '').split(' ')
+  return Math.round(Number(n) * (SIZE_UNIT[unit ?? ""] ?? 0)) || 200_000_000
+}
 
 // Initialized only by the browser-preview backend, never by native/web chat.
 let simulation: ReturnType<typeof setInterval> | undefined
@@ -235,7 +375,22 @@ export function startPreview() {
       if (d.extracted === d.extractTotal) {
         d.status = 'installed'
         d.finishedAt = now()
-        previewBus.emit('notify', { title: `${(d.meta as { title: string }).title} is ready to play`, body: 'Installed. Press Play.', gameId: d.gameId ?? null })
+        const owner = d.addon ? games.find((g) => g.id === d.gameId) : undefined
+        if (owner) {
+          // An add-on goes into its game (addons.rs `install`).
+          const list = ((owner.addons as Record<string, unknown>[] | undefined) ?? []).filter((a) => a.file !== d.fileName)
+          // The language pack Add asked for: the game takes its language now (addons.rs `language_on_landing`).
+          const asked = owner.askedPack as { label: string; language: string } | null | undefined
+          const mine = !!asked && asked.label.toLowerCase() === String(d.addon).toLowerCase()
+          const setLanguage = mine && owner.gameLanguage == null && settings.gameLanguage !== asked.language
+          if (mine) owner.askedPack = null
+          if (setLanguage) owner.gameLanguage = asked.language
+          if (!d.repair) owner.addons = [...list, { label: d.addon, file: d.fileName, files: [`DLC/${String(d.fileName)}.pak`], replaced: [], installedAt: now(), language: mine ? asked.language : null, setLanguage }]
+          previewBus.emit('library-changed', null)
+          previewBus.emit('notify', { title: `${String(d.addon).replace(/^DLC: /, '')} applied`, body: `Added to ${String(owner.title)}.`, gameId: owner.id })
+        } else {
+          previewBus.emit('notify', { title: `${(d.meta as { title: string }).title} is ready to play`, body: 'Installed. Press Play.', gameId: d.gameId ?? null })
+        }
       }
       moved = true
     }
@@ -253,10 +408,14 @@ let previewChat: { state: string } = { state: 'off' }
 // side "reads" and answers after a moment. Ids match lib/chat's conversation id.
 type PreviewMsg = {
   msgId: string; conversationId: string; senderUser: string; outgoing: boolean; sentAt: number; receivedAt: number
-  kind: 'text' | 'gif' | 'invite'; body: string; replyTo: string | null; editedAt: number | null; deleted: boolean
+  kind: 'text' | 'gif' | 'invite' | 'file'; body: string; replyTo: string | null; editedAt: number | null; deleted: boolean
   status: string; reactions: { emoji: string; userIds: string[] }[]
 }
 const previewMsgs: PreviewMsg[] = []
+type PreviewRoomReaction = { emoji: string; count: number; mine: boolean; people: { name: string; username: string | null }[] }
+const previewRoom: { id: string; body: string; replyTo?: { id: string; gone: boolean; name: string | null; username: string | null; excerpt: string } | null; createdAt: string; editedAt?: string | null; origin?: 'discord' | null; reactions?: PreviewRoomReaction[]; user: { id: string; username: string; displayName: string | null; avatarUrl: string | null; supporter: boolean } }[] = [
+  { id: '1', body: 'anyone up for Lethal Company tonight?', createdAt: new Date().toISOString(), origin: 'discord', reactions: [{ emoji: '🔥', count: 2, mine: false, people: [{ name: 'Sol', username: 'sol' }, { name: 'Anonymous', username: null }] }], user: { id: '2', username: 'bo', displayName: 'Bo', avatarUrl: null, supporter: true } },
+]
 const previewVerified = new Set<string>()
 let previewGroups: { id: string; name: string; members: { userId: string; role: string }[]; myRole: string }[] = [
   { id: '900', name: 'Lethal crew', members: [{ userId: '1', role: 'owner' }, { userId: '2', role: 'member' }, { userId: '8', role: 'member' }], myRole: 'owner' },
@@ -368,13 +527,40 @@ function previewFriendFetch(a: Record<string, unknown>): Record<string, unknown>
   return answer
 }
 
+/**
+ * Library right-click > Add to collection (lib/collections.ts `setItem`,
+ * suggestion #71). kryo.to once refused a game with "A game slug is
+ * required"; Hollow Knight stands in for it. The refusal is read the way the
+ * app reads the Store page's answer (`storeAnswer`), so its words reach the player.
+ */
+function previewCollectionItem(a: Record<string, unknown>): Record<string, unknown> {
+  const [, , , , id, rest] = String(a.path).split('/')
+  const add = a.method === 'POST'
+  const slug = add ? String((a.body as { slug?: unknown } | null)?.slug ?? '') : new URLSearchParams(rest?.split('?')[1]).get('slug') ?? ''
+  if (add && slug === 'hollow-knight') return storeAnswer({ ok: false, status: 400, data: { error: 'A game slug is required.' } })
+  const c = collectionsPreview.collections.find((x) => x.id === id)
+  if (!c) throw new Error('That collection is gone.')
+  c.games = add ? (c.games.some((g) => g.slug === slug) ? c.games : [...c.games, collectionGame(slug, slug, 1)]) : c.games.filter((g) => g.slug !== slug)
+  previewBus.emit('collections-state', clone(collectionsPreview))
+  return { ok: true }
+}
+
 const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
-  friends_fetch: (a) => previewFriendFetch(a),
+  friends_fetch: (a) => (String(a.path).startsWith('/api/account/collections/') ? previewCollectionItem(a) : previewFriendFetch(a)),
   store_refresh_account: () => null,
+  // Community updates (src-tauri community_offer.rs): the first game has a newer build, half played.
+  community_offer_state: (a) => (a.id === games[0]?.id
+    ? { shown: true, toVersion: '1.4.2', kryotoVersion: '1.4.0', playedSeconds: 420, needSeconds: 600, exitCode: 0, shots: [], autoShots: true, offerId: null, offerState: null, reasons: [] }
+    : { shown: false }),
+  // The second game: Steam has a newer build to try.
+  community_update_check: (a) => (a.id === games[1]?.id ? { available: true, steamBuildId: '24935044', kryotoBuildId: '19870421', reason: null } : { available: false }),
+  community_update_try: () => ({ shown: true, toVersion: 'Steam build 24935044', kryotoVersion: '1.0', playedSeconds: 0, needSeconds: 600, exitCode: null, shots: [], autoShots: true, offerId: null, offerState: null, reasons: [] }),
+  community_offer_add_shot: () => ({ shown: true, toVersion: '1.4.2', kryotoVersion: '1.4.0', playedSeconds: 720, needSeconds: 600, exitCode: 0, shots: ['shot.png'], autoShots: true, offerId: null, offerState: null, reasons: [] }),
+  community_offer_send: () => ({ shown: true, toVersion: '1.4.2', kryotoVersion: '1.4.0', playedSeconds: 720, needSeconds: 600, exitCode: 0, shots: ['shot.png'], autoShots: true, offerId: '1', offerState: 'review', reasons: [] }),
   // Cloud saves (src-tauri saves/): one game with every kind of location, a conflict on another.
-  cloud_saves_status: () => ({ feature: true, on: true, perk: true, allowance: { totalBytes: GB, versionsPerGame: 5, maxBackupBytes: 100 * 1_048_576 }, usage: { bytes: 214_000_000, games: 7, versions: 23 }, lastSync: now() - 300, conflicts: [] }),
+  cloud_saves_status: () => ({ feature: true, on: true, perk: true, allowance: { totalBytes: GB, versionsPerGame: 5, maxBackupBytes: 100 * 1_048_576, maxRawBytes: 400 * 1_048_576 }, usage: { bytes: 214_000_000, games: 7, versions: 23 }, lastSync: now() - 300, conflicts: [], endpoint: ownHost('savesEndpoint'), mode: settings.savesMode === 'local' ? 'local' : ownHost('savesEndpoint') ? 'patchbay' : 'account', localDir: (settings.savesLocalDir as string) || null }),
   cloud_saves_refresh: () => HANDLERS.cloud_saves_status!({}),
-  cloud_saves_library: () => games.slice(0, 4).map((g, i) => ({ id: g.id, title: g.title, lastBackupAt: i === 1 ? null : now() - i * 3600, conflict: i === 1, error: null, tooBig: false })),
+  cloud_saves_library: () => games.slice(0, 4).map((g, i) => ({ id: g.id, title: g.title, lastBackupAt: i === 1 ? null : now() - i * 3600, conflict: i === 1, error: null, tooBig: i === 2 })),
   cloud_saves_game: (a) => {
     const index = games.findIndex((g) => g.id === a.id)
     const conflict = index === 1
@@ -402,8 +588,8 @@ const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
             { location: 'known:AppData\\LocalLow\\Team Cherry\\Hollow Knight', folder: 'Saves', label: 'AppData\\LocalLow\\Team Cherry\\Hollow Knight\\Saves', files: 6, bytes: 1_200_000 },
           ]
         : [],
-      files: big ? 483 : 9, bytes: big ? 438_048_000 : 1_948_000, registryValues: 35, truncated: false, maxBackupBytes: 100 * 1_048_576,
-      state: { baseVersion: 'v3', baseHash: 'x', lastBackupAt: now() - 3600, lastRestoreAt: null, cloudHead: conflict ? { id: 'v4', size: 1_200_000, sha256: '', md5: '', fileCount: 9, machine: 'LIVING-ROOM-PC', createdAt: now() - 7200, parentId: 'v3' } : null, conflict, error: big ? "This game's saves are 257 MB packed, over the 100 MB a backup can be." : null, tooBig: big },
+      files: big ? 483 : 9, bytes: big ? 438_048_000 : 1_948_000, registryValues: 35, truncated: false, maxBackupBytes: 100 * 1_048_576, maxRawBytes: 400 * 1_048_576,
+      state: { baseVersion: 'v3', baseHash: 'x', lastBackupAt: now() - 3600, lastRestoreAt: null, cloudHead: conflict ? { id: 'v4', size: 1_200_000, sha256: '', md5: '', fileCount: 9, machine: 'LIVING-ROOM-PC', createdAt: now() - 7200, parentId: 'v3' } : null, conflict, error: big ? 'These saves are 418 MB. A backup holds at most 400 MB of saves, even packed small. Nothing was packed or uploaded.' : null, tooBig: big, compressible: false, packedEstimate: null, compress: false },
       localBackups: [{ file: `${now() - 86400}.ksave`, createdAt: now() - 86400, size: 1_700_000 }],
     }
   },
@@ -428,7 +614,16 @@ const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
   cloud_saves_restore: () => 'Saves restored. What was here before is kept under Versions, On this PC.',
   cloud_saves_restore_local: () => 'Saves put back from this PC\'s backup.',
   cloud_saves_answer: () => null,
-  cloud_achievements_status: () => ({ perk: true, games: 3, lastSync: Math.floor(Date.now() / 1000) - 120 }),
+  cloud_achievements_status: () => ({ perk: true, games: 3, lastSync: Math.floor(Date.now() / 1000) - 120, endpoint: ownHost('achievementsEndpoint'), mode: settings.achievementsMode === 'local' ? 'local' : ownHost('achievementsEndpoint') ? 'patchbay' : 'account', localDir: (settings.savesLocalDir as string) || null }),
+  patchbay_status: () => ({ saves: { endpoint: (settings.savesEndpoint as string) || null, token: false }, achievements: { endpoint: (settings.achievementsEndpoint as string) || null, token: false }, debrid: (settings.debrid as string) || null, debridToken: false, torboxToken: false }),
+  patchbay_set_token: (a) => ({
+    saves: { endpoint: null, token: a.slot === 'saves' && !!a.token },
+    achievements: { endpoint: null, token: a.slot === 'achievements' && !!a.token },
+    debrid: (settings.debrid as string) || null,
+    debridToken: a.slot === 'real-debrid' && !!a.token,
+    torboxToken: a.slot === 'torbox' && !!a.token,
+  }),
+  patchbay_test: (a) => (a.slot === 'real-debrid' ? 'Signed in as preview: premium, 120 days left.' : a.slot === 'torbox' ? 'Signed in as preview@example.com: paid plan until 2027-01-31.' : 'Connected. 3 games stored there.'),
   runtimes_list: () => RUNTIMES.map((r) => ({ ...r })),
   runtimes_install: (a) => previewRuntimesInstall(a.ids as string[]),
   runtimes_progress: () => runtimesJob,
@@ -507,18 +702,57 @@ const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
   online_lobby: () => ({ lobby: '109775241075364289', hostSteamId: '76561198000000000' }),
   steam_join_lobby: () => null,
   chat_report: () => null,
-  chat_send_file: () => null,
-  room_list: () => ({
-    canModerate: false,
-    messages: [{ id: '1', body: 'anyone up for Lethal Company tonight?', createdAt: new Date().toISOString(), user: { id: '2', username: 'bo', displayName: 'Bo', avatarUrl: null, supporter: true } }],
-  }),
-  room_post: () => ({}),
-  room_delete: () => null,
+  chat_send_file: (a) => {
+    const m: PreviewMsg = { msgId: newId(), conversationId: convOf(String(a.peer)), senderUser: '1', outgoing: true, sentAt: Date.now(), receivedAt: Date.now(), kind: 'file', body: JSON.stringify({ name: 'tall-screenshot.svg', mime: 'image/svg+xml', size: 2048, width: 400, height: 800 }), replyTo: null, editedAt: null, deleted: false, status: 'sent', reactions: [] }
+    previewMsgs.push(m)
+    return m
+  },
+  room_list: (a) => ({ canModerate: false, messages: a.after ? previewRoom.filter((m) => Number(m.id) > Number(a.after)) : previewRoom }),
+  room_post: (a) => {
+    const to = previewRoom.find((m) => m.id === a.replyTo)
+    previewRoom.push({
+      id: String(previewRoom.length + 1),
+      body: String(a.text),
+      replyTo: to ? { id: to.id, gone: false, name: to.user.displayName, username: to.user.username, excerpt: to.body } : null,
+      createdAt: new Date().toISOString(),
+      user: { id: '1', username: 'mira', displayName: 'Mira', avatarUrl: null, supporter: false },
+    })
+    return {}
+  },
+  room_delete: (a) => {
+    const at = previewRoom.findIndex((m) => m.id === a.id)
+    if (at >= 0) previewRoom.splice(at, 1)
+    return null
+  },
+  room_edit: (a) => {
+    const m = previewRoom.find((x) => x.id === a.id)
+    if (!m) throw new Error('No such message.')
+    m.body = String(a.text)
+    m.editedAt = new Date().toISOString()
+    return { message: m }
+  },
+  room_react: (a) => {
+    const m = previewRoom.find((x) => x.id === a.id)
+    if (!m) throw new Error('That is not there any more.')
+    const list = (m.reactions ??= [])
+    const emoji = String(a.emoji)
+    const r = list.find((x) => x.emoji === emoji)
+    if (a.on !== false && !r) list.push({ emoji, count: 1, mine: true, people: [{ name: 'Mira', username: 'mira' }] })
+    else if (a.on !== false && r && !r.mine) Object.assign(r, { count: r.count + 1, mine: true })
+    else if (a.on === false && r?.mine) {
+      if (r.count <= 1) list.splice(list.indexOf(r), 1)
+      else Object.assign(r, { count: r.count - 1, mine: false })
+    }
+    return { reactions: [...list] }
+  },
   chat_call_signal: () => null,
   chat_ice_servers: () => ({ iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }] }),
   chat_file_save: () => null,
-  chat_file_preview: () => {
-    throw new Error('No preview in the browser preview.')
+  // Every second file fails, for the message that says so.
+  chat_file_preview: (a) => {
+    const nth = previewMsgs.filter((m) => m.kind === 'file').findIndex((m) => m.msgId === a.msg)
+    if (nth % 2 === 1) throw new Error('This picture could not be fetched.')
+    return `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="800"><rect width="400" height="800" fill="#7fd3ff"/><circle cx="200" cy="400" r="150" fill="#b26bff"/></svg>')}`
   },
   chat_groups: () => previewGroups,
   chat_group_create: (a) => {
@@ -533,6 +767,16 @@ const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
     return null
   },
   chat_people: () => ({ people: [{ id: '8', username: 'rook', displayName: 'Rook', avatarUrl: null, supporter: false }] }),
+  // Mentions (src/rich): the room's `@` list, names for ids the chat does not
+  // know (anyone else reads as anonymous here), and the notify call.
+  chat_mention_search: (a) => ({
+    people: [
+      { id: '2', username: 'bo', displayName: 'Bo', avatarUrl: null },
+      { id: '8', username: 'rook', displayName: 'Rook', avatarUrl: null },
+    ].filter((p) => p.username.includes(String(a.query ?? '').toLowerCase())),
+  }),
+  chat_mention_lookup: (a) => ({ people: Object.fromEntries((a.ids as string[]).map((id) => [id, { state: 'anonymous' }])) }),
+  chat_mention_notify: () => null,
   chat_export_history: () => 'C:\Users\you\Documents\kryoto-chat-history.json',
   chat_send: (a) => {
     const peer = String(a.peer)
@@ -596,10 +840,14 @@ const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
     gamemode: false,
   }),
   library_list: () => clone(games),
+  library_set_hidden: (a) => {
+    for (const g of games) if ((a.ids as string[]).includes(String(g.id))) g.hidden = a.hidden
+    previewBus.emit('library-changed', null)
+  },
   library_artwork: (a) => {
     const game = games.find((g) => g.id === a.id)
     if (!game) throw new Error('Game not found.')
-    for (const key of ['cover', 'hero', 'logo', 'header']) if (a[key]) game[key] = a[key]
+    for (const key of ['cover', 'hero', 'logo', 'header', 'icon']) if (a[key]) game[key] = a[key]
     return clone(game)
   },
   game_running: () => [...running],
@@ -608,7 +856,7 @@ const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
     const i = games.findIndex((g) => g.id === next.id)
     const old = games[i]
     if (!old) return clone(next)
-    games[i] = { ...next, playtimeSeconds: old.playtimeSeconds, lastPlayed: old.lastPlayed }
+    games[i] = { ...next, playtimeSeconds: old.playtimeSeconds, lastPlayed: old.lastPlayed, askedPack: old.askedPack }
     return clone(games[i])
   },
   library_add: (a) => {
@@ -625,6 +873,21 @@ const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
     const i = games.findIndex((g) => g.id === a.id)
     if (i >= 0) games.splice(i, 1)
     return false
+  },
+  library_uninstall_plan: (a) => {
+    const g = games.find((x) => x.id === a.id)
+    return {
+      kind: 'delete',
+      reason: null,
+      folder: g ? String(g.installDir) : null,
+      whole: true,
+      files: 1284,
+      bytes: 12.4 * 1024 ** 3,
+      keptFiles: 0,
+      keptBytes: 0,
+      bin: true,
+      binNote: null,
+    }
   },
   game_launch: (a) => {
     const id = String(a.id)
@@ -652,11 +915,113 @@ const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
     return `"${g.installDir}\\${exe}"${args ? ` ${args}` : ''}`
   },
   game_disk_size: () => 14_300_000_000,
+  game_start_files: () => ['Hollow Knight.exe', 'Launcher/Start.bat', 'Redist/vcredist_x64.exe'],
   open_folder: () => null,
+  game_languages: () => ['english', 'french', 'german', 'spanish'],
+  game_shortcut: () => 'desktop',
   settings_get: () => ({ ...settings }),
   // Every sample game can use Kryoto Online, so the add-ons card shows it.
   online_check: () => null,
+  addons_list: (a) => clone(previewAddons[String(a.slug)] ?? []),
+  // Add on a game's Add-ons & DLC card: a row per add-on, for that game, minted at its turn.
+  addons_get: (a) => {
+    const g = games.find((x) => x.id === a.gameId)
+    if (!g) throw new Error('That game is no longer in the library.')
+    if (running.has(String(g.id))) throw new Error(`Close ${String(g.title)} first: its files are in use.`)
+    if (a.pack) g.askedPack = a.pack
+    const challenge = typeof location !== 'undefined' && location.search.includes('addonchallenge')
+    const queued: string[] = []
+    for (const want of a.ids as string[]) {
+      const addon = (previewAddons[String(g.slug)] ?? []).find((x) => String(x.id) === want)
+      if (!addon) continue
+      const same = downloadList.find((d) => d.addonRelease === want && d.slug === g.slug && d.status !== 'installed' && d.status !== 'canceled')
+      if (same) {
+        queued.push(String(same.id))
+        continue
+      }
+      const id = `dl-${Date.now()}-addon-${want}`
+      const total = sizeOf(addon.download_size)
+      const item = dl({
+        id,
+        slug: g.slug,
+        gameId: g.id,
+        url: '',
+        fileName: (addon.links as { name: string }[])[0]?.name ?? `${String(addon.label)} - Kryoto.7z`,
+        status: 'queued',
+        received: 0,
+        total,
+        speed: 0,
+        addedAt: now() + queued.length,
+        addon: addon.label,
+        addonRelease: want,
+        repair: addon.kind === 'repair',
+        meta: { ...dl({}).meta, title: /^DLC: /.test(String(addon.label)) ? `${String(g.title)} DLC - ${String(addon.label).slice(5)}` : `${String(g.title)} - ${String(addon.label)}`, cover: g.cover, hero: g.hero, version: g.version, sizeBytes: null },
+      })
+      downloadList.unshift(item)
+      queued.push(id)
+      // One at a time, as the native queue runs them: each starts when the one before is done.
+      const begin = () => {
+        if (downloadList.some((d) => d !== item && ['resolving', 'downloading', 'extracting'].includes(String(d.status)) && d.addon)) return setTimeout(begin, 700)
+        item.status = 'resolving'
+        previewBus.emit('downloads', clone(downloadList))
+        setTimeout(() => {
+          if (challenge) {
+            Object.assign(item, { status: 'failed', error: 'kryo.to wants a check only its download window can pass. Press Download on it there and it carries on here.' })
+          } else {
+            Object.assign(item, { status: 'downloading', speed: 30_000_000 })
+          }
+          previewBus.emit('downloads', clone(downloadList))
+        }, 700)
+      }
+      setTimeout(begin, 400)
+    }
+    previewBus.emit('downloads', clone(downloadList))
+    return { queued, store: false }
+  },
+  addon_undo: (a) => {
+    const g = games.find((x) => x.id === a.gameId)
+    if (!g) throw new Error('That game is no longer in the library.')
+    if (running.has(String(g.id))) throw new Error('Close the game first.')
+    g.addons = ((g.addons as Record<string, unknown>[] | undefined) ?? []).filter((x) => x.file !== a.file)
+    previewBus.emit('library-changed', null)
+    return clone(g)
+  },
   settings_save: (a) => ({ ...Object.assign(settings, a.settings) }),
+  // Settings > Graphics (display_env.rs): only a Linux browser has it, as only
+  // the Linux build does. `?software` is a machine whose WebGL got Mesa's
+  // software renderer instead of the graphics driver (report-A), `?nowebgl`
+  // one where WebGL did not start at all (KB-0377). Both run Automatic on
+  // NVIDIA, so the window may stay black.
+  display_state: () => {
+    if (!/Linux/i.test(navigator.userAgent)) return null
+    const software = location.search.includes('software')
+    const noWebgl = location.search.includes('nowebgl')
+    return {
+      mode: displayMode,
+      reason: 'Automatic: NVIDIA driver, DMA-BUF rendering off',
+      healed: false,
+      appimage: true,
+      renderer: software ? 'llvmpipe (LLVM 19.1.7, 256 bits)' : noWebgl ? null : 'NVIDIA GeForce RTX 3070/PCIe/SSE2',
+      drawing: software ? 'cpu' : noWebgl ? 'noWebgl' : 'gpu',
+      onCpu: software,
+      mayStayBlack: software || noWebgl,
+    }
+  },
+  display_set_mode: (a) => {
+    displayMode = String(a.mode)
+    return null
+  },
+  display_rendered: () => null,
+  // Only the Linux build asks WebGL what draws it.
+  display_webgl_ask: () => false,
+  // The app zooms every view (text_size.rs); here only the choice is kept.
+  text_size_get: () => textSize,
+  text_size_set: (a) => setTextSize(Number(a.percent)),
+  text_size_step: (a) => {
+    const i = TEXT_SIZE_STEPS.indexOf(textSize)
+    const step = Number(a.step)
+    return setTextSize(step === 0 ? 100 : TEXT_SIZE_STEPS[Math.min(TEXT_SIZE_STEPS.length - 1, Math.max(0, i + Math.sign(step)))]!)
+  },
   downloads_list: () => clone(downloadList),
   storage_overview: () => ({
     folders: [
@@ -667,12 +1032,11 @@ const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
         exists: true,
         total: 953 * GB,
         free: 212 * GB,
-        gamesBytes: 41.3 * GB,
         games: [stored('captain-hardcore', 22.1 * GB), stored('stardew-valley', 0.6 * GB), stored('celeste', 1.2 * GB)],
       },
-      { path: 'D:\\Games\\Kryoto', drive: 'D:', isDefault: false, exists: true, total: 1863 * GB, free: 1204 * GB, gamesBytes: 0, games: [] },
+      { path: 'D:\\Games\\Kryoto', drive: 'D:', isDefault: false, exists: true, total: 1863 * GB, free: 1204 * GB, games: [] },
     ],
-    elsewhere: [stored('terraria', 0.4 * GB)],
+    elsewhere: [stored('terraria', 0.4 * GB), ...Array.from({ length: 24 }, (_, i) => ({ ...stored('hades', 0), id: `steam-${i}`, title: `Steam game ${i + 1}`, blocked: 'Steam manages this game.', launcher: 'steam' }))],
   }),
   storage_add_folder: (a) => {
     ;(settings.libraryFolders as string[]).push(String(a.path))
@@ -680,14 +1044,65 @@ const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
   },
   storage_remove_folder: () => null,
   storage_set_default: () => null,
+  storage_folders: () => [
+    { path: String(settings.libraryDir), drive: 'C:', isDefault: true, exists: true, total: 953 * GB, free: 212 * GB, games: [] },
+    ...(settings.libraryFolders as string[]).map((path, i) => ({ path, drive: i ? 'E:' : 'D:', isDefault: false, exists: true, total: 1863 * GB, free: 1204 * GB, games: [] })),
+  ],
+  // Two folders' worth of lost installs (library.rs `library_find_kryoto_games`).
+  library_find_kryoto_games: () => [
+    { title: 'Hollow Knight', installDir: 'D:\\Games\\Kryoto\\Hollow Knight', cover: null, nsfw: false, playtimeSeconds: 41 * 3600 },
+    { title: 'Hades II', installDir: 'D:\\Games\\Kryoto\\Hades II', cover: null, nsfw: false, playtimeSeconds: 0 },
+  ],
+  library_restore_found: (a) => (a.dirs as string[]).length,
+  collections_state: () => clone(collectionsPreview),
+  collection_install: (a) => {
+    const c = collectionsPreview.collections.find((x) => x.id === a.id)
+    if (!collectionsPreview.installed.includes(String(a.id))) collectionsPreview.installed.push(String(a.id))
+    collectionsPreview.updates = collectionsPreview.updates.filter((u) => u.id !== a.id)
+    for (const slug of a.slugs as string[]) {
+      const g = c?.games.find((x) => x.slug === slug)
+      if (g) downloadList.unshift(dl({ id: `dl-${slug}`, slug, status: 'queued', received: 0, total: g.sizeBytes, speed: 0, meta: { ...dl({}).meta, title: g.title, cover: g.cover }, libraryDir: a.folder ?? null }))
+    }
+    previewBus.emit('downloads', clone(downloadList))
+    previewBus.emit('collections-state', clone(collectionsPreview))
+    return (a.slugs as string[]).length
+  },
+  collection_later: (a) => {
+    collectionsPreview.updates = collectionsPreview.updates.filter((u) => u.id !== a.id)
+    previewBus.emit('collections-state', clone(collectionsPreview))
+    return null
+  },
+  collection_forget: (a) => {
+    collectionsPreview.installed = collectionsPreview.installed.filter((i) => i !== a.id)
+    collectionsPreview.updates = collectionsPreview.updates.filter((u) => u.id !== a.id)
+    previewBus.emit('collections-state', clone(collectionsPreview))
+    return null
+  },
   storage_move: () => null,
   logs_tail: () => LOG.join('\n'),
   logs_folder: () => 'C:\\Users\\you\\AppData\\Roaming\\to.kryo.desktop\\logs',
   logs_send: () => 1,
-  phone_status: () => ({ lan: false, addresses: [], code: null, codeExpiresIn: null, pairUri: null, devices: [] }),
-  phone_set_lan: () => null,
-  phone_new_code: () => '123456',
+  phone_status: () => ({ ...phone, addresses: phone.lan ? ['192.168.1.20'] : [], codeExpiresIn: phone.code ? 300 : null, devices: [] }),
+  phone_set_lan: (a) => {
+    phone.lan = !!a.on
+    return null
+  },
+  phone_new_code: () => {
+    phone.code = '123456'
+    phone.pairUri = 'kryoto://pair?code=123456'
+    return phone.code
+  },
   phone_revoke: () => null,
+  // Remote (remote.rs): off until turned on, as for a fresh account.
+  remote_status: () => ({ ...remoteConsent }),
+  remote_set_consent: (a) => {
+    Object.assign(remoteConsent, { enabled: a.enabled === true, decided: true })
+    setTimeout(() => {
+      previewBus.emit('remote-consent', { ...remoteConsent })
+      previewBus.emit('remote-consent-done', { ok: true, error: null })
+    }, 300)
+    return null
+  },
   log_write: () => null,
   shell_ready: () => null,
   download_pause: (a) => {
@@ -702,15 +1117,36 @@ const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
     previewBus.emit('downloads', clone(downloadList))
     return null
   },
+  // Install from a file (src-tauri from_file.rs): a file named after its game, the size of its build.
+  archive_look: (a) => {
+    const path = String(a.path ?? '')
+    const fileName = path.split(/[\\/]/).pop() ?? path
+    if (!/\.7z$/i.test(fileName)) throw new Error(`${fileName} is not a .7z file. Kryoto installs .7z archives, the files kryo.to and its mirrors serve.`)
+    const slug = (a.slug as string | null) ?? (/^captain hardcore/i.test(fileName) ? 'captain-hardcore' : null)
+    return { path, fileName, size: 2_400_000_000, slug, title: slug ? 'Captain Hardcore' : null, cover: null, nsfw: false, version: slug ? '1.4.2' : null, addon: null, sizeMatch: slug ? true : null, installed: false, reachable: true }
+  },
+  archive_install: (a) => {
+    const id = `dl-file-${downloadList.length}`
+    downloadList.unshift(dl({ id, slug: a.slug, fromFile: true, archivePath: a.path, status: 'verifying', received: 2_400_000_000, total: 2_400_000_000, extracted: 600_000_000, extractTotal: 2_400_000_000 }))
+    previewBus.emit('downloads', clone(downloadList))
+    return id
+  },
   download_resume: (a) => {
     const d = downloadList.find((x) => x.id === a.id)
     if (d) Object.assign(d, d.hashMismatch ? { status: 'downloading', hashMismatch: false, received: 0, error: null } : { status: 'downloading' })
     previewBus.emit('downloads', clone(downloadList))
     return null
   },
+  download_pick_folder: (a) => {
+    const d = downloadList.find((x) => x.id === a.id)
+    if (a.alwaysDefault) settings.askInstallFolder = false
+    if (d) Object.assign(d, { askFolder: false, libraryDir: a.folder === settings.libraryDir ? null : a.folder, status: 'downloading', speed: 36_000_000 })
+    previewBus.emit('downloads', clone(downloadList))
+    return null
+  },
   download_cancel: (a) => {
     const d = downloadList.find((x) => x.id === a.id)
-    if (d) Object.assign(d, { status: 'canceled', speed: 0, received: 0 })
+    if (d) Object.assign(d, { status: 'canceled', speed: 0, received: 0, askFolder: false })
     previewBus.emit('downloads', clone(downloadList))
     return null
   },
@@ -720,7 +1156,16 @@ const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
     previewBus.emit('downloads', clone(downloadList))
     return null
   },
+  // The preview never sleeps or shuts anything down: it only remembers the choice.
+  downloads_when_done: (a) => {
+    whenDone = { action: (a.action as WhenDone['action']) ?? null, at: null }
+    previewBus.emit('downloads-when-done', whenDone)
+    return whenDone
+  },
+  downloads_when_done_get: () => whenDone,
 }
+
+let whenDone: WhenDone = { action: null, at: null }
 
 /**
  * Controllers: a DualSense SDL knows, and a SteelSeries pad it does not (as
@@ -765,6 +1210,42 @@ const previewPads = [
     hats: 1,
   },
 ]
+/** Two Joy-Cons over Bluetooth (src-tauri joycons.rs): offered as one controller, and the pair once it is. */
+const PREVIEW_JOYCON_KEY = '98:b6:e9:00:00:01+98:b6:e9:00:00:02'
+const PREVIEW_JOYCON_REACH = 'Works in Kryoto, and in games through the virtual Xbox controller (it needs ViGEmBus). A game that reads Joy-Cons itself may still see two controllers.'
+const joyConModel = (name: string) => ({ family: 'nintendo', name, features: { touchpad: false, gyro: true, paddles: 0, misc: true, analogTriggers: false }, matched: 'ids' })
+const previewJoyConHalves = (keptApart: boolean) =>
+  (['left', 'right'] as const).map((side, i) => ({
+    id: 2 + i,
+    guid: side === 'left' ? '050000007e0500000620000001006800' : '050000007e0500000720000001006800',
+    name: side === 'left' ? 'Joy-Con (L)' : 'Joy-Con (R)',
+    systemName: side === 'left' ? 'Nintendo Switch Joy-Con (L)' : 'Nintendo Switch Joy-Con (R)',
+    vendor: 0x057e,
+    product: side === 'left' ? 0x2006 : 0x2007,
+    model: joyConModel(side === 'left' ? 'Joy-Con (L)' : 'Joy-Con (R)'),
+    mapped: true,
+    custom: false,
+    xinput: false,
+    rumble: true,
+    battery: side === 'left' ? 55 : 100,
+    charging: false,
+    buttons: 20,
+    axes: 4,
+    hats: 0,
+    side,
+    pair: { key: PREVIEW_JOYCON_KEY, combined: false, canCombine: true, other: 3 - i, keptApart, reach: PREVIEW_JOYCON_REACH },
+  }))
+const previewJoyConPair = () => ({
+  ...previewJoyConHalves(false)[0]!,
+  guid: '030000007e0500000820000000006800',
+  name: 'Nintendo Switch Joy-Con (L/R)',
+  systemName: 'Nintendo Switch Joy-Con (L/R)',
+  product: 0x2008,
+  model: joyConModel('Joy-Con'),
+  side: null,
+  pair: { key: PREVIEW_JOYCON_KEY, combined: true, canCombine: true, other: null, keptApart: false, reach: PREVIEW_JOYCON_REACH },
+})
+previewPads.push(...(previewJoyConHalves(false) as unknown as (typeof previewPads)[number][]))
 let previewPadConfig = {
   enabled: true,
   navigate: true,
@@ -778,6 +1259,7 @@ let previewPadConfig = {
     '030000005e040000120b00000b050000': { name: 'Xbox Series X|S Controller', family: null, remap: { a: 'b', b: 'a' }, mapping: null, base: null, sdl: null },
   } as Record<string, Record<string, unknown>>,
 }
+const previewFixLookups = new Map<string, unknown>()
 const previewRepairs = new Map<string, { source: unknown; online: unknown; report: { game: { title: string; slug: string }; source: string; version: string; warnings: string[] } }>()
 
 Object.assign(HANDLERS, {
@@ -806,6 +1288,120 @@ Object.assign(HANDLERS, {
     return previewPadConfig
   },
   pad_virtual_driver: () => false,
+  pad_joycons_set: (a: Record<string, unknown>) => {
+    const one = a.one === true
+    previewPadConfig = { ...previewPadConfig, joycons: { ...(previewPadConfig as { joycons?: Record<string, boolean> }).joycons, [String(a.key)]: one } } as typeof previewPadConfig
+    previewPads.splice(2, previewPads.length - 2, ...((one ? [previewJoyConPair()] : previewJoyConHalves(true)) as unknown as (typeof previewPads)[number][]))
+    setTimeout(() => previewBus.emit('pad-list', clone(previewPads)), 30)
+    return previewPadConfig
+  },
+  // pad_games.rs: a game following the shared default, one layout to pick.
+  pad_game_get: () => {
+    const profile = { mode: 'keyboard', template: 'shooter', remap: {}, binds: { righttrigger: 'mouse1', a: 'space' }, leftStick: 'wasd', rightStick: 'mouse', sensitivity: 1600, deadzone: 0.15, invertY: false, pads: {} }
+    return {
+      profile,
+      own: false,
+      default: profile,
+      antiCheat: null,
+      outputProblem: null,
+      runAsAdmin: false,
+      templates: [{ id: 'shooter', label: 'First-person shooter', hint: 'Left stick walks, right stick aims, triggers aim and fire.' }],
+      keys: [{ name: 'mouse1', label: 'Left click' }, { name: 'space', label: 'Space' }],
+      layouts: { shooter: profile },
+    }
+  },
+  pad_game_set: () => undefined,
+  pad_game_default_set: () => undefined,
+  // Two controllers on one game: an Xbox pad and a DualSense.
+  pad_game_seen: () => ({
+    summary: 'The game sees one keyboard and one mouse, not separate players: every controller presses the same keys and moves the same mouse. For a game where two people share a keyboard, give one controller its own keys.',
+    pads: [
+      { key: 'xbox', name: 'Xbox Series X|S Controller', sees: 'Presses the keys below.', player: null, removed: false, canRemove: true, own: false, canOwn: true },
+      { key: 'sense', name: 'DualSense', sees: 'Presses the keys below.', player: null, removed: false, canRemove: true, own: false, canOwn: true },
+    ],
+  }),
+  pad_game_configured: () => ['celeste'],
+  // vr.rs: a PC with SteamVR and Quest Link, SteamVR not running yet.
+  vr_status: () => ({
+    runtimes: [
+      { id: 'steamvr', name: 'SteamVR', manifest: 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\SteamVR\\steamxr_win64.json', starter: 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\SteamVR\\bin\\win64\\vrstartup.exe', active: true },
+      { id: 'meta', name: 'Meta Quest Link', manifest: 'C:\\Program Files\\Meta Horizon\\Support\\oculus-runtime\\oculus_openxr_64.json', starter: null, active: false },
+    ],
+    steamvrInstalled: true,
+    steamvrRunning: false,
+    experimental: false,
+  }),
+  game_launch_vr: () => undefined,
+  // defender.rs: Defender on, exclusions hidden without administrator; adding asks UAC, here declined.
+  defender_status: () => ({ supported: true, realtime: true, passive: false, others: [], excluded: null, folders: ['C:\\Kryoto Games', 'D:\\Games'], drives: ['D:\\'] }),
+  defender_script: (a: { kind?: string }) => `$ErrorActionPreference = 'Stop'\n$out = '%TEMP%\\kryoto-defender.json'\ntry {\n    Add-MpPreference -ExclusionPath @(${(a.kind === 'drives' ? ['D:\\'] : ['C:\\Kryoto Games', 'D:\\Games']).map((p) => `'${p}'`).join(', ')})\n    ...\n}`,
+  defender_exclude: () => ({ ok: false, reason: 'declined', message: 'The administrator prompt was declined.', excluded: null }),
+  // library.rs: the first game is offered the hours its folder remembers, once.
+  // Bridge (src-tauri bridge/): a small library with one of each kind of row.
+  discord_games_status: () => ({
+    on: true,
+    open: true,
+    games: games.map((g, i) => ({ id: g.id, title: g.title, why: g.nsfw ? 'adult' : i === 2 ? 'game' : null, playing: false, now: false, set: i === 2 })),
+  }),
+  discord_game_set: () => null,
+  discord_presence_status: () => ({
+    connected: true,
+    preview: {
+      details: 'Hollow Knight',
+      state: '45 hours played',
+      assets: { large_image: games.find((g) => g.title === 'Hollow Knight')?.cover ?? null },
+      timestamps: { start: Math.floor(Date.now() / 1000) },
+      buttons: [{ label: 'Get Kryoto Desktop', url: 'https://kryo.to/desktop' }, { label: 'Open in Kryoto', url: 'https://kryo.to/game/hollow-knight' }],
+    },
+  }),
+  bridge_launchers: () => [
+    { id: 'hydra', name: 'Hydra', dir: 'C:\\Users\\you\\AppData\\Roaming\\hydralauncher\\hydra-db', running: false, keeps: false, openOk: false, exports: false },
+    { id: 'steam', name: 'Steam', dir: 'C:\\Program Files (x86)\\Steam', running: false, keeps: true, openOk: true, exports: true },
+    { id: 'playnite', name: 'Playnite', dir: null, running: false, keeps: false, openOk: false, exports: false },
+  ],
+  bridge_detect: (a: Record<string, unknown>) => ({ id: a.launcherId, name: String(a.launcherId), dir: a.dir, running: false, keeps: a.launcherId === 'steam', openOk: a.launcherId === 'steam', exports: a.launcherId === 'steam' }),
+  bridge_export_list: () => ({
+    users: [{ id: '1', name: 'you' }],
+    games: games.slice(0, 3).map((g) => ({ id: g.id, title: g.title, cover: g.cover ?? null, nsfw: !!g.nsfw, sent: false })),
+    note: null,
+    undoable: 0,
+  }),
+  bridge_export: (a: Record<string, unknown>) => ({ added: (a.ids as string[]).length, updated: 0, pictures: (a.ids as string[]).length * 3, backup: 'C:\\Users\\you\\AppData\\Roaming\\to.kryo.desktop\\bridge-backups\\shortcuts-1.vdf' }),
+  bridge_export_undo: () => 2,
+  bridge_scan: () => ({
+    dir: 'C:\\Users\\you\\AppData\\Roaming\\hydralauncher\\hydra-db',
+    running: false,
+    catalog: true,
+    rows: [
+      { key: 'steam:1145360', title: 'Hades', playtimeSeconds: 45_000, lastPlayed: Math.floor(Date.now() / 1000) - 86_400, executable: 'D:\\Games\\Hades\\x64\\Hades.exe', cover: null, kind: 'matched', options: [{ slug: 'hades', title: 'Hades', developer: 'Supergiant Games', year: 2020, nsfw: false }], how: 'steamAppid', joins: null, remembered: false },
+      { key: 'custom:1', title: 'Hollow Knight: Godmaster', playtimeSeconds: 1_800, lastPlayed: null, executable: 'D:\\HK\\hollow_knight.exe', cover: null, kind: 'ask', options: [{ slug: 'hollow-knight', title: 'Hollow Knight', developer: 'Team Cherry', year: 2017, nsfw: false }], how: null, joins: null, remembered: false },
+      { key: 'custom:2', title: 'Lantern Rite Test', playtimeSeconds: 5_400, lastPlayed: Math.floor(Date.now() / 1000) - 3_600, executable: 'D:\\Games\\Lantern Rite\\LanternRite.exe', cover: null, kind: 'own', options: [], how: null, joins: null, remembered: false },
+      { key: 'steam:504230', title: 'Celeste', playtimeSeconds: 900, lastPlayed: null, executable: null, cover: null, kind: 'missing', why: 'Not installed on this PC', options: [], how: null, joins: null, remembered: false },
+      { key: 'web:1', title: 'Web Game', playtimeSeconds: 0, lastPlayed: null, executable: null, cover: null, kind: 'skipped', why: 'Its Play opens a link, not a program.', options: [], how: null, joins: null, remembered: false },
+    ],
+  }),
+  bridge_import: (a: Record<string, unknown>) => ({
+    linked: 1,
+    own: (a.decisions as { slug: string | null }[]).filter((d) => !d.slug).length,
+    joined: 0,
+    seconds: 52_200,
+    saves: false,
+    updated: 0,
+    skipped: [
+      { title: 'Celeste', why: 'Not installed on this PC' },
+      { title: 'Web Game', why: 'Its Play opens a link, not a program.' },
+    ],
+  }),
+  library_merge_offers: () => [],
+  store_report_carry: () => null,
+  playtime_offer: (a: Record<string, unknown>) => (a.id === games[0]?.id && !games[0]?.playtimePrompt ? { seconds: 45_900, source: 'folder' } : null),
+  playtime_answer: (a: Record<string, unknown>) => {
+    const g = games.find((x) => x.id === a.id)
+    if (!g) throw new Error('That game is no longer in the library.')
+    if (a.answer === 'yes') { g.playtimeSeconds = Math.max(Number(g.playtimeSeconds) || 0, Number(a.seconds)); g.playtimePrompt = 'restored' }
+    if (a.answer === 'no') g.playtimePrompt = 'never'
+    return clone(g)
+  },
   // The resolvers' table (src-tauri/src/resolvers/mod.rs), for a game's Builds.
   mirror_hosts: (a: Record<string, unknown>) =>
     (a.urls as string[]).map((u) => {
@@ -814,9 +1410,16 @@ Object.assign(HANDLERS, {
       const api: Record<string, string> = { 'pixeldrain.com': 'Pixeldrain', 'gofile.io': 'Gofile', 'buzzheavier.com': 'Buzzheavier', 'mediafire.com': 'MediaFire' }
       if (page[host]) return { host: page[host], kind: 'page' }
       if (api[host]) return { host: api[host], kind: 'api' }
-      if (host === '0807.st') return { host: '0807.st', kind: 'direct' }
+      // filez.stream: a file link with its key is fetched and decrypted by the app.
+      if (host === 'filez.stream' && /#[A-Za-z0-9_-]{43}$/.test(u)) return { host: 'filez.stream', kind: 'api' }
       return null
     }),
+  // Every host `known_hosts` names, as a Windows build lists them (VikingFile
+  // is on Windows only), for the download order in Settings > Downloads.
+  download_hosts: () => [
+    'filez.stream', 'Pixeldrain', 'Gofile', 'Buzzheavier', 'MediaFire', 'FuckingFast', 'Mocha', 'catbox',
+    'VikingFile', 'DropDrive', 'FileDitch', '1fichier', 'AkiraBox', 'Qiwi', 'DataNodes', 'KrakenFiles', 'Send.cm',
+  ],
   // A mirror download: its page is solved in the background, then it comes down like ours.
   download_mirror: (a: Record<string, unknown>) => {
     const id = `dl-${Date.now()}`
@@ -836,6 +1439,13 @@ Object.assign(HANDLERS, {
         return { ...dl({}).meta, title: String(a.title ?? a.slug), cover: g?.cover ?? null, hero: g?.hero ?? null }
       })(),
     })
+    // Two library folders and a game not installed yet: it asks where first (download_pick_folder).
+    if (settings.askInstallFolder && (settings.libraryFolders as string[]).length && !games.some((g) => g.slug === a.slug)) {
+      Object.assign(item, { status: 'queued', askFolder: true })
+      downloadList.unshift(item)
+      previewBus.emit('downloads', downloadList.map((x) => ({ ...x })))
+      return null
+    }
     downloadList.unshift(item)
     previewBus.emit('downloads', downloadList.map((x) => ({ ...x })))
     setTimeout(() => {
@@ -849,12 +1459,22 @@ Object.assign(HANDLERS, {
   game_achievements: (a: Record<string, unknown>) => {
     const g = games.find((g) => g.id === a.id) as Record<string, unknown> | undefined
     if (!g) throw new Error('That game is no longer in the library.')
+    // The sample's two DRM-free releases: Captain Hardcore ships Valve's own
+    // Steam dll (one button turns achievements on), Hollow Knight no Steam API.
+    if (/\(DRM-free\)/i.test(String(g.source ?? ''))) {
+      const fixable = g.title !== 'Hollow Knight'
+      return { appid: null, total: 0, unlocked: 0, list: [], tracking: fixable ? 'fixable' : 'absent', emulator: null, available: fixable ? 2 : 0 }
+    }
     const unsupported = !!g.online || /kryoto[ _-]*online|kryotoo\b/i.test(String(g.source ?? ''))
     const list = unsupported ? [] : [
       { name: 'PREVIEW_FIRST', displayName: 'First steps', description: 'Complete the first chapter.', hidden: false, icon: null, iconGray: null, percent: 75, unlocked: true, unlockedAt: now() - 86400 },
       { name: 'PREVIEW_SECRET', displayName: 'A hidden discovery', description: 'Find a secret.', hidden: true, icon: null, iconGray: null, percent: 12, unlocked: false, unlockedAt: null },
     ]
-    return { appid: null, total: list.length, unlocked: list.filter((a) => a.unlocked).length, list, tracking: unsupported ? 'unsupported' : 'supported', emulator: unsupported ? 'Kryoto Online' : 'gbe_fork / Goldberg' }
+    return { appid: null, total: list.length, unlocked: list.filter((a) => a.unlocked).length, list, tracking: unsupported ? 'unsupported' : 'supported', emulator: unsupported ? 'Kryoto Online' : 'gbe_fork / Goldberg', available: list.length }
+  },
+  achievements_turn_on: (a: Record<string, unknown>) => {
+    HANDLERS.repair_apply!({ gameId: a.id, source: 'gbe_fork' })
+    return null
   },
   repair_sources: () => [
     { id: 'gbe_fork', label: 'gbe_fork', online: false },
@@ -883,6 +1503,64 @@ Object.assign(HANDLERS, {
     previewBus.emit('library-changed', null)
     return report
   },
+  game_emulators: (a: Record<string, unknown>) => {
+    const id = String(a.gameId)
+    const g = games.find((g) => g.id === id) as Record<string, unknown> | undefined
+    if (!g) throw new Error('That game is no longer in the library.')
+    const saved = previewRepairs.get(id)
+    const switched = saved?.report.source ?? null
+    const purpose: Record<string, string> = {
+      gbe_fork: 'Plays offline, with achievements. Right for almost every game.',
+      online: 'Plays online with friends through Kryoto Online. Steam has to be running.',
+      rune: 'Plays offline, with achievements. Try it when gbe_fork does not start the game.',
+    }
+    const blocked = g.slug ? null : 'Link this game to its kryo.to page first, in the kryo.to tab.'
+    const sources = HANDLERS.repair_sources!({}) as { id: string; label: string; online: boolean }[]
+    return {
+      current: switched ?? (String(g.source ?? '').replace(/^Steam \+ /, '') || 'gbe_fork / Goldberg'),
+      switched,
+      original: saved ? (saved.source as string | null) ?? null : null,
+      choices: blocked ? [] : sources.filter((s) => s.label !== switched).map((s) => ({ ...s, purpose: purpose[s.id] ?? 'Another RUNE setup, for a game the first one does not start.' })),
+      undo: !!saved,
+      interrupted: false,
+      blocked,
+      release: null,
+      releaseOff: false,
+      keptOwn: [],
+    }
+  },
+  repair_switch: (a: Record<string, unknown>) => {
+    const id = String(a.gameId)
+    if (previewRepairs.has(id)) HANDLERS.repair_undo!({ gameId: id })
+    return HANDLERS.repair_apply!({ gameId: id, source: a.source })
+  },
+  // Properties > Emulator & fixes > Online fix (src-tauri online_fix.rs): online-fix.me has one for every game here.
+  online_fix_state: (a: Record<string, unknown>) => {
+    const id = String(a.gameId)
+    const g = games.find((g) => g.id === id) as Record<string, unknown> | undefined
+    if (!g) throw new Error('That game is no longer in the library.')
+    const applied = previewRepairs.get(id)?.report.source === 'Online-Fix (generic)'
+    const carried = !applied && /online-?fix|ofme/i.test(String(g.source ?? ''))
+    return { blocked: g.slug ? null : 'Link this game to its kryo.to page first, in the kryo.to tab.', carried, applied, sevenZip: true, installed: (g.version as string | null) ?? null, lookup: previewFixLookups.get(id) ?? null }
+  },
+  online_fix_lookup: (a: Record<string, unknown>) => {
+    const id = String(a.gameId)
+    previewFixLookups.set(id, { status: 'found', page: 'https://online-fix.me/', file: 'Game_Fix_Repair_Steam_Generic.rar', size: '11M', madeFor: '1.0.11', newerNeeded: false, detail: null })
+    return HANDLERS.online_fix_state!({ gameId: id })
+  },
+  online_fix_get: (a: Record<string, unknown>) => {
+    const id = String(a.gameId)
+    const g = games.find((g) => g.id === id) as Record<string, unknown> | undefined
+    if (!g) throw new Error('That game is no longer in the library.')
+    if (previewRepairs.has(id)) HANDLERS.repair_undo!({ gameId: id })
+    previewRepairs.set(id, { source: g.source, online: g.online, report: { game: { title: String(g.title), slug: String(g.slug) }, source: 'Online-Fix (generic)', version: 'preview', warnings: [] } })
+    g.source = 'Steam + Online-Fix (generic)'
+    g.online = null
+    previewBus.emit('library-changed', null)
+    return HANDLERS.online_fix_state!({ gameId: id })
+  },
+  online_fix_from_file: (a: Record<string, unknown>) => HANDLERS.online_fix_get!({ gameId: a.gameId }),
+  online_fix_open_page: () => undefined,
   repair_undo: (a: Record<string, unknown>) => {
     const id = String(a.gameId)
     const g = games.find((g) => g.id === id) as Record<string, unknown> | undefined

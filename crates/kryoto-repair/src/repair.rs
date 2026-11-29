@@ -175,6 +175,19 @@ fn original(dll: &Path, root: &Path) -> Result<Option<PathBuf>, String> {
     Ok(None)
 }
 
+/// Why a source cannot be set up without Valve's own Steam file, in a player's
+/// words. It used to say "The original Steam API backup is missing", which told
+/// a player on CoD MW 2019 neither what was missing nor what to do (2026-11-21).
+fn missing_original(dll: &Path) -> String {
+    let name = dll
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "steam_api64.dll".into());
+    format!(
+        "This source needs the game's original {name} (the one Steam ships) to set itself up, and this copy of the game no longer has it, only the replaced one. Nothing was changed. Try another source, or install the game again from kryo.to and repair it before changing any files. If it still says this, ask support on the game's page."
+    )
+}
+
 /// All Forge mutation paths, including its own sidecars, are journalled before use.
 fn plan(root: &Path, evidence: &Evidence) -> (Vec<PathBuf>, Vec<PathBuf>) {
     let mut files = BTreeSet::new();
@@ -208,11 +221,17 @@ fn plan(root: &Path, evidence: &Evidence) -> (Vec<PathBuf>, Vec<PathBuf>) {
         }
         directories.insert(dir.join("plugins"));
         directories.insert(dir.join("steam_settings"));
+        // The achievement list and its icons (`crack_tree`, and `before_launch`
+        // later) and the stats setting: without them Undo left gbe_fork's
+        // folder behind, and the game still read as emulated.
+        directories.insert(dir.join("steam_settings").join(crate::achievements::GBE_IMAGES));
         for name in [
             "steam_appid.txt",
             "steam_interfaces.txt",
             "configs.app.ini",
             "configs.user.ini",
+            "configs.main.ini",
+            crate::achievements::GBE_FILE,
             "account_avatar.png",
             "account_avatar_default.png",
         ] {
@@ -287,10 +306,14 @@ pub async fn apply_with_backend<F: Fn(&str, Option<u8>) + Send + Sync>(
     let (game, evidence) = identify(&client, &root, trusted_slug).await?;
     progress(&format!("Checking {} compatibility", source.label()), None);
     let dlc = dlcs(&evidence);
+    // A release published DRM-free still has Valve's own dll in place, which
+    // is exactly the original every source reads its interfaces from.
+    let untouched = crack::untouched_steam_api(&root).is_some();
     let mut originals = vec![];
     for dll in &evidence.dlls {
         let original = original(dll, &root)?;
         if original.is_none()
+            && !untouched
             && (source.is_rune()
                 || source == Emulator::GbeFork
                     && !dll
@@ -299,7 +322,7 @@ pub async fn apply_with_backend<F: Fn(&str, Option<u8>) + Send + Sync>(
                         .join("steam_settings/steam_interfaces.txt")
                         .is_file())
         {
-            return Err("The original Steam API backup is missing. This source needs it to configure the game's interfaces safely. Re-extract the Kryoto release or contact support.".into());
+            return Err(missing_original(dll));
         }
         originals.push((dll.clone(), original));
     }
@@ -426,4 +449,48 @@ pub fn support_text(game: Option<&GameIdentity>, source: &str, logs: &[String]) 
         text.push('\n');
     }
     text.chars().take(3900).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_original_says_which_file_and_what_to_do() {
+        let text = missing_original(Path::new("C:/Games/MW/steam_api64.dll"));
+        assert!(text.contains("steam_api64.dll"));
+        assert!(text.contains("Nothing was changed"));
+        assert!(text.contains("Try another source"));
+    }
+
+    /// The DLC the release already unlocks: Forge writes them into
+    /// gbe_fork's `configs.app.ini` beside each dll.
+    #[test]
+    fn dlc_comes_from_the_release_forge_built() {
+        let base = std::env::temp_dir().join(format!("kryoto-repair-dlc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let settings = base.join("bin/steam_settings");
+        std::fs::create_dir_all(&settings).unwrap();
+        std::fs::write(
+            settings.join("configs.app.ini"),
+            "[app::general]\nbuild_id=1\n[app::dlcs]\nunlock_all=1\n2001=Soundtrack\n2002 = Artbook\n\n[app::other]\n9=x\n",
+        )
+        .unwrap();
+        let evidence = |dll: PathBuf| Evidence {
+            appids: BTreeSet::new(),
+            slugs: BTreeSet::new(),
+            signals: BTreeSet::new(),
+            dlls: vec![dll],
+            executable_dirs: BTreeSet::new(),
+            title_hint: String::new(),
+            steamstub_files: Vec::new(),
+        };
+        let dlc = |appid: &str, name: &str| Dlc { appid: appid.into(), name: name.into() };
+        assert_eq!(
+            dlcs(&evidence(base.join("bin/steam_api64.dll"))),
+            vec![dlc("2001", "Soundtrack"), dlc("2002", "Artbook")]
+        );
+        assert!(dlcs(&evidence(base.join("nowhere/steam_api64.dll"))).is_empty());
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }

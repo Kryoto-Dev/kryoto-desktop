@@ -1,6 +1,6 @@
 [package]
 name = "kryoto-desktop"
-version = "0.2.35"
+version = "0.4.1"
 description = "Kryoto's native desktop launcher shell."
 authors = ["Kryoto"]
 license = "MIT"
@@ -17,6 +17,10 @@ tauri-build = { version = "2", features = [] }
 kryoto-repair = { path = "../crates/kryoto-repair" }
 # Cloud saves: finding a game's saves, packing and restoring them (saves/).
 kryoto-saves = { path = "../crates/kryoto-saves" }
+# Bringing a Hydra Launcher library over, read-only, and matching it (hydra.rs).
+kryoto-import = { path = "../crates/kryoto-import" }
+# Plain paths (no `\\?\` prefix) for folders shown to the player and stored (storage.rs).
+dunce = "1"
 # Watching where a game writes while it runs (saves/tracer.rs).
 notify = { version = "8", default-features = false, features = ["macos_fsevent"] }
 walkdir = "2"
@@ -25,38 +29,55 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rfd = { version = "0.16", default-features = false, features = ["common-controls-v6", "gtk3"] }
 url = "2"
-reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls", "cookies"] }
+# Both root sets: webpki's, and the system's own store, so a PC whose
+# antivirus (Bitdefender, Avast, ESET, Kaspersky) or company scans HTTPS with
+# a root of its own reaches kryo.to here as its Store web view does; and the
+# system's proxy setting, as the web view uses it (KB-0323).
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls", "rustls-tls-native-roots", "system-proxy", "cookies", "http2"] }
+# Encrypted Client Hello for kryo.to's own connections (net.rs `ours`): the
+# same rustls reqwest runs on, an HPKE suite for it (hpke is already here for
+# chat), and the two root sets reqwest's own config would have loaded.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+hpke = { version = "0.14", default-features = false, features = ["alloc", "getrandom", "x25519", "aes", "chacha"] }
+webpki-roots = "1"
+rustls-native-certs = "0.8"
 tokio = { version = "1", features = ["sync", "fs", "io-util", "time", "net", "macros"] }
 futures-util = "0.3"
 sevenz-rust = "0.6"
 sha2 = "0.10"
+# filez.stream downloads (resolvers/filez.rs): its files are AES-256-GCM in
+# 1 MiB chunks, keyed by HKDF-SHA256 from the link's #fragment, decrypted here.
+aes-gcm = "0.10"
+hkdf = "0.12"
 sysinfo = { version = "0.33", default-features = false, features = ["system", "network"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json"] }
 regex = "1"
 base64 = "0.22"
+zip = { version = "2", default-features = false, features = ["deflate"] }
 percent-encoding = "2"
 notify-rust = "4"
-tauri-plugin-updater = "2.14"
+tauri-plugin-updater = "2.13"
 tauri-plugin-process = "2.4"
 # Controllers (kryo.to feature flag `controller`): SDL2, built from source and
 # linked in, reads them (the library Steam and most games use, with the
 # SDL_GameControllerDB built in), and kryoto-padmap, our own open-source
 # resolver, says which pad it is, what its buttons are called and how a remap
-# reaches games. Pin the repository revision so a clean checkout does not need
-# a sibling folder or a moving dependency head.
+# reaches games. Path dependency while the repos sit side by side, like
+# kryoto-messaging; CI checks it out next to this repo.
 sdl2 = { version = "0.38", features = ["bundled", "static-link"] }
-padmap = { git = "https://github.com/Kryoto-Dev/kryoto-padmap.git", rev = "c6af8e19e991721f4fb64c368c351169823df6e1", features = ["serde", "sdl-db"] }
+padmap = { path = "../../kryoto-padmap", features = ["serde", "sdl-db"] }
 
 # Chat (FRIENDS-AND-CHAT.md). All cryptography lives in kryoto-messaging; this
-# app only drives it. Pin the repository revision for reproducible clean builds.
-km-core = { git = "https://github.com/Kryoto-Dev/kryoto-messaging.git", rev = "b87d6b6025a9c5c4fbeb32934b35bbe416014992" }
-km-proto = { git = "https://github.com/Kryoto-Dev/kryoto-messaging.git", rev = "b87d6b6025a9c5c4fbeb32934b35bbe416014992" }
-km-store-sqlcipher = { git = "https://github.com/Kryoto-Dev/kryoto-messaging.git", rev = "b87d6b6025a9c5c4fbeb32934b35bbe416014992", default-features = false }
+# app only drives it. Path dependencies while the repos sit side by side; CI
+# checks kryoto-messaging out next to this repo.
+km-core = { path = "../../kryoto-messaging/crates/km-core" }
+km-proto = { path = "../../kryoto-messaging/crates/km-proto" }
+km-store-sqlcipher = { path = "../../kryoto-messaging/crates/km-store-sqlcipher", default-features = false }
 # OS secure store: Windows Credential Manager, macOS Keychain, or Linux Secret
 # Service. The passphrase file remains the fallback when a desktop store is
-# unavailable (for example, a headless Linux session).
+# unavailable (e.g. a headless session).
 keyring = { version = "3", features = ["windows-native", "apple-native", "sync-secret-service", "crypto-rust"] }
-tokio-tungstenite = { version = "0.27", features = ["rustls-tls-webpki-roots"] }
+tokio-tungstenite = { version = "0.27", features = ["rustls-tls-webpki-roots", "rustls-tls-native-roots"] }
 prost = "0.14"
 zeroize = "1.9"
 getrandom = "0.4"
@@ -80,7 +101,11 @@ dev-plain-chat-store = ["km-store-sqlcipher/plain-sqlite-dev"]
 vigem-client = { version = "0.1", features = ["unstable_xtarget_notification"] }
 webview2-com = "0.39"
 windows = { version = "0.62", default-features = false }
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Diagnostics_Etw", "Win32_System_Registry", "Win32_System_Threading", "Win32_System_Time", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Storage_FileSystem", "Win32_Security", "Win32_System_Com", "Win32_System_Diagnostics_Etw", "Win32_System_Power", "Win32_System_Registry", "Win32_System_Threading", "Win32_System_Time", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(windows)'.dev-dependencies]
+# Two pads at once, tested with virtual DualShock 4s (pad_games.rs).
+vigem-client = { version = "0.1", features = ["unstable_ds4"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

@@ -14,12 +14,13 @@
 //! (otherwise it answers with a conflict rather than overwrite another PC's).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Mutex};
 use std::time::Duration;
 
-use kryoto_saves::bundle::{self, BundleFile, Manifest, RegValue};
+use kryoto_saves::bundle::{self, BundleFile, Manifest, Packing, RegValue};
 use kryoto_saves::decide::{decide, Action, Base};
+use kryoto_saves::fit::{self, Fit, Limits};
 use kryoto_saves::scan::{collect, Collected, HashCache, MAX_FILES};
 use kryoto_saves::Rule;
 use serde_json::json;
@@ -129,13 +130,28 @@ pub(crate) struct Local {
     pub registry: Vec<RegValue>,
     /// None when the game has no saves here.
     pub hash: Option<String>,
+    /// Who made it, when not this PC (a backup another launcher left).
+    pub machine: Option<String>,
 }
 
 /// What the game's saves are on this PC right now. Reads files (hashing only
 /// changed ones), so call it off the main thread.
 pub(crate) fn local<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame, roots: &kryoto_saves::SaveRoots) -> Local {
+    let (rules, found) = measure(app, game, roots);
+    local_from(app, game, rules, found)
+}
+
+/// The game's save files on this PC and their sizes, from the folders'
+/// listings alone (nothing is read). Blocking.
+fn measure<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame, roots: &kryoto_saves::SaveRoots) -> (Vec<Rule>, Collected) {
     let (rules, _) = locations(app, game, roots);
     let found = collect(&rules, roots, MAX_FILES);
+    (rules, found)
+}
+
+/// [`local`] from what [`measure`] found: hashes changed files and reads
+/// the registry values. Blocking.
+fn local_from<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame, rules: Vec<Rule>, found: Collected) -> Local {
     let cache_file = game_data(app, &game.id).map(|d| d.join("hashes.json"));
     let mut cache: HashCache = cache_file.as_ref().map(|f| super::read_json(f)).unwrap_or_default();
     let files: Vec<BundleFile> = found
@@ -152,7 +168,7 @@ pub(crate) fn local<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame, roots: &
     #[cfg(not(windows))]
     let registry: Vec<RegValue> = Vec::new();
     let hash = (!files.is_empty() || !registry.is_empty()).then(|| bundle::content_hash(&files, &registry));
-    Local { rules, found, files, registry, hash }
+    Local { rules, found, files, registry, hash, machine: None }
 }
 
 fn machine() -> String {
@@ -168,7 +184,7 @@ fn template(game: &LibraryGame, local: &Local, parent: Option<String>) -> Manife
         rules: local.rules.clone(),
         registry: local.registry.clone(),
         steam_id: None,
-        machine: machine(),
+        machine: local.machine.clone().unwrap_or_else(machine),
         created_at: now(),
         parent_version: parent,
         ..Default::default()
@@ -221,47 +237,155 @@ fn note_error<R: Runtime>(app: &AppHandle<R>, state: &mut GameState, e: &ApiErro
     state.error = Some(e.to_string());
 }
 
+/* ── will it fit ─────────────────────────────────────────────────────── */
+
+/// What one backup may be where the saves are kept.
+pub(crate) fn limits<R: Runtime>(app: &AppHandle<R>) -> Limits {
+    let a = account(app).allowance;
+    let packed = a.as_ref().map(|a| a.max_backup_bytes).filter(|m| *m > 0).unwrap_or(DEFAULT_MAX_BACKUP);
+    // A server that does not say (kryo.to before it took saves that pack
+    // small) holds the save data to the packed cap as well.
+    let raw = a.as_ref().map(|a| a.max_raw_bytes).filter(|m| *m > 0).unwrap_or(packed).max(packed);
+    Limits { packed, raw }
+}
+
+/// Before anything is hashed or packed: whether these saves can fit. Only
+/// saves over the cap are read, a few MB of them (fit::estimate); blocking.
+fn size_check(found: &Collected, limits: Limits, state: &GameState) -> Fit {
+    let raw = found.bytes;
+    fit::judge(raw, limits, || {
+        let guess = fit::estimate(&found.files);
+        // Never kinder than what packing this game's saves small really did.
+        match state.packed_small {
+            Some((was, packed)) if was > 0 => guess.max((u128::from(raw) * u128::from(packed) / u128::from(was)) as u64),
+            _ => guess,
+        }
+    })
+}
+
+/// How to pack, or why not to: saves that fit only packed small are packed
+/// so once the player has said so for this game (`compress`). Pure.
+fn packing(fit: Fit, compress: bool) -> Result<Packing, Fit> {
+    match fit {
+        Fit::Fits => Ok(Packing::Normal),
+        Fit::Compress { .. } if compress => Ok(Packing::Small),
+        other => Err(other),
+    }
+}
+
+/// What the player reads when a backup was not started. Pure.
+pub(crate) fn too_big_text(raw: u64, limits: Limits, fit: Fit) -> String {
+    let size = crate::storage::human_size;
+    match fit {
+        Fit::Fits => String::new(),
+        Fit::Compress { estimate } => format!("These saves are {}, over the {} a backup can be. Packed small they come to about {}, so they fit.", size(raw), size(limits.packed), size(estimate)),
+        Fit::TooBig { estimate: Some(estimate) } => {
+            format!("These saves are {}, over the {} a backup can be, and still about {} packed small. Nothing was packed or uploaded.", size(raw), size(limits.packed), size(estimate))
+        }
+        Fit::TooBig { estimate: None } => format!("These saves are {}. A backup holds at most {} of saves, even packed small. Nothing was packed or uploaded.", size(raw), size(limits.raw)),
+    }
+}
+
+/// A backup not started because of its size: the game page says why and
+/// offers what helps. A backup the player did not ask for says it once, as
+/// a notice, until something changes.
+fn stopped<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame, state: &mut GameState, raw: u64, limits: Limits, fit: Fit, manual: bool) -> String {
+    let compressible = matches!(fit, Fit::Compress { .. });
+    let new = !state.too_big || state.compressible != compressible;
+    let text = too_big_text(raw, limits, fit);
+    state.too_big = true;
+    state.compressible = compressible;
+    state.packed_estimate = match fit {
+        Fit::Compress { estimate } | Fit::TooBig { estimate: Some(estimate) } => Some(estimate),
+        _ => None,
+    };
+    state.error = Some(text.clone());
+    if !manual && new {
+        let body = if compressible {
+            format!("{}'s saves fit only packed small. Compress and back up on its page.", game.title)
+        } else {
+            format!("{}: {text}", game.title)
+        };
+        notice(app, "Saves too big to back up", &body, game);
+    }
+    crate::logging::info("saves", &format!("{}: not backed up, {raw} bytes of saves ({fit:?})", game.title));
+    text
+}
+
 /* ── backing up ──────────────────────────────────────────────────────── */
 
 /// Back a game's saves up. `manual` is the player pressing Back up now (it
 /// always asks kryo.to); otherwise unchanged saves are left alone.
-pub async fn backup<R: Runtime>(app: &AppHandle<R>, id: &str, manual: bool) -> Result<String, String> {
+/// `compress` is the player pressing Compress and back up: this game's saves
+/// are packed small from then on whenever only that fits.
+///
+/// Their size is checked first, from the folders' listings: saves that would
+/// be refused are not hashed, packed or uploaded.
+pub async fn backup<R: Runtime>(app: &AppHandle<R>, id: &str, manual: bool, compress: bool) -> Result<String, String> {
     if !super::enabled(app) {
         return Err("Cloud saves are off.".into());
     }
     let _busy = Busy::take(id)?;
     let game = game(app, id)?;
+    let mut state = load_state(app, id);
+    if compress && !state.compress {
+        state.compress = true;
+        save_state(app, id, &state);
+    }
     let progress = Progress::new(app, id);
     progress.report("scanning", 0, 0);
     let roots = roots(app, &game);
+    let limits = limits(app);
     let app2 = app.clone();
     let game2 = game.clone();
     let roots2 = roots.clone();
-    let local = tauri::async_runtime::spawn_blocking(move || local(&app2, &game2, &roots2)).await.map_err(|e| e.to_string())?;
-    let mut state = load_state(app, id);
+    let state2 = state.clone();
+    let checked = tauri::async_runtime::spawn_blocking(move || {
+        let (rules, found) = measure(&app2, &game2, &roots2);
+        if found.truncated {
+            return Err(None);
+        }
+        match packing(size_check(&found, limits, &state2), state2.compress) {
+            Ok(packing) => Ok((local_from(&app2, &game2, rules, found), packing)),
+            Err(fit) => Err(Some((found.bytes, fit))),
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let (local, packing) = match checked {
+        Ok(go) => go,
+        Err(None) => {
+            state.too_big = true;
+            state.error = Some(format!("More than {MAX_FILES} save files. Take off a location that is not saves."));
+            save_state(app, id, &state);
+            return Err(state.error.clone().unwrap_or_default());
+        }
+        Err(Some((raw, fit))) => {
+            let text = stopped(app, &game, &mut state, raw, limits, fit, manual);
+            save_state(app, id, &state);
+            let _ = app.emit("cloud-saves", super::status_of(app, &account(app)));
+            return Err(text);
+        }
+    };
     let Some(hash) = local.hash.clone() else {
         return Ok("No saves found for this game yet.".into());
     };
-    if local.found.truncated {
-        state.too_big = true;
-        state.error = Some(format!("More than {MAX_FILES} save files. Take off a location that is not saves."));
-        save_state(app, id, &state);
-        return Err(state.error.clone().unwrap_or_default());
-    }
     if !manual && state.base_hash.as_deref() == Some(hash.as_str()) && state.base_version.is_some() {
         return Ok("Already backed up.".into());
     }
-    let result = upload(app, &game, &local, &mut state, &progress).await;
+    let result = upload(app, &game, &local, &mut state, &progress, packing).await;
     match &result {
         Ok(_) => {
             state.error = None;
             state.too_big = false;
+            state.compressible = false;
+            state.packed_estimate = None;
             state.conflict = false;
         }
         Err(e) => {
             note_error(app, &mut state, e);
             if matches!(e, ApiError::Conflict(_)) {
-                notice(app, "Saves differ from your account", &format!("{} has newer saves from another PC. Pick which to keep on its page.", game.title), &game);
+                notice(app, "Saves differ", &format!("{} has newer saves from another PC in {}. Pick which to keep on its page.", game.title, super::where_kept(app)), &game);
             }
         }
     }
@@ -270,7 +394,7 @@ pub async fn backup<R: Runtime>(app: &AppHandle<R>, id: &str, manual: bool) -> R
     match result {
         Ok(()) => {
             if manual {
-                notice(app, "Saves backed up", &format!("{}'s saves are on your kryo.to account.", game.title), &game);
+                notice(app, "Saves backed up", &format!("{}'s saves are in {}.", game.title, super::where_kept(app)), &game);
             }
             Ok("Backed up.".into())
         }
@@ -278,7 +402,7 @@ pub async fn backup<R: Runtime>(app: &AppHandle<R>, id: &str, manual: bool) -> R
     }
 }
 
-async fn upload<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame, local: &Local, state: &mut GameState, progress: &Progress<R>) -> Result<(), ApiError> {
+async fn upload<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame, local: &Local, state: &mut GameState, progress: &Progress<R>, how: Packing) -> Result<(), ApiError> {
     let api = Api::new(app)?;
     refresh_community(app, game, &api).await;
     let dir = game_data(app, &game.id).ok_or_else(|| ApiError::Other("No app data folder.".into()))?;
@@ -287,14 +411,23 @@ async fn upload<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame, local: &Loca
     let files = local.found.files.clone();
     let out2 = out.clone();
     let packing = progress.share();
-    let (manifest, written) = tauri::async_runtime::spawn_blocking(move || bundle::write_with(&tpl, &files, &out2, &mut |done, total| packing.report("packing", done, total)))
+    let (manifest, written) = tauri::async_runtime::spawn_blocking(move || bundle::write_packed(&tpl, &files, &out2, how, &mut |done, total| packing.report("packing", done, total)))
         .await
         .map_err(|e| ApiError::Other(e.to_string()))?
         .map_err(ApiError::Other)?;
-    let max = account(app).allowance.map(|a| a.max_backup_bytes).filter(|m| *m > 0).unwrap_or(DEFAULT_MAX_BACKUP);
+    if how == Packing::Small {
+        // What packing small really did, for the next size check.
+        state.packed_small = Some((local.found.bytes, written.size));
+    }
+    // Checked before anything is sent: a backup over the cap is not uploaded.
+    let max = limits(app).packed;
     if written.size > max {
         let _ = std::fs::remove_file(&out);
-        return Err(ApiError::TooBig(format!("This game's saves are {} MB packed, over the {} MB a backup can be.", written.size.div_ceil(1 << 20), max >> 20)));
+        let size = crate::storage::human_size;
+        return Err(ApiError::TooBig(match how {
+            Packing::Small => format!("Packed small these saves still come to {}, over the {} a backup can be. Nothing was uploaded.", size(written.size), size(max)),
+            Packing::Normal => format!("This game's saves are {} MB packed, over the {} MB a backup can be.", written.size.div_ceil(1 << 20), max >> 20),
+        }));
     }
     let body = json!({
         "gameKey": manifest.game_key,
@@ -316,7 +449,7 @@ async fn upload<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame, local: &Loca
     progress.report("uploading", 0, written.size);
     let prepared = api.prepare(body).await?;
     let (uploading, size) = (progress.share(), written.size);
-    let sent = api::upload(&prepared.url, &prepared.headers, &out, written.size, move |done| uploading.report("uploading", done, size)).await;
+    let sent = api.upload(&prepared.url, &prepared.headers, &out, written.size, move |done| uploading.report("uploading", done, size)).await;
     let _ = std::fs::remove_file(&out);
     sent.map_err(ApiError::Other)?;
     progress.report("checking", 0, 0);
@@ -331,6 +464,109 @@ async fn upload<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame, local: &Loca
     });
     crate::logging::info("saves", &format!("{}: backed up ({} files, {} bytes)", game.title, manifest.files.len(), written.size));
     Ok(())
+}
+
+/* ── a game brought over from Hydra ─────────────────────────────────── */
+
+/// Right after a game is brought over from Hydra: its saves become versions
+/// here at once. First the backup Hydra left (Ludusavi's, under
+/// `hydralauncher/Backups/<shop>-<objectId>`), as an older version of its own,
+/// then the saves on this PC now, found the way every backup finds them.
+/// Everything of Hydra's is only read. Returns how many versions were made.
+pub async fn bring_from_hydra<R: Runtime>(app: &AppHandle<R>, id: &str, hydra_backup: Option<PathBuf>) -> Result<usize, String> {
+    if !super::enabled(app) {
+        return Ok(0);
+    }
+    let game = game(app, id)?;
+    let roots = roots(app, &game);
+    let mut made = 0;
+    if let Some(dir) = hydra_backup.filter(|d| d.is_dir()) {
+        let app2 = app.clone();
+        let game2 = game.clone();
+        let roots2 = roots.clone();
+        let (limits, state) = (limits(app), load_state(app, id));
+        let local = tauri::async_runtime::spawn_blocking(move || -> Option<(Local, Packing)> {
+            let found: Vec<kryoto_saves::scan::Found> = kryoto_saves::ludusavi::game_folders(&dir).iter().flat_map(|f| kryoto_saves::ludusavi::files(f, &roots2).0).collect();
+            if found.is_empty() {
+                return None;
+            }
+            // Where Hydra's backup says the game saves becomes one of its
+            // locations here, so every later backup includes it too.
+            learn_folders(&app2, &game2.id, &found);
+            let bytes = found.iter().map(|f| f.size).sum();
+            let found = Collected { files: found, bytes, ..Default::default() };
+            // Too big to keep as it is: the backup of the saves here now
+            // (below) says so on the game's page.
+            let packing = match packing(size_check(&found, limits, &state), state.compress) {
+                Ok(p) => p,
+                Err(fit) => {
+                    crate::logging::warn("saves", &format!("{}: Hydra's backup is too big to keep ({bytes} bytes, {fit:?})", game2.title));
+                    return None;
+                }
+            };
+            let found = found.files;
+            let files: Vec<BundleFile> = found
+                .iter()
+                .filter_map(|f| Some(BundleFile { root: f.root, path: f.path.clone(), size: f.size, sha256: kryoto_saves::scan::sha256_file(&f.abs).ok()?, mtime: f.mtime, rule: f.rule.clone() }))
+                .collect();
+            let hash = Some(bundle::content_hash(&files, &[]));
+            let (rules, _) = locations(&app2, &game2, &roots2);
+            Some((Local { rules, found: Collected { files: found, bytes, ..Default::default() }, files, registry: Vec::new(), hash, machine: Some("Hydra's backup".into()) }, packing))
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+        if let Some((local, packing)) = local {
+            let _busy = Busy::take(id)?;
+            let progress = Progress::new(app, id);
+            let mut state = load_state(app, id);
+            match upload(app, &game, &local, &mut state, &progress, packing).await {
+                Ok(()) => made += 1,
+                Err(e) => crate::logging::warn("saves", &format!("{}: Hydra's backup was not kept: {e}", game.title)),
+            }
+            save_state(app, id, &state);
+        }
+    }
+    // The saves here now; nothing new when they are what Hydra's backup held.
+    if backup(app, id, false, false).await.is_ok_and(|m| m == "Backed up.") {
+        made += 1;
+    }
+    let _ = app.emit("cloud-saves", super::status_of(app, &account(app)));
+    Ok(made)
+}
+
+/// The folders a backup another launcher made holds files in, as locations
+/// of the game (the innermost folders; one inside another counts once).
+fn learn_folders<R: Runtime>(app: &AppHandle<R>, id: &str, found: &[kryoto_saves::scan::Found]) {
+    let rules = folder_rules(found);
+    if rules.is_empty() {
+        return;
+    }
+    let mut stored = load_rules(app, id);
+    for rule in rules {
+        if !stored.player.iter().any(|r| r.key() == rule.key() || r.contains(&rule)) {
+            stored.ignored.retain(|k| *k != rule.key());
+            stored.player.push(rule);
+        }
+    }
+    save_rules(app, id, &stored);
+}
+
+/// Each file's folder, as a rule, without folders inside another's. Pure.
+pub(crate) fn folder_rules(found: &[kryoto_saves::scan::Found]) -> Vec<Rule> {
+    let mut rules: Vec<Rule> = Vec::new();
+    for f in found {
+        let parent = f.path.rsplit_once('/').map(|(d, _)| d.to_string()).unwrap_or_default();
+        if parent.is_empty() {
+            continue;
+        }
+        let rule = Rule::files(f.root, parent, kryoto_saves::Source::Known);
+        if rule.problem().is_none() && !rules.iter().any(|r| r.key() == rule.key()) {
+            rules.push(rule);
+        }
+    }
+    let all = rules.clone();
+    rules.retain(|r| !all.iter().any(|o| o.key() != r.key() && o.contains(r)));
+    rules
 }
 
 /* ── putting saves back ──────────────────────────────────────────────── */
@@ -376,12 +612,12 @@ async fn fetch_and_put<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame, versi
     let file = dir.join("in.ksave");
     let max = account(app).allowance.map(|a| a.max_backup_bytes).filter(|m| *m > 0).unwrap_or(DEFAULT_MAX_BACKUP).max(link.size) + (1 << 20);
     let size = link.size;
-    api::download(&link.url, &file, max, |done, total| progress.report("downloading", done, if size > 0 { size } else { total })).await?;
+    api.download(&link.url, &file, max, |done, total| progress.report("downloading", done, if size > 0 { size } else { total })).await?;
     progress.report("checking", 0, 0);
     let got = bundle::digest(&file)?;
     if !link.sha256.is_empty() && got.sha256 != link.sha256 {
         let _ = std::fs::remove_file(&file);
-        return Err("The downloaded backup is not the one on your account. Nothing was changed.".into());
+        return Err("The backup that came back is not the one that was kept. Nothing was changed.".into());
     }
     progress.report("restoring", 0, 0);
     let (app2, game2, file2) = (app.clone(), game.clone(), file.clone());
@@ -409,8 +645,15 @@ async fn restore_checked<R: Runtime>(app: &AppHandle<R>, id: &str, version_id: &
     }
     let progress = Progress::new(app, id);
     let manifest = fetch_and_put(app, &game, version_id, &progress).await?;
+    // An older version put back is what this PC has now, but the next backup
+    // still goes on top of the newest one: its parent is the head, not the
+    // version restored (every place refuses a parent that is not the newest).
+    let head = match Api::new(app) {
+        Ok(api) => api.head(&identity(&game).key).await.ok().and_then(|h| h.head).map(|h| h.id),
+        Err(_) => None,
+    };
     let mut state = load_state(app, id);
-    state.base_version = Some(version_id.to_string());
+    state.base_version = Some(head.unwrap_or_else(|| version_id.to_string()));
     state.base_hash = Some(manifest.content_hash);
     state.last_restore_at = Some(now());
     state.conflict = false;
@@ -459,10 +702,9 @@ pub fn answer(id: &str, choice: &str) -> Result<(), String> {
 
 /// Ask the player (the shell shows it) and wait for the answer.
 fn ask<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame, kind: &str, head: &api::Version, local: &Local, state: &GameState) -> String {
-    let (tx, rx) = mpsc::channel();
-    PROMPTS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(game.id.clone(), tx);
-    let _ = app.emit(
-        "cloud-saves-prompt",
+    ask_with(
+        app,
+        game,
         json!({
             "gameId": game.id,
             "title": game.title,
@@ -470,7 +712,14 @@ fn ask<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame, kind: &str, head: &ap
             "cloud": { "machine": head.machine, "createdAt": head.created_at, "size": head.size, "files": head.file_count },
             "local": { "files": local.files.len(), "bytes": local.found.bytes, "lastBackupAt": state.last_backup_at, "changedAt": local.files.iter().map(|f| f.mtime).max() },
         }),
-    );
+    )
+}
+
+/// Show `prompt` (CloudSavesPrompt.tsx) and wait for the answer.
+fn ask_with<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame, prompt: serde_json::Value) -> String {
+    let (tx, rx) = mpsc::channel();
+    PROMPTS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(game.id.clone(), tx);
+    let _ = app.emit("cloud-saves-prompt", prompt);
     if let Some(w) = app.get_window("main") {
         let _ = w.unminimize();
         let _ = w.show();
@@ -486,18 +735,108 @@ fn ask<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame, kind: &str, head: &ap
 
 /* ── before a game starts ────────────────────────────────────────────── */
 
+/// The game's save folders as its rules name them, with every Steam id left
+/// open: where saves filed under an id are looked for (steam_id.rs).
+fn save_dirs<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame) -> (Vec<PathBuf>, kryoto_saves::SaveRoots) {
+    let mut r = roots(app, game);
+    r.steam_id = None;
+    let (rules, _) = locations(app, game, &r);
+    let mut dirs: Vec<PathBuf> = rules.iter().flat_map(|rule| kryoto_saves::rules::expand(rule, &r)).filter(|p| p.is_dir()).collect();
+    dirs.sort();
+    dirs.dedup();
+    (dirs, r)
+}
+
+/// Where the account's Steam id is worth pinning: saves that follow the
+/// player to other PCs (a supporter's account, a folder or own server of
+/// theirs). A guest, or a player without the perk, keeps gbe_fork's own id.
+fn pins_steam_id<R: Runtime>(app: &AppHandle<R>) -> bool {
+    match super::target(app) {
+        super::Target::Account => account(app).perk == Some(true),
+        _ => true,
+    }
+}
+
 /// Give gbe_fork the account's Steam id where the game has none set, so a game
 /// that ties saves to the player's id finds them on every PC.
-fn pin_steam_id(game_dir: &Path, steam_id: &str) {
-    for dir in kryoto_saves::emulator::steam_settings_dirs(game_dir) {
-        let file = dir.join("configs.user.ini");
-        let text = std::fs::read(&file).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
-        if kryoto_saves::emulator::ini_get(&text, "user::general", "account_steamid").is_some() {
-            continue;
+///
+/// KB-0376: a game already played under the id gbe_fork made on this PC has
+/// its saves under that id. They are copied across first (never moved); when
+/// Kryoto cannot find the game's saves at all, the game keeps the id it has.
+fn pin_steam_id<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame, steam_id: &str) {
+    let unpinned: Vec<PathBuf> = kryoto_saves::emulator::steam_settings_dirs(Path::new(&game.install_dir))
+        .into_iter()
+        .map(|dir| dir.join("configs.user.ini"))
+        .filter(|file| {
+            let text = std::fs::read(file).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+            kryoto_saves::emulator::ini_get(&text, "user::general", "account_steamid").is_none()
+        })
+        .collect();
+    if unpinned.is_empty() {
+        return;
+    }
+    let (dirs, r) = save_dirs(app, game);
+    let current = r.app_data.as_deref().and_then(super::steam_id::emulator_default);
+    if let Some(old) = current.as_deref().filter(|old| *old != steam_id) {
+        let played = game.playtime_seconds > 0 || game.last_played.is_some() || !super::steam_id::id_folders(&dirs).is_empty();
+        if played && dirs.is_empty() {
+            crate::logging::info("saves", &format!("{}: keeps the Steam id it plays as: its saves were not found, so they could not come along", game.title));
+            return;
         }
+        if played {
+            match super::steam_id::carry(&dirs, old, steam_id) {
+                Ok(0) => {}
+                Ok(n) => {
+                    crate::logging::info("saves", &format!("{}: copied {n} save folder(s) to the account's Steam id; the earlier ones are kept", game.title));
+                    notice(app, &format!("{} saves came along", game.title), "They were copied to your account's Steam id, so the game finds them on every PC. The earlier copy is kept.", game);
+                }
+                Err(e) => {
+                    crate::logging::warn("saves", &format!("{}: keeps the Steam id it plays as: {e}", game.title));
+                    return;
+                }
+            }
+        }
+    }
+    for file in unpinned {
+        let text = std::fs::read(&file).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
         let next = crate::player_name::set_ini(&text, Some("user::general"), "account_steamid", steam_id, true);
         let _ = std::fs::write(&file, next);
     }
+}
+
+/// KB-0376, for players it already happened to: Kryoto pinned the game to the
+/// account's id and its saves stayed under the earlier one. Play asks once
+/// (until answered) whether to bring them over, backing up both folders first.
+fn offer_stranded<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame, steam_id: &str) {
+    if super::steam_id::pinned(Path::new(&game.install_dir)).as_deref() != Some(steam_id) {
+        return;
+    }
+    let mut state = load_state(app, &game.id);
+    if state.id_moved_answered {
+        return;
+    }
+    let (dirs, _) = save_dirs(app, game);
+    let Some((from, to)) = super::steam_id::stranded(&dirs, steam_id) else { return };
+    let side = |dir: &Path| {
+        let (files, bytes, newest) = super::steam_id::measure(dir);
+        json!({ "path": dir.display().to_string(), "files": files, "bytes": bytes, "changedAt": (newest > 0).then_some(newest) })
+    };
+    let choice = ask_with(app, game, json!({ "gameId": game.id, "title": game.title, "kind": "idMoved", "earlier": side(&from), "current": side(&to) }));
+    match choice.as_str() {
+        "bring" => {
+            let Some(backup) = game_data(app, &game.id).map(|d| d.join(format!("id-backup-{}", now()))) else { return };
+            match super::steam_id::bring_over(&from, &to, &backup) {
+                Ok(()) => {
+                    crate::logging::info("saves", &format!("{}: brought the earlier saves over from {}; both kept in {}", game.title, from.display(), backup.display()));
+                    state.id_moved_answered = true;
+                }
+                Err(e) => crate::logging::warn("saves", &format!("{}: {e}", game.title)),
+            }
+        }
+        "never" => state.id_moved_answered = true,
+        _ => {}
+    }
+    save_state(app, &game.id, &state);
 }
 
 async fn refresh_community<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame, api: &Api) {
@@ -519,7 +858,11 @@ pub fn before_launch<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame) {
         return;
     }
     if let Some(user) = account(app).username {
-        pin_steam_id(Path::new(&game.install_dir), &super::steam_id_for(&user));
+        let id = super::steam_id_for(&user);
+        offer_stranded(app, game, &id);
+        if pins_steam_id(app) {
+            pin_steam_id(app, game, &id);
+        }
     }
     let checked = tauri::async_runtime::block_on(async { tokio::time::timeout(LAUNCH_CHECK, check(app, game)).await });
     let (head, local) = match checked {
@@ -584,7 +927,7 @@ pub fn before_launch<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame) {
             let app2 = app.clone();
             let id = game.id.clone();
             tauri::async_runtime::spawn(async move {
-                let _ = backup(&app2, &id, false).await;
+                let _ = backup(&app2, &id, false, false).await;
             });
         }
         _ => {}
@@ -845,8 +1188,129 @@ pub fn after_exit<R: Runtime>(app: AppHandle<R>, game_id: String, tracer: Option
         if running(&app, &game) {
             return;
         }
-        if let Err(e) = tauri::async_runtime::block_on(backup(&app, &game.id, false)) {
+        if let Err(e) = tauri::async_runtime::block_on(backup(&app, &game.id, false, false)) {
             crate::logging::warn("saves", &format!("{}: {e}", game.title));
+            let mut state = load_state(&app, &game.id);
+            state.owed = true;
+            save_state(&app, &game.id, &state);
         }
     });
+}
+
+/// Backups that did not get through when their game closed, now that kryo.to
+/// answers (health.rs). A conflict or a save too big waits for the player.
+pub fn catch_up<R: Runtime>(app: AppHandle<R>) {
+    std::thread::spawn(move || {
+        if !super::enabled(&app) || !crate::settings::load(&app).cloud_saves_on_exit || account(&app).perk == Some(false) {
+            return;
+        }
+        let Ok(games) = crate::library::load(&app) else { return };
+        for game in games {
+            let state = load_state(&app, &game.id);
+            if !state.owed || state.conflict || state.too_big || running(&app, &game) {
+                continue;
+            }
+            match tauri::async_runtime::block_on(backup(&app, &game.id, false, false)) {
+                Ok(_) => {
+                    let mut state = load_state(&app, &game.id);
+                    state.owed = false;
+                    save_state(&app, &game.id, &state);
+                    crate::logging::info("saves", &format!("{}: caught up", game.title));
+                    let _ = app.emit("cloud-saves-game", json!({ "gameId": game.id }));
+                }
+                Err(e) => crate::logging::warn("saves", &format!("{}: still owed: {e}", game.title)),
+            }
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::folder_rules;
+    use kryoto_saves::scan::Found;
+    use kryoto_saves::Root;
+
+    fn found(root: Root, path: &str) -> Found {
+        Found { root, path: path.into(), abs: Default::default(), size: 1, mtime: 0, rule: String::new() }
+    }
+
+    #[test]
+    fn a_launchers_backup_teaches_the_folders_once() {
+        let rules = folder_rules(&[
+            found(Root::SavedGames, "Hades/Profile1.sav"),
+            found(Root::SavedGames, "Hades/Profile2.sav"),
+            found(Root::SavedGames, "Hades/Backups/Profile1.bak"),
+            found(Root::GameDir, "saves/slot1.sav"),
+            // A file straight in a root names no folder of the game's own.
+            found(Root::Documents, "loose.sav"),
+        ]);
+        let got: Vec<(Root, &str)> = rules.iter().map(|r| (r.root, r.path.as_str())).collect();
+        assert_eq!(got, vec![(Root::SavedGames, "Hades"), (Root::GameDir, "saves")]);
+    }
+
+    mod size {
+        use super::super::{packing, size_check, too_big_text, GameState};
+        use kryoto_saves::bundle::Packing;
+        use kryoto_saves::fit::{Fit, Limits};
+        use kryoto_saves::scan::{Collected, Found};
+        use kryoto_saves::Root;
+
+        const MB: u64 = 1 << 20;
+        const LIMITS: Limits = Limits { packed: 100 * MB, raw: 400 * MB };
+
+        #[test]
+        fn saves_that_fit_only_packed_small_wait_for_the_player_once() {
+            assert_eq!(packing(Fit::Fits, false), Ok(Packing::Normal));
+            assert_eq!(packing(Fit::Fits, true), Ok(Packing::Normal), "saves that fit are never slowed down");
+            let small = Fit::Compress { estimate: 80 * MB };
+            assert_eq!(packing(small, false), Err(small), "asked first, nothing packed");
+            assert_eq!(packing(small, true), Ok(Packing::Small), "remembered for this game");
+            for no in [Fit::TooBig { estimate: None }, Fit::TooBig { estimate: Some(150 * MB) }] {
+                assert_eq!(packing(no, true), Err(no), "never packed, even when the player said compress");
+            }
+        }
+
+        #[test]
+        fn a_check_never_reads_saves_that_fit_or_cannot_fit() {
+            // Files that do not exist: reading any would count as not packing.
+            let files = |n: u64, each: u64| Collected {
+                files: (0..n).map(|i| Found { root: Root::Documents, path: format!("G/{i}.sav"), abs: "Z:/nowhere".into(), size: each, mtime: 0, rule: String::new() }).collect(),
+                bytes: n * each,
+                ..Default::default()
+            };
+            let state = GameState::default();
+            assert_eq!(size_check(&files(10, 10 * MB), LIMITS, &state), Fit::Fits);
+            assert_eq!(size_check(&files(10, 41 * MB), LIMITS, &state), Fit::TooBig { estimate: None });
+            // Unreadable, so taken as not packing at all: too big, honestly.
+            assert!(matches!(size_check(&files(10, 20 * MB), LIMITS, &state), Fit::TooBig { estimate: Some(e) } if e >= 200 * MB));
+        }
+
+        #[test]
+        fn a_real_pack_small_bounds_the_next_estimate() {
+            let d = std::env::temp_dir().join(format!("kryo-size-check-{}", std::process::id()));
+            std::fs::create_dir_all(&d).unwrap();
+            // 1 MB of zeros samples as packing to almost nothing...
+            std::fs::write(d.join("a.sav"), vec![0u8; MB as usize]).unwrap();
+            let found = Collected {
+                files: vec![Found { root: Root::Documents, path: "G/a.sav".into(), abs: d.join("a.sav"), size: 200 * MB, mtime: 0, rule: String::new() }],
+                bytes: 200 * MB,
+                ..Default::default()
+            };
+            assert!(matches!(size_check(&found, LIMITS, &GameState::default()), Fit::Compress { .. }));
+            // ...but packing it small last time came to 60%: over the cap.
+            let packed_before = GameState { packed_small: Some((100 * MB, 60 * MB)), ..Default::default() };
+            assert_eq!(size_check(&found, LIMITS, &packed_before), Fit::TooBig { estimate: Some(120 * MB) });
+            let _ = std::fs::remove_dir_all(&d);
+        }
+
+        #[test]
+        fn the_player_reads_the_sizes() {
+            let ask = too_big_text(260 * MB, LIMITS, Fit::Compress { estimate: 70 * MB });
+            assert_eq!(ask, "These saves are 260 MB, over the 100 MB a backup can be. Packed small they come to about 70 MB, so they fit.");
+            let no = too_big_text(300 * MB, LIMITS, Fit::TooBig { estimate: Some(150 * MB) });
+            assert!(no.contains("300 MB") && no.contains("150 MB") && no.contains("Nothing was packed or uploaded"), "{no}");
+            let far = too_big_text(2048 * MB, LIMITS, Fit::TooBig { estimate: None });
+            assert_eq!(far, "These saves are 2.0 GB. A backup holds at most 400 MB of saves, even packed small. Nothing was packed or uploaded.");
+        }
+    }
 }

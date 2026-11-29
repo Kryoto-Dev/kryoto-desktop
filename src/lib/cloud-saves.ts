@@ -3,7 +3,7 @@ import { call, on } from '@/lib/bridge'
 
 /** Mirrors `src-tauri/src/saves/mod.rs` and `saves/api.rs`. */
 
-export type Allowance = { totalBytes: number; versionsPerGame: number; maxBackupBytes: number }
+export type Allowance = { totalBytes: number; versionsPerGame: number; maxBackupBytes: number; maxRawBytes: number }
 export type Usage = { bytes: number; games: number; versions: number }
 
 export type CloudSavesStatus = {
@@ -16,6 +16,12 @@ export type CloudSavesStatus = {
   usage: Usage | null
   lastSync: number | null
   conflicts: string[]
+  /** Your own server (Settings > Cloud, Patchbay), by host; none for kryo.to. */
+  endpoint?: string | null
+  /** Where versions are kept: the kryo.to account, a folder on this PC, or your own server. */
+  mode?: 'account' | 'local' | 'patchbay'
+  /** On this PC: the folder. */
+  localDir?: string | null
 }
 
 export type SaveSource = 'player' | 'emulator' | 'engine' | 'known' | 'community' | 'staff' | 'detected'
@@ -62,6 +68,12 @@ export type GameSaveState = {
   conflict: boolean
   error: string | null
   tooBig: boolean
+  /** Too big as they are, but packing small fits (sync.rs size check). */
+  compressible: boolean
+  /** About how big they pack small, from the last size check that stopped a backup. */
+  packedEstimate: number | null
+  /** The player chose Compress and back up: packed small whenever only that fits. */
+  compress: boolean
 }
 
 /** How a game's saves are found (src-tauri saves/precise.rs and tracer.rs). */
@@ -92,17 +104,35 @@ export type GameSaves = {
   registryValues: number
   truncated: boolean
   state: GameSaveState
+  /** The biggest one backup can be, packed. */
   maxBackupBytes: number
+  /** The most save data one backup can hold, packed small. */
+  maxRawBytes: number
   localBackups: { file: string; createdAt: number; size: number }[]
 }
 
-export type SavesPrompt = {
-  gameId: string
-  title: string
-  kind: 'conflict' | 'restore'
-  cloud: { machine: string | null; createdAt: number; size: number; files: number }
-  local: { files: number; bytes: number; lastBackupAt: number | null; changedAt: number | null }
-}
+export type SavesPrompt =
+  | {
+      gameId: string
+      title: string
+      kind: 'conflict' | 'restore'
+      cloud: { machine: string | null; createdAt: number; size: number; files: number }
+      local: { files: number; bytes: number; lastBackupAt: number | null; changedAt: number | null }
+    }
+  | {
+      gameId: string
+      title: string
+      /** The game plays as the account's Steam id; its earlier saves are under another (KB-0376, steam_id.rs). */
+      kind: 'idMoved'
+      earlier: IdFolder
+      current: IdFolder
+    }
+
+/** A save folder named after a Steam id. */
+export type IdFolder = { path: string; files: number; bytes: number; changedAt: number | null }
+
+/** Answers to a saves question: the cloud ones, and the Steam id one's (`bring`, `never`). */
+export type SavesAnswer = 'cloud' | 'local' | 'later' | 'bring' | 'never'
 
 export const cloudSaves = {
   status: () => call<CloudSavesStatus>('cloud_saves_status'),
@@ -114,12 +144,12 @@ export const cloudSaves = {
   leaveOut: (id: string, key: string, folder: string, on: boolean) => call<void>('cloud_saves_leave_out', { id, key, folder, on }),
   /** Find this game's saves precisely the next time it is played, or not. */
   findPrecisely: (id: string, on: boolean) => call<void>('cloud_saves_find_precisely', { id, on }),
-  /** `over`: this PC's saves win a conflict. */
-  backup: (id: string, over = false) => call<string>('cloud_saves_backup', { id, over }),
+  /** `over`: this PC's saves win a conflict. `compress`: pack them small when only that fits, from now on. */
+  backup: (id: string, over = false, compress = false) => call<string>('cloud_saves_backup', { id, over, compress }),
   versions: (id: string) => call<SaveVersion[]>('cloud_saves_versions', { id }),
   restore: (id: string, versionId: string) => call<string>('cloud_saves_restore', { id, versionId }),
   restoreLocal: (id: string, file: string) => call<string>('cloud_saves_restore_local', { id, file }),
-  answer: (id: string, choice: 'cloud' | 'local' | 'later') => call<void>('cloud_saves_answer', { id, choice }),
+  answer: (id: string, choice: SavesAnswer) => call<void>('cloud_saves_answer', { id, choice }),
   library: () =>
     call<{ id: string; title: string; lastBackupAt: number | null; conflict: boolean; error: string | null; tooBig: boolean }[]>('cloud_saves_library'),
 }

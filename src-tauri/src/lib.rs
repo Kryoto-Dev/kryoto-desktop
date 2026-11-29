@@ -1,17 +1,39 @@
 mod achievements;
+mod adblock;
 mod achievements_cloud;
+mod appimage_tls;
 mod addons;
 mod art;
+mod catalog_gone;
 mod managed_art;
 mod chat;
+mod collections;
+mod community_offer;
+mod community_update;
 mod compat;
+mod antivirus;
+mod defender;
+mod custom_sounds;
 mod display_env;
+mod from_file;
 mod game_logs;
+mod game_update;
 mod remote;
 mod pet;
 mod phone;
 mod downloads;
 mod handoff;
+mod health;
+mod hatchzip;
+mod bridge;
+mod busy;
+mod channel;
+mod discord_rpc;
+mod discord_web;
+mod signin_handoff;
+mod keyring_memory;
+mod update_mirror;
+mod steam_art;
 mod launch;
 mod proton_script;
 mod library;
@@ -23,21 +45,36 @@ mod linux_overlay;
 mod linux_store_downloads;
 #[cfg(all(unix, not(target_os = "macos")))]
 mod linux_open;
+#[cfg(target_os = "linux")]
+mod linux_pick;
 mod logging;
+mod net;
 mod menus;
 mod online;
+mod online_fix;
+mod steam_check;
 mod repair;
+mod release_files;
+mod required;
+mod joycons;
 mod pad;
+mod pad_games;
+mod patchbay;
 mod placement;
 mod player_name;
 mod presence;
+mod preview_report;
 mod resolvers;
 mod runtimes;
+mod safe_delete;
 mod saves;
 mod settings;
+mod shortcuts;
 mod storage;
 mod system;
-#[cfg(unix)]
+mod text_size;
+mod vr;
+#[cfg(any(target_os = "macos", all(test, unix)))]
 mod wine_session;
 
 use serde::{Deserialize, Serialize};
@@ -45,11 +82,11 @@ use tauri::plugin::Builder as PluginBuilder;
 #[cfg(not(target_os = "linux"))]
 use tauri::webview::DownloadEvent;
 use tauri::webview::{NewWindowResponse, PageLoadEvent, WebviewBuilder};
-use tauri::{Emitter, Manager, Runtime, WebviewUrl};
+use tauri::{Emitter, Manager, Runtime, WebviewUrl, WindowEvent};
 
 /// The Store / Community / profile pages: one real web view, kryo.to in it.
 /// The label is what `capabilities/catalog.json` grants the reporting bridge to.
-const STORE: &str = "catalog";
+pub(crate) const STORE: &str = "catalog";
 const HOME: &str = "https://kryo.to";
 
 /// Navigation state for the web view, emitted to the shell.
@@ -69,6 +106,10 @@ struct BrowserState {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Account {
+    /// The account's number on kryo.to; chat goes by it. Empty from a page that
+    /// did not say.
+    #[serde(default)]
+    id: String,
     username: String,
     display_name: Option<String>,
     avatar_url: Option<String>,
@@ -79,6 +120,10 @@ struct Account {
     /// A supporter (or bought "no ads"): the client does not ask them to donate.
     #[serde(default)]
     supporter: bool,
+    /// Their current donation rank ('supporter', 'backer', 'patron', 'sponsor'):
+    /// which rank emoji and stickers the editor offers. Missing from an older kryo.to.
+    #[serde(default)]
+    rank: Option<String>,
     /// Chat is rolled out to this account (kryo.to feature flag `chat`).
     #[serde(default)]
     chat: bool,
@@ -100,9 +145,27 @@ struct Account {
     /// Cloud saves are rolled out to this account (flag `cloud_saves`).
     #[serde(default)]
     cloud_saves: bool,
+    /// Remote is on for this account (kryo.to lib/remote-consent.ts, remote.rs).
+    /// Missing (an older kryo.to) is off.
+    #[serde(default)]
+    remote: bool,
+    /// The account has answered whether Remote is on.
+    #[serde(default)]
+    remote_decided: bool,
     /// Their Kryos balance (kryo.to's coin for perks and badges).
     #[serde(default)]
     kryos: Option<i64>,
+    /// Anonymous mode: nothing Kryoto shows outside links to their profile.
+    #[serde(default)]
+    anonymous: bool,
+}
+
+/// The Store page's `/api/health` answer (`BrowserReport::health`).
+#[derive(Clone, Deserialize)]
+struct PageHealth {
+    code: u16,
+    #[serde(default)]
+    body: String,
 }
 
 /// State reported by the page-side script.
@@ -138,6 +201,10 @@ struct BrowserReport {
     /// `{ unreadCount, notifications }` from kryo.to's `/api/notifications`.
     #[serde(default)]
     inbox: Option<serde_json::Value>,
+    /// `{ code, body }` from kryo.to's `/api/health`, fetched by the page when
+    /// health.rs asks (`code` 0: no answer at all).
+    #[serde(default)]
+    health: Option<PageHealth>,
     /// `{ version, date }` from kryo.to's `/api/changelog/latest`.
     #[serde(default)]
     news: Option<serde_json::Value>,
@@ -145,6 +212,9 @@ struct BrowserReport {
     /// account marked Playing, Plan to Play, Favorite and so on.
     #[serde(default)]
     saved: Option<serde_json::Value>,
+    /// `{ collections }` from kryo.to's `/api/account/collections/sync`.
+    #[serde(default)]
+    collections: Option<serde_json::Value>,
     /// `{ friends, incoming, outgoing }` from kryo.to's `/api/friends`, when
     /// the account has the friends feature.
     #[serde(default)]
@@ -182,7 +252,20 @@ const EXPECT_FOR: std::time::Duration = std::time::Duration::from_secs(90);
 fn take_expected<R: Runtime>(app: &tauri::AppHandle<R>) -> Option<ExpectedDownload> {
     let state = app.try_state::<PendingDownload>()?;
     let mut pending = state.0.lock().ok()?;
-    pending.take().filter(|e| e.at.elapsed() < EXPECT_FOR)
+    pending.take()
+}
+
+/// Whether the page's word still holds for a download that arrived `waited`
+/// after it, and the log line that says so. `arrived` is the game the
+/// download's own address names, when it names one.
+fn expected_arrival(expected: &ExpectedDownload, arrived: Option<&str>, waited: std::time::Duration) -> (bool, String) {
+    let which = if arrived.is_some_and(|slug| slug != expected.slug) { "a download of another game" } else { "a download" };
+    let line = format!("{which} arrived {:.1} s after kryo.to announced {}", waited.as_secs_f32(), expected.slug);
+    if waited < EXPECT_FOR {
+        (true, line)
+    } else {
+        (false, format!("{line}, past the {} s an announcement holds", EXPECT_FOR.as_secs()))
+    }
 }
 
 /// A download's game and title, from everything that can say: the address's
@@ -194,7 +277,20 @@ fn download_game<R: Runtime>(
     settings: &settings::Settings,
 ) -> (Option<String>, Option<String>) {
     let page_slug = page.and_then(|u| game_slug(&u, settings));
-    merge_download_context(download_context(url), take_expected(app), page_slug)
+    let context = download_context(url);
+    let expected = take_expected(app).filter(|expected| {
+        // Nothing in the app runs between the page's word and the web view
+        // handing the download over: a long wait was spent in the page, the
+        // web view or the network.
+        let (holds, line) = expected_arrival(expected, context.0.as_deref(), expected.at.elapsed());
+        if holds {
+            logging::info("download", &line);
+        } else {
+            logging::warn("download", &line);
+        }
+        holds
+    });
+    merge_download_context(context, expected, page_slug)
 }
 
 fn merge_download_context(
@@ -262,8 +358,24 @@ fn mirror_hosts(urls: Vec<String>) -> Vec<Option<MirrorHost>> {
         .collect()
 }
 
+/// The mirror hosts Kryoto downloads from itself, by name, for the download
+/// order in Settings > Downloads (suggestion #110).
+#[tauri::command]
+fn download_hosts() -> Vec<&'static str> {
+    resolvers::known_hosts()
+}
+
 /// Only plain web navigation stays inside the web view. Everything else
 /// (file:, javascript:, data:, custom schemes) is blocked and reported.
+/// A file of ours (dl.kryo.to's signed `/d/<token>` links, or the debug
+/// stand-in for it), not one of kryo.to's pages.
+fn is_our_file_link(url: &url::Url, settings: &settings::Settings) -> bool {
+    // Not the site's own origin (its pages), which `is_catalog_origin` widens
+    // to every kryo.to host, dl.kryo.to included.
+    let site = url::Url::parse(&settings::catalog_endpoint(settings)).map(|u| u.origin()).ok();
+    url.path().starts_with("/d/") && site.as_ref() != Some(&url.origin()) && downloads::is_ours(url, settings)
+}
+
 fn allowed_browser_url(url: &url::Url) -> bool {
     (url.scheme() == "https" || url.scheme() == "http") && !url.host_str().unwrap_or("").is_empty()
 }
@@ -299,6 +411,53 @@ pub(crate) fn catalog_endpoint_changed<R: Runtime>(
 /// Counts the Store's page-load events, so an early injection of
 /// BROWSER_STATE_SCRIPT for one page stops once the next event comes.
 static STORE_LOAD: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// kryo.to's own page has reported since the Store last started a load: the
+/// page at kryo.to's address really is Kryoto (`watch_store_is_kryoto`).
+static KRYOTO_ANSWERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// How long a finished load at kryo.to's address has to report as Kryoto.
+const KRYOTO_ANSWER_WAIT: std::time::Duration = std::time::Duration::from_secs(8);
+
+/// What the Store shows when kryo.to's address loads something that is not
+/// Kryoto: a network's block page, its certificate, or the web view's own
+/// "cannot be reached" page (a DNS block, a cut connection). The shell puts its
+/// own screen over it (`store-unreached`), which says so in plain words, and the
+/// next load clears it.
+#[derive(Clone, Serialize)]
+struct StoreUnreached {
+    url: String,
+    reason: String,
+}
+
+/// After a finished load at kryo.to's address: did kryo.to's own page say so?
+/// Its script reports as soon as it runs; a block page or an error page cannot.
+fn watch_store_is_kryoto<R: Runtime>(view: tauri::Webview<R>, load: u64, url: String) {
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(KRYOTO_ANSWER_WAIT).await;
+        if STORE_LOAD.load(std::sync::atomic::Ordering::SeqCst) != load || KRYOTO_ANSWERED.load(std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
+        // Asked once more, in case the page was only slow to run its script.
+        let _ = view.eval("window.__kryoDesktopRefresh&&window.__kryoDesktopRefresh()");
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        if STORE_LOAD.load(std::sync::atomic::Ordering::SeqCst) != load || KRYOTO_ANSWERED.load(std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
+        let health = health::health_get();
+        let reason = if health.as_ref().is_some_and(|h| h.blocked) {
+            "This network blocks kryo.to".to_string()
+        } else {
+            "kryo.to did not load: something on the way answered in its place".to_string()
+        };
+        logging::warn(
+            "store",
+            &format!("the Store's page at {url} is not Kryoto's (no answer from its script); health: {:?}", health.map(|h| (h.state, h.blocked))),
+        );
+        health::health_poke();
+        let _ = view.app_handle().emit_to("main", "store-unreached", StoreUnreached { url, reason });
+    });
+}
 
 /// A link to a picture rather than a page (`/api/steam/image.jpg?url=...`).
 fn is_image_file(url: &url::Url) -> bool {
@@ -397,11 +556,48 @@ fn disable_browser_menu(view: &tauri::Webview) {
 ///   games list, which can be long, only when the account changes, when asked
 ///   (`__kryoDesktopRefresh`) or every ten minutes.
 /// * Clicks, so an open menu closes like it would over any other page.
+///
+/// BROWSER_STATE_SCRIPT for a page, `kryo` when it is kryo.to's, `still`
+/// with Still backgrounds on (`display_env::still_now`), which only kryo.to's
+/// pages take.
+fn store_script(kryo: bool, still: bool) -> String {
+    BROWSER_STATE_SCRIPT
+        .replace("__KRYO__", if kryo { "true" } else { "false" })
+        .replace("__STILL_WALL__", if cfg!(target_os = "linux") { "true" } else { "false" })
+        .replace("__STILL__", if still && kryo { "true" } else { "false" })
+}
+
+/// Still backgrounds for the Store's pages now. Off Linux it is always off,
+/// so the settings are not read on every page load there.
+fn store_still_now<R: Runtime>(app: &tauri::AppHandle<R>) -> bool {
+    cfg!(target_os = "linux") && display_env::still_now(settings::load(app).still_backgrounds)
+}
+
+/// Still backgrounds changed in Settings: the open Store page follows at once.
+pub(crate) fn store_still<R: Runtime>(app: &tauri::AppHandle<R>, choice: Option<bool>) {
+    let on = display_env::still_now(choice);
+    if let Some(view) = app.get_webview(STORE) {
+        let _ = view.eval(format!("window.__kryoStill && window.__kryoStill({on})"));
+    }
+}
+
 const BROWSER_STATE_SCRIPT: &str = r#"
 (() => {
   if (window.__kryoDesktop) return;
   window.__kryoDesktop = true;
   const KRYO = __KRYO__;
+  // Linux: kryo.to's home page drifts a wall of covers behind the search
+  // (components/home/landing/backdrop.tsx). WebKitGTK repaints it on every
+  // frame: measured on Fedora 44's WebKitGTK 2.54, the page ran at 8 fps with
+  // it moving and 62 fps with it still, and players filmed 20 fps on real GPUs
+  // (KB-0012). Here it holds still, as it does under reduced motion.
+  if (KRYO && __STILL_WALL__) {
+    try {
+      const still = document.createElement('style');
+      still.textContent = '.kryo-landing-track{animation:none!important}';
+      (document.head || document.documentElement).appendChild(still);
+    } catch (_) {}
+  }
   const key = '__kryo_desktop_history__';
   const invoke = (command, payload) => {
     try {
@@ -487,9 +683,21 @@ const BROWSER_STATE_SCRIPT: &str = r#"
   try { new MutationObserver(reportTitle).observe(document.querySelector('title') || document.head, { childList: true, subtree: true, characterData: true }); } catch (_) {}
 
   let me;
+  // Remote is on for the signed-in account (kryo.to lib/remote-consent.ts).
+  // Off until /api/auth/me says on; nothing below talks to Remote before.
+  let remoteOn = false;
   let kryos = null;
   let account = null;
   let savedAt = 0;
+  let listsAt = 0;
+  // The friends list: not asked before this time, and why. kryo.to refuses it
+  // to an account in Anonymous mode (403) or one the feature is not on for
+  // (404); asked every minute regardless, that was 74,402 refusals in a week
+  // (2026-11-21). A refusal waits for the account to change (sign-in, Anonymous
+  // mode turned off) or half an hour; other errors back off, 2 to 30 minutes.
+  let friendsAt = 0;
+  let friendsWait = 0;
+  let friendsFor = '';
   // The wallet on kryo.to's perks page moves the balance after a claim, an
   // exchange or a purchase (it sends this event); pass it on so the coin
   // beside the account keeps up.
@@ -500,7 +708,12 @@ const BROWSER_STATE_SCRIPT: &str = r#"
     account = Object.assign({}, account, { kryos: n });
     send({ account });
   });
-  const json = (path) => fetch(path, { credentials: 'include' }).then((r) => r.json());
+  // An error is no answer: a site having trouble must not read as "nobody is
+  // signed in" or "no friends". 401 is an answer: signed out.
+  const json = (path) => fetch(path, { credentials: 'include' }).then((r) => {
+    if (!r.ok && r.status !== 401) throw new Error(String(r.status));
+    return r.json();
+  });
   // A page shows the site's default palette for a moment before it applies
   // the reader's own. The shell would flash that default, so while the page is
   // young a palette that is not the signed-in reader's saved one is not passed on.
@@ -516,6 +729,7 @@ const BROWSER_STATE_SCRIPT: &str = r#"
       radius: root.dataset.radius || 'pill',
       font: root.dataset.font || 'teletext',
       motion: root.dataset.motion || 'full',
+      icons: root.dataset.icons === 'classic' ? 'classic' : 'pixel',
       season: root.dataset.season || null
     } });
   };
@@ -531,14 +745,18 @@ const BROWSER_STATE_SCRIPT: &str = r#"
         const coins = u && u.kryos && typeof u.kryos.balance === 'number' ? u.kryos.balance : null;
         const changed = id !== me || coins !== kryos;
         me = id;
+        remoteOn = !!(u && u.remote && u.remote.enabled === true);
         kryos = coins;
         wantPalette = u && u.appearancePalette ? u.appearancePalette : null;
         reportAppearance();
         const nextAccount = u ? {
+          id: String(u.id || ''),
           username: u.username,
           displayName: u.displayName || null,
           avatarUrl: u.avatarUrl || null,
+          anonymous: !!u.isAnonymous,
           supporter: !!(u.isSupporter || (Array.isArray(u.perks) && u.perks.indexOf('ad_free') >= 0)),
+          rank: typeof u.donationTier === 'string' ? u.donationTier : null,
           chat: !!(u.features && u.features.chat),
           friends: !!(u.features && u.features.friends),
           groups: !!(u.features && u.features.chat_groups),
@@ -546,6 +764,8 @@ const BROWSER_STATE_SCRIPT: &str = r#"
           voice: !!(u.features && u.features.voice),
           controller: !!(u.features && u.features.controller),
           cloudSaves: !!(u.features && u.features.cloud_saves),
+          remote: !!(u.remote && u.remote.enabled === true),
+          remoteDecided: !!(u.remote && u.remote.decided === true),
           kryos: coins,
           appearance: {
             theme: u.appearanceTheme || null,
@@ -562,9 +782,17 @@ const BROWSER_STATE_SCRIPT: &str = r#"
           send({ account });
         }
         if (!u) return;
-        if (u.features && u.features.friends) {
-          const face = (p) => ({ id: p.id, username: p.username, displayName: p.displayName || null, avatarUrl: p.avatarUrl || null, supporter: !!p.supporter });
+        const friendsKey = id + (u.isAnonymous ? ':anonymous' : '');
+        if (friendsKey !== friendsFor) { friendsFor = friendsKey; friendsAt = 0; friendsWait = 0; }
+        if (u.features && u.features.friends && !u.isAnonymous && Date.now() >= friendsAt) {
+          const face = (p) => ({ id: p.id, username: p.username, displayName: p.displayName || null, avatarUrl: p.avatarUrl || null, supporter: !!p.supporter, rank: typeof p.rank === 'string' ? p.rank : null });
           Promise.all([json('/api/friends'), json('/api/blocks/hidden').catch(() => ({ usernames: [] }))])
+            .then(([f, h]) => { friendsWait = 0; friendsAt = 0; return [f, h]; }, (e) => {
+              const code = Number(e && e.message);
+              if (code === 403 || code === 404) friendsAt = Date.now() + 1800000;
+              else { friendsWait = Math.min(friendsWait ? friendsWait * 2 : 120000, 1800000); friendsAt = Date.now() + friendsWait; }
+              throw e;
+            })
             .then(([f, h]) => send({ friends: {
               hidden: (h.usernames || []).slice(0, 5000).map(String),
               friends: (f.friends || []).slice(0, 500).map((p) => Object.assign(face(p), { favourite: !!p.favourite, nickname: p.nickname || null, muted: !!p.muted, online: !!p.online, playing: p.playing && typeof p.playing.slug === 'string' ? { slug: p.playing.slug, title: String(p.playing.title || p.playing.slug), cover: p.playing.cover || null } : null })),
@@ -585,7 +813,15 @@ const BROWSER_STATE_SCRIPT: &str = r#"
         if (changed || full || Date.now() - savedAt > 600000) {
           savedAt = Date.now();
           json('/api/account/library')
-            .then((l) => send({ saved: { entries: (l.entries || []).slice(0, 2000) } }))
+            .then((l) => send({ saved: { entries: (l.entries || []).slice(0, 2000), hidden: l.hidden } }))
+            .catch(() => {});
+        }
+        // The account's collections, for the sidebar and what is watched
+        // (collections.rs): after a change, and every ten minutes.
+        if (changed || full || Date.now() - listsAt > 600000) {
+          listsAt = Date.now();
+          json('/api/account/collections/sync')
+            .then((l) => send({ collections: { collections: (l.collections || []).slice(0, 60) } }))
             .catch(() => {});
         }
       })
@@ -596,7 +832,7 @@ const BROWSER_STATE_SCRIPT: &str = r#"
   const soon = () => { clearTimeout(whoTimer); whoTimer = setTimeout(() => who(false), 800); };
   window.__kryoDesktopRefresh = () => who(true);
   if (KRYO) new MutationObserver(reportAppearance).observe(document.documentElement, {
-    attributes: true, attributeFilter: ['class', 'data-palette', 'data-radius', 'data-font', 'data-motion', 'data-season']
+    attributes: true, attributeFilter: ['class', 'data-palette', 'data-radius', 'data-font', 'data-motion', 'data-season', 'data-icons']
   });
   // Kryoto Desktop from the website (kryo.to lib/desktop-remote.ts, remote.rs):
   // take what was queued there, hand it to the downloader, and report the
@@ -610,22 +846,36 @@ const BROWSER_STATE_SCRIPT: &str = r#"
   // the site (kryoto-bugs KB-0002). An older kryo.to sends no `next`: every beat.
   let nextTakeAt = 0;
   let watched = true;
+  // A refusal because Remote is off comes back as { remote: false }; any other as null.
   const post = (path, body) => fetch(path, { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
-    .then((r) => (r.ok ? r.json() : null));
+    .then((r) => (r.ok ? r.json() : r.json().then((j) => (j && j.remote === false ? { remote: false } : null), () => null)));
+  // Turned off on another device: stop at once, natively too (remote.rs).
+  const remoteOff = () => {
+    remoteOn = false;
+    lastReport = '';
+    nextTakeAt = 0;
+    invoke('remote_consent_off').catch(() => {});
+    soon();
+  };
   const remote = async () => {
-    if (!KRYO || !me || remoteBusy || document.visibilityState === 'prerender') return;
+    if (!KRYO || !me || !remoteOn || remoteBusy || document.visibilityState === 'prerender') return;
     if (Date.now() < nextTakeAt) return;
     remoteBusy = true;
     try {
       const snap = await invoke('remote_snapshot');
       if (!snap || !snap.installId) return;
       // `mirrors`: a game only on mirrors may be sent too (remote.rs).
-      const taken = await post('/api/desktop/remote/take', { installId: snap.installId, protocol: snap.protocol, mirrors: true }).catch(() => null);
+      const taken = await post('/api/desktop/remote/take', { installId: snap.installId, protocol: snap.protocol, mirrors: true, collections: true }).catch(() => null);
+      if (taken && taken.remote === false) return remoteOff();
       const next = taken && typeof taken.next === 'number' && taken.next > 0 ? Math.min(taken.next, 60000) : 0;
       watched = !next || next <= 5000;
       nextTakeAt = next ? Date.now() + next - 500 : 0;
       let now = snap;
       if (taken && Array.isArray(taken.commands) && taken.commands.length) {
+        // Still on? Asked right before anything is carried out, so a command
+        // in flight when Remote was turned off is never run.
+        const still = await fetch('/api/account/remote', { credentials: 'include', cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+        if (!still || !still.remote || still.remote.enabled !== true || !remoteOn) return remoteOff();
         const results = await invoke('remote_apply', { commands: taken.commands });
         for (const result of results || []) {
           const command = taken.commands.find((c) => c.id === result.id);
@@ -641,6 +891,7 @@ const BROWSER_STATE_SCRIPT: &str = r#"
         lastReport = body;
         lastReportAt = Date.now();
         const answer = await post('/api/desktop/remote/report', now).catch(() => null);
+        if (answer && answer.remote === false) return remoteOff();
         // A phone connected through kryo.to, for Settings > Phone (phone.rs).
         if (answer && 'phoneSeenAt' in answer) invoke('remote_phone_seen', { seenAt: answer.phoneSeenAt ? Date.parse(answer.phoneSeenAt) : null }).catch(() => {});
       }
@@ -652,6 +903,15 @@ const BROWSER_STATE_SCRIPT: &str = r#"
   // Run on remote.rs's native beat, not a timer here: a hidden Store page's
   // timers are slowed to about once a minute.
   window.__kryoRemoteTick = remote;
+  // health.rs, when this app's own request to kryo.to got no answer: does
+  // this page get one? (An antivirus or proxy can let one through and not
+  // the other, KB-0323.)
+  window.__kryoHealthTick = () => {
+    if (!KRYO) return;
+    fetch('/api/health', { cache: 'no-store', credentials: 'omit' })
+      .then((r) => r.text().then((body) => send({ health: { code: r.status, body: body.slice(0, 4000) } })))
+      .catch(() => send({ health: { code: 0, body: '' } }));
+  };
   // Achievements saved to the account (achievements_cloud.rs, kryo.to
   // lib/cloud-achievements.ts), a supporter perk: send what is new, fetch
   // what this PC may lack, and hand kryo.to's answers back.
@@ -704,7 +964,13 @@ const BROWSER_STATE_SCRIPT: &str = r#"
           url: String(url || ''),
           slug: String(slug || ''),
           title: title ? String(title) : null
-        })
+        }),
+        // A collection's page: install what it holds here (collections.rs).
+        installCollection: (collection) => invoke('store_install_collection', { collection }),
+        // A link to one of our own files, asked for as this PC's app: the
+        // account and this install, which kryo.to counts instead of
+        // Cloudflare's check (`store_mint_release`). { url } or { challenge }.
+        mint: (releaseId) => invoke('store_mint_release', { releaseId: String(releaseId || '') })
       })
     });
   } catch (_) {}
@@ -713,6 +979,36 @@ const BROWSER_STATE_SCRIPT: &str = r#"
   const side = (e) => { if (e.button === 3 || e.button === 4) { e.preventDefault(); e.stopPropagation(); return true } return false };
   addEventListener('mousedown', side, true);
   addEventListener('mouseup', (e) => { if (side(e)) invoke('store_nav_button', { forward: e.button === 4 }) }, true);
+  // Text size (text_size.rs): Ctrl + / Ctrl - / Ctrl 0 and Ctrl+wheel, as in the
+  // shell (src/lib/text-size-keys.ts has the same rules, with tests). After the
+  // page's own handlers, so a field that uses the key for itself keeps it.
+  {
+    const mac = /Mac/i.test(navigator.platform);
+    let busy = false, turned = 0, last = -Infinity;
+    const step = (s) => { if (busy) return; busy = true; Promise.resolve(invoke('text_size_step', { step: s })).catch(() => {}).finally(() => { busy = false; }); };
+    addEventListener('keydown', (e) => {
+      if (e.defaultPrevented || e.isComposing || e.altKey) return;
+      if (mac ? (!e.metaKey || e.ctrlKey) : (!e.ctrlKey || e.metaKey)) return;
+      const s = e.key === '+' || e.key === '=' || e.code === 'NumpadAdd' ? 1
+        : e.shiftKey ? null
+        : e.key === '-' || e.code === 'NumpadSubtract' ? -1
+        : e.key === '0' || e.code === 'Numpad0' || e.code === 'Digit0' ? 0 : null;
+      if (s === null) return;
+      e.preventDefault();
+      step(s);
+    });
+    addEventListener('wheel', (e) => {
+      if (!(mac ? e.metaKey : e.ctrlKey) || e.altKey) return;
+      e.preventDefault();
+      const px = e.deltaY * (e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 800 : 1);
+      if (Math.sign(px) !== Math.sign(turned)) turned = 0;
+      turned += px;
+      if (Math.abs(turned) < 50 || e.timeStamp - last < 140) return;
+      const s = turned < 0 ? 1 : -1;
+      turned = 0; last = e.timeStamp;
+      step(s);
+    }, { passive: false });
+  }
   // Linux: WebKitGTK re-blurs whatever is behind a `backdrop-filter` on the CPU
   // on every frame. kryo.to's landing page has a wall of moving covers behind
   // seven of them, which kept the page's process near 90% and the page choppy.
@@ -721,6 +1017,21 @@ const BROWSER_STATE_SCRIPT: &str = r#"
     const lite = document.createElement('style');
     lite.textContent = '*,*::before,*::after{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}';
     (document.head || document.documentElement).append(lite);
+    // Still backgrounds (Settings > Graphics, on by itself while drawing on
+    // the CPU): every animation and transition ends at once, so nothing keeps
+    // the page repainting. Ended, not removed: what fades in still ends
+    // shown, and a menu that waits for its animation to end still closes.
+    // kryo.to's pages only: on a mirror's or another site's page a spinner
+    // stopped dead reads as a page that hung.
+    const still = document.createElement('style');
+    still.textContent = '*,*::before,*::after{animation-duration:0.01ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:0.01ms!important;transition-delay:0s!important}';
+    window.__kryoStill = (on) => {
+      try {
+        if (on && KRYO) (document.head || document.documentElement).append(still);
+        else still.remove();
+      } catch (_) {}
+    };
+    window.__kryoStill(__STILL__);
   }
   // The tab and title bar menus, drawn here: the Store is a web view laid over
   // the shell, so a menu in the shell's page would open underneath it. This
@@ -740,11 +1051,11 @@ const BROWSER_STATE_SCRIPT: &str = r#"
     const rules = [
       ['', 'position:fixed;left:0;top:0;width:0;height:0;z-index:2147483647'],
       [' *:not(svg):not(svg *):not(style)', 'all:unset;box-sizing:border-box'],
-      [' .panel', `position:fixed;display:block;min-width:max(208px,${p.minWidth || 0}px);padding:4px 0;overflow:hidden;
+      [' .panel', `position:fixed;display:block;min-width:max(208px,${p.minWidth || 0}px);max-width:min(420px,calc(100vw - 12px));max-height:calc(100vh - 12px);padding:4px 0;overflow:hidden auto;scrollbar-width:thin;
         background:${c.popover};color:${c.foreground};border:1px solid ${c.border};border-radius:${r};
         box-shadow:0 25px 50px -12px rgba(0,0,0,.6);font:12px/16px ${c.font || 'system-ui,sans-serif'};
         animation:__kryo-pop .18s cubic-bezier(.2,.8,.2,1) both;user-select:none`],
-      [' .item', `display:flex;align-items:center;gap:10px;width:100%;padding:8px 12px;cursor:pointer;
+      [' .item', `display:flex;align-items:center;gap:8px;width:100%;padding:6px 12px;cursor:pointer;
         border-radius:${r};transition:color .12s,background-color .12s`],
       [' .item:hover, #__kryo-menu .item:focus', `background:${c.primary};color:${c.primaryForeground}`],
       [' .item.danger', `color:${c.destructive}`],
@@ -794,7 +1105,7 @@ const BROWSER_STATE_SCRIPT: &str = r#"
     });
     menuHost.append(style, panel);
     document.documentElement.append(menuHost);
-    // Under the anchor, kept inside the page.
+    // Under the anchor, kept inside the page; taller than the page, it scrolls.
     const w = panel.offsetWidth, h = panel.offsetHeight;
     const left = Math.max(6, Math.min(p.right ? p.anchorRight - w : p.x, innerWidth - w - 6));
     const top = Math.max(0, Math.min(p.y, innerHeight - h - 6));
@@ -837,18 +1148,23 @@ fn open_external_url(url: &str) -> Result<(), String> {
     if !allowed_browser_url(&parsed) {
         return Err(block_reason(&parsed));
     }
+    open_with_system(parsed.as_str())
+}
+
+/// Hand an address to whatever this system opens it with.
+pub(crate) fn open_with_system(url: &str) -> Result<(), String> {
     #[cfg(windows)]
     let result = {
         use std::os::windows::process::CommandExt;
         std::process::Command::new("rundll32")
-            .args(["url.dll,FileProtocolHandler", parsed.as_str()])
+            .args(["url.dll,FileProtocolHandler", url])
             .creation_flags(0x0800_0000)
             .spawn()
     };
     #[cfg(target_os = "macos")]
-    let result = std::process::Command::new("open").arg(parsed.as_str()).spawn();
+    let result = std::process::Command::new("open").arg(url).spawn();
     #[cfg(all(unix, not(target_os = "macos")))]
-    return linux_open::open(parsed.as_str());
+    return linux_open::open(url);
     #[cfg(not(all(unix, not(target_os = "macos"))))]
     result.map(|_| ()).map_err(|e| e.to_string())
 }
@@ -866,11 +1182,13 @@ fn game_slug(url: &url::Url, settings: &settings::Settings) -> Option<String> {
     if !settings::is_catalog_origin(url, settings) {
         return None;
     }
-    let valid = |s: &str| {
-        !s.is_empty() && s.len() <= 160 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
-    };
+    let valid = |s: &str| collections::plain_slug(&s.to_ascii_lowercase());
     let mut parts = url.path_segments()?;
-    if parts.next() == Some("game") {
+    // A tester's page for a game in testing (`/testers/<slug>`) is that game's
+    // page too. Unnamed, its download was looked up by title, which a game
+    // still in testing does not answer, so it went into the library with no
+    // game and its pages kept showing Download instead of Play (KB-0353).
+    if matches!(parts.next(), Some("game" | "testers")) {
         if let Some(slug) = parts.next().filter(|s| valid(s)) {
             return Some(slug.to_ascii_lowercase());
         }
@@ -886,9 +1204,7 @@ fn download_context(url: &url::Url) -> (Option<String>, Option<String>) {
     let Some(fragment) = url.fragment() else { return (None, None) };
     let fields: std::collections::HashMap<String, String> =
         url::form_urlencoded::parse(fragment.as_bytes()).into_owned().collect();
-    let slug = fields.get("kryoto-game").filter(|slug| {
-        !slug.is_empty() && slug.len() <= 120 && slug.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
-    });
+    let slug = fields.get("kryoto-game").filter(|slug| collections::plain_slug(&slug.to_ascii_lowercase()));
     let title = fields.get("kryoto-title").filter(|title| !title.trim().is_empty() && title.len() <= 300);
     (slug.map(|slug| slug.to_ascii_lowercase()), title.cloned())
 }
@@ -912,12 +1228,15 @@ async fn store_mount(
     user_agent: Option<String>,
     // The shell's devicePixelRatio; see placement.rs.
     scale: Option<f64>,
+    viewport_width: Option<f64>,
 ) -> Result<(), String> {
+    let window = app.get_window("main").ok_or("The main window is gone.")?;
+    let scale = placement::shell_scale(&window, scale, viewport_width)?;
     menus::set_store_origin(x, y);
     if let Some(view) = app.get_webview(STORE) {
         placement::place(&view, x, y, width, height, scale)?;
         #[cfg(target_os = "linux")]
-        linux_overlay::place(&view, x, y, width, height);
+        linux_overlay::place(&view, x, y, width, height, scale);
         // Visibility is `store_visible`'s job: a resize while a dialog is up
         // must not bring the page back over it.
         return Ok(());
@@ -946,12 +1265,17 @@ async fn store_mount(
             DownloadEvent::Requested { url, .. } => {
                 let settings = settings::load(webview.app_handle());
                 if !downloads::is_ours(&url, &settings) {
+                    // Only the host: the address may carry a signed link.
+                    logging::info("download", &format!("Store download left to the web view: {}", url.host_str().unwrap_or(url.scheme())));
                     return true;
                 }
                 let (slug, title) = download_game(webview.app_handle(), &url, webview.url().ok(), &settings);
                 let mut clean_url = url;
                 clean_url.set_fragment(None);
-                downloads::enqueue(webview.app_handle(), clean_url.to_string(), slug, title);
+                // Off this thread: it is the window's own, and queueing reads the
+                // library and saves the queue to disk (downloads.rs `enqueue`).
+                let app = webview.app_handle().clone();
+                std::thread::spawn(move || downloads::enqueue(&app, clean_url.to_string(), slug, title));
                 false
             }
             _ => true,
@@ -999,13 +1323,14 @@ async fn store_mount(
     let (position, size) = placement::rect(x, y, width, height, scale);
     let view = window.add_child(builder, position, size).map_err(|e| e.to_string())?;
     display_env::watch_crashes(&view);
+    adblock::install(&view, &settings::load(&app));
     #[cfg(target_os = "linux")]
     linux_store_downloads::install(&view)?;
     if visible == Some(false) {
         let _ = view.hide();
     }
     #[cfg(target_os = "linux")]
-    linux_overlay::place(&view, x, y, width, height);
+    linux_overlay::place(&view, x, y, width, height, scale);
     #[cfg(windows)]
     allow_repeat_downloads(&view, settings::load(&app));
     Ok(())
@@ -1046,10 +1371,20 @@ fn allow_repeat_downloads(view: &tauri::Webview, settings: settings::Settings) {
 
 #[tauri::command]
 fn store_visible(app: tauri::AppHandle, visible: bool) -> Result<(), String> {
+    menus::set_store_shown(visible);
     let Some(view) = app.get_webview(STORE) else { return Ok(()) };
     if visible { view.show() } else { view.hide() }.map_err(|e| e.to_string())?;
     if visible {
+        // WebKitGTK 2.54 can show it again with only the changed parts drawn.
+        #[cfg(target_os = "linux")]
+        linux_overlay::repaint(&view);
         let _ = view.set_focus();
+    } else if app.get_window("main").and_then(|w| w.is_focused().ok()).unwrap_or(false) {
+        // The keyboard back to the shell: a hidden Store kept it, so after the
+        // Store a controller (or the keys) moved nothing until a click.
+        if let Some(shell) = app.get_webview("main") {
+            let _ = shell.set_focus();
+        }
     }
     Ok(())
 }
@@ -1079,25 +1414,65 @@ fn store_expect_download(
         return Err("Only kryo.to names its downloads.".into());
     }
     let slug = slug.trim().to_ascii_lowercase();
-    if slug.is_empty() || slug.len() > 160 || !slug.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+    if !collections::plain_slug(&slug) {
         return Err("Not a kryo.to game.".into());
     }
     let title = title
         .map(|t| t.trim().chars().filter(|c| !c.is_control()).take(300).collect::<String>())
         .filter(|t| !t.is_empty());
+    logging::info("download", &format!("kryo.to announced {slug}"));
     let state = app.state::<PendingDownload>();
     let mut pending = state.0.lock().map_err(|_| "busy".to_string())?;
-    *pending = Some(ExpectedDownload { slug, title, at: std::time::Instant::now() });
+    // The page announces right before it navigates to the file, so an
+    // announcement still waiting is a download that has not reached the app.
+    if let Some(earlier) = pending.replace(ExpectedDownload { slug, title, at: std::time::Instant::now() }) {
+        logging::warn(
+            "download",
+            &format!("the announcement of {} from {:.1} s before had not reached the app", earlier.slug, earlier.at.elapsed().as_secs_f32()),
+        );
+    }
     Ok(())
 }
 
 /// The call came from kryo.to, showing in the Store: the only page that may
 /// use the Store's own commands.
-fn from_kryoto_store(app: &tauri::AppHandle, webview: &tauri::Webview) -> Result<(), String> {
+pub(crate) fn from_kryoto_store(app: &tauri::AppHandle, webview: &tauri::Webview) -> Result<(), String> {
     if webview.label() != STORE || !webview.url().map(|u| is_kryoto(&u, app)).unwrap_or(false) {
         return Err("Only kryo.to in the Store may ask.".into());
     }
     Ok(())
+}
+
+/// `kryotoDesktop.mint`'s answer: the link, or that only Cloudflare's check
+/// will do (signed out), or what went wrong in words.
+#[derive(Serialize)]
+struct StoreMint {
+    url: Option<String>,
+    challenge: bool,
+    error: Option<String>,
+}
+
+/// A press on Download in the Store, minted as this PC's app.
+///
+/// The page's own request to kryo.to carried no install id (a page never
+/// learns it), so kryo.to could not recognise the install and fell back to
+/// Cloudflare's check, which fails in some web views: about 300 refused
+/// downloads in the logs ("not recognised as an install on Windows"). The app
+/// mints instead, with the Store's session, this install's id and a proof of
+/// work when asked (phone.rs `mint_release`); the id never reaches the page.
+#[tauri::command]
+async fn store_mint_release(app: tauri::AppHandle, webview: tauri::Webview, release_id: String) -> Result<StoreMint, String> {
+    from_kryoto_store(&app, &webview)?;
+    let answer = match phone::session(&app) {
+        Ok(session) => phone::mint_release(&app, &session, release_id.trim(), None).await,
+        Err(_) => Err(phone::MintError::Challenge),
+    };
+    Ok(match answer {
+        Ok(url) => StoreMint { url: Some(url), challenge: false, error: None },
+        // Signed out, or a check only the page can pass: the page asks as before.
+        Err(phone::MintError::Challenge | phone::MintError::SignedOut) => StoreMint { url: None, challenge: true, error: None },
+        Err(phone::MintError::Other(e)) => StoreMint { url: None, challenge: false, error: Some(e) },
+    })
 }
 
 /// A row picked in the menu the Store's own page draws (`menus.rs`). Only a
@@ -1167,14 +1542,15 @@ fn store_download_link(
 ) -> Result<(), String> {
     from_kryoto_store(&app, &webview)?;
     let slug = slug.trim().to_ascii_lowercase();
-    if slug.is_empty() || slug.len() > 160 || !slug.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+    if !collections::plain_slug(&slug) {
         return Err("Not a kryo.to game.".into());
     }
     let title = title
         .map(|t| t.trim().chars().filter(|c| !c.is_control()).take(300).collect::<String>())
         .filter(|t| !t.is_empty());
-    // MEGA and filez.stream only give their files to their own page: those
-    // open in the browser, as the link would anywhere else.
+    // MEGA (and a filez.stream address without its key) only give their files
+    // to their own page: those open in the browser, as the link would
+    // anywhere else. A filez.stream file link is downloaded here (filez.rs).
     if resolvers::classify_any(&url).is_none() {
         let parsed: url::Url = url.parse().map_err(|_| "Not a valid link.".to_string())?;
         if !allowed_browser_url(&parsed) {
@@ -1221,17 +1597,50 @@ fn browser_navigate(app: tauri::AppHandle, url: String) -> Result<(), String> {
     store(&app)?.navigate(map_catalog_url(parsed, &endpoint)?).map_err(|e| e.to_string())
 }
 
+/// The Store page's report, taken off the UI thread.
+///
+/// A sync command runs on the window's own thread, and a report that says who
+/// is signed in sets off file reads and writes (the account's hidden games
+/// against the library, cloud saves, chat's account, the player name), on a
+/// hard disk too. Signing in was where it showed: the window stopped answering
+/// ("Not responding") until they were done. The command only queues the report
+/// now; one thread works through them in the order they came, so a sign-in and
+/// a sign-out can never swap places.
 #[tauri::command]
 fn report_catalog_state(app: tauri::AppHandle, state: BrowserReport) -> Result<(), String> {
+    static QUEUE: std::sync::OnceLock<std::sync::Mutex<std::sync::mpsc::Sender<BrowserReport>>> = std::sync::OnceLock::new();
+    let queue = QUEUE.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::channel::<BrowserReport>();
+        let app = app.clone();
+        std::thread::Builder::new()
+            .name("store-reports".into())
+            .spawn(move || {
+                for state in rx {
+                    let _ = take_catalog_report(&app, state);
+                }
+            })
+            .ok();
+        std::sync::Mutex::new(tx)
+    });
+    queue.lock().unwrap_or_else(|e| e.into_inner()).send(state).map_err(|e| e.to_string())
+}
+
+fn take_catalog_report(app: &tauri::AppHandle, state: BrowserReport) -> Result<(), String> {
+    let app = app.clone();
     let view = store(&app)?;
     let actual = view.url().map_err(|e| e.to_string())?;
     // Only kryo.to itself may say who is signed in, or what is in their inbox.
     if is_kryoto(&actual, &app) {
+        // Its own page, not an error page standing at its address.
+        if state.url.parse::<url::Url>().is_ok_and(|u| is_kryoto(&u, &app)) {
+            KRYOTO_ANSWERED.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
         if let Some(appearance) = state.appearance.filter(|v| matches!(v["theme"].as_str(), Some("light" | "dark"))) {
             let _ = app.emit_to("main", "catalog-appearance", appearance);
         }
         if let Some(account) = state.account {
             logging::set_account(account.as_ref().map(|a| a.username.clone()));
+            discord_rpc::set_account(&app, account.as_ref().map(|a| a.username.as_str()), account.as_ref().is_some_and(|a| a.anonymous));
             phone::set_account(account.as_ref().map(|a| phone::PhoneProfile {
                 username: a.username.clone(),
                 display_name: a.display_name.clone(),
@@ -1242,6 +1651,14 @@ fn report_catalog_state(app: tauri::AppHandle, state: BrowserReport) -> Result<(
             }));
             player_name::remember_account(&app, account.as_ref().map(|a| a.username.as_str()));
             saves::set_account(&app, account.as_ref().map(|a| a.username.as_str()), account.as_ref().is_some_and(|a| a.cloud_saves));
+            // Remote follows the signed-in account's own answer; signed out is off.
+            remote::set_consent(&app, account.as_ref().map(|a| (a.remote, a.remote_decided)));
+            chat::follow_account(&app, account.as_ref().map(|a| a.id.as_str()));
+            // Downloads that stopped for a sign-in go again once there is one.
+            phone::account_reported(&app, account.is_some());
+            if account.is_none() {
+                collections::signed_out(&app);
+            }
             let _ = app.emit_to("main", "account-state", account);
         }
         if let Some(friends) = state.friends {
@@ -1250,12 +1667,25 @@ fn report_catalog_state(app: tauri::AppHandle, state: BrowserReport) -> Result<(
         if let Some(inbox) = state.inbox {
             let _ = app.emit_to("main", "inbox-state", inbox);
         }
+        if let Some(health) = state.health {
+            health::page_answered(health.code, health.body.chars().take(4000).collect());
+        }
         if let Some(news) = state.news {
             let _ = app.emit_to("main", "news-state", news);
         }
         if let Some(saved) = state.saved {
             phone::set_saved(&saved);
+            // A kryo.to from before hidden games sends no list: nothing to follow.
+            if let Some(list) = saved["hidden"].as_array() {
+                let slugs: Vec<String> = list.iter().filter_map(|s| s.as_str().map(String::from)).collect();
+                if let Err(e) = library::account_hidden(&app, &slugs) {
+                    logging::error("library", &format!("hidden games: {e}"));
+                }
+            }
             let _ = app.emit_to("main", "saved-state", saved);
+        }
+        if let Some(lists) = state.collections {
+            collections::report(&app, lists);
         }
     }
     let same_origin = |u: &str| u.parse::<url::Url>().ok().filter(|u| u.origin() == actual.origin());
@@ -1281,25 +1711,46 @@ fn report_catalog_state(app: tauri::AppHandle, state: BrowserReport) -> Result<(
 fn store_sign_out(app: tauri::AppHandle) -> Result<(), String> {
     let view = store(&app)?;
     if !view.url().map(|u| is_kryoto(&u, &app)).unwrap_or(false) {
+        // The Store is on another site: kryo.to first, and the sign-out when it
+        // has loaded, so the one press does it.
         let endpoint = settings::catalog_endpoint(&settings::load(&app));
-        view.navigate(format!("{endpoint}/").parse().map_err(|e: url::ParseError| e.to_string())?)
-            .map_err(|e| e.to_string())?;
-        return Err("Open kryo.to first, then sign out.".into());
+        *SIGN_OUT_NEXT.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::time::Instant::now());
+        return view
+            .navigate(format!("{endpoint}/").parse().map_err(|e: url::ParseError| e.to_string())?)
+            .map_err(|e| e.to_string());
     }
-    view.eval("fetch('/api/auth/logout',{method:'POST',credentials:'include'}).finally(()=>{location.href='/'})")
-        .map_err(|e| e.to_string())
+    view.eval(SIGN_OUT).map_err(|e| e.to_string())
 }
 
-/// Mark every kryo.to notification read, then have the page report again.
+const SIGN_OUT: &str = "fetch('/api/auth/logout',{method:'POST',credentials:'include'}).finally(()=>{location.href='/'})";
+
+/// Sign out as soon as kryo.to has loaded in the Store, unless that takes so
+/// long (no connection) that it would come as a surprise.
+static SIGN_OUT_NEXT: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+
+fn sign_out_is_due() -> bool {
+    SIGN_OUT_NEXT.lock().unwrap_or_else(|e| e.into_inner()).take().is_some_and(|asked| asked.elapsed().as_secs() < 30)
+}
+
+/// Mark kryo.to notifications read, then have the page report again: every one,
+/// or with `ids` only those (one opened from the bell, KB-0291).
 #[tauri::command]
-fn store_mark_read(app: tauri::AppHandle) -> Result<(), String> {
+fn store_mark_read(app: tauri::AppHandle, ids: Option<Vec<String>>) -> Result<(), String> {
+    let ids: Vec<String> = ids
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|id| !id.is_empty() && id.len() <= 20 && id.bytes().all(|b| b.is_ascii_digit()))
+        .take(50)
+        .collect();
     let view = store(&app)?;
     if !view.url().map(|u| is_kryoto(&u, &app)).unwrap_or(false) {
         return Err("Open kryo.to first.".into());
     }
-    view.eval(
-        "fetch('/api/notifications',{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify({all:true})}).finally(()=>window.__kryoDesktopRefresh&&window.__kryoDesktopRefresh())",
-    )
+    let body = if ids.is_empty() { serde_json::json!({ "all": true }) } else { serde_json::json!({ "ids": ids }) };
+    let body = serde_json::to_string(&body.to_string()).map_err(|e| e.to_string())?;
+    view.eval(format!(
+        "fetch('/api/notifications',{{method:'POST',credentials:'include',headers:{{'content-type':'application/json'}},body:{body}}}).finally(()=>window.__kryoDesktopRefresh&&window.__kryoDesktopRefresh())"
+    ))
     .map_err(|e| e.to_string())
 }
 
@@ -1325,7 +1776,7 @@ fn store_notifications_shown(app: tauri::AppHandle, ids: Vec<String>) -> Result<
 }
 
 /// Set a game's status in the account's kryo.to library (`playing`, `plan`,
-/// `completed`, `onhold`, `dropped`, `favorite`), or take it out with `None`.
+/// `completed`, `onhold`, `dropped`, `favorite`, `notinterested`), or take it out with `None`.
 /// Runs in the Store's page, with the session the player signed in with.
 #[tauri::command]
 fn store_set_status(
@@ -1335,8 +1786,9 @@ fn store_set_status(
     title: Option<String>,
     cover: Option<String>,
 ) -> Result<(), String> {
-    const STATUSES: [&str; 6] = ["playing", "plan", "completed", "onhold", "dropped", "favorite"];
-    if slug.is_empty() || !slug.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+    const STATUSES: [&str; 7] = ["playing", "plan", "completed", "onhold", "dropped", "favorite", "notinterested"];
+    let slug = slug.trim().to_ascii_lowercase();
+    if !collections::plain_slug(&slug) {
         return Err("Not a kryo.to game.".into());
     }
     if status.as_deref().is_some_and(|s| !STATUSES.contains(&s)) {
@@ -1366,6 +1818,53 @@ fn store_set_status(
         .map_err(|e| e.to_string())
 }
 
+/// Move many games in the account's kryo.to library to one status at once, or
+/// take them all out with `None` (kryo.to `/api/account/library/bulk`, suggestion
+/// #70). Runs in the Store's page, like `store_set_status`.
+#[tauri::command]
+fn store_set_status_many(app: tauri::AppHandle, slugs: Vec<String>, status: Option<String>) -> Result<(), String> {
+    const STATUSES: [&str; 7] = ["playing", "plan", "completed", "onhold", "dropped", "favorite", "notinterested"];
+    if slugs.is_empty() || slugs.len() > 5000 {
+        return Err("Choose between 1 and 5,000 games.".into());
+    }
+    if slugs.iter().any(|s| s.is_empty() || !s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')) {
+        return Err("Not a kryo.to game.".into());
+    }
+    if status.as_deref().is_some_and(|s| !STATUSES.contains(&s)) {
+        return Err("Not a library status.".into());
+    }
+    let view = store(&app)?;
+    if !view.url().map(|u| is_kryoto(&u, &app)).unwrap_or(false) {
+        return Err("Open kryo.to first.".into());
+    }
+    let body = match status {
+        Some(s) => serde_json::json!({ "slugs": slugs, "status": s }),
+        None => serde_json::json!({ "slugs": slugs, "remove": true }),
+    }
+    .to_string();
+    let body = serde_json::to_string(&body).map_err(|e| e.to_string())?;
+    view.eval(format!(
+        "fetch('/api/account/library/bulk',{{method:'POST',credentials:'include',headers:{{'content-type':'application/json'}},body:{body}}}).finally(()=>window.__kryoDesktopRefresh&&window.__kryoDesktopRefresh())"
+    ))
+    .map_err(|e| e.to_string())
+}
+
+/// Hide games on the account, or show them again, through the Store's page.
+/// `refresh` reads the account back at once; never from an answer to reading it.
+pub(crate) fn store_send_hidden<R: Runtime>(app: &tauri::AppHandle<R>, slugs: &[String], hidden: bool, adult: bool, refresh: bool) -> Result<(), String> {
+    let view = store(app)?;
+    if !view.url().map(|u| is_kryoto(&u, app)).unwrap_or(false) {
+        return Err("Open kryo.to first.".into());
+    }
+    let body = serde_json::json!({ "slugs": slugs, "hidden": hidden, "adult": adult }).to_string();
+    let body = serde_json::to_string(&body).map_err(|e| e.to_string())?;
+    let then = if refresh { ".finally(()=>window.__kryoDesktopRefresh&&window.__kryoDesktopRefresh())" } else { ".catch(()=>{})" };
+    view.eval(format!(
+        "fetch('/api/account/hidden-games',{{method:'POST',credentials:'include',headers:{{'content-type':'application/json'}},body:{body}}}){then}"
+    ))
+    .map_err(|e| e.to_string())
+}
+
 /// A game closed: add the session to the account's play time on kryo.to
 /// (community statistics, the play-time board). Sent from the Store's page
 /// with the player's own session. `key` makes a retried report count once.
@@ -1375,7 +1874,8 @@ fn store_set_status(
 /// player's own session; a beat that stops arriving ages out on the site.
 #[tauri::command]
 fn store_report_playing(app: tauri::AppHandle, slug: String, playing: bool) -> Result<(), String> {
-    if slug.is_empty() || slug.len() > 120 || !slug.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+    let slug = slug.trim().to_ascii_lowercase();
+    if !collections::plain_slug(&slug) {
         return Err("Not a kryo.to game.".into());
     }
     let view = store(&app)?;
@@ -1388,6 +1888,9 @@ fn store_report_playing(app: tauri::AppHandle, slug: String, playing: bool) -> R
     .map_err(|e| e.to_string())
 }
 
+/// One play session on its way. It is only done with once kryo.to has answered
+/// (`store_play_done`): a site that is down takes the request and says nothing,
+/// and the session stays with the shell for the next try.
 #[tauri::command]
 fn store_report_play(app: tauri::AppHandle, slug: String, started_at: u64, seconds: u64, key: String) -> Result<(), String> {
     if slug.is_empty() || !slug.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
@@ -1401,13 +1904,60 @@ fn store_report_play(app: tauri::AppHandle, slug: String, started_at: u64, secon
         return Err("Open kryo.to first.".into());
     }
     view.eval(format!(
-        "fetch('/api/desktop/playtime',{{method:'POST',credentials:'include',headers:{{'content-type':'application/json'}},body:JSON.stringify({{slug:'{slug}',startedAt:{started_at},seconds:{seconds},sessionKey:'{key}'}})}}).catch(()=>{{}})"
+        "fetch('/api/desktop/playtime',{{method:'POST',credentials:'include',headers:{{'content-type':'application/json'}},body:JSON.stringify({{slug:'{slug}',startedAt:{started_at},seconds:{seconds},sessionKey:'{key}'}})}}).then(r=>{{if(r.ok||(r.status>=400&&r.status<500&&r.status!==401&&r.status!==429))window.__TAURI_INTERNALS__.invoke('store_play_done',{{key:'{key}'}})}}).catch(()=>{{}})"
     ))
     .map_err(|e| e.to_string())
 }
 
+/// kryo.to's answer to `store_report_play`: taken, or refused for good. Signed
+/// out on the page (401: an expired session), too many (429) or a server error
+/// is tried again, for up to 14 days (lib/play-reports.ts); until 0.3.1 a 401
+/// dropped the session. Guests' sessions are never queued (Shell).
+#[tauri::command]
+fn store_play_done(app: tauri::AppHandle, webview: tauri::Webview, key: String) -> Result<(), String> {
+    from_kryoto_store(&app, &webview)?;
+    app.emit_to("main", "play-reported", key).map_err(|e| e.to_string())
+}
+
+/// A game just linked to its kryo.to page: the play time it had before
+/// (Hydra's hours, sessions while it was the player's own), once, under `key`
+/// so a repeated send counts once (library.rs `carry_sends`). It stays queued
+/// until kryo.to answers (`store_carry_done`): a signed-out page or a busy
+/// server leaves it for the next try instead of losing it.
+#[tauri::command]
+fn store_report_carry(app: tauri::AppHandle, id: String, slug: String, seconds: u64, key: String) -> Result<(), String> {
+    let safe = |s: &str| !s.is_empty() && s.len() <= 120 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    if !safe(&slug) || !safe(&id) {
+        return Err("Not a kryo.to game.".into());
+    }
+    if !key.starts_with("carry-") || key.len() > 80 || !safe(&key) || seconds == 0 {
+        return Err("Not a play time.".into());
+    }
+    let view = store(&app)?;
+    if !view.url().map(|u| is_kryoto(&u, &app)).unwrap_or(false) {
+        return Err("Open kryo.to first.".into());
+    }
+    // Stored, or refused for good (not a kryo.to game, not valid): done.
+    // Signed out (401), too many (429) or a server error: tried again later.
+    view.eval(format!(
+        "fetch('/api/desktop/playtime',{{method:'POST',credentials:'include',headers:{{'content-type':'application/json'}},body:JSON.stringify({{slug:'{slug}',seconds:{seconds},sessionKey:'{key}',carried:true}})}}).then(r=>{{if(r.ok||(r.status>=400&&r.status<500&&r.status!==401&&r.status!==429))window.__TAURI_INTERNALS__.invoke('store_carry_done',{{id:'{id}',key:'{key}'}})}}).catch(()=>{{}})"
+    ))
+    .map_err(|e| e.to_string())
+}
+
+/// kryo.to's answer to `store_report_carry`: those hours are not sent again.
+#[tauri::command]
+fn store_carry_done(app: tauri::AppHandle, webview: tauri::Webview, id: String, key: String) -> Result<(), String> {
+    from_kryoto_store(&app, &webview)?;
+    if !key.starts_with("carry-") || key.len() > 80 {
+        return Err("Not a play time.".into());
+    }
+    library::carry_sent(&app, &id, &key)
+}
+
 /// Whether the friends list may send this request: only the routes behind its
-/// own actions (`src/lib/friends.ts`), never an arbitrary path on the account.
+/// own actions (`src/lib/friends.ts`) and the few reads and writes the shell
+/// makes the same way, never an arbitrary path on the account.
 fn friend_route_allowed(method: &str, path: &str) -> bool {
     let id = |s: &str| !s.is_empty() && s.len() <= 20 && s.bytes().all(|b| b.is_ascii_digit());
     let parts: Vec<&str> = path.split('/').collect();
@@ -1416,8 +1966,41 @@ fn friend_route_allowed(method: &str, path: &str) -> bool {
         ("POST", ["", "api", "friends", "requests", n]) => id(n),
         ("DELETE" | "PATCH", ["", "api", "friends", n]) => id(n),
         ("POST" | "DELETE", ["", "api", "blocks", n]) | ("POST" | "DELETE", ["", "api", "mutes", n]) => id(n),
+        // The emoji you pick most, so the picker's "Frequently used" row follows the account.
+        ("GET" | "PUT", ["", "api", "account", "emoji-usage"]) => true,
+        // Reacting to a game's write-ups from its Library page (library/Writeups.tsx): only comments.
+        ("POST", ["", "api", "reactions"]) => true,
+        ("GET", ["", "api", rest]) if rest.starts_with("reactions?t=") => reaction_targets_allowed(&rest["reactions?t=".len()..]),
+        ("GET", ["", "api", "account", rest]) => playtime_query_allowed(rest),
+        // Whether the account wrote a game up yet, for the "write one?" card.
+        ("GET", ["", "api", "games", slug, "writeups?mine=1"]) => collections::plain_slug(slug),
+        // A game put in one of the account's collections from the Library, or
+        // taken out (src/lib/collections.ts): kryo.to's answer comes back, so a
+        // refusal is shown in its words instead of nothing happening.
+        ("POST", ["", "api", "account", "collections", n, "items"]) => id(n),
+        ("DELETE", ["", "api", "account", "collections", n, rest]) => {
+            id(n) && rest.strip_prefix("items?slug=").is_some_and(collections::plain_slug)
+        }
         _ => false,
     }
+}
+
+/// `comment:1,comment:2`: a few comments' reactions, nothing else.
+fn reaction_targets_allowed(list: &str) -> bool {
+    let ids: Vec<&str> = list.split(',').collect();
+    !ids.is_empty()
+        && ids.len() <= 10
+        && ids.iter().all(|t| {
+            t.strip_prefix("comment:")
+                .is_some_and(|n| !n.is_empty() && n.len() <= 20 && n.bytes().all(|b| b.is_ascii_digit()))
+        })
+}
+
+/// The one read the shell makes through the same door: the account's play
+/// time for a few games (`playtime?slugs=a,b`), for "restore your playtime?".
+fn playtime_query_allowed(rest: &str) -> bool {
+    let Some(slugs) = rest.strip_prefix("playtime?slugs=") else { return false };
+    !slugs.is_empty() && slugs.len() <= 2000 && slugs.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b',')
 }
 
 /// A friends-list action (add, answer, remove, block, pin, mute, invite link),
@@ -1506,13 +2089,18 @@ pub fn run() {
     if let Some(code) = saves::precise::helper_from_args() {
         std::process::exit(code);
     }
-    display_env::apply();
     let instance = system::claim_instance();
     if matches!(instance, system::Instance::AlreadyRunning) {
-        // The copy already running has been asked to come to the front.
+        // The copy already running has been asked to come to the front. Before
+        // the display setup on purpose: a copy that never shows a window must
+        // not leave the "did it draw?" marker behind (KB-0311).
         return;
     }
-    let to_tray = std::env::args().any(|a| a == "--tray");
+    let args: Vec<String> = std::env::args().collect();
+    let to_tray = display_env::to_tray(&args, display_env::relaunched());
+    // Still before GTK starts (the Builder below), which reads these variables.
+    display_env::apply(display_env::arms_probe(true, to_tray));
+    appimage_tls::apply();
     // Started by a `kryoto://` link: the shell takes it once it is ready.
     if let Some(link) = links::from_args() {
         links::set_pending(&link);
@@ -1532,6 +2120,13 @@ pub fn run() {
         .manage(pad::Pads::default())
         .setup(move |app| {
             logging::init(app.handle());
+            // Before anything reads a secret (keyring_memory.rs).
+            if let Ok(dir) = app.path().app_data_dir() {
+                keyring_memory::set_dir(dir);
+            }
+            // Before the phone, Remote, a second copy or the window can ask
+            // for anything: a version kryo.to blocked last time stays blocked.
+            required::init(app.handle());
             // `--tray` only ever comes from the start-with-Windows entry. With
             // the switch off, that entry is left over (settings reset or
             // restored, an old install): take it away and don't start.
@@ -1556,13 +2151,22 @@ pub fn run() {
             if let Some(how) = display_env::describe() {
                 logging::info("display", &how);
             }
+            if let Some(how) = appimage_tls::describe() {
+                logging::info("display", &how);
+            }
             logging::start_reporter(app.handle().clone());
             presence::start(app.handle().clone());
+            discord_rpc::start(app.handle().clone());
             remote::start(app.handle().clone());
+            health::start(app.handle().clone());
+            patchbay::achievements::start(app.handle().clone());
             // Off the main thread: registry and xdg-mime are not worth a frame.
             std::thread::spawn(links::register);
             downloads::init(app.handle());
+            game_update::recover_on_start(app.handle());
+            library::recover_sessions(app.handle());
             library::fill_branches(app.handle());
+            library::fill_icons(app.handle());
             art::prune(app.handle(), 512 * 1024 * 1024);
             if let Some(l) = listener.take() {
                 system::serve_instance(app.handle().clone(), l);
@@ -1580,9 +2184,17 @@ pub fn run() {
                     display_env::watch_crashes(&view);
                 }
                 system::round_corners(&main, false);
+                // The window's name is in tauri.conf.json per platform; the preview
+                // app says it is the preview in the taskbar too (src/channel.rs).
+                if channel::PREVIEW {
+                    let _ = main.set_title(channel::APP_NAME);
+                }
                 if !to_tray {
                     let _ = main.show();
                 }
+                // After show: before it, Windows still counts a caption in a frameless
+                // window's size. The page has not loaded yet, so nothing is drawn first.
+                text_size::size_start_window(&main);
             }
             // The desktop pet, when it is on: it comes out even when Kryoto
             // starts in the tray.
@@ -1600,10 +2212,21 @@ pub fn run() {
             tauri::async_runtime::spawn(async move { responder.respond(art::serve(app, request).await) });
         })
         .on_window_event(|window, event| {
+            logging::step(match event {
+                WindowEvent::Focused(_) => "window focus",
+                WindowEvent::Moved(_) => "window moved",
+                WindowEvent::Resized(_) => "window resized",
+                WindowEvent::CloseRequested { .. } => "window close",
+                WindowEvent::ScaleFactorChanged { .. } => "window scale",
+                WindowEvent::ThemeChanged(_) => "window theme",
+                _ => "window event",
+            });
             if window.label() == "main" {
                 system::on_main_window_event(window, event);
             } else if window.label() == pet::LABEL {
                 pet::on_window_event(window, event);
+            } else if window.label() == system::TRAY_PANEL_LABEL && matches!(event, WindowEvent::Focused(false)) {
+                let _ = window.hide();
             }
         })
         // Updates: checked against latest.json on the newest GitHub release,
@@ -1615,10 +2238,10 @@ pub fn run() {
             PluginBuilder::<tauri::Wry, ()>::new("app-context-menu")
                 .js_init_script("document.addEventListener('contextmenu', e => e.preventDefault());")
                 .on_webview_ready(|view| {
+                    // Drawn at the player's text size from its first frame.
+                    text_size::apply(&view);
                     #[cfg(windows)]
                     disable_browser_menu(&view);
-                    #[cfg(not(windows))]
-                    let _ = view;
                 })
                 .build(),
         )
@@ -1631,8 +2254,49 @@ pub fn run() {
                     if is_internal_frame_document(url) {
                         return true;
                     }
+                    // Discord's sign-in, and any Discord page, opens in the
+                    // browser: never a password box inside Kryoto (KB-0312).
+                    let from = webview.url().ok();
+                    if let discord_web::Outside::Browser(target) = discord_web::route(url, is_kryoto(url, webview.app_handle()), from.as_ref()) {
+                        let signing_in = target.path().trim_end_matches('/') == "/api/auth/discord";
+                        // kryo.to's sign-in box waits for this sign-in itself
+                        // (0.17.23 and later): the browser comes back to this PC
+                        // with it (signin_handoff.rs).
+                        let handed = signing_in && signin_handoff::code_in(&target).is_some();
+                        let target = if handed { signin_handoff::start(webview.app_handle(), &target) } else { target };
+                        let body = if handed {
+                            "Sign in with Discord in your browser. Kryoto Desktop signs in by itself when you are done."
+                        } else if signing_in {
+                            "Kryoto never shows Discord's sign-in itself. Signed in there? Choose Sign in with your phone here, and approve it in the browser."
+                        } else {
+                            "Kryoto never shows Discord's sign-in itself, so Discord's pages open in your browser."
+                        };
+                        let _ = webview.app_handle().emit("notify", downloads::Notice::new("Opened in your browser", body, None));
+                        let target = target.to_string();
+                        // Off the UI thread: on Linux the opener waits to see it work.
+                        std::thread::spawn(move || {
+                            let _ = open_external_url(&target);
+                        });
+                        return false;
+                    }
+                    // One of our own files (the page's Download, a signed
+                    // dl.kryo.to link): the app fetches it, before the web view
+                    // does. Left to the web view, a link refused on its first
+                    // fetch (made for another network, run out, a block page)
+                    // was not a download, so its raw answer replaced the Store's
+                    // page. Fetched here, any refusal is the download row's to
+                    // say, in words, and the Store stays on the game's page.
+                    let settings = settings::load(webview.app_handle());
+                    if is_our_file_link(url, &settings) {
+                        let (slug, title) = download_game(webview.app_handle(), url, webview.url().ok(), &settings);
+                        let mut clean_url = url.clone();
+                        clean_url.set_fragment(None);
+                        logging::info("download", "Store download handed to the installer before the web view fetched it");
+                        let app = webview.app_handle().clone();
+                        std::thread::spawn(move || downloads::enqueue(&app, clean_url.to_string(), slug, title));
+                        return false;
+                    }
                     if allowed_browser_url(url) {
-                        let settings = settings::load(webview.app_handle());
                         let endpoint = settings::catalog_endpoint(&settings);
                         match map_catalog_url(url.clone(), &endpoint) {
                             Ok(mapped) if mapped != *url => {
@@ -1692,6 +2356,7 @@ pub fn run() {
             );
             let load = STORE_LOAD.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
             if loading {
+                KRYOTO_ANSWERED.store(false, std::sync::atomic::Ordering::SeqCst);
                 // The page's `load` waits for every image, ad and frame on it;
                 // one that stalls kept "Checking your account" up for minutes.
                 // The script (and the account check in it) goes in as soon as
@@ -1706,32 +2371,64 @@ pub fn run() {
                         }
                         let Ok(url) = view.url() else { return };
                         let kryo = is_kryoto(&url, view.app_handle());
-                        let script = BROWSER_STATE_SCRIPT.replace("__KRYO__", if kryo { "true" } else { "false" });
+                        let script = store_script(kryo, store_still_now(view.app_handle()));
                         let _ = view.eval(format!("if (document.readyState !== 'loading' && !window.__kryoDesktop && location.href !== 'about:blank') {{ {script} }}"));
                     }
                 });
             } else {
                 let kryo = is_kryoto(payload.url(), webview.app_handle());
-                let _ = webview.eval(BROWSER_STATE_SCRIPT.replace("__KRYO__", if kryo { "true" } else { "false" }));
+                let _ = webview.eval(store_script(kryo, store_still_now(webview.app_handle())));
+                if kryo && !KRYOTO_ANSWERED.load(std::sync::atomic::Ordering::SeqCst) {
+                    watch_store_is_kryoto(webview.clone(), load, payload.url().to_string());
+                }
                 if kryo {
                     presence::beat(webview.app_handle());
+                    if sign_out_is_due() {
+                        let _ = webview.eval(SIGN_OUT);
+                    }
                 }
             }
         })
         .manage(repair::Sessions::default())
         .invoke_handler(tauri::generate_handler![
+            community_offer::community_offer_state,
+            preview_report::preview_report_screenshot,
+            preview_report::preview_report_send,
+            preview_report::preview_reports_mine,
+            community_offer::community_offer_add_shot,
+            community_offer::community_offer_send,
+            community_offer::community_offer_cancel,
+            community_update::community_update_check,
+            community_update::community_update_try,
             repair::repair_sources,
             repair::repair_state,
             repair::repair_apply,
             repair::repair_undo,
+            repair::repair_switch,
+            repair::game_emulators,
+            online_fix::online_fix_state,
+            online_fix::online_fix_lookup,
+            online_fix::online_fix_get,
+            online_fix::online_fix_from_file,
+            online_fix::online_fix_open_page,
             repair::repair_support,
             repair::repair_support_url,
             links::take_pending_link,
+            update_mirror::update_check_mirror,
+            required::required_check,
+            required::required_held,
+            required::store_required_check,
+            store_mint_release,
             display_env::display_rendered,
+            display_env::display_webgl_ask,
             game_logs::game_logs,
             remote::remote_snapshot,
             remote::remote_phone_seen,
             remote::remote_apply,
+            remote::remote_status,
+            remote::remote_set_consent,
+            remote::remote_consent_off,
+            remote::remote_consent_done,
             phone::phone_status,
             phone::phone_set_lan,
             phone::phone_new_code,
@@ -1740,6 +2437,9 @@ pub fn run() {
             achievements_cloud::cloud_achievements_pending,
             achievements_cloud::cloud_achievements_report,
             achievements_cloud::cloud_achievements_status,
+            patchbay::patchbay_status,
+            patchbay::patchbay_set_token,
+            patchbay::patchbay_test,
             saves::cloud_saves_status,
             saves::cloud_saves_refresh,
             saves::cloud_saves_game,
@@ -1761,6 +2461,12 @@ pub fn run() {
             game_logs::game_log_read,
             game_logs::game_logs_folder,
             library::library_prefix_folder,
+            library::library_relocate,
+            library::library_plain_folder,
+            library::folder_exists,
+            catalog_gone::catalog_gone,
+            library::storage_leftover_prefixes,
+            library::storage_delete_prefix,
             pad::pad_start,
             shell_theme,
             system_dark,
@@ -1773,7 +2479,13 @@ pub fn run() {
             pad::pad_capture,
             pad::pad_forward,
             pad::pad_mapping_set,
+            pad::pad_joycons_set,
             pad::pad_virtual_driver,
+            pad_games::pad_game_get,
+            pad_games::pad_game_set,
+            pad_games::pad_game_default_set,
+            pad_games::pad_game_seen,
+            pad_games::pad_game_configured,
             display_env::display_state,
             display_env::display_set_mode,
             chat::chat_status,
@@ -1789,7 +2501,6 @@ pub fn run() {
             chat::chat_react,
             chat::chat_typing,
             chat::chat_mark_read,
-            chat::chat_search,
             chat::chat_settings_get,
             chat::chat_settings_set,
             chat::chat_gif_search,
@@ -1803,7 +2514,13 @@ pub fn run() {
             chat::chat_backup_delete,
             chat::chat_devices,
             chat::chat_device_revoke,
+            chat::chat_account_devices,
+            chat::chat_account_device_remove,
             chat::chat_restore,
+            chat::chat_history,
+            chat::chat_history_answer,
+            chat::chat_history_dismiss,
+            chat::chat_history_ask_again,
             chat::chat_reset_identity,
             chat::chat_unlock,
             chat::chat_send_invite,
@@ -1817,10 +2534,15 @@ pub fn run() {
             chat::chat_ice_servers,
             chat::room_post,
             chat::room_delete,
+            chat::room_edit,
+            chat::room_react,
             chat::chat_file_save,
             chat::chat_file_preview,
             chat::chat_groups,
             chat::chat_people,
+            chat::chat_mention_search,
+            chat::chat_mention_lookup,
+            chat::chat_mention_notify,
             chat::chat_group_create,
             chat::chat_group_rename,
             chat::chat_group_add,
@@ -1833,10 +2555,15 @@ pub fn run() {
             store_mark_read,
             store_notifications_shown,
             store_refresh_account,
+            store_play_done,
+            health::health_get,
+            health::health_poke,
             store_friend_fetch,
             store_friend_done,
             store_set_status,
+            store_set_status_many,
             store_report_play,
+            store_report_carry,
             store_report_playing,
             navigate_catalog,
             browser_navigate,
@@ -1849,29 +2576,82 @@ pub fn run() {
             settings::settings_get,
             settings::settings_recover,
             settings::settings_save,
+            text_size::text_size_get,
+            text_size::text_size_set,
+            text_size::text_size_step,
             art::art_import,
+            custom_sounds::sound_custom_list,
+            custom_sounds::sound_custom_set,
+            custom_sounds::sound_custom_clear,
+            custom_sounds::sound_custom_read,
+            custom_sounds::sound_custom_folder,
             library::library_list,
+            library::library_find_kryoto_games,
+            library::library_restore_found,
             library::library_add,
             library::library_artwork,
             library::library_save,
+            library::library_set_hidden,
             library::library_remove,
+            library::library_uninstall_plan,
             library::game_launch,
             achievements::game_achievements,
+            achievements::achievements_turn_on,
             library::game_launch_preview,
             library::game_running,
             library::game_stop,
+            library::playtime_offer,
+            library::playtime_answer,
+            store_carry_done,
+            discord_rpc::discord_presence_status,
+            discord_rpc::discord_games_status,
+            discord_rpc::discord_game_set,
+            bridge::bridge_launchers,
+            bridge::bridge_detect,
+            bridge::bridge_scan,
+            bridge::bridge_import,
+            bridge::bridge_export_list,
+            bridge::bridge_export,
+            bridge::bridge_export_undo,
+            bridge::library_merge_offers,
+            bridge::library_merge_answer,
+            steam_art::steam_art_search,
+            steam_art::steam_art,
+            library::game_launch_vr,
+            vr::vr_status,
+            defender::defender_status,
+            antivirus::game_antivirus,
+            antivirus::game_restore_files,
+            release_files::game_files_state,
+            release_files::game_files_fetch,
+            release_files::game_files_check,
+            release_files::game_files_check_cancel,
+            release_files::game_files_restore,
+            defender::defender_script,
+            defender::defender_exclude,
             library::game_disk_size,
+            library::game_start_files,
             library::open_folder,
             downloads::downloads_list,
             downloads::download_pause,
             downloads::download_resume,
             downloads::download_install_anyway,
+            from_file::archive_look,
+            from_file::archive_install,
             downloads::download_move,
             player_name::player_account_name,
+            player_name::game_languages,
+            shortcuts::game_shortcut,
             downloads::download_cancel,
+            downloads::download_pick_folder,
+            game_update::game_update_backup,
+            game_update::game_update_undo,
             downloads::download_remove,
+            downloads::downloads_when_done,
+            downloads::downloads_when_done_get,
             download_mirror,
             mirror_hosts,
+            download_hosts,
             compat::compat_tools,
             compat::compat_status,
             compat::compat_install,
@@ -1884,6 +2664,7 @@ pub fn run() {
             storage::storage_add_folder,
             storage::storage_remove_folder,
             storage::storage_set_default,
+            storage::storage_folders,
             storage::storage_move,
             logging::log_write,
             logging::logs_tail,
@@ -1891,14 +2672,23 @@ pub fn run() {
             logging::logs_send,
             system::shell_ready,
             system::app_exit,
+            system::tray_action,
             system::os_notify,
             system::pick_path,
             system::window_corners,
+            system::window_became_client,
+            system::pet_desktop_note,
             system::window_state_get,
             pet::pet_menu,
-            pet::pet_open_app,
+            pet::pet_drag,
+            pet::pet_hit,
+            pet::pet_shown,
+            addons::addons_list,
+            addons::addons_get,
             pet::pet_mascot,
+            pet::pet_size,
             menus::menu_open,
+            menus::menu_warm,
             menus::menu_payload,
             menus::menu_ready,
             menus::menu_pick,
@@ -1908,6 +2698,11 @@ pub fn run() {
             store_installed,
             store_play,
             store_download_link,
+            collections::store_install_collection,
+            collections::collections_state,
+            collections::collection_install,
+            collections::collection_later,
+            collections::collection_forget,
             store_library_changed,
             menus::menu_hover
         ])
@@ -1961,6 +2756,18 @@ mod tests {
         assert!(missing.is_empty(), "add to permissions/shell.toml: {missing:?}");
     }
 
+    /// A version kryo.to blocked last time is blocked from its first moment
+    /// (required.rs): the kept answer is read before anything that takes
+    /// requests or carries work on is started.
+    #[test]
+    fn the_kept_required_answer_is_read_first() {
+        let src = include_str!("lib.rs");
+        let seed = src.find("required::init(app.handle())").expect("required::init in setup");
+        for later in ["remote::start(app", "downloads::init(app", "system::serve_instance(app", "phone::start_if_enabled(app"] {
+            assert!(seed < src.find(later).unwrap(), "{later} runs before required::init");
+        }
+    }
+
     /// The friends list reaches only its own routes through the Store's session.
     #[test]
     fn friend_actions_stay_on_their_routes() {
@@ -1985,6 +2792,59 @@ mod tests {
             ("POST", "/api/blocks/42/x"),
             ("POST", "https://evil.example/api/friends/requests"),
             ("POST", "/api/friends/requests?next=1"),
+            // Only the play-time read, only by GET, only plain slugs.
+            ("POST", "/api/account/playtime?slugs=celeste"),
+            ("GET", "/api/account/library"),
+            ("GET", "/api/account/playtime"),
+            ("GET", "/api/account/playtime?slugs=celeste&x=1"),
+            ("GET", "/api/account/playtime?slugs=../auth"),
+            // Only "did I write this up", only by GET, only a plain slug.
+            ("POST", "/api/games/hades/writeups?mine=1"),
+            ("GET", "/api/games/hades/writeups"),
+            ("GET", "/api/games/Hades/writeups?mine=1"),
+            ("GET", "/api/games/../writeups?mine=1"),
+            ("GET", "/api/games/hades/writeups?mine=1&x=1"),
+        ] {
+            assert!(!friend_route_allowed(m, p), "{m} {p}");
+        }
+        assert!(friend_route_allowed("GET", "/api/account/playtime?slugs=celeste,hades-ii"));
+        assert!(friend_route_allowed("GET", "/api/games/hades-ii/writeups?mine=1"));
+        assert!(friend_route_allowed("GET", "/api/account/emoji-usage"));
+        assert!(friend_route_allowed("PUT", "/api/account/emoji-usage"));
+        assert!(!friend_route_allowed("DELETE", "/api/account/emoji-usage"));
+        assert!(!friend_route_allowed("PUT", "/api/account/profile"));
+        assert!(friend_route_allowed("POST", "/api/reactions"));
+        assert!(friend_route_allowed("GET", "/api/reactions?t=comment:12,comment:7"));
+        assert!(!friend_route_allowed("GET", "/api/reactions?t=profile:mira"));
+        assert!(!friend_route_allowed("GET", "/api/reactions?t=comment:1&x=2"));
+        assert!(!friend_route_allowed("DELETE", "/api/reactions"));
+    }
+
+    /// Filing a game in a collection reaches only that collection's items.
+    #[test]
+    fn collection_items_stay_on_their_route() {
+        let long = format!("/api/account/collections/12/items?slug={}", "a".repeat(160));
+        let too_long = format!("/api/account/collections/12/items?slug={}", "a".repeat(161));
+        for (m, p) in [
+            ("POST", "/api/account/collections/12/items"),
+            ("DELETE", "/api/account/collections/12/items?slug=hades-ii"),
+            ("DELETE", long.as_str()),
+        ] {
+            assert!(friend_route_allowed(m, p), "{m} {p}");
+        }
+        for (m, p) in [
+            ("POST", "/api/account/collections/../items"),
+            ("POST", "/api/account/collections/123456789012345678901/items"),
+            ("POST", "/api/account/collections/12/items?slug=celeste"),
+            ("PUT", "/api/account/collections/12/items"),
+            ("GET", "/api/account/collections/12/items"),
+            ("DELETE", "/api/account/collections/12/items"),
+            ("DELETE", "/api/account/collections/12/items?slug=../auth"),
+            ("DELETE", "/api/account/collections/12/items?slug=celeste&x=1"),
+            ("DELETE", "/api/account/collections/12/items?slug=Celeste"),
+            ("DELETE", too_long.as_str()),
+            ("DELETE", "/api/account/collections/12"),
+            ("POST", "/api/account/collections/12/items/x"),
         ] {
             assert!(!friend_route_allowed(m, p), "{m} {p}");
         }
@@ -2010,6 +2870,42 @@ mod tests {
         assert_eq!(cap["webviews"], serde_json::json!(["main"]));
         assert_eq!(cap["windows"], serde_json::json!(["main"]));
         assert!(cap.get("remote").is_none(), "chat must never be granted to remote URLs");
+    }
+
+    /// Still backgrounds reach the Store's pages: the script starts with them
+    /// on or off and keeps the switch for Settings, with no placeholder left
+    /// for the page to choke on.
+    #[test]
+    fn the_store_script_carries_still_backgrounds() {
+        let on = store_script(true, true);
+        let off = store_script(true, false);
+        assert!(on.contains("window.__kryoStill(true);"));
+        assert!(off.contains("window.__kryoStill(false);"));
+        // Another site's page (a mirror's) keeps its own spinners going, also
+        // when Settings turns Still on while it is open.
+        assert!(store_script(false, true).contains("window.__kryoStill(false);"));
+        assert!(BROWSER_STATE_SCRIPT.contains("if (on && KRYO)"));
+        for s in [&on, &off] {
+            assert!(s.contains("window.__kryoStill = (on) =>"));
+            assert!(!s.contains("__STILL__") && !s.contains("__STILL_WALL__") && !s.contains("__KRYO__"));
+        }
+        // Animations end at once rather than being removed, so what fades in
+        // still ends shown.
+        assert!(BROWSER_STATE_SCRIPT.contains("animation-duration:0.01ms!important"));
+        assert!(BROWSER_STATE_SCRIPT.contains("transition-duration:0.01ms!important"));
+    }
+
+    /// Remote is opt-in (remote.rs): a Store page can only say it was turned
+    /// off, never turn it on, and its script does nothing for Remote until the
+    /// signed-in account's answer says on.
+    #[test]
+    fn a_store_page_cannot_turn_remote_on() {
+        let catalog_perms = include_str!("../permissions/catalog.toml");
+        assert!(!catalog_perms.contains("\"remote_set_consent\""));
+        assert!(!catalog_perms.contains("\"remote_status\""));
+        assert!(BROWSER_STATE_SCRIPT.contains("let remoteOn = false;"));
+        assert!(BROWSER_STATE_SCRIPT.contains("if (!KRYO || !me || !remoteOn ||"));
+        assert!(BROWSER_STATE_SCRIPT.contains("u.remote.enabled === true"));
     }
 
     /// A plugin's page script runs in every frame of every web view, the Store's
@@ -2046,12 +2942,27 @@ mod tests {
             Some("captain-hardcore")
         );
         assert_eq!(game_slug(&u("https://kryo.to/browse"), &settings), None);
+        // KB-0353: a tester's page names its game.
+        assert_eq!(game_slug(&u("https://kryo.to/testers/the-glitched-paradise"), &settings).as_deref(), Some("the-glitched-paradise"));
+        assert_eq!(game_slug(&u("https://kryo.to/testers"), &settings), None);
         assert_eq!(game_slug(&u("https://evil.example/game/x"), &settings), None);
         // The canvas modal on the home and browse boards.
         assert_eq!(game_slug(&u("https://kryo.to/?game=hades-ii"), &settings).as_deref(), Some("hades-ii"));
         assert_eq!(game_slug(&u("https://kryo.to/browse?q=x&game=Hades-II"), &settings).as_deref(), Some("hades-ii"));
         assert_eq!(game_slug(&u("https://kryo.to/?game=../x"), &settings), None);
         assert_eq!(game_slug(&u("https://evil.example/?game=x"), &settings), None);
+    }
+
+    /// Only our own signed file links are fetched by the app before the Store
+    /// opens them: never one of kryo.to's pages, nor another host's file.
+    #[test]
+    fn only_our_own_file_links_are_taken_from_the_store() {
+        let settings = settings::Settings::default();
+        let u = |s: &str| s.parse::<url::Url>().unwrap();
+        assert!(is_our_file_link(&u("https://dl.kryo.to/d/abc.sig#kryoto-game=hades"), &settings));
+        for not in ["https://kryo.to/game/hades", "https://kryo.to/d/abc", "https://dl.kryo.to/upload", "https://files.catbox.moe/d/x.7z", "http://dl.kryo.to/d/x"] {
+            assert!(!is_our_file_link(&u(not), &settings), "{not}");
+        }
     }
 
     #[test]
@@ -2066,6 +2977,19 @@ mod tests {
         );
         url.set_fragment(None);
         assert_eq!(url.as_str(), "https://dl.kryo.to/d/signed");
+    }
+
+    /// The same game names as everywhere else (collections::plain_slug): a
+    /// game the Store downloads is one its page, collections and play
+    /// reports take too.
+    #[test]
+    fn download_context_takes_the_one_slug_rule() {
+        let at = |slug: &str| download_context(&format!("https://dl.kryo.to/d/x#kryoto-game={slug}").parse().unwrap()).0;
+        let long = "a".repeat(160);
+        assert_eq!(at(&long), Some(long.clone()));
+        assert_eq!(at(&"a".repeat(161)), None);
+        assert_eq!(at("Hades-II"), Some("hades-ii".into()));
+        assert_eq!(at("a_b"), None);
     }
 
     /// The canvas modal's download used to arrive as "Download": WebView2
@@ -2089,6 +3013,30 @@ mod tests {
         assert_eq!(
             merge_download_context((None, None), None, Some("celeste".into())),
             (Some("celeste".into()), None)
+        );
+    }
+
+    /// The log says how long a download took to reach the app after the
+    /// page's word, and never pins another game's arrival on that word.
+    #[test]
+    fn a_download_arriving_after_the_word_is_timed_and_told_apart() {
+        let expected = ExpectedDownload { slug: "hades-ii".into(), title: None, at: std::time::Instant::now() };
+        let secs = std::time::Duration::from_secs_f32;
+        assert_eq!(
+            expected_arrival(&expected, None, secs(4.2)),
+            (true, "a download arrived 4.2 s after kryo.to announced hades-ii".into())
+        );
+        assert_eq!(
+            expected_arrival(&expected, Some("hades-ii"), secs(4.2)),
+            (true, "a download arrived 4.2 s after kryo.to announced hades-ii".into())
+        );
+        assert_eq!(
+            expected_arrival(&expected, Some("celeste"), secs(4.2)),
+            (true, "a download of another game arrived 4.2 s after kryo.to announced hades-ii".into())
+        );
+        assert_eq!(
+            expected_arrival(&expected, None, secs(120.0)),
+            (false, "a download arrived 120.0 s after kryo.to announced hades-ii, past the 90 s an announcement holds".into())
         );
     }
 

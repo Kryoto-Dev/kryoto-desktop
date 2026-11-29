@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react'
-import { Bell, BellOff, KeyRound, Lock, Power, RotateCcw, ShieldCheck, Trash2 } from 'lucide-react'
+import { Bell, BellOff, KeyRound, Lock, Monitor, Power, RotateCcw, ScanLine, ShieldCheck, Smartphone, Trash2 } from '@/ui/pixel-icons'
 import { errorText, isWeb } from '@/lib/bridge'
 import {
+  chatAccountDeviceRemove,
+  chatAccountDevices,
+  chatBackupStatus,
   chatEnable,
   chatPushDisable,
   chatPushEnable,
@@ -14,6 +17,8 @@ import {
   Here,
   here,
   useChatStatus,
+  type AccountDevice,
+  type AccountDevices,
   type PushState,
 } from '@/lib/chat'
 import { Button, Caption, inputCls, Modal } from '@/ui'
@@ -29,15 +34,114 @@ type Asking = 'enable' | 'remove' | 'reset' | 'restore' | null
  *
  * Every step that signs in, deletes or replaces something asks first.
  */
-export function ChatSetup({ available }: { available: boolean }) {
+/** "Today", "Yesterday", "12 days ago": when a device last connected. */
+function lastUsed(d: AccountDevice): string {
+  if (d.online) return 'Connected now'
+  if (!d.lastSeenMs) return 'Never connected'
+  const days = Math.floor((Date.now() - d.lastSeenMs) / 86_400_000)
+  return days <= 0 ? 'Used today' : days === 1 ? 'Used yesterday' : `Used ${days} days ago`
+}
+
+/**
+ * The account's chat devices, listed and removed with no chat on this device:
+ * how a device turned away at the limit makes room. Removing one is what
+ * Remove in that device's own settings does.
+ */
+function YourChatDevices({ onRemoved }: { onRemoved: () => void }) {
+  const [list, setList] = useState<AccountDevices | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [removing, setRemoving] = useState<AccountDevice | null>(null)
+  const load = () => {
+    setError(null)
+    chatAccountDevices().then(setList).catch((e: unknown) => setError(errorText(e)))
+  }
+  useEffect(load, [])
+  const name = (d: AccountDevice) => d.name || (d.kind === 'desktop' ? 'A PC' : 'A phone or browser')
+  return (
+    <div className="grid gap-2 border-t border-border pt-3">
+      <Caption>Your chat devices</Caption>
+      {error ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="text-xs text-destructive">{error}</p>
+          <Button size="sm" onClick={load}>
+            Retry
+          </Button>
+        </div>
+      ) : !list ? (
+        <p className="text-xs text-muted-foreground">Loading...</p>
+      ) : (
+        <ul className="grid gap-1.5">
+          {list.devices.map((d) => (
+              <li key={d.id} className="flex items-center gap-2.5">
+                {d.kind === 'desktop' ? <Monitor className="size-3.5 shrink-0 text-muted-foreground" aria-hidden /> : <Smartphone className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />}
+                <span className="grid min-w-0 grow">
+                  <span className="truncate text-xs text-foreground">{name(d)}</span>
+                  <span className="text-[11px] text-muted-foreground">{lastUsed(d)}</span>
+                </span>
+                <Button size="sm" variant="danger" onClick={() => setRemoving(d)}>
+                  <Trash2 className="size-3" aria-hidden />
+                  Remove
+                </Button>
+              </li>
+            ))}
+        </ul>
+      )}
+      {removing ? (
+        <Modal
+          title={`Remove ${name(removing)}?`}
+          onClose={() => setRemoving(null)}
+          footer={
+            <>
+              <Button onClick={() => setRemoving(null)}>Cancel</Button>
+              <Button
+                variant="danger"
+                onClick={() =>
+                  chatAccountDeviceRemove(removing.id).then(() => {
+                    setRemoving(null)
+                    load()
+                    onRemoved()
+                  })
+                }
+              >
+                Remove
+              </Button>
+            </>
+          }
+        >
+          <p className="text-sm text-foreground">
+            It leaves chat: the messages kept on it can no longer be read there, and it has to be set up again to chat.
+            Messages on your other devices stay.
+          </p>
+        </Modal>
+      ) : null}
+    </div>
+  )
+}
+
+export function ChatSetup({ available, onScan }: { available: boolean; onScan?: () => Promise<string | null> }) {
   const status = useChatStatus()
   const [asking, setAsking] = useState<Asking>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [security, setSecurity] = useState(false)
+  const [scanHelp, setScanHelp] = useState(false)
   const [passphrase, setPassphrase] = useState('')
   const [repeat, setRepeat] = useState('')
   const [code, setCode] = useState('')
+  // null: not known (offline, or not asked yet). False: a second device has nothing to link from.
+  const [hasBackup, setHasBackup] = useState<boolean | null>(null)
+  const online = status?.state === 'online'
+
+  const refreshBackup = () => {
+    if (!online) {
+      setHasBackup(null)
+      return
+    }
+    void chatBackupStatus()
+      .then((b) => setHasBackup(b.exists))
+      .catch(() => {})
+  }
+  useEffect(refreshBackup, [online])
 
   if (!status) return null
   // Ships dark: shown only to accounts chat is rolled out to, or where chat
@@ -45,7 +149,6 @@ export function ChatSetup({ available }: { available: boolean }) {
   if (!available && status.state === 'off') return null
   const on = status.state !== 'off'
   const canEnable = ['off', 'signInNeeded', 'unavailable', 'disabled', 'anonymousMode'].includes(status.state)
-  const online = status.state === 'online'
 
   const run = async (work: () => Promise<unknown>) => {
     setAsking(null)
@@ -69,6 +172,20 @@ export function ChatSetup({ available }: { available: boolean }) {
       // A new passphrase is the first step of turning chat on.
       if (next.state === 'off') await chatEnable()
     })
+
+  // A QR code from a device that already has the identity: its text is the recovery code.
+  const scanCode = async () => {
+    if (!onScan) return
+    setError(null)
+    try {
+      const found = await onScan()
+      if (!found) return
+      setCode(found)
+      setAsking('restore')
+    } catch (e) {
+      setError(errorText(e))
+    }
+  }
 
   return (
     <div className="kryo-radius grid w-full max-w-md gap-3 border border-border p-4 text-left">
@@ -119,9 +236,17 @@ export function ChatSetup({ available }: { available: boolean }) {
         </form>
       ) : null}
 
+      {status.state === 'unavailable' ? <YourChatDevices onRemoved={() => void run(chatEnable)} /> : null}
+
       {status.state === 'needsLink' ? (
         <div className="flex flex-wrap gap-2">
-          <Button variant="primary" size="sm" disabled={busy} onClick={() => setAsking('restore')}>
+          {onScan ? (
+            <Button variant="primary" size="sm" disabled={busy} onClick={() => setScanHelp(true)}>
+              <ScanLine className="size-3" aria-hidden />
+              Scan the QR code
+            </Button>
+          ) : null}
+          <Button variant={onScan ? 'outline' : 'primary'} size="sm" disabled={busy} onClick={() => setAsking('restore')}>
             <KeyRound className="size-3" aria-hidden />
             Use recovery code
           </Button>
@@ -145,7 +270,7 @@ export function ChatSetup({ available }: { available: boolean }) {
             Backup and devices
           </Button>
         ) : null}
-        {on ? (
+        {on && status.state !== 'connecting' ? (
           <Button variant="danger" size="sm" disabled={busy} onClick={() => setAsking('remove')}>
             <Trash2 className="size-3" aria-hidden />
             Remove from {here()}
@@ -153,31 +278,94 @@ export function ChatSetup({ available }: { available: boolean }) {
         ) : null}
       </div>
 
-      {online && isWeb() ? <BrowserNotifications /> : null}
+      {/* Browser pushes: a phone has its own, under Profile > Notifications. */}
+      {online && isWeb() && here() !== 'this phone' ? <BrowserNotifications /> : null}
 
-      {security ? <ChatSecurity onClose={() => setSecurity(false)} /> : null}
+      {online && hasBackup === false ? (
+        <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
+          <p className="min-w-0 grow text-[11px] text-muted-foreground">
+            No recovery code here yet: make one so you can add your phone or PC later without starting over.
+          </p>
+          <Button size="sm" disabled={busy} onClick={() => setSecurity(true)}>
+            <KeyRound className="size-3" aria-hidden />
+            Make a code
+          </Button>
+        </div>
+      ) : null}
+
+      {scanHelp ? (
+        <Modal
+          title="Where to find the QR code"
+          onClose={() => setScanHelp(false)}
+          footer={
+            <>
+              <Button onClick={() => setScanHelp(false)}>Cancel</Button>
+              <Button
+                variant="primary"
+                onClick={() => {
+                  setScanHelp(false)
+                  void scanCode()
+                }}
+              >
+                <ScanLine className="size-3" aria-hidden />
+                Start scanning
+              </Button>
+            </>
+          }
+        >
+          <p className="text-sm text-foreground">
+            The code is made on the device that already has your chat identity, usually Kryoto Desktop.
+          </p>
+          <ol className="grid list-decimal gap-2 pl-5 text-sm text-foreground marker:text-muted-foreground">
+            <li>
+              Open Kryoto Desktop and choose <b className="font-semibold">Friends &amp; chat</b> in the sidebar.
+            </li>
+            <li>
+              In the <b className="font-semibold">Chat on this PC</b> card, click{' '}
+              <b className="font-semibold">Backup and devices</b>.
+            </li>
+            <li>
+              Click <b className="font-semibold">Turn on backup</b>, then{' '}
+              <b className="font-semibold">Show as a QR code</b>.
+            </li>
+            <li>Leave that window open and point your camera here: the code is shown only once.</li>
+          </ol>
+          <p className="text-xs text-muted-foreground">
+            Already have a backup? Cancel and type the recovery code you saved: making a new one there would cancel it.
+          </p>
+        </Modal>
+      ) : null}
+
+      {security ? (
+        <ChatSecurity
+          onClose={() => {
+            setSecurity(false)
+            refreshBackup()
+          }}
+        />
+      ) : null}
 
       {asking === 'enable' ? (
         <Modal
-          title="Turn on chat on this PC?"
+          title={`Turn on chat on ${here()}?`}
           onClose={() => setAsking(null)}
           footer={
             <>
               <Button onClick={() => setAsking(null)}>Cancel</Button>
-              <Button variant="primary" onClick={() => void run(chatEnable)}>
+              <Button variant="primary" onClick={() => run(chatEnable)}>
                 Turn on
               </Button>
             </>
           }
         >
           <p className="text-sm text-foreground">
-            This PC signs in to chat with the account you are signed in to in the Store, and makes its own
+            {Here()} signs in to chat with the account you are signed in to in the Store, and makes its own
             encryption keys. Your messages are end-to-end encrypted: only the people in a conversation can read
             them, not Kryoto.
           </p>
           <p className="text-xs text-muted-foreground">
-            The keys stay on this PC, protected by your Windows, macOS or Linux account (or a passphrase where the
-            desktop secure store is unavailable).
+            The keys stay on {here()}, protected by the device's own account (or a passphrase, where the system keeps
+            no secrets).
           </p>
         </Modal>
       ) : null}
@@ -205,8 +393,8 @@ export function ChatSetup({ available }: { available: boolean }) {
           }
         >
           <p className="text-sm text-foreground">
-            Type the recovery code you saved when you turned on your key backup. {Here()} then uses the same chat
-            identity as your other devices, and your friends see no warning.
+            Type the recovery code you saved when you turned on your key backup, or the one your other device shows
+            now. {Here()} then uses the same chat identity as your other devices, and your friends see no warning.
           </p>
           <textarea
             autoFocus
@@ -218,7 +406,10 @@ export function ChatSetup({ available }: { available: boolean }) {
             aria-label="Recovery code"
             className="kryo-radius w-full resize-none border border-border bg-background px-3 py-2 font-mono text-sm uppercase tracking-wider text-foreground outline-none focus:border-foreground"
           />
-          <p className="text-xs text-muted-foreground">Messages from before are not on {here()}: history stays on each device.</p>
+          <p className="text-xs text-muted-foreground">
+            Your past messages then come over from one of your other devices, end-to-end encrypted, once you say yes there.
+            Nothing is kept on Kryoto's servers.
+          </p>
         </Modal>
       ) : null}
 
@@ -229,7 +420,7 @@ export function ChatSetup({ available }: { available: boolean }) {
           footer={
             <>
               <Button onClick={() => setAsking(null)}>Cancel</Button>
-              <Button variant="danger" onClick={() => void run(chatResetIdentity)}>
+              <Button variant="danger" onClick={() => run(chatResetIdentity)}>
                 Start over
               </Button>
             </>
@@ -250,7 +441,7 @@ export function ChatSetup({ available }: { available: boolean }) {
           footer={
             <>
               <Button onClick={() => setAsking(null)}>Cancel</Button>
-              <Button variant="danger" onClick={() => void run(chatRemoveDevice)}>
+              <Button variant="danger" onClick={() => run(chatRemoveDevice)}>
                 Remove
               </Button>
             </>

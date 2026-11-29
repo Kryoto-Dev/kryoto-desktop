@@ -21,18 +21,50 @@ use crate::library::{LibraryGame, Running};
 const POLL: Duration = Duration::from_secs(2);
 /// How long a cached list is trusted before Steam is asked again.
 const SCHEMA_FRESH: Duration = Duration::from_secs(7 * 24 * 3600);
+/// How long "Steam lists none" is trusted. Steam answers a busy moment with an
+/// empty list too, and a week of no achievements for that is too long.
+const EMPTY_SCHEMA_FRESH: Duration = Duration::from_secs(3600);
 
 fn client() -> reqwest::Client {
-    reqwest::Client::builder().user_agent("Kryoto Desktop").build().unwrap_or_default()
+    crate::net::builder().user_agent("Kryoto Desktop").build().unwrap_or_default()
+}
+
+/// `client` for kryo.to itself, with its name encrypted where that works (net.rs `kryoto_tls`, KB-0347).
+fn kryoto_client(endpoint: &str) -> reqwest::Client {
+    crate::net::kryoto_tls(endpoint, crate::net::builder().user_agent("Kryoto Desktop")).build().unwrap_or_default()
+}
+
+/// When this game's emulator last unlocked an achievement on this PC: a sign
+/// it was played here before, for a game whose hours nothing remembers
+/// (library.rs `playtime_offer`). The saves are the PC's own folders on
+/// Windows, the game's prefix on Linux.
+pub fn last_unlock<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame) -> Option<u64> {
+    let appid = appid_of(Path::new(&game.install_dir))?;
+    ach::read_unlocked(&roots_of(app, game), &appid).into_iter().filter_map(|u| u.time).max()
+}
+
+/// Where this game's emulator saves: the PC's own folders on Windows, its
+/// Wine/Proton prefix on Linux, and wherever the build's own settings send
+/// its saves (a portable gbe_fork build). The same place the watcher reads.
+pub fn roots_of<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame) -> Roots {
+    let roots = if cfg!(windows) {
+        Roots::from_env()
+    } else {
+        crate::library::plan_for(app, game, None).map(|(plan, _)| roots_for(&plan.env)).unwrap_or_else(|_| Roots::from_env())
+    };
+    roots.with_game(Path::new(&game.install_dir))
 }
 
 /// The Steam AppID of an installed game: what the emulator was told, or what
-/// Forge recorded on the release.
+/// Forge recorded on the release. RUNE, CODEX and OnlineFix builds have no
+/// `steam_appid.txt`; they keep it in their own ini, and without it such a game
+/// showed no achievements at all.
 pub fn appid_of(install_dir: &Path) -> Option<String> {
     let digits = |s: String| {
         let s = s.trim().trim_start_matches('\u{feff}').to_string();
         (!s.is_empty() && s.chars().all(|c| c.is_ascii_digit()) && s != "480").then_some(s)
     };
+    let mut from_ini = None;
     for entry in walkdir::WalkDir::new(install_dir).max_depth(6).into_iter().filter_map(|e| e.ok()) {
         let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
         if name == "steam_appid.txt" {
@@ -45,9 +77,26 @@ pub fn appid_of(install_dir: &Path) -> Option<String> {
             if let Some(id) = id.and_then(digits) {
                 return Some(id);
             }
+        } else if from_ini.is_none() && matches!(name.as_str(), "steam_emu.ini" | "onlinefix.ini" | "rune.ini") {
+            from_ini = std::fs::read(entry.path()).ok().and_then(|b| ini_appid(&String::from_utf8_lossy(&b))).and_then(digits);
         }
     }
-    None
+    from_ini
+}
+
+/// The AppID in an emulator's ini: OnlineFix's `RealAppId`, whose `FakeAppId` is
+/// only what it tells Steam, else everybody else's `AppId`.
+fn ini_appid(text: &str) -> Option<String> {
+    let value = |key: &str| {
+        text.lines()
+            .map(str::trim)
+            .filter(|l| !l.starts_with([';', '#']))
+            .filter_map(|l| l.split_once('='))
+            .find(|(k, _)| k.trim().eq_ignore_ascii_case(key))
+            .map(|(_, v)| v.split([';', '#']).next().unwrap_or("").trim().to_string())
+            .filter(|v| !v.is_empty())
+    };
+    value("RealAppId").or_else(|| value("AppId"))
 }
 
 /// Where this game's emulator saves: the PC's own folders, or the Wine/Proton
@@ -71,6 +120,7 @@ pub fn roots_for(env: &[(String, String)]) -> Roots {
     Roots {
         app_data: user.map(|u| u.join("AppData").join("Roaming")),
         public_documents: Some(users.join("Public").join("Documents")),
+        game_saves: Vec::new(),
     }
 }
 
@@ -112,18 +162,17 @@ fn cache_file<R: Runtime>(app: &AppHandle<R>, appid: &str) -> Option<PathBuf> {
 async fn schema<R: Runtime>(app: &AppHandle<R>, appid: &str) -> Vec<Achievement> {
     let file = cache_file(app, appid);
     let cached: Option<(Vec<Achievement>, bool)> = file.as_ref().and_then(|f| {
-        let fresh = std::fs::metadata(f)
-            .and_then(|m| m.modified())
-            .ok()
-            .and_then(|t| SystemTime::now().duration_since(t).ok())
-            .is_some_and(|age| age < SCHEMA_FRESH);
-        let list = serde_json::from_slice(&std::fs::read(f).ok()?).ok()?;
-        Some((list, fresh))
+        let age = std::fs::metadata(f).and_then(|m| m.modified()).ok().and_then(|t| SystemTime::now().duration_since(t).ok());
+        let list: Vec<Achievement> = serde_json::from_slice(&std::fs::read(f).ok()?).ok()?;
+        let limit = if list.is_empty() { EMPTY_SCHEMA_FRESH } else { SCHEMA_FRESH };
+        Some((list, age.is_some_and(|age| age < limit)))
     });
     if let Some((list, true)) = &cached {
         return list.clone();
     }
     match ach::fetch_schema(&client(), appid, "english").await {
+        // An empty answer never replaces a list that had something in it.
+        Ok(list) if list.is_empty() && cached.as_ref().is_some_and(|(old, _)| !old.is_empty()) => cached.map(|(old, _)| old).unwrap_or_default(),
         Ok(list) => {
             if let Some(f) = &file {
                 let _ = std::fs::create_dir_all(f.parent().unwrap_or(Path::new(".")));
@@ -156,23 +205,45 @@ pub struct GameAchievements {
     pub list: Vec<GameAchievement>,
     pub tracking: Tracking,
     pub emulator: Option<String>,
+    /// How many achievements Steam lists for the game. The same as `total`
+    /// while they are tracked; for a `Fixable` game, what turning them on gives.
+    pub available: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Tracking { Supported, Unsupported, Unknown }
+pub enum Tracking {
+    Supported,
+    Unsupported,
+    Unknown,
+    /// Published DRM-free: Valve's own Steam dll, no emulator. It records
+    /// nothing until the achievements switch puts gbe_fork in its place.
+    Fixable,
+    /// No Steam dll at all, so nothing in the game can report one.
+    Absent,
+}
+
+impl Tracking {
+    /// Whether this game's own saves can hold unlocks to read.
+    pub fn records(self) -> bool {
+        matches!(self, Tracking::Supported | Tracking::Unknown)
+    }
+}
 
 fn named_tracking(source: &str) -> (Tracking, Option<String>) {
     let name: String = source.chars().filter(|c| c.is_ascii_alphanumeric()).flat_map(char::to_lowercase).collect();
     let emulator = if name.contains("kryotoonline") || name.ends_with("kryotoo") {
         return (Tracking::Unsupported, Some("Kryoto Online".into()));
-    } else if name.contains("gbefork") || name.contains("goldberg") {
+    // gbe_fork's own dll calls itself "GSE Client API".
+    } else if name.contains("gbefork") || name.contains("goldberg") || name.starts_with("gseclient") {
         "gbe_fork / Goldberg"
+    } else if name.contains("empress") {
+        "EMPRESS"
     } else if name.contains("rune") {
         "RUNE"
     } else if name.contains("codex") {
         "CODEX"
-    } else if name.contains("onlinefix") || name == "ofme" {
+    } else if name.contains("onlinefix") || name.ends_with("ofme") {
         "OnlineFix"
     } else {
         return (Tracking::Unknown, None);
@@ -225,7 +296,20 @@ pub(crate) fn tracking_of(game: &LibraryGame) -> (Tracking, Option<String>) {
             if known.0 == Tracking::Supported { supported = Some(known); }
         }
     }
-    supported.unwrap_or_else(|| metadata_tracking(game))
+    let found = supported.unwrap_or_else(|| metadata_tracking(game));
+    if found.0 == Tracking::Supported || found.1.as_deref() == Some("Kryoto Online") || game.launcher.is_some() {
+        return found;
+    }
+    // A release published DRM-free names no emulator, so the label alone
+    // cannot say whether anything can be done; the files can.
+    let dir = Path::new(&game.install_dir);
+    if game.slug.is_some() && kryoto_repair::crack::untouched_steam_api(dir).is_some() {
+        return (Tracking::Fixable, None);
+    }
+    if found.0 == Tracking::Unsupported && kryoto_repair::crack::find_steam_api_dlls(dir).is_empty() {
+        return (Tracking::Absent, None);
+    }
+    found
 }
 
 /// The list with what is unlocked. Unlocks the list does not name (a game
@@ -234,7 +318,8 @@ pub fn merge(list: Vec<Achievement>, unlocks: &[Unlock]) -> GameAchievements {
     let mut out: Vec<GameAchievement> = list
         .into_iter()
         .map(|a| {
-            let u = unlocks.iter().find(|u| u.name == a.name);
+            // Emulators do not all keep Steam's case.
+            let u = unlocks.iter().find(|u| u.name.eq_ignore_ascii_case(&a.name));
             GameAchievement { unlocked: u.is_some(), unlocked_at: u.and_then(|u| u.time), achievement: a }
         })
         .collect();
@@ -244,7 +329,70 @@ pub fn merge(list: Vec<Achievement>, unlocks: &[Unlock]) -> GameAchievements {
         })
     });
     let unlocked = out.iter().filter(|a| a.unlocked).count();
-    GameAchievements { appid: None, total: out.len(), unlocked, list: out, tracking: Tracking::Unknown, emulator: None }
+    GameAchievements { appid: None, total: out.len(), unlocked, list: out, tracking: Tracking::Unknown, emulator: None, available: 0 }
+        .counted()
+}
+
+impl GameAchievements {
+    fn counted(mut self) -> Self {
+        self.available = self.total;
+        self
+    }
+
+    /// Nothing to list: the game records none, or none this app can read.
+    fn none(appid: Option<String>, tracking: Tracking, emulator: Option<String>, available: usize) -> Self {
+        GameAchievements { appid, total: 0, unlocked: 0, list: Vec::new(), tracking, emulator, available }
+    }
+}
+
+/// The game's Steam AppID: what its files say, else what kryo.to lists for it.
+/// A release published DRM-free has no emulator file to say it.
+pub(crate) async fn appid_for<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame) -> Option<String> {
+    if let Some(id) = appid_of(Path::new(&game.install_dir)) {
+        return Some(id);
+    }
+    let slug = game.slug.as_deref()?;
+    // Taken off kryo.to: asked again tomorrow at the earliest (catalog_gone.rs).
+    if crate::catalog_gone::is_gone(app, slug) {
+        return None;
+    }
+    let endpoint = crate::settings::catalog_endpoint(&crate::settings::load(app));
+    let res = kryoto_client(&endpoint).get(format!("{endpoint}/api/games/{slug}")).timeout(Duration::from_secs(15)).send().await.ok()?;
+    if crate::catalog_gone::says_gone(res.status().as_u16()) {
+        crate::catalog_gone::set(app, slug, true);
+        return None;
+    }
+    let json: serde_json::Value = res.error_for_status().ok()?.json().await.ok()?;
+    let id: String = json["game"]["steam_appid"].as_str()?.chars().take_while(char::is_ascii_digit).collect();
+    (!id.is_empty() && id != "480").then_some(id)
+}
+
+/// The achievements switch: a game published DRM-free gets Kryoto's Steam
+/// emulator in place of Valve's dll, through Repair (backed up, undone under
+/// Properties > Repair), so its achievements unlock and show like any other
+/// game's. The list goes in before the first start (`crack_tree`, and
+/// `before_launch` after it), so gbe_fork keeps every unlock.
+#[tauri::command]
+pub async fn achievements_turn_on(app: AppHandle, id: String) -> Result<(), String> {
+    let game = crate::library::load(&app)?.into_iter().find(|g| g.id == id).ok_or("That game is no longer in the library.")?;
+    if tracking_of(&game).0 != Tracking::Fixable {
+        return Err("This game's files changed. Reopen its page and try again.".into());
+    }
+    crate::repair::apply(&app, &id, kryoto_repair::settings::Emulator::GbeFork, true).await.map(|_| ())
+}
+
+/// After an update replaced a game whose achievements were switched on: put
+/// the switch back on the new files, when they still need it. A newer release
+/// that ships its own emulator needs nothing; a failure leaves the button.
+pub async fn turn_back_on<R: Runtime>(app: AppHandle<R>, id: String) {
+    let Some(game) = crate::library::load(&app).ok().and_then(|all| all.into_iter().find(|g| g.id == id)) else { return };
+    if tracking_of(&game).0 != Tracking::Fixable {
+        return;
+    }
+    match crate::repair::apply(&app, &id, kryoto_repair::settings::Emulator::GbeFork, true).await {
+        Ok(_) => crate::logging::info("achievements", &format!("{}: achievements switched back on after the update", game.title)),
+        Err(e) => crate::logging::warn("achievements", &format!("{}: achievements could not be switched back on: {e}", game.title)),
+    }
 }
 
 #[tauri::command]
@@ -257,16 +405,27 @@ pub async fn game_achievements(app: AppHandle, id: String) -> Result<GameAchieve
         return Ok(out);
     }
     let (tracking, emulator) = tracking_of(&game);
+    if tracking == Tracking::Absent {
+        return Ok(GameAchievements::none(None, tracking, emulator, 0));
+    }
+    if tracking == Tracking::Fixable {
+        // Only worth a word when Steam lists some.
+        let appid = appid_for(&app, &game).await;
+        let available = match &appid {
+            Some(id) => schema(&app, id).await.len(),
+            None => 0,
+        };
+        return Ok(GameAchievements::none(appid, tracking, emulator, available));
+    }
     let appid = appid_of(Path::new(&game.install_dir));
     if tracking == Tracking::Unsupported || appid.is_none() {
-        return Ok(GameAchievements { appid, total: 0, unlocked: 0, list: Vec::new(), tracking, emulator });
+        return Ok(GameAchievements::none(appid, tracking, emulator, 0));
     }
     let appid = appid.unwrap();
     let list = schema(&app, &appid).await;
     // Where the game saves: its Wine/Proton prefix on Linux, the PC's own
     // folders on Windows - the same place the watcher reads while it runs.
-    let roots = crate::library::plan_for(&app, &game, None).map(|(plan, _)| roots_for(&plan.env)).unwrap_or_else(|_| Roots::from_env());
-    let unlocks = ach::read_unlocked(&roots, &appid);
+    let unlocks = ach::read_unlocked(&roots_of(&app, &game), &appid);
     let mut out = merge(list, &unlocks);
     out.appid = Some(appid);
     out.tracking = tracking;
@@ -302,7 +461,7 @@ pub fn watch<R: Runtime>(app: AppHandle<R>, game: &LibraryGame, roots: Roots) {
                         continue;
                     }
                     let list = list.get_or_insert_with(|| tauri::async_runtime::block_on(schema(&app, &appid)));
-                    let a = list.iter().find(|a| a.name == u.name);
+                    let a = list.iter().find(|a| a.name.eq_ignore_ascii_case(&u.name));
                     let name = a.map(|a| a.display_name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| u.name.clone());
                     let body = a.map(|a| a.description.clone()).filter(|d| !d.is_empty()).unwrap_or_else(|| title.clone());
                     crate::logging::info("achievements", &format!("{title}: unlocked {name}"));
@@ -349,7 +508,7 @@ mod tests {
 
     #[test]
     fn rune_profiles_and_gbe_are_supported_but_kryoto_online_is_not() {
-        for source in ["Steam + gbe_fork", "GBE-Fork", "Goldberg", "Steam + RUNE", "RUNE (Steakclient)", "RUNE (Steamclient)", "CODEX", "Online-Fix", "OFME"] {
+        for source in ["Steam + gbe_fork", "GBE-Fork", "Goldberg", "GSE Client API", "Steam + RUNE", "RUNE (Steakclient)", "RUNE (Steamclient)", "CODEX", "Online-Fix", "OFME"] {
             assert_eq!(named_tracking(source).0, Tracking::Supported, "{source}");
         }
         for source in ["Steam + Kryoto Online", "kryoto-online", "KryotoO"] {
@@ -358,6 +517,35 @@ mod tests {
         for source in ["Steam (DRM-free)", "Kryoto Original release", "unknown repack", "custom", ""] {
             assert_eq!(named_tracking(source), (Tracking::Unknown, None));
         }
+    }
+
+    #[test]
+    fn a_release_labelled_by_steam_and_its_crack_is_read_as_the_crack() {
+        assert_eq!(release_tracking("Steam + OFME").0, Tracking::Supported);
+        assert_eq!(release_tracking("Steam + EMPRESS").0, Tracking::Supported);
+    }
+
+    #[test]
+    fn the_appid_comes_from_an_emulators_ini_when_there_is_no_txt() {
+        assert_eq!(ini_appid("[Settings]\nFakeAppId=480\nRealAppId=620\n").as_deref(), Some("620"));
+        assert_eq!(ini_appid("[Settings]\r\n; AppId=1\r\nAppId = 620 ; the game\r\n").as_deref(), Some("620"));
+        assert_eq!(ini_appid("[Settings]\nName=x\n"), None);
+        let dir = std::env::temp_dir().join(format!("kryo-appid-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("bin")).unwrap();
+        std::fs::write(dir.join("bin/steam_emu.ini"), "[Settings]\nAppId=620\n").unwrap();
+        assert_eq!(appid_of(&dir).as_deref(), Some("620"));
+        // The plain file is still what counts when both are there.
+        std::fs::write(dir.join("steam_appid.txt"), "400").unwrap();
+        assert_eq!(appid_of(&dir).as_deref(), Some("400"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_unlock_counts_whatever_case_the_emulator_kept() {
+        let a = Achievement { name: "ACH_Win".into(), display_name: "Win".into(), description: String::new(), hidden: false, icon: None, icon_gray: None, percent: None };
+        let out = merge(vec![a], &[Unlock { name: "ach_win".into(), time: Some(5) }]);
+        assert_eq!(out.unlocked, 1);
     }
 
     #[test]
@@ -383,29 +571,68 @@ mod tests {
         assert_eq!(metadata_tracking(&game).0, Tracking::Unsupported);
     }
 
+    /// A PE whose version resource names `product`, the way `peversion` reads it.
+    fn write_dll(path: &Path, product: &str) {
+        let key: Vec<u8> = "ProductName\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let value: Vec<u8> = format!("{product}\0").encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let value_at = (6 + key.len() + 3) & !3;
+        let size = value_at + value.len();
+        let mut bytes = vec![0u8; 0x200 + size];
+        bytes[..2].copy_from_slice(b"MZ");
+        bytes[0x3c..0x40].copy_from_slice(&0x80u32.to_le_bytes());
+        bytes[0x80..0x84].copy_from_slice(b"PE\0\0");
+        bytes[0x86..0x88].copy_from_slice(&1u16.to_le_bytes());
+        bytes[0x98..0x9d].copy_from_slice(b".rsrc");
+        bytes[0xa8..0xac].copy_from_slice(&(size as u32).to_le_bytes());
+        bytes[0xac..0xb0].copy_from_slice(&0x200u32.to_le_bytes());
+        bytes[0x200..0x202].copy_from_slice(&(size as u16).to_le_bytes());
+        bytes[0x202..0x204].copy_from_slice(&(value.len() as u16 / 2).to_le_bytes());
+        bytes[0x204..0x206].copy_from_slice(&1u16.to_le_bytes());
+        bytes[0x206..0x206 + key.len()].copy_from_slice(&key);
+        bytes[0x200 + value_at..].copy_from_slice(&value);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, bytes).unwrap();
+    }
+
+    /// GTA San Andreas is published "Steam (DRM-free)" with no Steam dll: no
+    /// card. One that ships Valve's dll gets the switch; after it, the label
+    /// Repair leaves says gbe_fork and the list shows as for any game.
+    #[test]
+    fn a_drm_free_release_is_read_by_its_files() {
+        let dir = std::env::temp_dir().join(format!("kry-ach-drmfree-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut game = LibraryGame {
+            install_dir: dir.to_string_lossy().into(),
+            slug: Some("grand-theft-auto-san-andreas".into()),
+            source: Some("Steam (DRM-free)".into()),
+            ..Default::default()
+        };
+        assert_eq!(tracking_of(&game), (Tracking::Absent, None));
+        assert!(!Tracking::Absent.records());
+
+        write_dll(&dir.join("bin/steam_api64.dll"), "Steam Client API");
+        assert_eq!(tracking_of(&game), (Tracking::Fixable, None));
+        assert!(!Tracking::Fixable.records());
+        // Without a Kryoto page Repair cannot check the game: no button.
+        game.slug = None;
+        assert_eq!(tracking_of(&game).0, Tracking::Unsupported);
+        game.slug = Some("x".into());
+        // Steam's own install, only listed here, is Steam's to keep.
+        game.launcher = Some("steam".into());
+        assert_ne!(tracking_of(&game).0, Tracking::Fixable);
+        game.launcher = None;
+
+        // What the switch leaves: gbe_fork's dll and Repair's record.
+        write_dll(&dir.join("bin/steam_api64.dll"), "GSE Client API");
+        game.repair = Some(crate::repair::LocalRepair { source: "gbe_fork".into(), achievements: true, ..Default::default() });
+        game.source = Some("Steam + gbe_fork".into());
+        assert_eq!(tracking_of(&game).0, Tracking::Supported);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn active_dll_identity_overrides_stale_labels_and_ignores_repair_backups() {
-        fn write_dll(path: &Path, product: &str) {
-            let key: Vec<u8> = "ProductName\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
-            let value: Vec<u8> = format!("{product}\0").encode_utf16().flat_map(u16::to_le_bytes).collect();
-            let value_at = (6 + key.len() + 3) & !3;
-            let size = value_at + value.len();
-            let mut bytes = vec![0u8; 0x200 + size];
-            bytes[..2].copy_from_slice(b"MZ");
-            bytes[0x3c..0x40].copy_from_slice(&0x80u32.to_le_bytes());
-            bytes[0x80..0x84].copy_from_slice(b"PE\0\0");
-            bytes[0x86..0x88].copy_from_slice(&1u16.to_le_bytes());
-            bytes[0x98..0x9d].copy_from_slice(b".rsrc");
-            bytes[0xa8..0xac].copy_from_slice(&(size as u32).to_le_bytes());
-            bytes[0xac..0xb0].copy_from_slice(&0x200u32.to_le_bytes());
-            bytes[0x200..0x202].copy_from_slice(&(size as u16).to_le_bytes());
-            bytes[0x202..0x204].copy_from_slice(&(value.len() as u16 / 2).to_le_bytes());
-            bytes[0x204..0x206].copy_from_slice(&1u16.to_le_bytes());
-            bytes[0x206..0x206 + key.len()].copy_from_slice(&key);
-            bytes[0x200 + value_at..].copy_from_slice(&value);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, bytes).unwrap();
-        }
         let dir = std::env::temp_dir().join(format!("kry-ach-tracking-{}", std::process::id()));
         let game = LibraryGame { install_dir: dir.to_string_lossy().into(), source: Some("Steam + RUNE".into()), ..Default::default() };
         let dll = dir.join("bin/steam_api64.dll");

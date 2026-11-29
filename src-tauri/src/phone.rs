@@ -11,18 +11,20 @@
 //! both ways in. It never sees install paths, launch options or custom art:
 //! only what `PhoneGame` and `PhoneDownload` hold.
 
-use std::collections::BTreeMap;
-use std::net::{IpAddr, Ipv4Addr};
+use std::collections::{BTreeMap, HashMap};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use axum::extract::State as AxumState;
-use axum::http::{header::AUTHORIZATION, HeaderMap, StatusCode};
+use axum::extract::{Request, State as AxumState};
+use axum::http::{header::{AUTHORIZATION, ORIGIN}, HeaderMap, StatusCode};
+use axum::middleware::{from_fn, Next};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Manager, Runtime, State};
 
 use crate::achievements::{game_achievements, GameAchievement};
 use crate::downloads::{self, Downloads};
@@ -31,7 +33,13 @@ use crate::{library, logging, settings};
 const FIRST_PORT: u16 = 47821;
 const LAST_PORT: u16 = 47830;
 const CODE_LIFETIME: Duration = Duration::from_secs(10 * 60);
+/// Wrong codes in a row from one address before it has to wait.
 const MAX_FAILURES: u8 = 5;
+/// How long an address that got the code wrong too often waits.
+const WAIT_AFTER_FAILURES: Duration = Duration::from_secs(60);
+/// Wrong codes from every address together that burn the code, so several
+/// devices guessing at once still get only a few tries at a million codes.
+const MAX_FAILURES_IN_ALL: u8 = 20;
 /// `lastSeen` is written at most this often per phone.
 const TOUCH_EVERY: u64 = 60;
 
@@ -47,6 +55,8 @@ pub struct PhoneGame {
     pub last_played: Option<u64>,
     pub added_at: u64,
     pub nsfw: bool,
+    /// In the Library's Hidden group: out of the main list on the phone too.
+    pub hidden: bool,
 }
 
 /// One of the PC's downloads (the fields Downloads shows, plus
@@ -114,6 +124,9 @@ pub struct PhoneLook {
     pub season: Option<String>,
     #[serde(default)]
     pub reduced_motion: bool,
+    /// Classic line icons instead of Kryoto's pixel ones (kryo.to, Appearance > Icons).
+    #[serde(default)]
+    pub classic_icons: bool,
 }
 
 static PROFILE: Mutex<Option<PhoneProfile>> = Mutex::new(None);
@@ -160,6 +173,7 @@ pub fn phone_report_look(look: PhoneLook) {
         font: token(&look.font).unwrap_or_else(|| "teletext".into()),
         season: look.season.as_deref().and_then(token),
         reduced_motion: look.reduced_motion,
+        classic_icons: look.classic_icons,
     };
     if let Ok(mut slot) = LOOK.lock() {
         *slot = Some(clean);
@@ -182,6 +196,7 @@ fn to_phone(g: library::LibraryGame) -> PhoneGame {
         last_played: g.last_played,
         added_at: g.added_at,
         nsfw: g.nsfw,
+        hidden: g.hidden,
     }
 }
 
@@ -252,7 +267,11 @@ struct Inner {
     port: Option<u16>,
     shutdown: Option<tokio::sync::oneshot::Sender<()>>,
     code: Option<(String, Instant)>,
+    /// Wrong codes for the live code, from every address.
     failures: u8,
+    /// Wrong codes in a row from each address, and when the last one came:
+    /// one device on the network cannot use up the phone's tries.
+    misses: HashMap<IpAddr, (u8, Instant)>,
 }
 
 #[derive(Default)]
@@ -261,6 +280,8 @@ pub struct PhoneState(Mutex<Inner>);
 #[derive(Debug, PartialEq, Eq)]
 enum CodeError {
     Wrong,
+    /// This address got it wrong too often; others can still pair.
+    Wait,
     TooMany,
 }
 
@@ -290,8 +311,13 @@ impl Inner {
     fn issue_code(&mut self, now: Instant) -> Result<String, String> {
         let code = random_code()?;
         self.code = Some((code.clone(), now));
-        self.failures = 0;
+        self.forget_failures();
         Ok(code)
+    }
+
+    fn forget_failures(&mut self) {
+        self.failures = 0;
+        self.misses.clear();
     }
 
     /// The live code, if any; an expired one is dropped.
@@ -302,22 +328,37 @@ impl Inner {
         self.code.as_ref().map(|(c, at)| (c.as_str(), CODE_LIFETIME.saturating_sub(now.saturating_duration_since(*at)).as_secs()))
     }
 
-    /// A right code works once. The fifth wrong try in a row burns the code.
-    fn take_code(&mut self, given: &str, now: Instant) -> Result<(), CodeError> {
+    /// A right code works once. The fifth wrong try in a row from one address
+    /// makes that address wait a minute; the twentieth from anyone burns the code.
+    fn take_code(&mut self, given: &str, from: IpAddr, now: Instant) -> Result<(), CodeError> {
+        if let Some((count, at)) = self.misses.get(&from).copied() {
+            if count >= MAX_FAILURES {
+                if now.saturating_duration_since(at) < WAIT_AFTER_FAILURES {
+                    return Err(CodeError::Wait);
+                }
+                self.misses.remove(&from);
+            }
+        }
         let right = self.live_code(now).is_some_and(|(c, _)| same(c, given.trim()));
         if right {
             self.code = None;
-            self.failures = 0;
+            self.forget_failures();
             return Ok(());
         }
         if self.code.is_none() {
             return Err(CodeError::Wrong);
         }
         self.failures += 1;
-        if self.failures >= MAX_FAILURES {
+        if self.failures >= MAX_FAILURES_IN_ALL {
             self.code = None;
-            self.failures = 0;
+            self.forget_failures();
             return Err(CodeError::TooMany);
+        }
+        let (count, at) = self.misses.entry(from).or_insert((0, now));
+        *count += 1;
+        *at = now;
+        if *count >= MAX_FAILURES {
+            return Err(CodeError::Wait);
         }
         Err(CodeError::Wrong)
     }
@@ -352,7 +393,7 @@ fn devices_file(app: &AppHandle) -> Result<std::path::PathBuf, String> {
 
 fn read_devices(file: &std::path::Path) -> Result<Vec<Device>, String> {
     match std::fs::read_to_string(file) {
-        Ok(text) => serde_json::from_str(&text).map_err(|e| format!("Paired phones could not be read: {e}")),
+        Ok(text) => serde_json::from_str(&text).map_err(|e| format!("Paired phones could not be read: {}", crate::logging::why(&e))),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
         Err(e) => Err(format!("Paired phones could not be read: {e}")),
     }
@@ -394,6 +435,23 @@ fn parse<T: for<'a> Deserialize<'a>>(body: &str) -> Result<T, Reply> {
     serde_json::from_str(body).map_err(|_| fail(StatusCode::BAD_REQUEST, "Bad request."))
 }
 
+/// A web page, not the phone app: browsers send `Origin` on every POST from a
+/// page (`no-cors` too) and `Sec-Fetch-*` on nearly every request. Kryoto
+/// Mobile sends neither, since it calls from its native side (`net_request`
+/// and its notifications), not from its webview.
+fn from_a_browser(headers: &HeaderMap) -> bool {
+    headers.contains_key(ORIGIN) || headers.contains_key("sec-fetch-site") || headers.contains_key("sec-fetch-mode")
+}
+
+/// Web pages get nothing here, so a page open on the PC or on this network
+/// cannot use up the pairing code with wrong tries.
+async fn refuse_browsers(request: Request, next: Next) -> Response {
+    if from_a_browser(request.headers()) {
+        return fail(StatusCode::FORBIDDEN, "Only Kryoto Mobile can use this.").into_response();
+    }
+    next.run(request).await
+}
+
 /// Who is asking: the paired phone whose token this is. Refreshes `lastSeen`.
 fn authorize(app: &AppHandle, headers: &HeaderMap) -> Result<(), Reply> {
     let denied = || fail(StatusCode::UNAUTHORIZED, "Pair this phone again.");
@@ -425,15 +483,18 @@ struct GameBody {
     id: String,
 }
 
-async fn pair(AxumState(app): AxumState<AppHandle>, body: String) -> Reply {
+async fn pair(AxumState(app): AxumState<AppHandle>, axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<SocketAddr>, body: String) -> Reply {
     let body: PairBody = match parse(&body) {
         Ok(b) => b,
         Err(r) => return r,
     };
     let state = app.state::<PhoneState>();
-    match lock(&state).take_code(&body.code, Instant::now()) {
+    match lock(&state).take_code(&body.code, peer.ip(), Instant::now()) {
         Ok(()) => {}
         Err(CodeError::Wrong) => return fail(StatusCode::UNAUTHORIZED, "Wrong code."),
+        // Same status as a burnt code. An app that shows its own words for 429
+        // says to make a new code, and a new code ends the wait too.
+        Err(CodeError::Wait) => return fail(StatusCode::TOO_MANY_REQUESTS, "Too many wrong codes. Wait a minute and try again."),
         Err(CodeError::TooMany) => return fail(StatusCode::TOO_MANY_REQUESTS, "Too many tries. Make a new code on the PC."),
     }
     let made = (|| -> Result<(String, String), String> {
@@ -538,8 +599,10 @@ pub fn control_download(app: &AppHandle, id: &str, action: &str) -> Result<(), S
             return Err("That download has already finished transferring.".into());
         }
         "pause" => {
+            // The PC's own Pause: a row that is unpacking or merging an update
+            // stays so until its worker stops, and a failed one stays failed.
             downloads::download_pause(app.clone(), state, id.to_string());
-            downloads::remote_control(app, id, downloads::Status::Paused)?;
+            downloads::persist_checked(app)?;
         }
         "resume" => {
             downloads::download_resume(app.clone(), id.to_string())?;
@@ -574,11 +637,12 @@ pub fn check_removable(app: &AppHandle, id: &str) -> Result<(), String> {
 }
 
 /// Take a game out of the library; with `delete_files`, uninstall it too. Says
-/// whether files were deleted (a game that was added from a folder Kryoto did
-/// not install into is only unlisted).
+/// whether files were deleted (a game Kryoto did not install is only
+/// unlisted). Never deletes for good: what the Recycle Bin cannot take is
+/// refused here, and asked about in Kryoto on the PC (safe_delete.rs).
 pub async fn remove_game(app: &AppHandle, id: &str, delete_files: bool) -> Result<bool, String> {
     check_removable(app, id)?;
-    library::library_remove(app.clone(), id.to_string(), delete_files).await
+    library::library_remove(app.clone(), id.to_string(), delete_files, None, None, None).await
 }
 
 async fn downloads_control(AxumState(app): AxumState<AppHandle>, headers: HeaderMap, body: String) -> Reply {
@@ -689,90 +753,434 @@ async fn download(AxumState(app): AxumState<AppHandle>, headers: HeaderMap, body
     }
 }
 
-/// What the phone's Download does: exactly what Download does in Kryoto
-/// Desktop's own Store. This PC asks kryo.to for the game's current release
-/// with the account signed in here (so the same checks apply as for the
-/// desktop's own press), gets the link kryo.to mints for this PC, and queues
-/// it in Downloads. Returns the game's title.
-pub async fn start_download(app: &AppHandle, slug: &str, turnstile_token: Option<&str>) -> Result<String, String> {
+/// What kryo.to hands this PC for a game's current release.
+pub enum Minted {
+    /// Our own file: a link minted for this PC's network.
+    Link { url: String, title: String },
+    /// Only on mirrors: the first page this app can download from.
+    Mirror { page: String },
+}
+
+/// Why no link came back. `Challenge` is the check only a window can pass;
+/// `SignedOut` is kryo.to not knowing this app's account (signed out in the
+/// Store, or a sign-in that ran out), which kryo.to answers with the same
+/// `challenge_failed` and which the app used to read as the window's check.
+pub enum MintError {
+    Challenge,
+    SignedOut,
+    Other(String),
+}
+
+/// What a download says when the app is not signed in to kryo.to.
+pub const SIGNED_OUT: &str = "Sign in to kryo.to in Kryoto Desktop (the Store's top right): the download carries on by itself once you are signed in.";
+
+impl From<String> for MintError {
+    fn from(e: String) -> Self {
+        MintError::Other(e)
+    }
+}
+
+/// kryo.to as the account signed in to the Store: a client, the site's
+/// address and the Store's cookie, so a request counts as this PC's app.
+pub struct Session {
+    pub client: reqwest::Client,
+    pub endpoint: String,
+    cookie: String,
+    /// The Store holds kryo.to's session cookie: without it kryo.to cannot
+    /// count a mint as this install's (a guest), and only the check can.
+    signed_in: bool,
+}
+
+impl Session {
+    /// kryo.to's session is in the Store: the app is signed in.
+    pub fn signed_in(&self) -> bool {
+        self.signed_in
+    }
+
+    pub fn get(&self, path: &str) -> reqwest::RequestBuilder {
+        self.client.get(format!("{}{path}", self.endpoint)).header(reqwest::header::COOKIE, &self.cookie)
+    }
+}
+
+/// kryo.to as the Store's account, or as a guest (`Session::signed_in`).
+pub fn session<R: Runtime>(app: &AppHandle<R>) -> Result<Session, String> {
+    session_over(app, None)
+}
+
+/// The same, connecting from `local` (`0.0.0.0` or `::`): a link minted over
+/// one address family is bound to that family's network, so the download
+/// that follows goes the same way (downloads.rs `family`, KB-0072).
+pub fn session_over<R: Runtime>(app: &AppHandle<R>, local: Option<std::net::IpAddr>) -> Result<Session, String> {
     let endpoint = settings::catalog_endpoint(&settings::load(app));
     let base = url::Url::parse(&endpoint).map_err(|e| e.to_string())?;
-    let cookie = app
+    let found: Vec<(String, String, Option<i64>)> = app
         .get_webview(crate::STORE)
         .and_then(|view| view.cookies_for_url(base.clone()).ok())
-        .map(|jar| jar.iter().map(|c| format!("{}={}", c.name(), c.value())).collect::<Vec<_>>().join("; "))
-        .filter(|c| !c.is_empty())
-        .ok_or("Sign in to kryo.to in Kryoto Desktop first.")?;
-    let client = reqwest::Client::builder()
-        .user_agent(concat!("KryotoDesktop/", env!("CARGO_PKG_VERSION")))
+        .map(|jar| jar.iter().map(|c| (c.name().to_string(), c.value().to_string(), c.expires_datetime().map(|t| t.unix_timestamp()))).collect())
+        .unwrap_or_default();
+    // Only kryo.to's session signs the app in (`session_cookie`). A guest
+    // still gets a session with the Store's other cookies: its mint waits for
+    // a sign-in (`mint_release`) unless the page's own check came with it.
+    let (cookie, signed_in) = match session_cookie(&found) {
+        Some(cookie) => (cookie, true),
+        None => (found.iter().map(|(name, value, _)| format!("{name}={value}")).collect::<Vec<_>>().join("; "), false),
+    };
+    // Over the same handshake as the download that follows (net.rs
+    // `kryoto_tls`): on a network that cuts kryo.to by name the mint went out
+    // plain and failed, or left by another way than the download, and the
+    // link it got was then refused as made for another network (KB-0072).
+    let client = crate::net::kryoto_tls(&endpoint, crate::net::builder())
+        .user_agent(app_user_agent())
         .timeout(Duration::from_secs(30))
         .redirect(reqwest::redirect::Policy::none())
+        .local_address(local)
         .build()
         .map_err(|e| e.to_string())?;
+    Ok(Session { client, endpoint, cookie, signed_in })
+}
 
-    let listing: serde_json::Value = client
-        .get(format!("{endpoint}/api/games/{slug}/downloads"))
+/// What a request from the phone that needs an account says.
+pub const SIGN_IN_FIRST: &str = "Sign in to kryo.to in Kryoto Desktop first.";
+
+/// Downloads that stopped for a sign-in, retried once there is one, and
+/// whether Sign in has opened for them yet.
+static WAITING_FOR_SIGN_IN: Mutex<(Vec<String>, bool)> = Mutex::new((Vec::new(), false));
+
+/// Download `id` needs an account: it carries on by itself when kryo.to
+/// reports one (`signed_in_again`), instead of sitting on an error. With
+/// `open_sign_in` the shell opens Sign in too (once for a batch); an add-on
+/// passes `false`, since its game's download window opens instead.
+pub fn wait_for_sign_in<R: Runtime>(app: &AppHandle<R>, id: &str, open_sign_in: bool) {
+    let open = {
+        let Ok(mut waiting) = WAITING_FOR_SIGN_IN.lock() else { return };
+        let (ids, opened) = &mut *waiting;
+        if !ids.iter().any(|w| w == id) {
+            ids.push(id.to_string());
+        }
+        let open = open_sign_in && !*opened;
+        *opened |= open;
+        open
+    };
+    if open {
+        let _ = tauri::Emitter::emit_to(app, "main", "sign-in-for-download", ());
+    }
+}
+
+/// Whether the Store's last report had an account (`account_reported`).
+static REPORTED_SIGNED_IN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The Store's page said who is signed in, or that nobody is. On a sign-in
+/// (nobody before, an account now) the downloads that waited for one go
+/// again. Only then: a row whose session kryo.to does not take while the page
+/// shows an account would otherwise be minted and refused on every report.
+pub fn account_reported(app: &AppHandle, signed_in: bool) {
+    let before = REPORTED_SIGNED_IN.swap(signed_in, std::sync::atomic::Ordering::SeqCst);
+    if signed_in && !before {
+        signed_in_again(app);
+    }
+}
+
+/// kryo.to reports an account: the downloads that waited for one go again.
+fn signed_in_again(app: &AppHandle) {
+    let ids = WAITING_FOR_SIGN_IN.lock().map(|mut w| std::mem::take(&mut *w).0).unwrap_or_default();
+    for id in ids {
+        if let Err(e) = crate::downloads::download_resume(app.clone(), id.clone()) {
+            logging::info("download", &format!("{id}: not retried after signing in: {e}"));
+        }
+    }
+}
+
+/// kryo.to's session cookie (kryo.to lib/session.ts `SESSION_COOKIE`).
+const SESSION_COOKIE: &str = "kryo_session";
+
+/// This app's user agent for kryo.to, with the system in it the way a
+/// browser's has: kryo.to's download check logs and counts by it, and
+/// `KryotoDesktop/x.y.z` alone read as "an unrecognised OS".
+pub fn app_user_agent() -> String {
+    let system = if cfg!(windows) {
+        "Windows NT 10.0; Win64; x64"
+    } else if cfg!(target_os = "linux") {
+        "X11; Linux x86_64"
+    } else {
+        "Unknown"
+    };
+    format!("Mozilla/5.0 ({system}) KryotoDesktop/{}", env!("CARGO_PKG_VERSION"))
+}
+
+/// The `Cookie` header that signs this app in, or `None` with no session.
+///
+/// The Store's web view keeps other cookies for kryo.to too (Cloudflare's,
+/// the page's own settings), and they stay there after signing out. Any
+/// cookie at all used to count as signed in: a signed-out Store let the
+/// add-on card queue its add-ons, kryo.to answered each mint
+/// `challenge_failed` for want of a session, and the row stopped on "a check
+/// only its download window can pass" (KB-0326; 2026-11-21: every such report
+/// on 0.3.10 and 0.3.11 came from an install with nobody signed in). So the
+/// session must be there. kryo.to reads the first `kryo_session` it is sent,
+/// so with two (an old one left beside a new sign-in) only the one that lasts
+/// longest, the newest, goes; the other cookies go as they are (the preview
+/// pass, the adult-content choice).
+pub(crate) fn session_cookie(cookies: &[(String, String, Option<i64>)]) -> Option<String> {
+    let session = cookies
+        .iter()
+        .filter(|(name, value, _)| name == SESSION_COOKIE && !value.trim().is_empty())
+        .max_by_key(|(_, _, expires)| expires.unwrap_or(i64::MAX))?;
+    let rest = cookies.iter().filter(|(name, _, _)| name != SESSION_COOKIE);
+    Some(std::iter::once(session).chain(rest).map(|(name, value, _)| format!("{name}={value}")).collect::<Vec<_>>().join("; "))
+}
+
+/// `/api/games/<slug>/downloads` as the signed-in app, which kryo.to answers
+/// with the links (an anonymous caller may get the metadata only).
+pub async fn listing(session: &Session, slug: &str) -> Result<serde_json::Value, String> {
+    session
+        .get(&format!("/api/games/{slug}/downloads"))
         .send()
         .await
-        .map_err(|e| format!("Could not reach kryo.to: {e}"))?
+        .map_err(|e| format!("Could not reach kryo.to: {}", crate::logging::why(&e)))?
         .error_for_status()
-        .map_err(|e| if e.status() == Some(reqwest::StatusCode::NOT_FOUND) { "kryo.to has no such game.".to_string() } else { format!("kryo.to answered {}.", e.status().map_or(0, |s| s.as_u16())) })?
+        .map_err(|e| match e.status().map(|s| s.as_u16()) {
+            Some(code) if crate::catalog_gone::says_gone(code) => NO_SUCH_GAME.to_string(),
+            code => format!("kryo.to answered {}.", code.unwrap_or(0)),
+        })?
         .json()
         .await
-        .map_err(|e| e.to_string())?;
-    // The release players get now, if it is on Kryoto's own filehost.
-    let release = listing["releases"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .find(|r| r["primary"].as_bool() == Some(true) && r["archived"].as_bool() != Some(true))
-        .filter(|r| r["links"].as_array().is_some_and(|l| l.iter().any(|l| l["url"].as_str().is_some_and(|u| u.starts_with("/api/download/v/")))))
-        .ok_or("This game is only on mirrors. Download it in Kryoto Desktop itself.")?;
-    let release_id = release["id"].as_str().filter(|i| !i.is_empty() && i.bytes().all(|b| b.is_ascii_digit())).ok_or("kryo.to sent a release without an ID.")?;
-    let title = listing["title"].as_str().unwrap_or(slug).to_string();
+        .map_err(|e| e.to_string())
+}
 
-    let response = client
-        .post(format!("{endpoint}/api/download/v/{release_id}"))
-        .header(reqwest::header::COOKIE, cookie)
+/// What `listing` says for a game kryo.to took off (404 or 410).
+const NO_SUCH_GAME: &str = "kryo.to has no such game.";
+
+/// Whether `listing`'s error means the game is gone from kryo.to (catalog_gone.rs).
+pub fn listing_says_gone(error: &str) -> bool {
+    error == NO_SUCH_GAME
+}
+
+/// A link to one release of ours (a game's build or one of its add-ons),
+/// minted for this PC's network: the same checks as a press in the Store.
+pub async fn mint_release<R: Runtime>(app: &AppHandle<R>, session: &Session, release_id: &str, turnstile_token: Option<&str>) -> Result<String, MintError> {
+    if release_id.is_empty() || !release_id.bytes().all(|b| b.is_ascii_digit()) {
+        return Err("kryo.to sent a release without an ID.".to_string().into());
+    }
+    // Signed out (a guest): kryo.to mints for this app only for an account
+    // (it answers 401 sign_in_required). Said without a request it would
+    // refuse and log; the download waits for the sign-in (downloads.rs
+    // `signed_out`, `wait_for_sign_in`).
+    if !session.signed_in && turnstile_token.is_none() {
+        return Err(MintError::SignedOut);
+    }
+    let install = logging::install_id(app);
+    let (mut status, mut body) = post_mint(session, release_id, &install, turnstile_token, None).await?;
+    // A new account (or one seen on many PCs) proves a moment of work before
+    // it gets a link (kryo.to lib/download-gate.ts): done here, silently, and
+    // asked again. A proof that was not taken (expired, used) gets one more
+    // try. Without it every add-on of a day-old account stopped on "a check
+    // only its download window can pass".
+    for _ in 0..2 {
+        if !(status == 403 && is_proof_request(body["error"].as_str())) {
+            break;
+        }
+        let proof = prove(session, &install).await?;
+        (status, body) = post_mint(session, release_id, &install, turnstile_token, Some(&proof)).await?;
+    }
+    if !(200..300).contains(&status) {
+        return Err(mint_refusal(status, &body));
+    }
+    let link = body["url"].as_str().and_then(|u| url::Url::parse(u).ok()).ok_or("kryo.to did not send a download link.".to_string())?;
+    if !crate::downloads::is_ours(&link, &settings::load(app)) {
+        return Err("That download does not come from Kryoto.".to_string().into());
+    }
+    Ok(link.to_string())
+}
+
+/// One `POST /api/download/v/<release>`: its status and its JSON.
+async fn post_mint(session: &Session, release_id: &str, install: &str, turnstile_token: Option<&str>, proof: Option<&str>) -> Result<(u16, serde_json::Value), String> {
+    let mut req = session
+        .client
+        .post(format!("{}/api/download/v/{release_id}", session.endpoint))
+        .header(reqwest::header::COOKIE, &session.cookie)
+        .header("x-kryo-install", install)
         .json(&match turnstile_token {
             Some(token) => serde_json::json!({ "turnstileToken": token }),
             None => serde_json::json!({}),
-        })
+        });
+    if let Some(proof) = proof {
+        req = req.header("x-kryo-pow", proof);
+    }
+    let response = req.send().await.map_err(|e| format!("Could not reach kryo.to: {}", crate::logging::why(&e)))?;
+    Ok(answer_of(response).await)
+}
+
+/// A response's status and JSON. Cloudflare's own answers in front of
+/// kryo.to are HTML, so they are named here: its challenge page
+/// (`cf-mitigated: challenge`) as `cf_challenge`, any other page of its own
+/// (a firewall block) as `edge_refused`.
+async fn answer_of(response: reqwest::Response) -> (u16, serde_json::Value) {
+    let status = response.status().as_u16();
+    let challenged = response.headers().get("cf-mitigated").and_then(|v| v.to_str().ok()).is_some_and(|v| v.eq_ignore_ascii_case("challenge"));
+    let body: serde_json::Value = response.json().await.unwrap_or_default();
+    let body = match (challenged, body.is_object()) {
+        (true, _) => serde_json::json!({ "error": "cf_challenge" }),
+        (false, false) if !(200..300).contains(&status) => serde_json::json!({ "error": "edge_refused" }),
+        _ => body,
+    };
+    (status, body)
+}
+
+/// kryo.to asking for (another) proof of work before it mints.
+fn is_proof_request(error: Option<&str>) -> bool {
+    matches!(error, Some("pow_required" | "pow_invalid"))
+}
+
+/// What a refused mint means. Only Cloudflare's check (`challenge_failed`,
+/// `challenge_required`, or Cloudflare's own challenge page) is the one only
+/// a window can pass; the rest are said as they are.
+///
+/// Until 0.3.12 every other 403 was read as that check too. In the four days
+/// to 2026-11-21 kryo.to logged 98 refused mints from this app's own
+/// requests, every one `attested=no_session`: kryo.to did not know the
+/// account (KB-0326), which a sign-in fixes and the window does not.
+fn mint_refusal(status: u16, body: &serde_json::Value) -> MintError {
+    match (status, body["error"].as_str()) {
+        // Direct downloads turned off for everyone but supporters (an
+        // owner switch while the servers are full): the site's own words,
+        // and the game's mirrors are still there in Kryoto Desktop.
+        (403, Some("supporter_required")) => MintError::Other(crate::downloads::SUPPORTER_REQUIRED.to_string()),
+        (403, error) if is_proof_request(error) => MintError::Other("kryo.to did not take this PC's proof. Retry in a moment.".into()),
+        // kryo.to would have let a signed-in app through without the check
+        // (lib/download-gate.ts): it fell back to the check because it does
+        // not know this app's session.
+        (403, Some("challenge_failed")) if body["attested"].as_str() == Some("no_session") => MintError::SignedOut,
+        (403, Some("challenge_failed" | "challenge_required" | "cf_challenge")) => MintError::Challenge,
+        (403, Some("edge_refused")) => MintError::Other(
+            "Cloudflare, which kryo.to sits behind, turned this PC's request away. Press Retry in a few minutes; a VPN or proxy can cause it.".into(),
+        ),
+        (403, error) => MintError::Other(
+            body["message"].as_str().map(str::to_string).unwrap_or_else(|| format!("kryo.to refused the link ({}).", error.unwrap_or("no reason given"))),
+        ),
+        // `sign_in_required`: the same as a session kryo.to does not know.
+        (401, _) => MintError::SignedOut,
+        (429, _) => MintError::Other("Too many downloads started. Wait a moment.".into()),
+        (404, _) => MintError::Other("That build is no longer on Kryoto's filehost.".into()),
+        (code, Some("edge_refused")) => MintError::Other(format!("kryo.to answered {code}.")),
+        (_, Some(text)) => MintError::Other(text.to_string()),
+        (code, None) => MintError::Other(format!("kryo.to answered {code}.")),
+    }
+}
+
+/// A proof of work for this account: a challenge from kryo.to, solved off
+/// the async threads (about a million hashes, a second or two), as the
+/// `x-kryo-pow` value. kryo.to docs/download-gate.md, "Proof of work".
+async fn prove(session: &Session, install: &str) -> Result<String, MintError> {
+    let res = session
+        .get("/api/download/challenge")
+        .header("x-kryo-install", install)
         .send()
         .await
-        .map_err(|e| format!("Could not reach kryo.to: {e}"))?;
-    let status = response.status();
-    let body: serde_json::Value = response.json().await.unwrap_or_default();
-    if !status.is_success() {
-        return Err(match (status.as_u16(), body["error"].as_str()) {
-            (403, _) => {
-                // Only a browser that renders kryo.to's challenge can pass it, so
-                // this PC cannot ask for the link itself. Put the game's page
-                // in front of the player on the PC: its Download button solves
-                // the check, and the Store's download is queued by the app.
-                let opened = crate::navigate_catalog(app.clone(), format!("/game/{slug}")).is_ok();
-                if opened {
-                    crate::system::show_main(app);
-                }
-                if opened {
-                    "kryo.to wants a check only the PC's own window can pass. The game's page is open in Kryoto Desktop: press Download there.".into()
-                } else {
-                    "kryo.to wants a check only the PC's own window can pass. Press Download on the game's page in Kryoto Desktop.".into()
-                }
+        .map_err(|e| format!("Could not reach kryo.to: {}", crate::logging::why(&e)))?;
+    let (status, body) = answer_of(res).await;
+    if !(200..300).contains(&status) {
+        return Err(mint_refusal(status, &body));
+    }
+    let nonce = body["nonce"].as_str().filter(|n| !n.is_empty()).ok_or("kryo.to sent no challenge.".to_string())?.to_string();
+    // Past 32 bits it would take this PC hours: not something kryo.to asks.
+    let bits = body["bits"].as_u64().filter(|b| *b <= 32).ok_or("kryo.to sent a challenge this app cannot answer.".to_string())? as u32;
+    tauri::async_runtime::spawn_blocking(move || solve_proof(&nonce, bits))
+        .await
+        .map_err(|e| MintError::Other(e.to_string()))?
+        .ok_or_else(|| "kryo.to sent a challenge this app cannot answer.".to_string().into())
+}
+
+/// `<nonce>.<counter>` whose SHA-256 starts with `bits` zero bits.
+fn solve_proof(nonce: &str, bits: u32) -> Option<String> {
+    (0u64..1 << 36).map(|counter| format!("{nonce}.{counter}")).find(|candidate| leading_zero_bits(&Sha256::digest(candidate.as_bytes())) >= bits)
+}
+
+fn leading_zero_bits(hash: &[u8]) -> u32 {
+    let mut bits = 0;
+    for byte in hash {
+        bits += byte.leading_zeros();
+        if *byte != 0 {
+            break;
+        }
+    }
+    bits
+}
+
+/// Ask kryo.to for a game's current release with the account signed in here,
+/// as this PC's install (the same checks as a press in the Store): the link
+/// it mints for this PC, or a mirror when `mirrors` allows one. Links run
+/// out, so a queue asks for each one when its turn comes (downloads.rs).
+pub async fn mint<R: Runtime>(app: &AppHandle<R>, slug: &str, turnstile_token: Option<&str>, mirrors: bool) -> Result<Minted, MintError> {
+    mint_with(app, &session(app)?, slug, turnstile_token, mirrors).await
+}
+
+/// `mint`, as `session` (over one address family, say).
+pub async fn mint_with<R: Runtime>(app: &AppHandle<R>, session: &Session, slug: &str, turnstile_token: Option<&str>, mirrors: bool) -> Result<Minted, MintError> {
+    mint_version(app, session, slug, None, turnstile_token, mirrors).await
+}
+
+/// `mint_with` for one build of the game (`version`, as kryo.to names it),
+/// or the current one when `None`: a download of an older build picked on the
+/// page gets a fresh link for that build, not for the newest.
+pub async fn mint_version<R: Runtime>(
+    app: &AppHandle<R>,
+    session: &Session,
+    slug: &str,
+    version: Option<&str>,
+    turnstile_token: Option<&str>,
+    mirrors: bool,
+) -> Result<Minted, MintError> {
+    let listing = listing(session, slug).await?;
+    let title = listing["title"].as_str().unwrap_or(slug).to_string();
+    let release = pick_release(&listing, version).ok_or("This game has no release to download right now.".to_string())?;
+    let links: Vec<&str> = release["links"].as_array().into_iter().flatten().filter_map(|l| l["url"].as_str()).collect();
+    if !links.iter().any(|u| u.starts_with("/api/download/v/")) {
+        if !mirrors {
+            return Err("This game is only on mirrors. Download it in Kryoto Desktop itself.".to_string().into());
+        }
+        let page = links.iter().find(|u| crate::resolvers::classify(u).is_some()).ok_or("This game is only on mirrors Kryoto cannot download from by itself. Open its page in the Store.".to_string())?;
+        return Ok(Minted::Mirror { page: page.to_string() });
+    }
+    let release_id = release["id"].as_str().unwrap_or_default();
+    let url = mint_release(app, session, release_id, turnstile_token).await?;
+    Ok(Minted::Link { url, title })
+}
+
+/// The release `version` in a `/api/games/<slug>/downloads` answer, else the
+/// one players get now; never an archived one.
+fn pick_release<'a>(listing: &'a serde_json::Value, version: Option<&str>) -> Option<&'a serde_json::Value> {
+    let live = || listing["releases"].as_array().into_iter().flatten().filter(|r| r["archived"].as_bool() != Some(true));
+    version
+        .and_then(|v| live().find(|r| r["version"].as_str() == Some(v)))
+        .or_else(|| live().find(|r| r["primary"].as_bool() == Some(true)))
+}
+
+/// What the phone's Download does: exactly what Download does in Kryoto
+/// Desktop's own Store. Returns the game's title.
+pub async fn start_download(app: &AppHandle, slug: &str, turnstile_token: Option<&str>) -> Result<String, String> {
+    match mint(app, slug, turnstile_token, false).await {
+        Ok(Minted::Link { url, title }) => {
+            crate::downloads::enqueue_url(app, url, Some(slug.to_string()), Some(title.clone()))?;
+            logging::info("phone", &format!("download queued from a phone: {title}"));
+            Ok(title)
+        }
+        Ok(Minted::Mirror { .. }) => Err("This game is only on mirrors. Download it in Kryoto Desktop itself.".into()),
+        Err(MintError::Other(e)) => Err(e),
+        Err(MintError::SignedOut) => Err(SIGN_IN_FIRST.into()),
+        Err(MintError::Challenge) => {
+            // Only a browser that renders kryo.to's challenge can pass it, so
+            // this PC cannot ask for the link itself. Put the game's page
+            // in front of the player on the PC: its Download button solves
+            // the check, and the Store's download is queued by the app.
+            let opened = crate::navigate_catalog(app.clone(), format!("/game/{slug}")).is_ok();
+            if opened {
+                crate::system::show_main(app);
+                Err("kryo.to wants a check only the PC's own window can pass. The game's page is open in Kryoto Desktop: press Download there.".into())
+            } else {
+                Err("kryo.to wants a check only the PC's own window can pass. Press Download on the game's page in Kryoto Desktop.".into())
             }
-            (429, _) => "Too many downloads started. Wait a moment.".into(),
-            (404, _) => "That build is no longer on Kryoto's filehost.".into(),
-            (_, Some(text)) => text.to_string(),
-            (code, None) => format!("kryo.to answered {code}."),
-        });
+        }
     }
-    let link = body["url"].as_str().and_then(|u| url::Url::parse(u).ok()).ok_or("kryo.to did not send a download link.")?;
-    if !crate::downloads::is_ours(&link, &settings::load(app)) {
-        return Err("That download does not come from Kryoto.".into());
-    }
-    crate::downloads::enqueue_url(app, link.to_string(), Some(slug.to_string()), Some(title.clone()))?;
-    logging::info("phone", &format!("download queued from a phone: {title}"));
-    Ok(title)
 }
 
 fn router(app: AppHandle) -> Router {
@@ -788,7 +1196,31 @@ fn router(app: AppHandle) -> Router {
         .route("/v1/downloads", post(downloads_control))
         .route("/v1/library/remove", post(library_remove))
         .route("/v1/achievements", post(achievements))
+        .layer(from_fn(refuse_browsers))
         .with_state(app)
+        .layer(axum::middleware::from_fn(only_by_address))
+}
+
+/// What a request names as this PC: an IP address, as Settings > Phone shows,
+/// or `localhost`, with or without a port. A web page that reached
+/// this PC by pointing its own domain here (DNS rebinding) names that domain.
+fn names_an_address(host: &str) -> bool {
+    let (name, port) = match host.rsplit_once(':') {
+        Some((name, port)) if !name.contains(':') || name.ends_with(']') => (name, Some(port)),
+        _ => (host, None),
+    };
+    let name = name.strip_prefix('[').and_then(|n| n.strip_suffix(']')).unwrap_or(name);
+    port.is_none_or(|p| p.parse::<u16>().is_ok()) && (name.eq_ignore_ascii_case("localhost") || name.parse::<IpAddr>().is_ok())
+}
+
+/// Requests that call this PC by a name get nothing. Browsers always say the
+/// host; a request that names none is not from a web page and goes on.
+async fn only_by_address(request: axum::extract::Request, next: axum::middleware::Next) -> axum::response::Response {
+    let host = request.headers().get(axum::http::header::HOST).map(|h| h.to_str().unwrap_or_default());
+    if host.is_some_and(|h| !names_an_address(h)) {
+        return axum::response::IntoResponse::into_response(fail(StatusCode::FORBIDDEN, "Use this PC's address, not a name."));
+    }
+    next.run(request).await
 }
 
 /// Listen on the first free port from 47821. Already running: the same port.
@@ -818,7 +1250,8 @@ fn start(app: &AppHandle) -> Result<u16, String> {
             Ok(l) => l,
             Err(e) => return logging::error("phone", &e.to_string()),
         };
-        let served = axum::serve(listener, router(app)).with_graceful_shutdown(async move {
+        // Each request knows the address it came from: wrong codes count per device.
+        let served = axum::serve(listener, router(app).into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(async move {
             let _ = rx.await;
         });
         if let Err(e) = served.await {
@@ -839,7 +1272,7 @@ fn stop_server(app: &AppHandle) {
     }
     inner.port = None;
     inner.code = None;
-    inner.failures = 0;
+    inner.forget_failures();
 }
 
 /// At launch: listen again if the player left it on.
@@ -1000,6 +1433,102 @@ pub fn phone_revoke(app: AppHandle, id: String) -> Result<(), String> {
 mod tests {
     use super::*;
 
+    /// kryo.to's download check tells the app and its system by the user agent
+    /// (kryo.to lib/client.ts, osOf in the download route).
+    #[test]
+    fn the_app_says_what_it_runs_on() {
+        let ua = app_user_agent();
+        assert!(ua.contains(concat!("KryotoDesktop/", env!("CARGO_PKG_VERSION"))), "{ua}");
+        if cfg!(windows) {
+            assert!(ua.contains("Windows"), "{ua}");
+        } else if cfg!(target_os = "linux") {
+            assert!(ua.contains("Linux"), "{ua}");
+        }
+    }
+
+    /// The proof kryo.to's download gate checks: SHA-256 of `<nonce>.<counter>`
+    /// starting with `bits` zero bits (lib/download-gate.ts hasLeadingZeroBits).
+    #[test]
+    fn a_proof_of_work_has_the_zero_bits_asked_for() {
+        assert_eq!(leading_zero_bits(&[0, 0, 0x0f, 0xff]), 20);
+        assert_eq!(leading_zero_bits(&[0x80]), 0);
+        assert_eq!(leading_zero_bits(&[0, 0x01]), 15);
+        let proof = solve_proof("payload.sig", 12).unwrap();
+        let (nonce, counter) = proof.rsplit_once('.').unwrap();
+        assert_eq!(nonce, "payload.sig");
+        assert!(counter.bytes().all(|b| b.is_ascii_digit()));
+        assert!(leading_zero_bits(&Sha256::digest(proof.as_bytes())) >= 12);
+    }
+
+    /// A fresh link for a download of an older build is for that build.
+    #[test]
+    fn a_picked_build_is_minted_again_as_itself() {
+        let listing = serde_json::json!({ "releases": [
+            { "id": "3", "version": "1.2", "primary": true },
+            { "id": "2", "version": "1.1", "primary": false },
+            { "id": "1", "version": "1.0", "primary": false, "archived": true },
+        ] });
+        let id = |v: Option<&str>| pick_release(&listing, v).and_then(|r| r["id"].as_str());
+        assert_eq!(id(None), Some("3"));
+        assert_eq!(id(Some("1.1")), Some("2"));
+        // Archived (mirrors only) or gone: the current build.
+        assert_eq!(id(Some("1.0")), Some("3"));
+        assert_eq!(id(Some("0.9")), Some("3"));
+    }
+
+    /// Only Cloudflare's check is the one the window must pass; a proof of
+    /// work or the supporters switch is said as what it is.
+    #[test]
+    fn only_the_cloudflare_check_wants_the_window() {
+        let refusal = |status: u16, error: &str| mint_refusal(status, &serde_json::json!({ "error": error }));
+        assert!(matches!(refusal(403, "challenge_failed"), MintError::Challenge));
+        assert!(matches!(refusal(403, "challenge_required"), MintError::Challenge));
+        assert!(matches!(refusal(403, "pow_required"), MintError::Other(_)));
+        assert!(matches!(refusal(403, "pow_invalid"), MintError::Other(_)));
+        assert!(matches!(refusal(403, "supporter_required"), MintError::Other(e) if e == crate::downloads::SUPPORTER_REQUIRED));
+        assert!(matches!(refusal(401, "unauthorized"), MintError::SignedOut));
+        assert!(is_proof_request(Some("pow_required")) && !is_proof_request(Some("challenge_failed")) && !is_proof_request(None));
+    }
+
+    /// Only `listing`'s answer for a game taken off kryo.to (404 or 410) marks
+    /// it gone (catalog_gone.rs); a site having trouble does not.
+    #[test]
+    fn only_a_missing_game_reads_as_gone_from_its_listing() {
+        assert!(listing_says_gone(NO_SUCH_GAME));
+        for other in ["kryo.to answered 500.", "kryo.to answered 403.", "Could not reach kryo.to: timed out"] {
+            assert!(!listing_says_gone(other), "{other}");
+        }
+    }
+
+    /// kryo.to's `challenge_failed` for an app it does not know the account
+    /// of (`attested: no_session`, every such refusal logged in the four
+    /// days to 2026-11-21) is a sign-in, not the window's check; Cloudflare's
+    /// own challenge page is the check; anything else says what it is.
+    #[test]
+    fn a_refusal_for_want_of_a_session_asks_for_a_sign_in() {
+        let refused = |body: serde_json::Value| mint_refusal(403, &body);
+        assert!(matches!(refused(serde_json::json!({ "error": "challenge_failed", "codes": ["missing-input-response"], "attested": "no_session" })), MintError::SignedOut));
+        assert!(matches!(refused(serde_json::json!({ "error": "challenge_failed", "attested": "turnstile_mode" })), MintError::Challenge));
+        assert!(matches!(refused(serde_json::json!({ "error": "cf_challenge" })), MintError::Challenge));
+        assert!(matches!(refused(serde_json::json!({ "error": "edge_refused" })), MintError::Other(e) if e.starts_with("Cloudflare")));
+        assert!(matches!(refused(serde_json::json!({ "error": "banned", "message": "This account cannot download." })), MintError::Other(e) if e == "This account cannot download."));
+        assert!(matches!(refused(serde_json::json!({})), MintError::Other(e) if e.contains("no reason given")));
+        assert!(matches!(mint_refusal(502, &serde_json::json!({ "error": "edge_refused" })), MintError::Other(e) if e == "kryo.to answered 502."));
+    }
+
+    /// Signed out, the Store keeps kryo.to's other cookies: they are not a
+    /// sign-in. With two sessions the newest goes first, and alone.
+    #[test]
+    fn only_a_session_cookie_signs_the_app_in() {
+        let c = |n: &str, v: &str, e: Option<i64>| (n.to_string(), v.to_string(), e);
+        assert_eq!(session_cookie(&[c("cf_clearance", "x", None), c("kryo_nsfw", "1", None)]), None);
+        assert_eq!(session_cookie(&[c("kryo_session", " ", None)]), None);
+        assert_eq!(
+            session_cookie(&[c("kryo_nsfw", "1", None), c("kryo_session", "old", Some(100)), c("kryo_session", "new", Some(200))]).as_deref(),
+            Some("kryo_session=new; kryo_nsfw=1")
+        );
+    }
+
     fn issued(now: Instant) -> (Inner, String) {
         let mut inner = Inner::default();
         let code = inner.issue_code(now).unwrap();
@@ -1015,37 +1544,116 @@ mod tests {
         }
     }
 
+    const PHONE: IpAddr = IpAddr::V4(Ipv4Addr::new(192, 168, 1, 20));
+    const OTHER: IpAddr = IpAddr::V4(Ipv4Addr::new(192, 168, 1, 66));
+
+    fn wrong_for(code: &str) -> &'static str {
+        if code == "000000" { "000001" } else { "000000" }
+    }
+
     #[test]
     fn right_code_works_once() {
         let now = Instant::now();
         let (mut inner, code) = issued(now);
-        assert_eq!(inner.take_code(&code, now), Ok(()));
-        assert_eq!(inner.take_code(&code, now), Err(CodeError::Wrong));
+        assert_eq!(inner.take_code(&code, PHONE, now), Ok(()));
+        assert_eq!(inner.take_code(&code, PHONE, now), Err(CodeError::Wrong));
+    }
+
+    /// Another device on the network guessing makes only itself wait: the
+    /// phone being paired still gets in with the right code.
+    #[test]
+    fn five_wrong_tries_make_only_that_address_wait() {
+        let now = Instant::now();
+        let (mut inner, code) = issued(now);
+        let wrong = wrong_for(&code);
+        for _ in 0..4 {
+            assert_eq!(inner.take_code(wrong, OTHER, now), Err(CodeError::Wrong));
+        }
+        assert_eq!(inner.take_code(wrong, OTHER, now), Err(CodeError::Wait));
+        // Waiting, even the right code is not tried for it.
+        assert_eq!(inner.take_code(&code, OTHER, now + Duration::from_secs(30)), Err(CodeError::Wait));
+        assert_eq!(inner.take_code(&code, PHONE, now + Duration::from_secs(30)), Ok(()));
     }
 
     #[test]
-    fn five_wrong_tries_burn_the_code() {
+    fn the_wait_ends_after_a_minute() {
         let now = Instant::now();
         let (mut inner, code) = issued(now);
-        let wrong = if code == "000000" { "000001" } else { "000000" };
-        for _ in 0..4 {
-            assert_eq!(inner.take_code(wrong, now), Err(CodeError::Wrong));
+        let wrong = wrong_for(&code);
+        for _ in 0..5 {
+            let _ = inner.take_code(wrong, PHONE, now);
         }
-        assert_eq!(inner.take_code(wrong, now), Err(CodeError::TooMany));
+        let later = now + WAIT_AFTER_FAILURES;
+        // A fresh count: four more wrong tries before the next wait.
+        for _ in 0..4 {
+            assert_eq!(inner.take_code(wrong, PHONE, later), Err(CodeError::Wrong));
+        }
+        assert_eq!(inner.take_code(&code, PHONE, later), Ok(()));
+    }
+
+    /// However many addresses guess, the code takes twenty wrong tries in all.
+    #[test]
+    fn twenty_wrong_tries_from_anyone_burn_the_code() {
+        let now = Instant::now();
+        let (mut inner, code) = issued(now);
+        let wrong = wrong_for(&code);
+        for i in 1..20 {
+            assert_eq!(inner.take_code(wrong, IpAddr::V4(Ipv4Addr::new(10, 0, 0, i)), now), Err(CodeError::Wrong));
+        }
+        assert_eq!(inner.take_code(wrong, OTHER, now), Err(CodeError::TooMany));
         // The right code no longer works either.
-        assert_eq!(inner.take_code(&code, now), Err(CodeError::Wrong));
+        assert_eq!(inner.take_code(&code, PHONE, now), Err(CodeError::Wrong));
+        // One address, waiting a minute between rounds, gets there too.
+        let (mut inner, code) = issued(now);
+        let wrong = wrong_for(&code);
+        let results: Vec<_> = (0..20u64).map(|i| inner.take_code(wrong, OTHER, now + WAIT_AFTER_FAILURES * (i / 5) as u32)).collect();
+        assert_eq!(results.iter().filter(|r| **r == Err(CodeError::Wait)).count(), 3);
+        assert_eq!(results.last(), Some(&Err(CodeError::TooMany)));
+    }
+
+    /// What a page's `fetch(..., { mode: 'no-cors', method: 'POST' })` sends is
+    /// refused; what the phone app sends, with either content type, is not.
+    #[test]
+    fn requests_from_web_pages_are_told_apart() {
+        let headers = |pairs: &[(&'static str, &'static str)]| {
+            let mut h = HeaderMap::new();
+            for (k, v) in pairs {
+                h.insert(*k, v.parse().unwrap());
+            }
+            h
+        };
+        assert!(from_a_browser(&headers(&[("origin", "https://evil.example"), ("content-type", "text/plain;charset=UTF-8")])));
+        assert!(from_a_browser(&headers(&[("origin", "null")])));
+        assert!(from_a_browser(&headers(&[("sec-fetch-mode", "no-cors")])));
+        assert!(from_a_browser(&headers(&[("sec-fetch-site", "cross-site")])));
+        assert!(!from_a_browser(&headers(&[("content-type", "text/plain;charset=UTF-8")])));
+        assert!(!from_a_browser(&headers(&[("content-type", "application/json"), ("authorization", "Bearer x")])));
+        assert!(!from_a_browser(&HeaderMap::new()));
     }
 
     #[test]
     fn a_right_code_resets_the_count() {
         let now = Instant::now();
         let (mut inner, code) = issued(now);
-        let wrong = if code == "000000" { "000001" } else { "000000" };
+        let wrong = wrong_for(&code);
         for _ in 0..4 {
-            let _ = inner.take_code(wrong, now);
+            let _ = inner.take_code(wrong, PHONE, now);
         }
-        assert_eq!(inner.take_code(&code, now), Ok(()));
+        let _ = inner.take_code(wrong, OTHER, now);
+        assert_eq!(inner.take_code(&code, PHONE, now), Ok(()));
         assert_eq!(inner.failures, 0);
+        assert!(inner.misses.is_empty());
+    }
+
+    #[test]
+    fn a_new_code_forgets_who_got_the_last_one_wrong() {
+        let now = Instant::now();
+        let (mut inner, code) = issued(now);
+        for _ in 0..5 {
+            let _ = inner.take_code(wrong_for(&code), PHONE, now);
+        }
+        let code = inner.issue_code(now).unwrap();
+        assert_eq!(inner.take_code(&code, PHONE, now), Ok(()));
     }
 
     #[test]
@@ -1053,8 +1661,20 @@ mod tests {
         let now = Instant::now();
         let (mut inner, code) = issued(now);
         let later = now + CODE_LIFETIME;
-        assert_eq!(inner.take_code(&code, later), Err(CodeError::Wrong));
+        assert_eq!(inner.take_code(&code, PHONE, later), Err(CodeError::Wrong));
         assert!(inner.live_code(later).is_none());
+    }
+
+    /// A page that pointed its own domain at this PC names that domain as the
+    /// host; the phone names one of the addresses it was given.
+    #[test]
+    fn only_requests_naming_an_address_are_answered() {
+        for ok in ["192.168.1.5:47821", "192.168.1.5", "127.0.0.1:47821", "localhost:47821", "LOCALHOST", "[::1]:47821", "[::1]"] {
+            assert!(names_an_address(ok), "{ok}");
+        }
+        for no in ["evil.example:47821", "evil.example", "192.168.1.5.nip.io:47821", "localhost.evil.example", "my-pc.local:47821", "", "192.168.1.5:", "192.168.1.5:99999", "[::1]:x", "1.2.3.4:80:80"] {
+            assert!(!names_an_address(no), "{no}");
+        }
     }
 
     #[test]
@@ -1104,7 +1724,7 @@ mod tests {
 
     #[test]
     fn the_look_a_phone_follows_is_cleaned() {
-        phone_report_look(PhoneLook { theme: "dark".into(), palette: "amber".into(), radius: "x\"><script>".into(), font: "".into(), season: Some("bad season".into()), reduced_motion: true });
+        phone_report_look(PhoneLook { theme: "dark".into(), palette: "amber".into(), radius: "x\"><script>".into(), font: "".into(), season: Some("bad season".into()), reduced_motion: true, classic_icons: false });
         let look = LOOK.lock().unwrap().clone().unwrap();
         assert_eq!((look.palette.as_str(), look.radius.as_str(), look.font.as_str()), ("amber", "pill", "teletext"));
         assert_eq!(look.season, None);

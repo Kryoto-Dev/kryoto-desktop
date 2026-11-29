@@ -42,11 +42,12 @@ const LISTS: [&str; 10] = [
 ];
 
 /// The environment for a child that should behave like one the desktop started.
-fn clean(cmd: &mut Command) {
+pub(crate) fn clean(cmd: &mut Command) {
     let appdir = std::env::var_os("APPDIR").filter(|d| !d.is_empty());
     for key in OURS {
         cmd.env_remove(key);
     }
+    crate::display_env::remove_font_shim(cmd);
     // Forced for our own window (display_env.rs); a file manager on Wayland
     // should pick its own backend.
     if std::env::var_os("WAYLAND_DISPLAY").is_some() && std::env::var("GDK_BACKEND").is_ok_and(|v| v == "x11") {
@@ -59,7 +60,7 @@ fn clean(cmd: &mut Command) {
         let kept: Vec<String> = value
             .to_string_lossy()
             .split(':')
-            .filter(|part| !part.is_empty() && !part.starts_with(&appdir))
+            .filter(|part| !part.is_empty() && !part.starts_with(&appdir) && !crate::appimage_tls::is_ours(std::path::Path::new(part)))
             .map(str::to_owned)
             .collect();
         if kept.is_empty() {

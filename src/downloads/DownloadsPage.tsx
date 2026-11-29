@@ -1,10 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowUpToLine, ChevronDown, ChevronUp, Download, FolderOpen, HeartHandshake, Pause, Play, RotateCw, ShieldAlert, X } from 'lucide-react'
-import { AsciiBar, AsciiSpark, Busy, Button, Caption, IconButton, Label, Matrix, type MatrixState } from '@/ui'
-import { downloads as api, formatBytes, formatEta, formatLeft, isActive, isWorking, phaseOf, progressOf, type Download as Dl } from '@/lib/downloads'
+import { ArrowUpToLine, ChevronDown, ChevronUp, Download, FileArchive, FolderOpen, HardDrive, HeartHandshake, Moon, Pause, Play, Plus, Power, RotateCw, ShieldAlert, X } from '@/ui/pixel-icons'
+import { settingsApi, useSettings } from '@/lib/settings'
+import { HatchZipExplainer } from '@/ui/FeatureNotice'
+import { AsciiBar, AsciiSpark, Busy, Button, Caption, Dropdown, IconButton, Label, Matrix, Modal, Stat, type MatrixState } from '@/ui'
+import { FolderChoice, defaultFolder, useLibraryFolders } from '@/downloads/FolderChoice'
+import { pickPath } from '@/lib/pick'
+import { downloads as api, formatBytes, formatSpeed, formatClock, formatEta, formatLeft, formatTook, isActive, isWorking, phaseOf, progressOf, useWhenDone, type Download as Dl, type WhenDone } from '@/lib/downloads'
 import { Art } from '@/library/Art'
 import { capsulesFor, library } from '@/lib/library'
+import { getRelease, useReleases } from '@/library/Versions'
+import { call, errorText, isTauri } from '@/lib/bridge'
+import { catalogApiUrl } from '@/lib/endpoint'
+import { openExternal, STORE_HOME } from '@/lib/window'
 import { EmptyState } from '@/ui/EmptyState'
+import { BranchTag } from '@/library/BranchTag'
 import { INBOX } from '@/ui/ascii/scenes'
 
 /**
@@ -12,24 +21,40 @@ import { INBOX } from '@/ui/ascii/scenes'
  * block characters, then what is waiting, then what finished - all in the
  * site's ASCII progress voice.
  */
+/** Finished downloads are history: a few, and the rest on request. */
+const FINISHED_ROWS = 5
+
 export function DownloadsPage({
   list,
   onOpenGame,
+  onOpenCatalog,
+  onRepair,
   onStore,
   onDonate,
   loading,
   error,
   onRetry,
+  onInstallFile,
+  onFileForAnotherGame,
 }: {
   list: Dl[]
   onOpenGame: (id: string) => void
+  /** A game's page from kryo.to, for one not installed yet. */
+  onOpenCatalog: (slug: string) => void
+  /** Properties, Repair, for a game that unpacked with damage. */
+  onRepair: (id: string) => void
   onStore: () => void
   /** kryo.to's donate page; absent for supporters, who are never asked. */
   onDonate: (() => void) | null
   loading: boolean
   error: string | null
   onRetry: () => void
+  /** A game's .7z already on this PC: the file picker, then Install from a file. `slug` for that game's own row. */
+  onInstallFile: (slug: string | null) => void
+  /** The player's own file matched nothing for the game it was added as: pick another game for it. */
+  onFileForAnotherGame: (path: string) => void
 }) {
+  const [listError, setListError] = useState<string | null>(null)
   const current = list.find(isWorking)
   // In queue order, which the arrows change.
   const waiting = list
@@ -37,6 +62,10 @@ export function DownloadsPage({
     .sort((a, b) => (a.queueOrder || Number.MAX_SAFE_INTEGER) - (b.queueOrder || Number.MAX_SAFE_INTEGER) || a.addedAt - b.addedAt)
   const done = list.filter((d) => d.status === 'installed' || d.status === 'canceled')
   const stopped = waiting.filter((d) => d.status === 'paused' || d.status === 'failed')
+  const [allDone, setAllDone] = useState(false)
+  const whenDone = useWhenDone()
+  // Only offered while there is something to wait for, or once it is picked.
+  const queueGoing = Boolean(current) || waiting.some((d) => d.status === 'queued')
 
   if (!list.length && (loading || error)) {
     return <EmptyState art={INBOX} title={error ? 'Downloads unavailable' : 'Loading downloads'} body={error ?? 'Getting your download list.'}>
@@ -45,9 +74,13 @@ export function DownloadsPage({
   }
   if (list.length === 0) {
     return (
-      <EmptyState art={INBOX} title="No downloads" body="Press Download on a game in the store. It installs itself and appears in your library.">
+      <EmptyState art={INBOX} title="No downloads" body="Press Download on a game in the store. It installs itself and appears in your library. Already downloaded a game's .7z? Install it from the file, or drop it here.">
         <Button variant="primary" onClick={onStore}>
           Browse the store
+        </Button>
+        <Button onClick={() => onInstallFile(null)}>
+          <FileArchive className="size-3.5" />
+          Install from a file
         </Button>
       </EmptyState>
     )
@@ -56,8 +89,18 @@ export function DownloadsPage({
   return (
     <div className="grid min-h-0 grow content-start gap-8 overflow-auto p-6">
       {error ? <div role="alert" className="flex items-center gap-3 text-xs text-destructive"><p>{error}</p><Button size="sm" onClick={onRetry}>Retry</Button></div> : null}
+      {listError ? <p role="alert" className="text-xs text-destructive">{listError}</p> : null}
+      {/* Already downloaded (a browser, a mirror): installed from the file instead. A drop on this page does the same. */}
+      <div className="-mb-4 flex justify-end">
+        <Button size="sm" variant="ghost" onClick={() => onInstallFile(null)} title="A game's .7z you already downloaded. You can also drop it on this page.">
+          <FileArchive className="size-3" />
+          Install from a file
+        </Button>
+      </div>
       {onDonate ? <Donate onDonate={onDonate} /> : null}
-      {current ? <Current d={current} /> : null}
+      {whenDone.at ? <Countdown state={whenDone} onError={setListError} /> : null}
+      {current ? <Current d={current} open={openFor(current, onOpenGame, onOpenCatalog)} /> : null}
+      {(queueGoing || whenDone.action) && !whenDone.at ? <WhenFinished state={whenDone} onError={setListError} /> : null}
       {waiting.length ? (
         <section className="grid gap-3">
           <div className="flex items-center justify-between gap-3">
@@ -68,7 +111,8 @@ export function DownloadsPage({
               <Button
                 size="sm"
                 onClick={() => {
-                  for (const d of stopped) void api.resume(d.id).catch(() => {})
+                  setListError(null)
+                  return Promise.all(stopped.map((d) => api.resume(d.id).catch((e: unknown) => setListError(errorText(e)))))
                 }}
               >
                 <Download className="size-3" />
@@ -77,7 +121,7 @@ export function DownloadsPage({
             ) : null}
           </div>
           {waiting.map((d, i) => (
-            <Row key={d.id} d={d} onOpenGame={onOpenGame} queue={{ first: i === 0, last: i === waiting.length - 1 }} />
+            <Row key={d.id} d={d} open={openFor(d, onOpenGame, onOpenCatalog)} onOpenGame={onOpenGame} onRepair={onRepair} onInstallFile={onInstallFile} onFileForAnotherGame={onFileForAnotherGame} queue={{ first: i === 0, last: i === waiting.length - 1 }} />
           ))}
         </section>
       ) : null}
@@ -90,19 +134,82 @@ export function DownloadsPage({
             <Button
               size="sm"
               onClick={() => {
-                for (const d of done) void api.remove(d.id).catch(() => {})
+                setListError(null)
+                return Promise.all(done.map((d) => api.remove(d.id).catch((e: unknown) => setListError(errorText(e)))))
               }}
             >
               <X className="size-3" />
               Clear all
             </Button>
           </div>
-          {done.map((d) => (
-            <Row key={d.id} d={d} onOpenGame={onOpenGame} />
+          {(allDone ? done : done.slice(0, FINISHED_ROWS)).map((d) => (
+            <Row key={d.id} d={d} open={openFor(d, onOpenGame, onOpenCatalog)} onOpenGame={onOpenGame} onRepair={onRepair} onInstallFile={onInstallFile} onFileForAnotherGame={onFileForAnotherGame} />
           ))}
+          {done.length > FINISHED_ROWS ? (
+            <Button size="sm" variant="ghost" className="w-fit" onClick={() => setAllDone(!allDone)} aria-expanded={allDone}>
+              {allDone ? 'Show fewer' : `Show all ${done.length}`}
+            </Button>
+          ) : null}
         </section>
       ) : null}
     </div>
+  )
+}
+
+/**
+ * "When downloads finish": nothing, sleep or shut down (suggestion #81). For
+ * this queue only: it applies once everything is done, and is never saved.
+ */
+function WhenFinished({ state, onError }: { state: WhenDone; onError: (e: string | null) => void }) {
+  return (
+    <div className="flex items-center justify-end gap-3">
+      <Caption>When downloads finish</Caption>
+      <Dropdown
+        size="sm"
+        className="w-40"
+        label="When downloads finish"
+        emphasis={Boolean(state.action)}
+        value={state.action ?? 'nothing'}
+        options={[
+          { value: 'nothing', label: 'Do nothing' },
+          { value: 'sleep', label: 'Sleep' },
+          { value: 'shutdown', label: 'Shut down' },
+        ]}
+        onChange={(v) => {
+          onError(null)
+          void api.whenDone(v === 'nothing' ? null : v).catch((e: unknown) => onError(errorText(e)))
+        }}
+      />
+    </div>
+  )
+}
+
+/** The minute between the last download finishing and the PC going: Cancel is right here. */
+function Countdown({ state, onError }: { state: WhenDone; onError: (e: string | null) => void }) {
+  const [now, setNow] = useState(() => Date.now() / 1000)
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now() / 1000), 1000)
+    return () => clearInterval(t)
+  }, [])
+  const left = Math.max(0, Math.ceil((state.at ?? 0) - now))
+  const Icon = state.action === 'sleep' ? Moon : Power
+  return (
+    <section role="alert" className="kryo-radius flex items-center gap-4 border border-warning/50 bg-warning/10 px-4 py-3">
+      <Icon className="size-5 shrink-0 text-warning" aria-hidden />
+      <p className="grow text-xs leading-relaxed text-foreground">
+        Downloads finished. {state.action === 'sleep' ? 'Going to sleep' : 'Shutting down'} in {left} s.
+      </p>
+      <Button
+        size="sm"
+        variant="primary"
+        onClick={() => {
+          onError(null)
+          void api.whenDone(null).catch((e: unknown) => onError(errorText(e)))
+        }}
+      >
+        Cancel
+      </Button>
+    </section>
   )
 }
 
@@ -111,17 +218,194 @@ export function DownloadsPage({
  * said where the downloads are, so it is seen by the people using it.
  */
 function Donate({ onDonate }: { onDonate: () => void }) {
+  const [fact, setFact] = useState('Donations help keep Kryoto online.')
+  useEffect(() => {
+    let live = true
+    void catalogApiUrl('/api/facts')
+      .then((url) => fetch(url))
+      .then((r) => (r.ok ? (r.json() as Promise<{ donation?: string }>) : null))
+      .then((d) => {
+        if (live && d?.donation) setFact(d.donation)
+      })
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [])
   return (
-    <section className="kryo-radius flex items-center gap-4 border border-primary/60 bg-primary/10 p-4">
-      <HeartHandshake className="size-6 shrink-0 text-primary" aria-hidden />
+    <section className="kryo-radius flex items-center gap-4 border border-border bg-card px-4 py-3">
+      <HeartHandshake className="size-5 shrink-0 text-muted-foreground" aria-hidden />
       <p className="grow text-xs leading-relaxed text-muted-foreground">
-        Donations help pay for Kryoto-hosted downloads.
+        {fact}
       </p>
-      <Button variant="primary" size="sm" onClick={onDonate}>
-        <HeartHandshake className="size-3.5" />
+      <Button size="sm" onClick={onDonate}>
         Donate
       </Button>
     </section>
+  )
+}
+
+/**
+ * A download that stopped, or will stop, for want of room on its drive:
+ * "Not enough space on D: ...", a drive that filled up while unpacking, or an
+ * unpack in place that has to start over the usual way (src-tauri
+ * downloads.rs `HATCHZIP_MEMORY`, which needs room for both).
+ */
+export function isShortOnRoom(error: string): boolean {
+  return /^Not enough space|^The drive filled up|needs room for the download and the game/.test(error)
+}
+
+/**
+ * A download that stopped for want of room: what unpacking in place is, and
+ * the switch that turns it on for every install, with Retry right there, and
+ * another library folder to put the game in (one on a bigger drive, or a new
+ * one added here). (In-place unpacking already steps in when the drive is
+ * short; this is the case where even that was not enough, or the archive
+ * gains nothing from it.)
+ */
+function ShortOnSpace({ d }: { d: Dl }) {
+  const settings = useSettings()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [choosing, setChoosing] = useState(false)
+  if (!settings) return null
+  const turnOn = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      const latest = await settingsApi.get()
+      if (!latest.extractInPlace) await settingsApi.save({ ...latest, extractInPlace: true })
+      await api.resume(d.id)
+    } catch (e) {
+      setError(errorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="kryo-radius grid gap-3 border border-border bg-background/40 p-3">
+      {/* The player's own file is never unpacked in place: that would eat it. */}
+      {d.fromFile ? null : <HatchZipExplainer compact />}
+      <div className="flex flex-wrap gap-2">
+        {!d.fromFile && !settings.extractInPlace && /^Not enough space/.test(d.error ?? '') ? (
+          <Button size="sm" disabled={busy} onClick={() => turnOn()} className="w-fit">
+            <HardDrive className="size-3" />
+            Extract in place and retry
+          </Button>
+        ) : null}
+        <Button size="sm" disabled={busy} onClick={() => setChoosing(true)} className="w-fit">
+          <FolderOpen className="size-3" />
+          Choose another folder
+        </Button>
+      </div>
+      {error ? <p role="alert" className="text-xs text-destructive">{error}</p> : null}
+      {choosing ? <ChooseFolder d={d} onClose={() => setChoosing(false)} /> : null}
+    </div>
+  )
+}
+
+/**
+ * Another library folder for a download that is short of room where it was
+ * going: each folder with its free space (the "Where should it go?" list), a
+ * new folder added from here, and the download carries on in the one picked
+ * (src-tauri downloads.rs `download_pick_folder`).
+ */
+function ChooseFolder({ d, onClose }: { d: Dl; onClose: () => void }) {
+  const [added, setAdded] = useState(0)
+  const { folders, error: foldersError } = useLibraryFolders(true, `${d.id}:${added}`)
+  const [picked, setPicked] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    const current = folders?.find((f) => d.libraryDir && f.path === d.libraryDir) ?? defaultFolder(folders)
+    // Another folder than the one that was short, when there is one.
+    setPicked((p) => p || (folders?.find((f) => f.exists && f.path !== current?.path)?.path ?? current?.path ?? ''))
+  }, [folders, d.libraryDir])
+  const size = d.total ?? d.meta.sizeBytes ?? null
+  // The same sum as the "Where should it go?" list: the game, unpacked in place.
+  const needs = size ? Math.max(size, d.meta.installBytes ?? size) + 1.5 * 2 ** 30 + size / 50 : null
+  const run = async (job: () => Promise<unknown>, close: boolean) => {
+    setBusy(true)
+    setError(null)
+    try {
+      await job()
+      if (close) onClose()
+    } catch (e) {
+      setError(errorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const addFolder = () =>
+    run(async () => {
+      const dir = isTauri() ? await pickPath({ directory: true, title: 'Add a library folder' }) : 'E:\\Kryoto Games'
+      if (typeof dir !== 'string') return
+      await call('storage_add_folder', { path: dir })
+      setPicked(dir)
+      setAdded((n) => n + 1)
+    }, false)
+  return (
+    <Modal
+      title="Where should it go?"
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="ghost" disabled={busy} onClick={() => void addFolder()}>
+            <Plus className="size-3" />
+            Add a folder
+          </Button>
+          <Button variant="primary" disabled={busy || !picked} onClick={() => void run(() => api.pickFolder(d.id, picked, false), true)}>
+            Install here
+          </Button>
+        </>
+      }
+    >
+      <p className="text-xs leading-relaxed text-muted-foreground">
+        Pick a library folder with room for <span className="font-bold text-foreground">{d.meta.title}</span>
+        {needs ? `: about ${formatBytes(needs)}` : ''}. It carries on there.
+      </p>
+      <FolderChoice folders={folders ?? []} picked={picked} onPick={setPicked} needs={needs} />
+      {error || foldersError ? <p role="alert" className="text-xs text-destructive">{error ?? foldersError}</p> : null}
+    </Modal>
+  )
+}
+
+/** kryo.to turned a direct download down because they are for supporters right now (downloads.rs `SUPPORTER_REQUIRED`). */
+export function isSupporterLocked(error: string): boolean {
+  return /for supporters right now/i.test(error)
+}
+
+/**
+ * Under a direct download refused for non-supporters: the two ways on,
+ * side by side - donate (the site's donate page, in the browser), or one of
+ * the release's mirrors, which Kryoto fetches itself.
+ */
+function SupporterLocked({ d, slug }: { d: Dl; slug: string }) {
+  const { releases } = useReleases(slug)
+  const release = releases?.find((r) => (d.release ? r.version === d.release : r.primary)) ?? null
+  const mirrors = release?.sources.filter((s) => s.kind === 'mirror') ?? []
+  const [error, setError] = useState<string | null>(null)
+  return (
+    <div className="flex flex-wrap items-center gap-2 pt-1">
+      <Button variant="primary" size="sm" onClick={() => openExternal(`${STORE_HOME}donate`)}>
+        <HeartHandshake className="size-3" />
+        Donate
+      </Button>
+      {mirrors.map((m) => (
+        <Button
+          key={m.url}
+          size="sm"
+          onClick={() =>
+            release && void getRelease(slug, d.meta.title, release, m, () => {}).catch((e: unknown) => setError(errorText(e)))
+          }
+        >
+          <Download className="size-3" />
+          {m.host}
+        </Button>
+      ))}
+      {release && !mirrors.length ? <Caption>No mirrors for this build yet.</Caption> : null}
+      {error ? <span className="text-xs text-destructive">{error}</span> : null}
+    </div>
   )
 }
 
@@ -133,18 +417,30 @@ function Donate({ onDonate }: { onDonate: () => void }) {
  */
 function usePending(d: Dl) {
   const [pending, setPending] = useState<string | null>(null)
-  useEffect(() => setPending(null), [d.status])
+  const [failed, setFailed] = useState<string | null>(null)
+  useEffect(() => {
+    setPending(null)
+    setFailed(null)
+  }, [d.status])
   useEffect(() => {
     if (!pending) return
     const t = setTimeout(() => setPending(null), 10_000)
     return () => clearTimeout(t)
   }, [pending])
+  /** For an action that lands at once, with nothing to wait on. */
+  const attempt = (action: () => Promise<unknown>) => {
+    setFailed(null)
+    void action().catch((e: unknown) => {
+      setPending(null)
+      setFailed(errorText(e))
+    })
+  }
   const run = (what: string, action: () => Promise<unknown>) => {
     if (pending) return
     setPending(what)
-    void action().catch(() => setPending(null))
+    attempt(action)
   }
-  return { pending, run }
+  return { pending, failed, run, attempt }
 }
 
 /**
@@ -173,21 +469,37 @@ function StatusGlyph({ d, className }: { d: Dl; className?: string }) {
   return <Matrix state={GLYPH[d.status] ?? 'busy'} className={`${tone} ${className ?? ''}`} />
 }
 
-function Spinner() {
-  return <Busy className="size-3" />
+/** Where a download's banner leads: the installed game, else its page from kryo.to (suggestion #73). */
+function openFor(d: Dl, onOpenGame: (id: string) => void, onOpenCatalog: (slug: string) => void): (() => void) | null {
+  if (d.gameId) return () => onOpenGame(d.gameId!)
+  if (d.slug) return () => onOpenCatalog(d.slug!)
+  return null
 }
 
-function Current({ d }: { d: Dl }) {
+/** The download's banner; a button to its game when there is one to open. */
+function Banner({ d, open }: { d: Dl; open: (() => void) | null }) {
+  const art = <Art adult={d.meta.nsfw} src={capsulesFor(d.meta)[0]} fallback={capsulesFor(d.meta).slice(1)} title={d.meta.title} where="downloads" className="kryo-radius aspect-[460/215] w-full object-cover" />
+  if (!open) return art
+  return (
+    <button type="button" onClick={open} aria-label={`Open ${d.meta.title}`} title={`Open ${d.meta.title}`} className="kryo-radius block w-full transition-opacity hover:opacity-85">
+      {art}
+    </button>
+  )
+}
+
+function Current({ d, open }: { d: Dl; open: (() => void) | null }) {
   const samples = useSpeedHistory(d)
-  const { pending, run } = usePending(d)
+  const bits = !!useSettings()?.speedInBits
+  const { pending, failed, run } = usePending(d)
   // Past the download: checking the hash, then unpacking.
   const extracting = d.status === 'extracting' || d.status === 'verifying'
   const unpackRate = useRate(extracting ? d.extracted : null, `${d.id}:${d.status}`)
   const resolving = d.status === 'resolving'
-  const fraction = resolving ? null : extracting ? (d.extractTotal ? d.extracted / d.extractTotal : null) : d.total ? d.received / d.total : null
+  // The same figure as the rail and the bottom bar, so all three agree and it never runs back to nothing between phases.
+  const fraction = resolving || (extracting && !d.extractTotal) || (!extracting && !d.total) ? null : progressOf(d)
   return (
     <section className="kryo-radius kryo-in grid grid-cols-[260px_1fr] gap-6 border border-border bg-card p-5">
-      <Art adult={d.meta.nsfw} src={capsulesFor(d.meta)[0]} fallback={capsulesFor(d.meta).slice(1)} title={d.meta.title} where="downloads" className="kryo-radius aspect-[460/215] w-full object-cover" />
+      <Banner d={d} open={open} />
       <div className="grid content-start gap-4">
         <div className="flex items-start justify-between gap-4">
           <div className="grid gap-1">
@@ -197,55 +509,70 @@ function Current({ d }: { d: Dl }) {
               {d.addon ? ` · ${d.addon}` : ''}
               {d.mirror && d.status !== 'resolving' ? ` · from ${d.mirror.host}` : ''}
               {d.release ? ` · build ${d.release}` : ''}
+              {/* When each part began, for looking into a slow one (KB-0306). */}
+              {d.startedAt ? ` · started ${formatClock(d.startedAt)}` : ''}
+              {d.status === 'extracting' && d.unpackStartedAt ? ` · unpacking since ${formatClock(d.unpackStartedAt)}` : ''}
             </Caption>
-            <h2 className="text-xl font-bold text-foreground">{d.meta.title}</h2>
+            <h2 className="flex min-w-0 items-center gap-2 text-xl font-bold text-foreground">
+              <span className="truncate">{d.meta.title}</span>
+              <BranchTag branch={d.meta.steamBranch} title={d.meta.title} />
+            </h2>
           </div>
           {!extracting ? (
             <div className="flex gap-2">
               <Button size="sm" disabled={Boolean(pending)} onClick={() => run('pause', () => api.pause(d.id))}>
-                {pending === 'pause' ? <Spinner /> : <Pause className="size-3" />}
+                {pending === 'pause' ? <Busy className="size-3" /> : <Pause className="size-3" />}
                 {pending === 'pause' ? 'Pausing' : 'Pause'}
               </Button>
-              <IconButton label={pending === 'cancel' ? 'Cancelling' : 'Cancel'} disabled={Boolean(pending)} onClick={() => run('cancel', () => api.cancel(d.id))}>
-                {pending === 'cancel' ? <Busy className="size-3.5" /> : <X className="size-3.5" />}
-              </IconButton>
+              <Button size="sm" variant="ghost" disabled={Boolean(pending)} onClick={() => run('cancel', () => api.cancel(d.id))}>
+                {pending === 'cancel' ? <Busy className="size-3" /> : null}
+                {pending === 'cancel' ? 'Cancelling' : 'Cancel'}
+              </Button>
             </div>
           ) : null}
         </div>
         <AsciiBar fraction={fraction} cells={44} className="text-sm" />
-        {resolving ? (
-          <p className="text-xs leading-relaxed text-muted-foreground">
-            Getting the file's address from {d.mirror?.host ?? 'the mirror'}. Hosts with a check open their page in a window of its own:
-            if one appears, pass the check there and the download carries on here.
-          </p>
-        ) : null}
-        <dl className={resolving ? 'hidden' : 'flex flex-wrap gap-8'}>
-          {extracting ? (
-            <>
-              <Stat
-                k={d.status === 'verifying' ? 'Checked' : 'Unpacked'}
-                v={`${formatBytes(d.extracted)}${d.extractTotal ? ` / ${formatBytes(d.extractTotal)}` : ''}`}
-              />
-              {unpackRate > 0 ? <Stat k="Speed" v={`${formatBytes(unpackRate)}/s`} /> : null}
-              {unpackRate > 0 && d.extractTotal ? (
-                <Stat k="Time left" v={formatLeft((d.extractTotal - d.extracted) / unpackRate)} />
-              ) : null}
-            </>
+        {failed ? <p role="alert" className="text-xs text-destructive">{failed}</p> : null}
+        {/* One size from start to finish, and each figure in a column of its
+            own: a value changing length moves nothing beside it, and a phase
+            with less to say leaves the card as tall as it was. */}
+        <div className="grid min-h-[5rem] content-start gap-4">
+          {resolving ? (
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              Getting the file's address from {d.mirror?.host ?? 'the mirror'}. Hosts with a check open their page in a window of its own:
+              if one appears, pass the check there and the download carries on here.
+            </p>
           ) : (
-            <>
-              <Stat k="Speed" v={`${formatBytes(d.speed)}/s`} />
-              <Stat k="Downloaded" v={`${formatBytes(d.received)}${d.total ? ` / ${formatBytes(d.total)}` : ''}`} />
-              {formatEta(d) ? <Stat k="Time left" v={formatEta(d)!} /> : null}
-            </>
+            <dl className="grid grid-cols-[repeat(3,minmax(0,11rem))] gap-x-6">
+              {extracting ? (
+                <>
+                  <Stat label="Speed" value={unpackRate > 0 ? formatSpeed(unpackRate, bits) : '...'} />
+                  <Stat
+                    label={d.status === 'verifying' ? 'Checked' : 'Unpacked'}
+                    value={`${formatBytes(d.extracted)}${d.extractTotal ? ` / ${formatBytes(d.extractTotal)}` : ''}`}
+                  />
+                  {unpackRate > 0 && d.extractTotal ? (
+                    <Stat label="Time left" value={formatLeft((d.extractTotal - d.extracted) / unpackRate)} />
+                  ) : null}
+                </>
+              ) : (
+                <>
+                  <Stat label="Speed" value={formatSpeed(d.speed, bits)} />
+                  <Stat label="Downloaded" value={`${formatBytes(d.received)}${d.total ? ` / ${formatBytes(d.total)}` : ''}`} />
+                  {formatEta(d) ? <Stat label="Time left" value={formatEta(d)!} /> : null}
+                </>
+              )}
+            </dl>
           )}
-        </dl>
-        {d.notice ? (
-          <p className="flex items-center gap-2 text-xs leading-relaxed text-muted-foreground" role="status">
-            <Busy className="size-3" />
-            {d.notice}
-          </p>
-        ) : null}
-        {!extracting && !resolving ? <AsciiSpark samples={samples} width={56} /> : null}
+          {d.notice ? (
+            <p className="flex items-center gap-2 text-xs leading-relaxed text-muted-foreground" role="status">
+              <Busy className="size-3" />
+              {d.notice}
+            </p>
+          ) : !extracting && !resolving ? (
+            <AsciiSpark samples={samples} width={56} />
+          ) : null}
+        </div>
       </div>
     </section>
   )
@@ -253,19 +580,29 @@ function Current({ d }: { d: Dl }) {
 
 function Row({
   d,
+  open,
   onOpenGame,
+  onRepair,
+  onInstallFile,
+  onFileForAnotherGame,
   queue,
 }: {
   d: Dl
+  open: (() => void) | null
   onOpenGame: (id: string) => void
+  onRepair: (id: string) => void
+  onInstallFile: (slug: string | null) => void
+  onFileForAnotherGame: (path: string) => void
   /** Set for rows in the queue: where it is, for the arrows. */
   queue?: { first: boolean; last: boolean }
 }) {
   const pct = progressOf(d)
-  const { pending, run } = usePending(d)
+  const { pending, failed, run, attempt } = usePending(d)
   const status =
     d.status === 'installed'
-      ? `Installed${d.finishedAt ? ` ${new Date(d.finishedAt * 1000).toLocaleDateString()}` : ''}`
+      ? `Installed${d.finishedAt ? ` ${new Date(d.finishedAt * 1000).toLocaleDateString()}` : ''}${
+          d.finishedAt && d.startedAt && d.finishedAt >= d.startedAt ? ` · took ${formatTook(d.finishedAt - d.startedAt)}` : ''
+        }`
       : d.status === 'canceled'
         ? 'Cancelled'
         : d.status === 'failed'
@@ -277,38 +614,59 @@ function Row({
               : 'Queued'
   return (
     <div className="kryo-radius grid grid-cols-[150px_1fr_auto] items-center gap-4 border border-border bg-card p-3">
-      <Art adult={d.meta.nsfw} src={capsulesFor(d.meta)[0]} fallback={capsulesFor(d.meta).slice(1)} title={d.meta.title} where="downloads" className="kryo-radius aspect-[460/215] w-full object-cover" />
+      <Banner d={d} open={open} />
       <div className="grid min-w-0 gap-1.5">
-        <b className="truncate text-sm text-foreground">{d.meta.title}</b>
+        <span className="flex min-w-0 items-center gap-2">
+          <b className="truncate text-sm text-foreground">{d.meta.title}</b>
+          <BranchTag branch={d.meta.steamBranch} title={d.meta.title} />
+        </span>
         <span className="flex items-center gap-2 text-[10px] uppercase tracking-wider text-muted-foreground">
           <StatusGlyph d={d} className="size-2.5" />
           {status}
           {d.mirror ? ` · ${d.mirror.host}` : ''}
+          {d.fromFile ? ' · from your file' : ''}
           {d.release ? ` · build ${d.release}` : ''}
-          {d.total ? ` · ${formatBytes(d.status === 'installed' ? d.total : d.received)}${d.status === 'installed' ? '' : ` of ${formatBytes(d.total)}`}` : ''}
+          {d.total ? ` · ${formatBytes(d.status === 'installed' || d.fromFile ? d.total : d.received)}${d.status === 'installed' || d.fromFile ? '' : ` of ${formatBytes(d.total)}`}` : ''}
         </span>
         {d.status === 'paused' || d.status === 'queued' ? <AsciiBar fraction={pct} cells={30} /> : null}
-        {d.error ? <span className="text-xs text-destructive">{d.error}</span> : null}
-        {d.warning ? <span className="text-xs leading-relaxed text-warning">{d.warning}</span> : null}
+        {failed ?? d.error ? <span role={failed ? 'alert' : undefined} className="text-xs text-destructive">{failed ?? d.error}</span> : null}
+        {d.error && isSupporterLocked(d.error) && d.slug ? <SupporterLocked d={d} slug={d.slug} /> : null}
+        {d.error && d.status === 'failed' && isShortOnRoom(d.error) ? <ShortOnSpace d={d} /> : null}
+        {/* A download of a game that would not come through: the same file from the site or a mirror installs here. */}
+        {d.status === 'failed' && !d.fromFile && !d.addon && !d.addonRelease && d.slug && !isShortOnRoom(d.error ?? '') ? (
+          <button type="button" onClick={() => onInstallFile(d.slug)} className="kryo-square w-fit text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
+            Already have the file? Install it from your PC
+          </button>
+        ) : null}
+        {d.warning ? (
+          <span className="flex flex-wrap items-center gap-x-2 text-xs leading-relaxed text-warning">
+            {d.warning}
+            {d.gameId ? (
+              <Button size="sm" onClick={() => onRepair(d.gameId!)}>
+                Repair game
+              </Button>
+            ) : null}
+          </span>
+        ) : null}
       </div>
       <div className="flex items-center gap-2">
-        {queue ? (
+        {queue && !(queue.first && queue.last) ? (
           <div className="flex items-center gap-1">
             {!queue.first ? (
               <IconButton label="Download now" onClick={() => run('now', () => api.move(d.id, 'now'))} disabled={Boolean(pending)}>
                 {pending === 'now' ? <Busy className="size-3.5" /> : <ArrowUpToLine className="size-3.5" />}
               </IconButton>
             ) : null}
-            <IconButton label="Move up" disabled={queue.first} onClick={() => void api.move(d.id, 'up')}>
+            <IconButton label="Move up" disabled={queue.first} onClick={() => attempt(() => api.move(d.id, 'up'))}>
               <ChevronUp className="size-3.5" />
             </IconButton>
-            <IconButton label="Move down" disabled={queue.last} onClick={() => void api.move(d.id, 'down')}>
+            <IconButton label="Move down" disabled={queue.last} onClick={() => attempt(() => api.move(d.id, 'down'))}>
               <ChevronDown className="size-3.5" />
             </IconButton>
           </div>
         ) : null}
         {d.status === 'installed' && d.installDir ? (
-          <IconButton label="Show folder" onClick={() => void library.openFolder(d.installDir!)}>
+          <IconButton label="Open folder" onClick={() => void library.openFolder(d.installDir!)}>
             <FolderOpen className="size-3.5" />
           </IconButton>
         ) : null}
@@ -322,37 +680,34 @@ function Row({
             install it anyway. Never done for them - Retry stays the default. */}
         {d.status === 'failed' && d.hashMismatch ? (
           <Button size="sm" variant="outline" disabled={Boolean(pending)} onClick={() => run('anyway', () => api.installAnyway(d.id))}>
-            {pending === 'anyway' ? <Spinner /> : <ShieldAlert className="size-3" />}
+            {pending === 'anyway' ? <Busy className="size-3" /> : <ShieldAlert className="size-3" />}
             Install anyway
+          </Button>
+        ) : null}
+        {/* The player's file matched nothing for this game: maybe it is another one. */}
+        {d.status === 'failed' && d.hashMismatch && d.fromFile ? (
+          <Button size="sm" variant="ghost" disabled={Boolean(pending)} onClick={() => onFileForAnotherGame(d.archivePath)}>
+            Another game
           </Button>
         ) : null}
         {d.status === 'paused' || d.status === 'failed' ? (
           <Button variant="primary" size="sm" disabled={Boolean(pending)} onClick={() => run('resume', () => api.resume(d.id))}>
-            {pending === 'resume' ? <Spinner /> : d.status === 'failed' ? <RotateCw className="size-3" /> : <Download className="size-3" />}
+            {pending === 'resume' ? <Busy className="size-3" /> : d.status === 'failed' ? <RotateCw className="size-3" /> : <Download className="size-3" />}
             {d.status === 'failed' ? 'Retry' : 'Resume'}
           </Button>
         ) : null}
         {d.status === 'paused' || d.status === 'queued' || d.status === 'failed' ? (
           <Button size="sm" variant="ghost" disabled={Boolean(pending)} onClick={() => run('cancel', () => api.cancel(d.id))}>
-            {pending === 'cancel' ? <Spinner /> : null}
+            {pending === 'cancel' ? <Busy className="size-3" /> : null}
             {pending === 'cancel' ? 'Cancelling' : 'Cancel'}
           </Button>
         ) : null}
         {d.status === 'installed' || d.status === 'canceled' ? (
-          <IconButton label="Clear from list" onClick={() => void api.remove(d.id)}>
+          <IconButton label="Clear from list" onClick={() => attempt(() => api.remove(d.id))}>
             <X className="size-3.5" />
           </IconButton>
         ) : null}
       </div>
-    </div>
-  )
-}
-
-function Stat({ k, v }: { k: string; v: string }) {
-  return (
-    <div className="grid gap-1">
-      <Caption>{k}</Caption>
-      <dd className="m-0 text-sm tabular-nums text-foreground">{v}</dd>
     </div>
   )
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { call, on } from '@/lib/bridge'
 import type { LaunchEntry } from '@/lib/library'
+import type { ArchiveLook } from '@/lib/from-file'
 
 /** Mirrors `src-tauri/src/downloads.rs`. */
 export type DownloadStatus =
@@ -31,6 +32,9 @@ export type Download = {
   gameId: string | null
   addedAt: number
   finishedAt: number | null
+  /** When its turn last began, and when its unpack began (seconds): how long each part took. */
+  startedAt?: number | null
+  unpackStartedAt?: number | null
   /** kryo.to's SHA-256 for this file, when it lists one. */
   sha256: string | null
   verified: boolean
@@ -38,6 +42,8 @@ export type Download = {
   hashMismatch?: boolean
   /** Set when the file is one of the game's add-ons: its name. */
   addon: string | null
+  /** Added from a game's Add-ons & DLC card: the add-on's id on kryo.to. */
+  addonRelease?: string | null
   /** Installed, but the unpacker reported damaged files: what to tell the player. */
   warning?: string | null
   /** From a mirror rather than our own copy. */
@@ -50,6 +56,14 @@ export type Download = {
   etag?: string | null
   /** What it is waiting on right now ("Connection lost. Trying again in 8 s."). */
   notice?: string | null
+  /** The library folder picked for it; none is the default. */
+  libraryDir?: string | null
+  /** Waiting for the player to say which library folder it goes in. */
+  askFolder?: boolean
+  /** The archive is the player's own file, installed from where it is (from_file.rs). */
+  fromFile?: boolean
+  /** The player agreed to install their file although it matches nothing on kryo.to. */
+  notVerified?: boolean
   meta: {
     title: string
     cover: string | null
@@ -61,7 +75,11 @@ export type Download = {
     source: string | null
     version: string | null
     sizeBytes: number | null
+    /** The installed game's size as kryo.to lists it: what the drive needs with HatchZip. */
+    installBytes?: number | null
     nsfw?: boolean
+    /** The Steam branch the listing builds from (`public`, or a beta such as `gb27`). */
+    steamBranch?: string | null
   }
 }
 
@@ -73,19 +91,30 @@ export type Notice = {
   sound?: 'ready' | 'achievement' | 'error' | 'downloadFailed'
 }
 
+/** What the PC does once every download is done (suggestion #81); `at` while counting down to it. */
+export type WhenDone = { action: 'sleep' | 'shutdown' | null; at: number | null }
+
 export const downloads = {
   list: () => call<Download[]>('downloads_list'),
+  /** Sleep or shut down when the queue finishes; `null` is do nothing, and cancels a countdown. */
+  whenDone: (action: WhenDone['action']) => call<WhenDone>('downloads_when_done', { action }),
   pause: (id: string) => call<void>('download_pause', { id }),
   resume: (id: string) => call<void>('download_resume', { id }),
   /** Install an archive that failed its checksum, at the player's word. */
   installAnyway: (id: string) => call<void>('download_install_anyway', { id }),
   cancel: (id: string) => call<void>('download_cancel', { id }),
+  /** Where a download waiting on `askFolder` goes; `alwaysDefault` stops asking. */
+  pickFolder: (id: string, folder: string, alwaysDefault: boolean) => call<void>('download_pick_folder', { id, folder, alwaysDefault }),
   remove: (id: string) => call<void>('download_remove', { id }),
   /** Reorder the queue. `now` puts it first and steps the running one aside, like Steam. */
   move: (id: string, to: 'up' | 'down' | 'top' | 'now') => call<void>('download_move', { id, to }),
   /** Download a game from one of its mirrors. `release` names a build other than the current one. */
   mirror: (url: string, slug: string, title: string | null, release: string | null) =>
     call<void>('download_mirror', { url, slug, title, release }),
+  /** An archive the player already has: checked, and which game it is for (`slug` when they picked it). */
+  look: (path: string, slug: string | null) => call<ArchiveLook>('archive_look', { path, slug }),
+  /** Install it from where it is, as a finished download; `anyway` when it will go in not verified. Its row's id. */
+  installFile: (path: string, slug: string, title: string | null, anyway: boolean) => call<string>('archive_install', { path, slug, title, anyway }),
 }
 
 export const isActive = (d: Download) =>
@@ -99,6 +128,13 @@ export const isWorking = (d: Download) =>
 export function progressOf(d: Download): number {
   if (d.status === 'installed') return 1
   const part = d.extractTotal ? Math.min(1, d.extracted / d.extractTotal) : 0
+  // The player's own file: nothing to download, so checking it is the first
+  // part of the bar and unpacking the rest (src-tauri downloads.rs `overall_progress`).
+  if (d.fromFile) {
+    if (d.status === 'verifying') return 0.4 * part
+    if (d.status === 'extracting') return d.extractTotal ? 0.4 + 0.6 * part : 0.7
+    return 0
+  }
   if (d.status === 'verifying') return 0.85 + 0.05 * part
   if (d.status === 'extracting') return d.extractTotal ? 0.9 + 0.1 * part : 0.95
   return d.total ? Math.min(1, d.received / d.total) * 0.85 : 0
@@ -107,9 +143,28 @@ export function progressOf(d: Download): number {
 /** What the download is doing, in one word, for labels. */
 export function phaseOf(d: Download): string {
   if (d.status === 'resolving') return d.mirror ? `Asking ${d.mirror.host}` : 'Starting'
-  if (d.status === 'verifying') return 'Checking'
+  if (d.status === 'verifying') return d.fromFile ? 'Checking the file' : 'Checking'
   if (d.status === 'extracting') return d.addon ? 'Applying' : 'Installing'
   return 'Downloading'
+}
+
+/** The "When downloads finish" choice, kept current by its event. */
+export function useWhenDone() {
+  const [state, setState] = useState<WhenDone>({ action: null, at: null })
+  useEffect(() => {
+    let cancelled = false
+    let stop: (() => void) | undefined
+    void call<WhenDone>('downloads_when_done_get').then((w) => !cancelled && setState(w)).catch(() => {})
+    void on<WhenDone>('downloads-when-done', (w) => !cancelled && setState(w)).then((fn) => {
+      if (cancelled) fn()
+      else stop = fn
+    })
+    return () => {
+      cancelled = true
+      stop?.()
+    }
+  }, [])
+  return state
 }
 
 /** The live list, kept current by the `downloads` event. */
@@ -157,9 +212,38 @@ export function formatBytes(n: number | null | undefined): string {
   return `${v >= 100 || i === 0 ? v.toFixed(0) : v.toFixed(1)} ${units[i]}`
 }
 
+/**
+ * A speed, in bytes a second, as the player chose to read it (Settings >
+ * Downloads, suggestion #105): MB/s as before, or megabits a second (Mbps),
+ * the unit internet plans are sold in, decimal like them.
+ */
+export function formatSpeed(bytesPerSec: number | null | undefined, bits = false): string {
+  if (!bits) return `${formatBytes(bytesPerSec)}/s`
+  const b = Math.max(0, bytesPerSec ?? 0) * 8
+  if (b >= 1e9) return `${(b / 1e9).toFixed(b >= 1e11 ? 0 : 1)} Gbps`
+  if (b >= 1e6) return `${(b / 1e6).toFixed(b >= 1e8 ? 0 : 1)} Mbps`
+  return `${(b / 1e3).toFixed(0)} kbps`
+}
+
 export function formatEta(d: Download): string | null {
   if (d.status !== 'downloading' || !d.speed || !d.total) return null
   return formatLeft((d.total - d.received) / d.speed)
+}
+
+/** A moment (seconds since 1970) as a clock time, with the day when it was not today. */
+export function formatClock(seconds: number): string {
+  const at = new Date(seconds * 1000)
+  const time = at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  return at.toDateString() === new Date().toDateString() ? time : `${at.toLocaleDateString()} ${time}`
+}
+
+/** How long something took, in seconds, said briefly ("2 h 5 min"). */
+export function formatTook(seconds: number): string {
+  const s = Math.max(0, Math.round(seconds))
+  if (s < 60) return `${s} s`
+  const m = Math.round(s / 60)
+  if (m < 60) return `${m} min`
+  return `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`
 }
 
 /** Seconds still to go, said the way the Downloads page says it. */

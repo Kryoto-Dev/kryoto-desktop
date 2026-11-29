@@ -5,6 +5,12 @@ use std::{
 };
 use walkdir::WalkDir;
 
+/// Files and folders looked at before the scan gives up: a whole library, not
+/// one game. It was 100,000, which a real game can pass: City Bus Manager's
+/// Repair stopped with "Too many files" on its own folder, with its maps
+/// kept as a great many small files (KB-0333).
+const MAX_ENTRIES: usize = 2_000_000;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GameIdentity {
     pub slug: String,
@@ -139,16 +145,18 @@ pub fn scan(root: &Path) -> Result<Evidence, String> {
         .follow_links(false)
         .max_depth(12)
         .into_iter()
+        // The Workshop keeps its store and the game's original files in
+        // `.kryoto-mods`; a spare `steam_api64.dll` or exe in there is not the
+        // game's own.
         .filter_entry(|e| {
-            !e.file_name()
-                .to_string_lossy()
-                .starts_with(".kryoto-repair")
+            let name = e.file_name().to_string_lossy();
+            !name.starts_with(".kryoto-repair") && !name.starts_with(".kryoto-mods")
         });
     let mut visited = 0;
     for entry in entries {
         let e = entry.map_err(|_| "Some game files cannot be read. Check folder permissions.")?;
         visited += 1;
-        if visited > 100_000 {
+        if visited > MAX_ENTRIES {
             return Err(
                 "Too many files. Put the fixer inside one game folder, not your whole library."
                     .into(),

@@ -27,9 +27,6 @@ export function tauriEnv(extra = {}) {
   // building without changing the vendored SDL2 source.
   if (process.platform === 'darwin') {
     env.CMAKE_POLICY_VERSION_MINIMUM ??= '3.5'
-    // Rust 1.97 can race while producing macOS proc-macro artifacts when the
-    // path-remapped release build uses the machine's full parallelism.
-    env.CARGO_BUILD_JOBS ??= '2'
   }
 
   if (process.platform === 'win32') {

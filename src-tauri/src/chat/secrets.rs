@@ -25,7 +25,30 @@ use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
 /// Debug builds keep their own entries, like their own app data folder.
-const SERVICE: &str = if cfg!(debug_assertions) { "to.kryo.desktop.dev.chat" } else { "to.kryo.desktop.chat" };
+const SERVICE: &str = if cfg!(debug_assertions) {
+    "to.kryo.desktop.dev.chat"
+} else if crate::channel::PREVIEW {
+    "to.kryo.desktop.preview.chat"
+} else {
+    "to.kryo.desktop.chat"
+};
+
+/// The secure store's service name. Every debug build shares one, so a test
+/// run signed in to another account would take over every other dev build's
+/// chat: a debug build can name its own with `KRYOTO_DEV_CHAT_KEYRING`.
+fn service() -> &'static str {
+    static NAME: OnceLock<String> = OnceLock::new();
+    NAME.get_or_init(|| {
+        if cfg!(debug_assertions) {
+            if let Ok(v) = std::env::var("KRYOTO_DEV_CHAT_KEYRING") {
+                if !v.trim().is_empty() {
+                    return v;
+                }
+            }
+        }
+        SERVICE.to_string()
+    })
+}
 
 pub const SESSION: &str = "session";
 
@@ -56,7 +79,10 @@ pub fn keyring_available() -> bool {
         const PROBE: &str = "probe";
         let ok = keyring_write(PROBE, "1").is_ok() && keyring_read(PROBE).ok().flatten().is_some_and(|v| v.as_str() == "1");
         let _ = keyring_remove(PROBE);
-        ok
+        // A store that answers but forgets at every restart (SteamOS Game
+        // Mode, KB-0368) would lose chat's sign-in and its database key:
+        // the passphrase file instead, as with no store at all.
+        ok && !crate::keyring_memory::forgets()
     })
 }
 
@@ -80,7 +106,7 @@ pub fn backend() -> Backend {
 // ---- OS store -----------------------------------------------------------------
 
 fn entry(name: &str) -> Result<Entry, String> {
-    Entry::new(SERVICE, name).map_err(|e| format!("The secure store is not available: {e}"))
+    Entry::new(service(), name).map_err(|e| format!("The secure store is not available: {e}"))
 }
 
 fn keyring_read(name: &str) -> Result<Option<Zeroizing<String>>, String> {

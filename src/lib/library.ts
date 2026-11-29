@@ -1,7 +1,12 @@
-import { call, errorText, on } from '@/lib/bridge'
+import { call, errorText, isTauri, isWeb, on } from '@/lib/bridge'
 import { logWarn } from '@/lib/log'
 import { catalogApiUrl } from '@/lib/endpoint'
 import { automaticArtwork, coverFor } from '@/lib/game-artwork'
+import { autofixBlock } from '@/lib/autofix'
+import { ownFileLatest } from '@/lib/from-file'
+import { orderSources } from '@/lib/download-order'
+import type { FilesRestored, FilesState } from '@/lib/release-files'
+import type { OnlineFixState } from '@/lib/online-fix'
 
 /**
  * The Library: games on this PC and how each one starts.
@@ -23,6 +28,37 @@ export type LaunchEntry = {
 /** Renderer choices shipped by the official Sikarugir Template. */
 export type SikarugirRenderer = 'd3dmetal' | 'dxvk' | 'cnc_ddraw' | 'd9vk' | 'dxmt' | 'wined3d'
 
+/** A game the folder scan found (`library_find_kryoto_games`). */
+export type FoundGame = {
+  title: string
+  installDir: string
+  cover: string | null
+  nsfw: boolean
+  playtimeSeconds: number
+  /** Already in the library: this is where it went. */
+  moved?: boolean
+}
+
+/** What an uninstall would delete (library.rs `UninstallPlan`, safe_delete.rs). */
+export type UninstallPlan = {
+  /** `delete`: the folder (or the files in it) go. `listOnly`: Kryoto did not
+   *  install it, so only its place in the Library goes. `refused`: not provably
+   *  this game's alone, so nothing is deleted. */
+  kind: 'delete' | 'listOnly' | 'refused'
+  reason: string | null
+  folder: string | null
+  /** The whole folder goes; otherwise only `files` of it. */
+  whole: boolean
+  files: number
+  bytes: number
+  /** What stays in the folder: saves, and files Kryoto did not install. */
+  keptFiles: number
+  keptBytes: number
+  /** The Recycle Bin (or Trash) takes it; otherwise `binNote` says why it would be deleted for good. */
+  bin: boolean
+  binNote: string | null
+}
+
 export type LibraryGame = {
   id: string
   title: string
@@ -33,6 +69,9 @@ export type LibraryGame = {
   hero: string | null
   customCover?: string | null
   customHero?: string | null
+  /** Steam's small square icon, for the Library list; the cover stands in without one. */
+  icon?: string | null
+  customIcon?: string | null
   /** The transparent title logo, when Steam has one. */
   logo?: string | null
   /** The wide store header, for rows and cards. */
@@ -49,10 +88,20 @@ export type LibraryGame = {
   compatTool: string | null
   renderer: SikarugirRenderer | null
   applyOverrides: boolean
+  /** Windows: Play starts it as administrator. */
+  runAsAdmin?: boolean
+  /** Linux: MangoHud for this game; null follows Settings > Compatibility. */
+  mangohud?: boolean | null
+  /** The player changed its files: Kryoto stops offering updates and asking to repair it. */
+  keepFiles?: boolean
   playtimeSeconds: number
   lastPlayed: number | null
   addedAt: number
   version: string | null
+  /** The SHA-256 of the archive it came from, when kryo.to listed one (src-tauri library.rs `build_sha`). */
+  buildSha?: string | null
+  /** Installed from the player's own archive, which matched no file kryo.to lists (src-tauri library.rs `unverified`). */
+  unverified?: boolean
   /** A build picked under Versions: while it is installed, no update is offered. */
   pinnedVersion?: string | null
   short: string | null
@@ -66,9 +115,53 @@ export type LibraryGame = {
   /** This game's in-game name, over Settings'; null follows Settings. */
   playerNameMode?: import('@/lib/settings').PlayerNameMode | null
   playerName?: string
+  /** This game's language, over Settings': null follows Settings, empty leaves the build's own. */
+  gameLanguage?: string | null
+  /** Hours found in the game's folder when it was installed again, not counted yet. */
+  foundPlaytime?: number | null
+  /** The answer to "restore your playtime?": `never`, `restored`, or none yet. */
+  playtimePrompt?: string | null
+  /** kryo.to's VR flag: a VR game, a game that also plays in VR, or neither. */
+  vr?: VrKind | null
+  /** Another launcher's game it came from: `hydra:<shop>:<objectId>`, `steam:<appid>`. */
+  origin?: string | null
+  /** The launcher that keeps this game (`steam`): Play goes through it, and its files are that launcher's. */
+  launcher?: string | null
+  /** Kept by src-tauri discord_rpc/: use `discordGames` in lib/discord.ts. */
+  discordShow?: boolean | null
+  /** The player keeps it to themselves: in the Hidden group, seen by nobody else. Use `library.setHidden`. */
+  hidden?: boolean
+  /** Play time from before it was linked to kryo.to, on its way to the account once each (src-tauri bridge/). */
+  carrySends?: { key: string; seconds: number }[]
 }
 
-export type InstalledAddon = { label: string; file: string; files: string[]; installedAt: number }
+export type VrKind = 'vr_supported' | 'vr_only'
+
+/** kryo.to's VR flag, null-safe: anything else is no VR at all. */
+export function vrKind(v: unknown): VrKind | null {
+  return v === 'vr_supported' || v === 'vr_only' ? v : null
+}
+
+/** One VR runtime on this PC (src-tauri vr.rs). */
+export type VrRuntime = { id: string; name: string; manifest: string | null; starter: string | null; active: boolean }
+export type VrStatus = { runtimes: VrRuntime[]; steamvrInstalled: boolean; steamvrRunning: boolean; experimental: boolean }
+export const vrApi = { status: () => call<VrStatus>('vr_status') }
+
+/** Play time Play can give back (src-tauri library.rs `playtime_offer`). */
+export type PlaytimeOffer = { seconds: number; source: 'folder' | 'account' | 'both' }
+
+export type InstalledAddon = {
+  label: string
+  file: string
+  files: string[]
+  /** Game files it replaced, kept for Undo (missing: applied before 0.3.0). */
+  replaced?: string[]
+  installedAt: number
+  /** A language pack's Steam code, as Add said it. */
+  language?: string | null
+  /** Landing it set the game's Language (missing: applied before Kryoto kept this). */
+  setLanguage?: boolean | null
+}
 
 /** One of a game's add-ons on kryo.to (`/api/games/<slug>/downloads`). */
 export type KryoAddon = {
@@ -79,20 +172,70 @@ export type KryoAddon = {
   version: string | null
   download_size: string | null
   links: { name: string | null }[]
+  /** `repair`: a fix (Online-Fix's generic fix) applied under Properties > Repair, with undo. */
+  kind?: 'addon' | 'repair'
   /**
    * kryo.to's word on whether to offer it for this game: `false` for the
    * Online add-on on a game Steam lists no online play for, or whose release
    * already brings its own. Absent from older answers.
    */
   offered?: boolean
+  /**
+   * A language pack's Steam code (`polish`): an add-on labelled
+   * `Language: <name>` (kryo.to lib/game-languages.ts). Absent otherwise.
+   */
+  language?: string | null
 }
 
-export async function fetchAddons(slug: string): Promise<KryoAddon[]> {
-  const res = await fetch(await catalogApiUrl(`/api/games/${encodeURIComponent(slug)}/downloads`))
-  if (!res.ok) return []
-  const json = (await res.json()) as { addons?: KryoAddon[] }
-  return json.addons ?? []
+/**
+ * Marks a "latest" that is the installed build number uploaded again: the file
+ * on kryo.to was replaced under the same number, or a new upload came with no
+ * number at all. Compared as a version, it differs from the one installed, so
+ * every place that offers updates offers it.
+ */
+export const NEW_UPLOAD = ' (new upload)'
+
+/** The build kryo.to offers this installed game now, given its current version: that, or the same one marked {@link NEW_UPLOAD}. */
+export async function latestFor(game: Pick<LibraryGame, 'slug' | 'version' | 'buildSha' | 'unverified'>, version: string | null): Promise<string | null> {
+  // From the player's own file, never Kryoto's copy: kryo.to's build is always offered.
+  if (game.slug && game.unverified) return ownFileLatest(game.version, version, NEW_UPLOAD)
+  if (!game.slug || !game.buildSha || (version && version !== (game.version ?? ''))) return version
+  // The same number (or none): only the file says whether it is the same build.
+  // Read even when the links are withheld: the hashes still come.
+  const res = await fetchGameApi(game.slug, '/downloads').catch(() => null)
+  const json = res ?((await res.json().catch(() => null)) as { hashes?: { sha256?: string }[] } | null) : null
+  const hashes = (json?.hashes ?? []).map((h) => h.sha256?.toLowerCase()).filter((h): h is string => !!h && h.length === 64)
+  if (!hashes.length || hashes.includes(game.buildSha.toLowerCase())) return version
+  return `${version || game.version || 'This build'}${NEW_UPLOAD}`
 }
+
+/**
+ * A game kryo.to can say has an update: on a known build number, or a known
+ * file. One installed from a file that is not Kryoto's copy is offered
+ * kryo.to's build even when its own number is unknown.
+ */
+export const knowsBuild = (g: Pick<LibraryGame, 'version' | 'buildSha' | 'unverified'>) => !!g.version || !!g.buildSha || !!g.unverified
+
+/**
+ * A game's add-ons on kryo.to, asked by the app as the signed-in account
+ * (addons.rs `addons_list`), so the answer names their files: how an applied
+ * one is recognised.
+ */
+export async function fetchAddons(slug: string): Promise<KryoAddon[]> {
+  const list = await call<KryoAddon[] | null>('addons_list', { slug })
+  return Array.isArray(list) ? list : []
+}
+
+/** What Add did on a game's Add-ons & DLC card (addons.rs `addons_get`). */
+export type AddonsGot = {
+  /** The download rows now carrying them. */
+  queued: string[]
+  /** Some need the game's download window: signed out, or only on a host Kryoto cannot fetch. */
+  store: boolean
+}
+
+/** A language pack Add was pressed on by itself (addons.rs `AskedPack`): its label and Steam code. */
+export type AskedPack = { label: string; language: string }
 
 /** Where a release can be downloaded from, as Kryoto Desktop sees it. */
 export type ReleaseSource =
@@ -134,11 +277,14 @@ type RawRelease = {
 /**
  * A game's releases, newest first, each with the ways Kryoto can get it. Our
  * own copy leads (fastest, and checked against its hash); mirrors the app
- * resolves by itself follow, API hosts before page hosts.
+ * resolves by itself follow, API hosts before page hosts. A download order
+ * set in Settings > Downloads goes before both (suggestion #110), so every
+ * download button starts with the player's first pick the build has.
  */
 export async function fetchReleases(slug: string): Promise<KryoRelease[]> {
-  const res = await fetch(await catalogApiUrl(`/api/games/${encodeURIComponent(slug)}/downloads`))
-  if (!res.ok) throw new Error(res.status === 404 ? `kryo.to has no game at /game/${slug}.` : `kryo.to answered ${res.status}.`)
+  const res = await fetchGameApi(slug, '/downloads')
+  if (!res) throw new Error(goneText(slug))
+  if (!res.ok) throw new Error(`kryo.to answered ${res.status}.`)
   const json = (await res.json()) as {
     releases?: RawRelease[]
     version?: string
@@ -155,6 +301,7 @@ export async function fetchReleases(slug: string): Promise<KryoRelease[]> {
     const kinds = await call<({ host: string; kind: string } | null)[]>('mirror_hosts', { urls: external }).catch(() => [])
     external.forEach((u, i) => known.set(u, kinds[i] ?? null))
   }
+  const order = (await call<{ downloadOrder?: string[] }>('settings_get').catch(() => null))?.downloadOrder ?? []
   return raw.map((r) => {
     const links = r.links ?? []
     const ours = links.some((l) => l.url?.startsWith('/api/download/'))
@@ -176,13 +323,23 @@ export async function fetchReleases(slug: string): Promise<KryoRelease[]> {
       createdAt: r.created_at ?? null,
       primary: !!r.primary,
       archived: !!r.archived,
-      sources: [...(ours && !r.archived ? [{ kind: 'ours' } as const] : []), ...mirrors],
+      sources: orderSources([...(ours && !r.archived ? [{ kind: 'ours' } as const] : []), ...mirrors], order),
       elsewhere,
     }
   })
 }
 
-export type GameStateEvent = { id: string; running: boolean; seconds: number | null; code: number | null; stopped?: boolean }
+export type GameStateEvent = {
+  id: string
+  running: boolean
+  seconds: number | null
+  code: number | null
+  stopped?: boolean
+  /** Linux: the launcher's last lines, when it failed at once. */
+  detail?: string
+  /** Why it sent the player to Steam ("No licenses"), when it ended at once and its folder says why (src-tauri steam_check.rs). */
+  steam?: string
+}
 
 export const BLANK_GAME: LibraryGame = {
   id: '',
@@ -221,8 +378,28 @@ export const gameLogs = {
   prefix: (id: string) => call<string | null>('library_prefix_folder', { id }),
 }
 
+export type UpdateBackup = {
+  from_version: string | null
+  to_version: string | null
+  created_at: number
+  files: number
+  bytes: number
+  dir: string
+  state: 'applying' | 'applied' | 'rolled_back'
+}
+
+export const playtime = {
+  /** Before Play: hours the folder or the account remembers beyond this PC's count. */
+  offer: (id: string, accountSeconds: number | null) => call<PlaytimeOffer | null>('playtime_offer', { id, accountSeconds }),
+  answer: (id: string, answer: 'yes' | 'later' | 'no', seconds: number) => call<LibraryGame>('playtime_answer', { id, answer, seconds }),
+}
+
 export const library = {
   list: () => call<LibraryGame[]>('library_list'),
+  /** Games Kryoto installed in the library folders that the library has lost (their `.kryoto-game.json`). */
+  findKryotoGames: () => call<FoundGame[]>('library_find_kryoto_games'),
+  /** Put the picked ones back; how many were added. */
+  restoreFound: (dirs: string[]) => call<number>('library_restore_found', { dirs }),
   add: async (exePath: string, game: Partial<LibraryGame>) => {
     const title = game.title?.trim() || exePath.split(/[\\/]/).pop()?.replace(/\.[^.]+$/, '') || 'Game'
     const art = !game.slug && (!game.cover || !game.hero) ? await automaticArtwork(title) : null
@@ -232,18 +409,41 @@ export const library = {
       hero: game.hero ?? art?.hero ?? null,
       logo: game.logo ?? art?.logo ?? null,
       header: game.header ?? art?.header ?? null,
+      icon: game.icon ?? art?.icon ?? null,
     } })
   },
   save: (game: LibraryGame) => call<LibraryGame>('library_save', { game }),
-  refreshArtwork: (id: string, art: { cover: string | null; hero: string | null; logo?: string | null; header?: string | null }) =>
-    call<LibraryGame>('library_artwork', { id, ...art, logo: art.logo ?? null, header: art.header ?? null }),
-  remove: (id: string, deleteFiles: boolean) => call<boolean>('library_remove', { id, deleteFiles }),
+  /** Hide games or show them again, here and on the account. `slugs`: kryo.to games not on this PC. `adult`: every adult game on the account too. */
+  setHidden: (ids: string[], hidden: boolean, more: { slugs?: string[]; adult?: boolean } = {}) =>
+    call<void>('library_set_hidden', { ids, slugs: more.slugs ?? [], hidden, adult: more.adult ?? false }),
+  /** The last update's backup, while its copies exist (src-tauri game_update.rs). */
+  updateBackup: (slug: string) => call<UpdateBackup | null>('game_update_backup', { slug }),
+  /** Put the build from before the last update back. */
+  undoUpdate: (slug: string) => call<void>('game_update_undo', { slug }),
+  refreshArtwork: (id: string, art: { cover: string | null; hero: string | null; logo?: string | null; header?: string | null; icon?: string | null }) =>
+    call<LibraryGame>('library_artwork', { id, ...art, logo: art.logo ?? null, header: art.header ?? null, icon: art.icon ?? null }),
+  /** `deletePrefix`: on Linux, its Wine prefix goes too. `together`: the games
+   *  uninstalled in the same go, which may share its folder. `permanent`: the
+   *  player was told it cannot go to the Recycle Bin and said yes. */
+  remove: (id: string, deleteFiles: boolean, deletePrefix = false, together: string[] = [], permanent = false) =>
+    call<boolean>('library_remove', { id, deleteFiles, deletePrefix, together, permanent }),
+  /** What uninstalling would delete, worked out on the PC before the player confirms (src-tauri safe_delete.rs). */
+  uninstallPlan: (id: string, together: string[] = []) => call<UninstallPlan>('library_uninstall_plan', { id, together }),
+  /** The game is somewhere else now: `exePath` is what starts it. Only its place changes. */
+  relocate: (id: string, exePath: string) => call<LibraryGame>('library_relocate', { id, exePath }),
+  /** Manage > Rename folder: the game's folder in plain letters, where it is (src-tauri library.rs). */
+  plainFolder: (id: string) => call<LibraryGame>('library_plain_folder', { id }),
+  folderExists: (path: string) => call<boolean>('folder_exists', { path }),
   /** `joinLobby`: a Steam lobby id from a game invite (Kryoto Online games). */
   launch: (id: string, entry: number | null, joinLobby?: string) => call<void>('game_launch', { id, entry, joinLobby: joinLobby ?? null }),
+  /** "Play in VR": the same start with the headset's runtime made ready first (src-tauri vr.rs). */
+  launchVr: (id: string, entry: number | null) => call<void>('game_launch_vr', { id, entry }),
   preview: (game: LibraryGame, entry: number | null) => call<string>('game_launch_preview', { game, entry }),
   running: () => call<string[]>('game_running'),
   stop: (id: string) => call<void>('game_stop', { id }),
   diskSize: (installDir: string) => call<number>('game_disk_size', { installDir }),
+  /** The files in a game's folder Play could start, relative to it, likeliest first. */
+  startFiles: (installDir: string) => call<string[]>('game_start_files', { installDir }),
   /**
    * Show a folder. `create` for a library folder that may not exist yet; a
    * missing game folder shows the nearest one above it. Never rejects: a
@@ -251,15 +451,66 @@ export const library = {
    */
   openFolder: (path: string, create = false) =>
     call<void>('open_folder', { path, create }).catch((e) => logWarn('library', `open folder: ${errorText(e)}`)),
+  /** The languages this build says it has; empty when it does not say. */
+  languages: (installDir: string) => call<string[]>('game_languages', { installDir }),
+  /** Where the shortcut went: `desktop`, or `menu` on a Linux desktop with no desktop folder. */
+  shortcut: (id: string) => call<'desktop' | 'menu'>('game_shortcut', { id }),
   onState: (fn: (e: GameStateEvent) => void) => on<GameStateEvent>('game-state', fn),
   onChanged: (fn: () => void) => on<unknown>('library-changed', fn),
   addonUndo: (gameId: string, file: string) => call<LibraryGame>('addon_undo', { gameId, file }),
+  /**
+   * Queue add-ons (by kryo.to id) for this installed game: they apply to its
+   * folder as they land. `pack`: one language pack added by itself, whose
+   * language the game takes once it lands.
+   */
+  addonsGet: (gameId: string, ids: string[], pack: AskedPack | null = null) => call<AddonsGot>('addons_get', { gameId, ids, pack }),
   /** `null` when the game can use Kryoto Online, else why it cannot. */
   onlineCheck: (gameId: string) => call<string | null>('online_check', { gameId }),
   onlineApply: (gameId: string) => call<LibraryGame>('online_apply', { gameId }),
   /** All clients share the same emulator repair/undo engine. */
   repairApply: (gameId: string, source: string) => call('repair_apply', { gameId, source }),
+  /** Which emulator the game uses and which it can switch to (src-tauri repair.rs `game_emulators`). */
+  emulators: (gameId: string) => call<GameEmulators>('game_emulators', { gameId }),
+  /** Switch in one go: what Kryoto put in before comes out, then this one goes in (repair.rs `repair_switch`). */
+  switchEmulator: (gameId: string, source: string) => call<{ source: string; version: string; warnings: string[] }>('repair_switch', { gameId, source }),
+  /** The release's file list and the last check, without asking kryo.to (src-tauri release_files.rs). */
+  filesState: (gameId: string) => call<FilesState>('game_files_state', { gameId }),
+  /** The same, with the list fetched first when it is due (opening Properties). */
+  filesFetch: (gameId: string) => call<FilesState>('game_files_fetch', { gameId }),
+  /** Check files: `full` hashes every file (`files-check-progress`, and Cancel). */
+  filesCheck: (gameId: string, full = false) => call<FilesState>('game_files_check', { gameId, full }),
+  filesCheckCancel: (gameId: string) => call<void>('game_files_check_cancel', { gameId }),
+  /** Get the files back from this PC (another copy, the kept download); says what is left. */
+  filesRestore: (gameId: string) => call<FilesRestored>('game_files_restore', { gameId }),
   onlineUndo: (gameId: string) => call<LibraryGame>('online_undo', { gameId }),
+  /** Online-Fix's fix from online-fix.me (src-tauri online_fix.rs): what is known, asking nobody. */
+  onlineFixState: (gameId: string) => call<OnlineFixState>('online_fix_state', { gameId }),
+  /** The same, with online-fix.me asked what it has (once a run, unless `fresh`). */
+  onlineFixLookup: (gameId: string, fresh = false) => call<OnlineFixState>('online_fix_lookup', { gameId, fresh }),
+  /** online-fix.me's folder opens in a window; the player clicks the file; Kryoto checks it and puts it in. */
+  onlineFixGet: (gameId: string) => call<OnlineFixState>('online_fix_get', { gameId }),
+  /** "I have the file": an archive the player downloaded, checked and put in the same way. */
+  onlineFixFromFile: (gameId: string, path: string) => call<OnlineFixState>('online_fix_from_file', { gameId, path }),
+  onlineFixOpenPage: (gameId: string) => call<void>('online_fix_open_page', { gameId }),
+}
+
+/** One emulator a game can switch to (repair.rs `EmulatorChoice`). */
+export type EmulatorChoice = { id: string; label: string; online: boolean; purpose: string }
+/** A game's emulator now, what it came with, and its choices (repair.rs `Emulators`). */
+export type GameEmulators = {
+  current: string | null
+  switched: string | null
+  original: string | null
+  choices: EmulatorChoice[]
+  undo: boolean
+  interrupted: boolean
+  blocked: string | null
+  /** The emulator the release came with, from its file list: "gbe_fork (experimental)". */
+  release: string | null
+  /** The uploader left the emulator out of this release. */
+  releaseOff: boolean
+  /** Steam files the uploader kept as the game shipped them. */
+  keptOwn: string[]
 }
 
 /* ── kryo.to ─────────────────────────────────────────────── */
@@ -280,6 +531,10 @@ export type CatalogGame = {
   short: string | null
   developer: string | null
   nsfw: boolean
+  /** VR only, VR as well as flat, or neither (null). */
+  vr: VrKind | null
+  /** Set when kryo.to says the auto-fixer cannot fix this release (lib/autofix.ts): its notice, shown instead. */
+  noAutofix: { notice: string; reason: string | null } | null
 }
 
 /** A kryo.to game page link or a bare slug, as a slug. */
@@ -291,16 +546,58 @@ export function slugFrom(input: string): string | null {
   return /^[a-z0-9-]+$/i.test(text) ? text.toLowerCase() : null
 }
 
+const goneText = (slug: string) => `kryo.to has no game at /game/${slug}.`
+
+/** `fetchCatalogGame` failed because kryo.to took the game off, not for now. */
+export const saysGone = (e: unknown, slug: string) => e instanceof Error && e.message === goneText(slug)
+
+/**
+ * kryo.to's answer for a game was 404 or 410 less than a day ago (src-tauri
+ * catalog_gone.rs); with `gone`, remember or forget that first. False where
+ * there is no such memory (the browser preview, an app without the command).
+ */
+async function catalogGone(slug: string, gone?: boolean): Promise<boolean> {
+  if (!isTauri() || isWeb()) return false
+  return call<boolean>('catalog_gone', { slug, gone: gone ?? null }).catch(() => false)
+}
+
+/**
+ * `GET /api/games/<slug><rest>` through the same memory: null, without
+ * asking, for a game kryo.to took off less than a day ago, and null (and
+ * remembered) when this answer says so. `rest` is '' or '/downloads', which
+ * answer 404 or 410 only for a game that is gone; any other path is only
+ * skipped for one already known gone (its 404 may mean nothing to show).
+ * A removed game's Library page asked four paths on every visit (2026-11-22).
+ */
+export async function fetchGameApi(slug: string, rest: '' | '/downloads' | '/compatibility' | '/writeups' = ''): Promise<Response | null> {
+  if (await catalogGone(slug)) return null
+  const res = await fetch(await catalogApiUrl(`/api/games/${encodeURIComponent(slug)}${rest}`))
+  if ((rest === '' || rest === '/downloads') && (res.status === 404 || res.status === 410)) {
+    void catalogGone(slug, true)
+    return null
+  }
+  return res
+}
+
 /**
  * A release's facts from kryo.to's public game API: Steam's launch entries,
  * the exe and arguments staff picked, art, version, and the source label
  * (which says whether Wine needs DLL overrides).
  */
-export async function fetchCatalogGame(slug: string): Promise<CatalogGame> {
+export async function fetchCatalogGame(slug: string, { ask = false }: { ask?: boolean } = {}): Promise<CatalogGame> {
+  // A game kryo.to took off is not asked about again for a day (src-tauri
+  // catalog_gone.rs): the Library, update checks and the adult flags asked for
+  // removed games over and over. `ask`: the player asked for this one by name.
+  if (!ask && (await catalogGone(slug))) throw new Error(goneText(slug))
   const res = await fetch(await catalogApiUrl(`/api/games/${encodeURIComponent(slug)}`))
-  if (res.status === 404) throw new Error(`kryo.to has no game at /game/${slug}.`)
+  if (res.status === 404 || res.status === 410) {
+    void catalogGone(slug, true)
+    throw new Error(goneText(slug))
+  }
   if (!res.ok) throw new Error(`kryo.to answered ${res.status}.`)
-  const { game, art } = (await res.json()) as { game: Record<string, unknown>; art?: Record<string, unknown> }
+  if (ask) void catalogGone(slug, false)
+  const answer = (await res.json()) as { game: Record<string, unknown>; art?: Record<string, unknown> } & Record<string, unknown>
+  const { game, art } = answer
   const artUrl = (k: string) => (typeof art?.[k] === 'string' && (art[k] as string).trim() ? (art[k] as string).trim() : null)
   const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null)
   const available = (game.game_launch_options as { available?: LaunchEntry[] } | null)?.available
@@ -328,6 +625,9 @@ export async function fetchCatalogGame(slug: string): Promise<CatalogGame> {
     short: str(game.short),
     developer: str(game.developer),
     nsfw: game.nsfw === true,
+    vr: vrKind(game.vr),
+    // kryo.to puts `hypervisor` and `autofix` beside `game`, not in it.
+    noAutofix: autofixBlock(answer),
   }
 }
 
@@ -488,3 +788,33 @@ export function steamLine(game: LibraryGame, entry: number | null): string {
 
 export const isWindowsHost = () => /Windows/i.test(navigator.userAgent)
 export const isMacHost = () => /Macintosh|Mac OS/i.test(navigator.userAgent)
+export const isLinuxHost = () => /Linux/i.test(navigator.userAgent) && !/Android/i.test(navigator.userAgent)
+
+type HighEntropy = { getHighEntropyValues(hints: string[]): Promise<{ platformVersion?: string }> }
+/**
+ * Whether this Windows is 11. Windows 10 and 11 both say "Windows NT 10.0";
+ * only the platform version tells them apart (13 and up is 11). Not known
+ * counts as 11, which most players have.
+ */
+export async function isWindows11(): Promise<boolean> {
+  try {
+    const ua = (navigator as Navigator & { userAgentData?: HighEntropy }).userAgentData
+    const version = (await ua?.getHighEntropyValues(['platformVersion']))?.platformVersion
+    return !version || Number.parseInt(version, 10) >= 13
+  } catch {
+    return true
+  }
+}
+
+/** The last part of a path (a game's folder name). */
+export const folderName = (path: string) => path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? path
+/**
+ * Plain letters only. Some games will not start from a folder with `’` or `ö`
+ * in its name; new installs never get one (downloads.rs `plain_name`), and
+ * Manage > Rename folder fixes an older one. The game's own folder can sit a
+ * level above its root (`Game’s/bin`), so both are looked at.
+ */
+export const plainPath = (path: string) => !/[^\x20-\x7e]/.test(path.replace(/[\\/]+$/, '').split(/[\\/]/).slice(-2).join('/'))
+
+/** What Play can start, for the file picker: a game's own start script too. */
+export const startFileTypes = () => (isWindowsHost() ? ['exe', 'bat', 'cmd'] : ['exe', 'bat', 'cmd', 'sh'])
