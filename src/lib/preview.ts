@@ -1353,9 +1353,27 @@ Object.assign(HANDLERS, {
       buttons: [{ label: 'Get Kryoto Desktop', url: 'https://kryo.to/desktop' }, { label: 'Open in Kryoto', url: 'https://kryo.to/game/hollow-knight' }],
     },
   }),
+  // Screenshots (src-tauri screenshots/): eight of the first game's, one of an uninstalled game's.
+  screenshots_list: (a: Record<string, unknown>) => previewShots.games.find((g) => g.id === a.id) ?? { folder: `C:\\Users\\you\\Kryoto Games\\Screenshots\\${games.find((g) => g.id === a.id)?.title ?? 'Game'}`, shots: [] },
+  screenshots_all: () => ({ root: 'C:\\Users\\you\\Kryoto Games\\Screenshots', key: 'F12', supported: true, games: previewShots.games.filter((g) => g.shots.length) }),
+  screenshot_delete: (a: Record<string, unknown>) => {
+    for (const g of previewShots.games) g.shots = g.shots.filter((s) => s.token !== a.token)
+    return null
+  },
+  screenshot_open: () => null,
+  screenshot_reveal: () => null,
+  screenshots_forget_game: (a: Record<string, unknown>) => {
+    const g = previewShots.games.find((x) => x.id === a.id)
+    const n = g?.shots.length ?? 0
+    if (g) g.shots = []
+    return n
+  },
+  screenshots_set_dir: () => 3,
   bridge_launchers: () => [
     { id: 'hydra', name: 'Hydra', dir: 'C:\\Users\\you\\AppData\\Roaming\\hydralauncher\\hydra-db', running: false, keeps: false, openOk: false, exports: false },
     { id: 'steam', name: 'Steam', dir: 'C:\\Program Files (x86)\\Steam', running: false, keeps: true, openOk: true, exports: true },
+    { id: 'epic', name: 'Epic Games', dir: 'C:\\ProgramData\\Epic\\EpicGamesLauncher\\Data\\Manifests', running: true, keeps: false, openOk: true, exports: false },
+    { id: 'gog', name: 'GOG', dir: 'C:\\GOG Games', running: false, keeps: false, openOk: true, exports: false },
     { id: 'playnite', name: 'Playnite', dir: null, running: false, keeps: false, openOk: false, exports: false },
   ],
   bridge_detect: (a: Record<string, unknown>) => ({ id: a.launcherId, name: String(a.launcherId), dir: a.dir, running: false, keeps: a.launcherId === 'steam', openOk: a.launcherId === 'steam', exports: a.launcherId === 'steam' }),
@@ -1573,6 +1591,24 @@ Object.assign(HANDLERS, {
     return null
   },
 })
+
+/** The browser preview's screenshots, by game. */
+const previewShots = (() => {
+  const day = 86_400
+  const now = Math.floor(Date.now() / 1000)
+  const shot = (title: string, ago: number, n: number) => {
+    const d = new Date((now - ago) * 1000)
+    const name = `${title} ${d.toISOString().slice(0, 10)} ${String(d.getHours()).padStart(2, '0')}-${String(d.getMinutes()).padStart(2, '0')}-${String(n).padStart(2, '0')}.png`
+    return { name, token: btoa(`${title}/${name}`).replace(/=+$/, ''), taken: now - ago, bytes: 2_400_000 + n * 91_000 }
+  }
+  const first = games[0] ? { id: String(games[0].id), title: String(games[0].title) } : null
+  return {
+    games: [
+      ...(first ? [{ id: first.id as string | null, title: first.title, folder: `C:\\Users\\you\\Kryoto Games\\Screenshots\\${first.title}`, shots: Array.from({ length: 8 }, (_, i) => shot(first.title, i * day + 600, i)) }] : []),
+      { id: null as string | null, title: 'An old game', folder: 'C:\\Users\\you\\Kryoto Games\\Screenshots\\An old game', shots: [shot('An old game', 40 * day, 1)] },
+    ],
+  }
+})()
 
 export function previewCall<T>(command: string, args: Record<string, unknown> = {}): Promise<T> {
   const handler = HANDLERS[command]

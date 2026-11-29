@@ -1093,6 +1093,50 @@ try {
       await shell.waitForFunction(() => [...document.querySelectorAll('button[aria-current="page"]')].some(b => b.textContent === 'Community'))
     } finally { await shell.close() }
   })
+  await check('Screenshots open from the Library menu, a game page shows its own, and the viewer steps through them', async () => {
+    const shell = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+    shell.on('pageerror', e => failures.push(e.message))
+    await shell.addInitScript(() => localStorage.setItem('kryo:runtimes-ask', 'never'))
+    try {
+      await shell.goto(base)
+      await shell.getByRole('complementary', { name: 'Your games' }).waitFor()
+      await shell.getByRole('button', { name: 'Library', exact: true }).hover()
+      await shell.getByRole('menuitem', { name: 'Screenshots', exact: true }).click()
+      const page = shell.getByRole('region', { name: 'Screenshots', exact: true })
+      await page.getByText('9 in 2 games').waitFor()
+      // A game no longer in the Library keeps its folder, listed by name and not a link.
+      await page.getByText('An old game', { exact: true }).waitFor()
+      await page.getByRole('button', { name: /Screenshot from/ }).first().click()
+      const viewer = shell.getByRole('dialog')
+      await viewer.getByText('1 of 8').waitFor()
+      await shell.keyboard.press('ArrowRight')
+      await viewer.getByText('2 of 8').waitFor()
+      await viewer.getByRole('button', { name: 'Delete', exact: true }).click()
+      await viewer.getByText('Moved to the').waitFor()
+      await viewer.getByRole('button', { name: 'Close', exact: true }).click()
+      await page.getByText('8 in 2 games').waitFor()
+      // The game's own page: its card with the count, and the key that takes them.
+      await page.getByRole('button', { name: 'Captain Hardcore', exact: true }).click()
+      const card = shell.locator('section').filter({ hasText: 'while you play to take one' }).last()
+      await card.getByText('7', { exact: true }).waitFor()
+      await card.getByRole('button', { name: 'Show all 7' }).waitFor()
+    } finally { await shell.close() }
+  })
+  await check('Bridge lists Epic Games and GOG beside the other launchers', async () => {
+    const shell = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+    shell.on('pageerror', e => failures.push(e.message))
+    await shell.addInitScript(() => localStorage.setItem('kryo:runtimes-ask', 'never'))
+    try {
+      await shell.goto(base)
+      await shell.getByRole('complementary', { name: 'Your games' }).waitFor()
+      await shell.getByRole('button', { name: 'Library', exact: true }).hover()
+      await shell.getByRole('menuitem', { name: 'Bridge', exact: true }).click()
+      for (const name of ['Epic Games', 'GOG', 'Steam', 'Hydra']) await shell.getByText(name, { exact: true }).first().waitFor()
+      // Open, Epic can still be read: its Bring in is not held back.
+      const epic = shell.locator('li', { hasText: 'Epic Games' })
+      assert.equal(await epic.getByRole('button', { name: 'Bring in' }).isDisabled(), false)
+    } finally { await shell.close() }
+  })
   await check('a Preview report keeps its text when closed, for that account only, and starts empty once sent', async () => {
     const ui = await browser.newPage()
     ui.on('pageerror', e => failures.push(e.message))
