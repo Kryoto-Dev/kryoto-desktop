@@ -12,8 +12,11 @@ export function onSignInPage(url: string): boolean {
  * `elsewhere` (signed in, and the app taking the account in). Null while it
  * opens, loads or has failed, when it is neither yet.
  */
-export function settledOn(page: { url: string; loading: boolean; error: unknown }, opened: boolean): 'sign-in' | 'elsewhere' | null {
-  if (!opened || page.loading || page.error || !page.url) return null
+export function settledOn(page: { url: string; loading: boolean; error: unknown; answered?: boolean }, opened: boolean): 'sign-in' | 'elsewhere' | null {
+  // Not until the page has reported itself: a load that finished on the web
+  // view's own error page (offline, a cut connection) stands at kryo.to's
+  // address too, and showing it was the empty box of KB-0404.
+  if (!opened || page.loading || page.error || !page.url || page.answered === false) return null
   return onSignInPage(page.url) ? 'sign-in' : 'elsewhere'
 }
 

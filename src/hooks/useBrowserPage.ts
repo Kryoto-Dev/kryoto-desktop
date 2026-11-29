@@ -34,6 +34,12 @@ export interface BrowserPageState {
   retrying: boolean
   /** Transient shell notice (blocked link, slow load). */
   notice: string | null
+  /**
+   * The page itself has reported since its load began (BROWSER_STATE_SCRIPT,
+   * a report with `nav`): it is a page of its own and running, not the web
+   * view's error page or a load that finished with nothing drawn (KB-0404).
+   */
+  answered: boolean
 }
 
 /** Payload emitted by the native shell (`browser-state`). */
@@ -65,6 +71,7 @@ const INITIAL_STATE: BrowserPageState = {
   error: null,
   retrying: false,
   notice: null,
+  answered: false,
 }
 
 function fatalMessage(reason: string, url: string): string {
@@ -100,6 +107,8 @@ export function useBrowserPage(homeUrl: string = BROWSER_HOME) {
         forward: p.nav ? (p.forward ?? null) : current.forward,
         error: p.loading ? null : current.error,
         retrying: p.loading === false ? false : current.retrying,
+        // A load starting is nobody's answer yet; the page's own report is.
+        answered: p.loading ? false : p.nav ? true : current.answered,
       }
       const same =
         next.url === current.url &&
@@ -108,7 +117,8 @@ export function useBrowserPage(homeUrl: string = BROWSER_HOME) {
         next.back === current.back &&
         next.forward === current.forward &&
         next.error === current.error &&
-        next.retrying === current.retrying
+        next.retrying === current.retrying &&
+        next.answered === current.answered
       return same ? current : next
     })
     if (p.nav && p.url) navListeners.current.forEach((l) => l(p.url!, p.nav!))
