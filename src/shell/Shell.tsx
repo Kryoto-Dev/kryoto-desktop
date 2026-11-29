@@ -1073,6 +1073,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   const openStore = () =>
     openWeb(view.kind !== 'web' && tabForUrl(page.url, settings?.catalogEndpoint) === 'store' ? undefined : '/')
   const webUrl = view.kind === 'web' ? view.url : page.url
+
   const tabs: NavTabSpec[] = [
     {
       id: 'store',
@@ -1343,6 +1344,9 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   const addFromPage = pageSlug
     ? () => (pageGame ? go({ kind: 'game', id: pageGame.id }) : setOverlay({ kind: 'add', slug: pageSlug }))
     : null
+  // The address lives in the row on every page. Off the Store it is the page
+  // the Store would open, and an address typed there goes to it.
+  const onStorePage = view.kind === 'web' || (view.kind === 'settings' && isWebSection(view.section))
 
   // Downloads that start while the client is open (not the resumable leftovers
   // it starts with) are news.
@@ -1586,9 +1590,15 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
             onForward={forward}
             fold={fold}
             right={
-              view.kind === 'web' ? (
-                <UrlPill page={page} actions={web} onLibrary={addFromPage} inLibrary={!!pageGame} onAdblock={() => setOverlay({ kind: 'adblock' })} compact={fold >= FOLD.addIcon} narrow={fold >= FOLD.address} />
-              ) : null
+              <UrlPill
+                page={page}
+                actions={onStorePage ? web : { navigate: (url: string) => openWeb(url), reload: web.reload, stop: web.stop }}
+                onLibrary={view.kind === 'web' ? addFromPage : null}
+                inLibrary={!!pageGame}
+                onAdblock={() => setOverlay({ kind: 'adblock' })}
+                compact={fold >= FOLD.addIcon}
+                narrow={fold >= FOLD.address}
+              />
             }
           />
         }

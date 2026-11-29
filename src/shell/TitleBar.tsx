@@ -147,7 +147,9 @@ export function TitleBar({
         </>
       )}
       {nav}
-      <div data-maximize className="drag min-w-6 flex-1" />
+      {/* The navigation fills the middle and its own spare room drags the
+          window, so this is only the gap to the window's controls. */}
+      <div data-maximize className="drag w-2 shrink-0" />
 
       <div className="no-drag flex shrink-0 items-center gap-2 pr-1.5">
         {offline ? (
