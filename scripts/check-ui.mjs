@@ -456,7 +456,12 @@ try {
     try {
       await game.goto(base)
       await game.getByRole('complementary', { name: 'Your games' }).waitFor()
-      await game.getByRole('button', { name: 'View', exact: true }).click()
+      // No menu bar (F5): what it held that has no tab is in the account menu.
+      assert.equal(await game.getByRole('group', { name: 'Menus' }).count(), 0)
+      for (const name of ['View', 'Games', 'Help']) assert.equal(await game.getByRole('button', { name, exact: true }).count(), 0, name)
+      await game.getByRole('button', { name: 'Account menu' }).click()
+      for (const name of ['Support', "What's new", 'About Kryoto Desktop', 'Exit Kryoto']) await game.getByRole('menuitem', { name, exact: true }).waitFor()
+      await game.getByRole('menuitem', { name: /^Settings/ }).waitFor()
       await game.getByRole('menuitem', { name: 'Big Picture' }).click()
       const couch = game.getByRole('dialog', { name: 'Big Picture', exact: true })
       await couch.waitFor()
@@ -629,7 +634,8 @@ try {
         const loaded = n => performance.getEntriesByType('resource').map(r => r.name).find(url => url.includes(n))
         const { settingsApi } = await import(loaded('/src/lib/settings.ts'))
         const latest = await settingsApi.get()
-        await settingsApi.save({ ...latest, ...fields })
+        // A notice marked seen joins the ones already seen (What's new among them, which would open again).
+        await settingsApi.save({ ...latest, ...fields, ...(fields.seenNotices ? { seenNotices: [...latest.seenNotices, ...fields.seenNotices] } : {}) })
         return latest[read]
       }, [fields, read])
       // Saves kept with the account, as the app's own settings always say.
