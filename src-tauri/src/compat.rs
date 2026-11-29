@@ -27,6 +27,7 @@ const SIKARUGIR_TEMPLATE_REPO: &str = "Sikarugir-App/Template";
 /// Renderer ids understood by the official Sikarugir Template. `wined3d` is
 /// the engine's built-in renderer and therefore has no renderer directory.
 /// Keep this list stable: values are persisted in a game's library entry.
+#[cfg(target_os = "macos")]
 pub const SIKARUGIR_RENDERERS: &[(&str, &str)] = &[
     ("d3dmetal", "D3DMetal"),
     ("dxvk", "DXVK"),
@@ -101,17 +102,14 @@ fn executable_file(path: &Path) -> bool {
     let Ok(metadata) = std::fs::metadata(path) else {
         return false;
     };
-    if !metadata.is_file() {
-        return false;
-    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        metadata.permissions().mode() & 0o111 != 0
+        metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
     }
     #[cfg(not(unix))]
     {
-        true
+        metadata.is_file()
     }
 }
 
@@ -221,11 +219,6 @@ pub fn sikarugir_engine_frameworks(tool: &Path) -> Option<PathBuf> {
         return frameworks_in_app(&app);
     }
     standard_sikarugir_frameworks().into_iter().next()
-}
-
-#[cfg(not(target_os = "macos"))]
-pub fn sikarugir_engine_frameworks(_tool: &Path) -> Option<PathBuf> {
-    None
 }
 
 /// Environment needed when the selected backend is the raw Sikarugir Wine
