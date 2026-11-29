@@ -103,8 +103,14 @@ fn plain_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 20 && id.bytes().all(|b| b.is_ascii_digit())
 }
 
-fn plain_slug(slug: &str) -> bool {
-    !slug.is_empty() && slug.len() <= 160 && slug.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+/// A kryo.to game's slug as this app takes it everywhere: a collection's
+/// games, the Store's pages, downloads, statuses and play reports, and the
+/// routes sent with the player's session (lib.rs). Lowercase, as kryo.to
+/// writes them; the 160 the Library, release files and Remote also hold to.
+/// One rule, so a game shown in one place is never refused in another, and
+/// kryo.to says why if it refuses.
+pub(crate) fn plain_slug(slug: &str) -> bool {
+    !slug.is_empty() && slug.len() <= 160 && slug.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
 fn plain_text(text: &str, max: usize) -> String {
@@ -123,6 +129,9 @@ fn clean(mut c: Collection) -> Option<Collection> {
     }
     if !matches!(c.role.as_str(), "owner" | "collaborator" | "following" | "visitor") {
         c.role = "visitor".into();
+    }
+    for g in &mut c.games {
+        g.slug.make_ascii_lowercase();
     }
     c.games.retain(|g| plain_slug(&g.slug));
     c.games.truncate(MAX_GAMES);
@@ -203,6 +212,9 @@ pub fn collections_state(app: AppHandle) -> Result<State, String> {
 /// account had no tie to is followed, so its new games are heard about.
 #[tauri::command(async)]
 pub fn collection_install(app: AppHandle, id: String, slugs: Vec<String>, folder: Option<String>) -> Result<usize, String> {
+    // A version kryo.to no longer allows (required.rs): refused before the
+    // collection is marked installed or followed, not only at the queue.
+    crate::required::refuse()?;
     let settings = crate::settings::load(&app);
     let library_dir = match folder {
         Some(f) => {
@@ -283,6 +295,7 @@ pub fn store_install_collection(app: AppHandle, webview: Webview, collection: Co
 /// Sent from a phone or kryo.to: everything missing, into the default folder
 /// (nobody may be at this PC). What it holds came with the command.
 pub fn install_all(app: &AppHandle, collection: Collection) -> Result<usize, String> {
+    crate::required::refuse()?;
     let c = clean(collection).ok_or("Not a kryo.to collection.")?;
     let id = c.id.clone();
     let on_pc = on_this_pc(app);
@@ -306,6 +319,15 @@ mod tests {
         Collection { id: id.into(), name: "List".into(), href: "/user/mira/c/list".into(), role: "following".into(), games: slugs.iter().map(|s| game(s)).collect() }
     }
 
+    /// A collection sent from Remote to a version kryo.to no longer allows
+    /// (required.rs) queues nothing and is not marked installed or followed.
+    #[test]
+    fn a_blocked_version_installs_no_collection() {
+        let src = include_str!("collections.rs");
+        assert!(crate::required::refuses_before(src, "pub fn collection_install(", "s.tracked.insert("));
+        assert!(crate::required::refuses_before(src, "pub fn install_all(", "remember(app"));
+    }
+
     #[test]
     fn only_a_plain_collection_is_kept() {
         assert!(clean(collection("12", &["celeste"])).is_some());
@@ -320,6 +342,17 @@ mod tests {
         assert_eq!(c.role, "visitor");
         assert_eq!(c.games.len(), 1);
         assert_eq!(c.games[0].cover, None);
+    }
+
+    /// A long slug is kept, and is one the Library may add to a collection.
+    #[test]
+    fn one_slug_rule() {
+        let long = "a".repeat(160);
+        let c = clean(collection("12", &[&long, "Hades-II", &"b".repeat(161), ""])).unwrap();
+        let kept: Vec<&str> = c.games.iter().map(|g| g.slug.as_str()).collect();
+        assert_eq!(kept, [long.as_str(), "hades-ii"]);
+        assert!(plain_slug("celeste-2"));
+        assert!(!plain_slug("Celeste") && !plain_slug("../auth") && !plain_slug("a b") && !plain_slug("a_b"));
     }
 
     #[test]

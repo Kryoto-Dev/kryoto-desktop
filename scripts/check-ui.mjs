@@ -193,6 +193,22 @@ try {
     assert(await nav.evaluate(() => window.navFixture.calls.includes('menu_close')))
     await nav.close()
   })
+  await check('the sign-in box shows its page again when sent back to a sign-in page', async () => {
+    const signin = await browser.newPage({ viewport: { width: 1280, height: 1000 } })
+    signin.on('pageerror', e => failures.push(e.message))
+    await signin.goto(`${base}/test/signin.html`)
+    await signin.waitForFunction(() => window.signinFixture.shown() === true)
+    // Signed in: the page moves on, and the box says so over a hidden page.
+    await signin.evaluate(() => window.signinFixture.at('https://kryo.to/'))
+    await signin.waitForFunction(() => window.signinFixture.shown() === false)
+    // The site sends it back to have the email checked: shown once it has loaded there.
+    await signin.evaluate(() => window.signinFixture.at('https://kryo.to/verify-email', true))
+    await signin.waitForTimeout(300)
+    assert.equal(await signin.evaluate(() => window.signinFixture.shown()), false)
+    await signin.evaluate(() => window.signinFixture.at('https://kryo.to/verify-email'))
+    await signin.waitForFunction(() => window.signinFixture.shown() === true, null, { timeout: 5_000 })
+    await signin.close()
+  })
   await page.goto(`${base}/test/ui.html`)
   await check('loading is distinct from an empty download list', async () => {
     await expectText('#downloads', 'Loading downloads')
@@ -497,6 +513,105 @@ try {
       assert.equal(await notify.isChecked(), false)
     } finally { await pads.close() }
   })
+  const saverPage = async () => {
+    const saver = await browser.newPage({ viewport: { width: 800, height: 450 } })
+    saver.on('pageerror', e => failures.push(e.message))
+    await saver.goto(`${base}/test/saver.html`)
+    await saver.waitForFunction(() => document.querySelector('#loaded')?.textContent === 'true')
+    return saver
+  }
+  await check("the screensaver holds a still frame with Kryoto's own Reduce motion on", async () => {
+    const saver = await saverPage()
+    try {
+      // Only Kryoto's setting: the system still allows motion.
+      assert.equal(await saver.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches), false)
+      const frames = await saver.evaluate(async () => {
+        document.documentElement.dataset.motion = 'reduced'
+        const stop = window.saverFixture.mount('mark')
+        await new Promise(r => setTimeout(r, 1500))
+        stop()
+        return window.saverFixture.frames
+      })
+      assert.equal(frames, 1)
+    } finally { await saver.close() }
+  })
+  await check("Field's start-screen scene moves only with the still frame when Kryoto's Reduce motion is on", async () => {
+    const saver = await browser.newPage({ viewport: { width: 800, height: 450 } })
+    saver.on('pageerror', e => failures.push(e.message))
+    try {
+      await saver.clock.install()
+      await saver.goto(`${base}/test/saver.html`)
+      await saver.clock.runFor(500)
+      const place = () => saver.evaluate(() => document.querySelector('#shown [style*="translate"]')?.getAttribute('style') ?? null)
+      await saver.evaluate(() => {
+        document.documentElement.dataset.motion = 'reduced'
+        window.stopSaver = window.saverFixture.show('field')
+      })
+      await saver.clock.runFor(1_000)
+      const first = await place()
+      assert.ok(first, 'the start-screen scene is underneath')
+      // Past the 90 seconds it moves after with motion allowed.
+      await saver.clock.runFor(100_000)
+      assert.equal(await place(), first)
+      // And on once the still frame's few minutes are up.
+      await saver.clock.runFor(90_000)
+      assert.notEqual(await place(), first)
+      await saver.evaluate(() => window.stopSaver())
+    } finally { await saver.close() }
+  })
+  await check('the screensaver redraws for a new palette, not for every write to the page class', async () => {
+    const saver = await saverPage()
+    try {
+      const drawn = await saver.evaluate(async () => {
+        // Sprites are drawn into a sheet that is never on the page: count those draws.
+        let sprites = 0
+        const ctx = CanvasRenderingContext2D.prototype
+        for (const name of ['fill', 'fillText']) {
+          const draw = ctx[name]
+          ctx[name] = function (...args) {
+            if (!this.canvas.isConnected) sprites++
+            return draw.apply(this, args)
+          }
+        }
+        const wait = ms => new Promise(r => setTimeout(r, ms))
+        const during = async (fn) => {
+          sprites = 0
+          const churn = fn && setInterval(fn, 16)
+          await wait(1000)
+          clearInterval(churn)
+          return sprites
+        }
+        const stop = window.saverFixture.mount('mark')
+        await wait(800)
+        const still = await during()
+        // What pad-nav does on every mouse move.
+        const moves = await during(() => document.documentElement.classList.remove('kryo-pad'))
+        document.documentElement.style.setProperty('--primary', 'rgb(200, 40, 40)')
+        const palette = await during()
+        stop()
+        return { still, moves, palette, frames: window.saverFixture.frames }
+      })
+      assert(drawn.frames > 20, `${drawn.frames} frames`)
+      assert(drawn.moves <= drawn.still + 10, `sprites drawn again on mouse moves: ${JSON.stringify(drawn)}`)
+      assert(drawn.palette > 0, `a new palette redraws: ${JSON.stringify(drawn)}`)
+    } finally { await saver.close() }
+  })
+  await check("a new window size starts the screensaver over without the last one's start-screen scene", async () => {
+    const saver = await saverPage()
+    try {
+      // As Shuffle on Field, starting over on a screensaver that wants nothing underneath.
+      await saver.evaluate(() => {
+        let starts = 0
+        const spec = { id: 'test', name: 'Test', make: scene => { if (starts++ === 0) scene.underlay('splash'); return { frame: () => {} } } }
+        window.stopSaver = window.saverFixture.mount(spec)
+      })
+      assert.deepEqual(await saver.evaluate(() => window.saverFixture.underlays), ['splash'])
+      await saver.setViewportSize({ width: 640, height: 360 })
+      await saver.waitForFunction(() => window.saverFixture.underlays.length > 1)
+      assert.equal(await saver.evaluate(() => window.saverFixture.underlays.at(-1)), null)
+      await saver.evaluate(() => window.stopSaver())
+    } finally { await saver.close() }
+  })
   await check('a Settings switch does not undo where saves are kept, chosen on the same page', async () => {
     const cloud = await browser.newPage({ viewport: { width: 1280, height: 900 } })
     cloud.on('pageerror', e => failures.push(e.message))
@@ -531,6 +646,67 @@ try {
       assert.deepEqual([now.savesMode, now.savesLocalDir], ['local', 'D:/Saves'])
       assert.ok(now.seenNotices.includes('check-seen'), `seen: ${JSON.stringify(now.seenNotices)}`)
     } finally { await cloud.close() }
+  })
+  await check('the download order in Settings ranks every host, and a build downloads from the first one it has', async () => {
+    const order = await browser.newPage({ viewport: { width: 1280, height: 900 } })
+    order.on('pageerror', e => failures.push(e.message))
+    await order.addInitScript(() => { performance.setResourceTimingBufferSize(4000); localStorage.setItem('kryo:runtimes-ask', 'never') })
+    await order.route('**/api/games/celeste/downloads', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ releases: [
+      { id: 2, version: '1.4', primary: true, links: [{ url: '/api/download/v/2' }, { url: 'https://pixeldrain.com/u/abc' }, { url: 'https://gofile.io/d/xyz' }] },
+    ] }) }))
+    try {
+      await order.goto(base)
+      const rail = order.getByRole('complementary', { name: 'Your games' })
+      await rail.waitFor()
+      // Every mirror download asked for, by its page.
+      await order.evaluate(async () => {
+        const loaded = name => performance.getEntriesByType('resource').map(r => r.name).find(url => url.includes(`/src/lib/${name}.ts`))
+        const bridge = await import(loaded('bridge'))
+        const preview = await import(loaded('preview'))
+        window.mirrorsAsked = []
+        bridge.useWebBackend({
+          call: (c, a) => { if (c === 'download_mirror') window.mirrorsAsked.push(a.url); return preview.previewCall(c, a) },
+          on: (e, h) => preview.previewBus.on(e, h),
+        })
+      })
+      await order.getByRole('button', { name: 'Account menu' }).click()
+      await order.getByRole('menuitem', { name: /Settings/ }).click()
+      // The Settings section, not the top bar's Downloads.
+      await order.getByRole('button', { name: 'Downloads', exact: true }).and(order.getByText('Downloads', { exact: true })).click()
+      const list = order.getByRole('list', { name: 'Download order' })
+      const names = () => list.getByRole('listitem').allInnerTexts().then(t => t.map(x => x.replace(/^\d+\s*/, '').trim()))
+      // Untouched: kryo.to's order, our copy first, every host the app fetches from after it.
+      await list.getByRole('listitem').filter({ hasText: 'Gofile' }).waitFor()
+      assert.deepEqual((await names()).slice(0, 4), ["Kryoto's own copy", 'filez.stream', 'Pixeldrain', 'Gofile'])
+      assert.equal(await list.getByRole('button', { name: "Move Kryoto's own copy up" }).isDisabled(), true)
+      // Nothing is handed on in kryo.to's order, and the hint does not say it is.
+      const handsOn = order.getByText(/the next one below it that the build has takes over/)
+      assert.equal(await handsOn.count(), 0)
+      for (let i = 0; i < 3; i++) await list.getByRole('button', { name: 'Move Gofile up', exact: true }).click()
+      await order.waitForFunction(() => document.querySelector('[aria-label="Download order"] li')?.textContent?.includes('Gofile'))
+      assert.deepEqual((await names()).slice(0, 4), ['Gofile', "Kryoto's own copy", 'filez.stream', 'Pixeldrain'])
+      const saved = () => order.evaluate(async () => (await (await import('/src/lib/bridge.ts')).call('settings_get')).downloadOrder)
+      for (let i = 0; i < 20 && (await saved())?.[0] !== 'Gofile'; i++) await order.waitForTimeout(100)
+      assert.deepEqual((await saved()).slice(0, 2), ['Gofile', 'kryoto'])
+      await order.getByRole('button', { name: "Use kryo.to's order", exact: true }).waitFor()
+      await handsOn.waitFor()
+      // Celeste's build has our copy, Pixeldrain and Gofile: its download starts from Gofile.
+      await order.getByRole('button', { name: 'Library', exact: true }).click()
+      await rail.getByRole('button', { name: 'Celeste', exact: true }).click()
+      const region = order.getByRole('region', { name: 'Celeste', exact: true })
+      await region.getByRole('button', { name: 'Manage', exact: true }).click()
+      await order.getByRole('menuitem', { name: 'Properties', exact: true }).click()
+      await order.getByRole('button', { name: 'Builds', exact: true }).click()
+      const build = order.getByRole('dialog').getByRole('listitem').filter({ hasText: 'Current' })
+      await build.getByText('from Gofile').waitFor()
+      await build.getByRole('button', { name: 'Download from', exact: true }).click()
+      const menu = await order.getByRole('menu').getByRole('menuitem').allInnerTexts()
+      assert.deepEqual(menu.map(t => t.split('\n')[0].trim()), ['Gofile', 'kryo.to', 'Pixeldrain'])
+      await order.keyboard.press('Escape')
+      await build.getByRole('button', { name: /from Gofile/ }).click()
+      await order.waitForFunction(() => window.mirrorsAsked.length > 0)
+      assert.deepEqual(await order.evaluate(() => window.mirrorsAsked), ['https://gofile.io/d/xyz'])
+    } finally { await order.close() }
   })
   await check('the Troubleshooting log stays where it was scrolled, and Refresh goes to the newest lines', async () => {
     const logs = await browser.newPage({ viewport: { width: 1280, height: 900 } })
@@ -709,6 +885,46 @@ try {
       await region.getByText("Kryoto's copy of this game is on kryo.to.").waitFor()
     } finally { await own.close() }
   })
+  await check("a game's row in the list shows its square icon, its cover when the icon does not load, and Properties has an Icon slot", async () => {
+    const page = await browser.newPage({ viewport: { width: 1100, height: 860 } })
+    await page.addInitScript(() => localStorage.setItem('kryo:runtimes-ask', 'never'))
+    page.on('pageerror', e => failures.push(e.message))
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64')
+    let iconMissing = false
+    await page.route('**/api/steam/image.jpg?**', route => {
+      const url = new URL(route.request().url()).searchParams.get('url') ?? ''
+      if (iconMissing && url.includes('/community_assets/')) return route.fulfill({ status: 404, body: '' })
+      return route.fulfill({ status: 200, contentType: 'image/png', body: png })
+    })
+    const sidebar = page.getByRole('complementary', { name: 'Your games' })
+    const thumb = (name) => sidebar.getByRole('button', { name, exact: true }).locator('img').first()
+    const shown = async (name) => decodeURIComponent((await thumb(name).getAttribute('src')) ?? '')
+    try {
+      await page.goto(base)
+      await thumb('Hollow Knight').waitFor()
+      assert.match(await shown('Hollow Knight'), /community_assets\/images\/apps\/367520\/f6ab055c\w+\.jpg/)
+      // A game from before icons draws its cover, as the list always did.
+      assert.match(await shown('Celeste'), /\/504230\/library_600x900\.jpg/)
+      await sidebar.getByRole('button', { name: 'Hollow Knight', exact: true }).click({ button: 'right' })
+      await page.getByRole('menu').getByText('Properties', { exact: true }).click()
+      const dialog = page.getByRole('dialog', { name: 'Hollow Knight', exact: true })
+      await dialog.getByText('Artwork', { exact: true }).first().click()
+      await dialog.getByText('Icon', { exact: true }).waitFor()
+      const choose = dialog.getByRole('button', { name: 'Choose icon picture', exact: true })
+      assert.equal(await choose.isDisabled(), true, 'local pictures only in the desktop app')
+      const art = choose.locator('xpath=..').locator('img').first()
+      await art.waitFor()
+      const box = await art.boundingBox()
+      assert.ok(box && Math.abs(box.width - box.height) <= 1, `the icon box is square: ${JSON.stringify(box)}`)
+      await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+      iconMissing = true
+      await page.reload()
+      await page.waitForFunction(() => {
+        const row = [...document.querySelectorAll('aside button')].find((b) => b.textContent?.trim() === 'Hollow Knight')
+        return decodeURIComponent(row?.querySelector('img')?.getAttribute('src') ?? '').includes('/367520/library_600x900.jpg')
+      })
+    } finally { await page.close() }
+  })
   await check('a game shows its Linux compatibility and setup through the shared renderer, and an untested game shows none', async () => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 1000 }, userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36' })
     const linux = await context.newPage()
@@ -790,6 +1006,384 @@ try {
       await dialog.getByText("The release's own files are back.", { exact: true }).waitFor()
       assert.equal(await back.count(), 0)
     } finally { await page.close() }
+  })
+  await check("a language pack sets the game's Language once it lands, and one that fails leaves it", async () => {
+    // The preview backend's own record of the game, as the app would reload it.
+    const languageOf = (p, id) => p.evaluate(async (id) => {
+      const loaded = name => performance.getEntriesByType('resource').map(r => r.name).find(url => url.includes(`/src/lib/${name}.ts`))
+      const preview = await import(loaded('preview'))
+      return (await preview.previewCall('library_list', {})).find(g => g.id === id)?.gameLanguage ?? null
+    }, id)
+    for (const failing of [true, false]) {
+      const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } })
+      page.on('pageerror', e => failures.push(e.message))
+      await page.addInitScript(() => { performance.setResourceTimingBufferSize(4000); localStorage.setItem('kryo:runtimes-ask', 'never') })
+      try {
+        await page.goto(failing ? `${base}?addonchallenge` : base)
+        await page.getByRole('complementary', { name: 'Your games' }).getByRole('button', { name: 'Hollow Knight', exact: true }).click()
+        const row = page.getByRole('region', { name: 'Hollow Knight', exact: true }).locator('[data-addon-row="Polish"]')
+        await row.getByRole('button', { name: 'Add', exact: true }).click()
+        await row.getByRole('button', { name: 'Add', exact: true }).waitFor({ state: 'detached' })
+        // Queued is not in: the game still follows Settings.
+        assert.equal(await languageOf(page, 'hollow-knight'), null)
+        if (failing) {
+          await row.getByRole('button', { name: 'Download window', exact: true }).waitFor()
+          assert.equal(await languageOf(page, 'hollow-knight'), null)
+        } else {
+          await row.getByRole('button', { name: 'Remove', exact: true }).waitFor({ timeout: 30_000 })
+          assert.equal(await languageOf(page, 'hollow-knight'), 'polish')
+        }
+      } finally { await page.close() }
+    }
+  })
+  await check('removing a language pack puts back only the Language it set, never one the player picked', async () => {
+    const backend = (p, fn, arg) => p.evaluate(async ([fn, arg]) => {
+      const loaded = name => performance.getEntriesByType('resource').map(r => r.name).find(url => url.includes(`/src/lib/${name}.ts`))
+      const preview = await import(loaded('preview'))
+      const game = (await preview.previewCall('library_list', {})).find(g => g.id === 'hollow-knight')
+      if (fn === 'pick') await preview.previewCall('library_save', { game: { ...game, gameLanguage: arg } })
+      return game.gameLanguage ?? null
+    }, [fn, arg])
+    for (const picked of [null, 'polish']) {
+      const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } })
+      page.on('pageerror', e => failures.push(e.message))
+      await page.addInitScript(() => { performance.setResourceTimingBufferSize(4000); localStorage.setItem('kryo:runtimes-ask', 'never') })
+      try {
+        await page.goto(base)
+        const rail = page.getByRole('complementary', { name: 'Your games' })
+        await rail.waitFor()
+        if (picked) await backend(page, 'pick', picked)
+        await rail.getByRole('button', { name: 'Hollow Knight', exact: true }).click()
+        const row = page.getByRole('region', { name: 'Hollow Knight', exact: true }).locator('[data-addon-row="Polish"]')
+        await row.getByRole('button', { name: 'Add', exact: true }).click()
+        await row.getByRole('button', { name: 'Remove', exact: true }).click({ timeout: 30_000 })
+        assert.equal(await backend(page, 'read'), 'polish')
+        await page.getByRole('dialog', { name: 'Remove the Polish language pack', exact: true }).getByRole('button', { name: 'Remove', exact: true }).click()
+        await row.getByRole('button', { name: 'Add', exact: true }).waitFor()
+        // Set by the pack: back on Settings. Picked in Properties first: still the player's.
+        assert.equal(await backend(page, 'read'), picked)
+      } finally { await page.close() }
+    }
+  })
+  await check('Art and Contribute open from the Community menu and light its tab', async () => {
+    const shell = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+    shell.on('pageerror', e => failures.push(e.message))
+    await shell.addInitScript(() => localStorage.setItem('kryo:runtimes-ask', 'never'))
+    try {
+      await shell.goto(base)
+      await shell.getByRole('complementary', { name: 'Your games' }).waitFor()
+      const community = shell.getByRole('button', { name: 'Community', exact: true })
+      assert.equal(await community.getAttribute('aria-current'), null)
+      await community.hover()
+      await shell.getByRole('menuitem', { name: 'Contribute', exact: true }).waitFor()
+      await shell.getByRole('menuitem', { name: 'Art', exact: true }).click()
+      // kryo.to/art is a Community page, not the Store's.
+      await shell.waitForFunction(() => [...document.querySelectorAll('button[aria-current="page"]')].some(b => b.textContent === 'Community'))
+    } finally { await shell.close() }
+  })
+  await check('a Preview report keeps its text when closed, for that account only, and starts empty once sent', async () => {
+    const ui = await browser.newPage()
+    ui.on('pageerror', e => failures.push(e.message))
+    try {
+      await ui.goto(`${base}/test/ui.html`)
+      await ui.locator('#report').click()
+      const dialog = ui.getByRole('dialog', { name: 'Report a bug', exact: true })
+      await dialog.getByRole('textbox', { name: 'What happened', exact: true }).fill('The Store went white')
+      await dialog.getByRole('textbox', { name: 'Steps to see it', exact: true }).fill('Open Downloads')
+      // Closed at once, before the pause that saves it.
+      await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+      await dialog.waitFor({ state: 'detached' })
+      // Another account signed in on this PC starts empty: the report would go out under its name.
+      await ui.locator('#report-other').click()
+      assert.equal(await dialog.getByRole('textbox', { name: 'What happened', exact: true }).inputValue(), '')
+      await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+      await dialog.waitFor({ state: 'detached' })
+      await ui.locator('#report').click()
+      assert.equal(await dialog.getByRole('textbox', { name: 'What happened', exact: true }).inputValue(), 'The Store went white')
+      assert.equal(await dialog.getByRole('textbox', { name: 'Steps to see it', exact: true }).inputValue(), 'Open Downloads')
+      await dialog.getByRole('button', { name: 'Send the report' }).click()
+      await dialog.getByText('Sent. Thank you.').waitFor()
+      await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+      await dialog.waitFor({ state: 'detached' })
+      await ui.locator('#report').click()
+      assert.equal(await dialog.getByRole('textbox', { name: 'What happened', exact: true }).inputValue(), '')
+    } finally { await ui.close() }
+  })
+  await check("a game kryo.to will not put in a collection says why, in kryo.to's words", async () => {
+    const shelf = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+    shelf.on('pageerror', e => failures.push(e.message))
+    await shelf.addInitScript(() => localStorage.setItem('kryo:runtimes-ask', 'never'))
+    try {
+      await shelf.goto(base)
+      const rail = shelf.getByRole('complementary', { name: 'Your games' })
+      const collect = async (title, list) => {
+        await rail.getByRole('button', { name: title, exact: true }).click({ button: 'right' })
+        await shelf.getByRole('menuitem', { name: 'Add to collection' }).click()
+        await shelf.getByRole('menuitem', { name: list }).click()
+      }
+      // The preview's kryo.to refuses Hollow Knight, as it once did a game (plan 01).
+      await collect('Hollow Knight', 'Cozy nights')
+      await shelf.locator('.kryo-toast').filter({ hasText: 'A game slug is required.' }).waitFor()
+      // Another game goes in, and the menu shows it there.
+      await collect('Hades', 'Finished in a weekend')
+      await rail.getByRole('button', { name: 'Hades', exact: true }).click({ button: 'right' })
+      await shelf.getByRole('menuitem', { name: /^Add to collection\s*1$/ }).waitFor()
+    } finally { await shelf.close() }
+  })
+  await check('a blocked network shows how to change DNS on this PC, without kryo.to', async () => {
+    // Windows 10 and 11 both say "Windows NT 10.0": only the platform version tells them apart.
+    for (const [os, platformVersion] of [['Windows NT 10.0; Win64; x64', '15.0.0'], ['Windows NT 10.0; Win64; x64', '10.0.0'], ['X11; Linux x86_64', null]]) {
+      const context = await browser.newContext({ userAgent: `Mozilla/5.0 (${os}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36` })
+      if (platformVersion) {
+        await context.addInitScript((v) => Object.defineProperty(navigator, 'userAgentData', { value: { getHighEntropyValues: async () => ({ platformVersion: v }) } }), platformVersion)
+      }
+      const ui = await context.newPage()
+      ui.on('pageerror', e => failures.push(e.message))
+      try {
+        await ui.goto(`${base}/test/ui.html`)
+        await ui.locator('#blocked').click()
+        const dialog = ui.getByRole('dialog', { name: 'Your network is blocking kryo.to', exact: true })
+        const how = dialog.getByText('Show me how', { exact: true })
+        assert.equal(await dialog.getByText('SNI or IP block', { exact: false }).isVisible(), false)
+        await how.click()
+        await dialog.getByText('SNI or IP block', { exact: false }).waitFor()
+        const eleven = platformVersion === '15.0.0'
+        const ten = platformVersion === '10.0.0'
+        if (eleven) await dialog.getByText('On Windows 11, encrypted DNS:', { exact: true }).waitFor()
+        if (ten) await dialog.getByText('On Windows 10:', { exact: true }).waitFor()
+        assert.equal(await dialog.getByText('Preferred DNS: 1.1.1.1', { exact: false }).isVisible(), eleven)
+        assert.equal(await dialog.getByText('Turn on IPv6', { exact: false }).isVisible(), eleven)
+        assert.equal(await dialog.getByText('netsh dns set encryption server=1.1.1.1 dohtemplate=', { exact: false }).isVisible(), eleven)
+        assert.equal(await dialog.getByText('Network and Sharing Center', { exact: false }).isVisible(), ten)
+        assert.equal(await dialog.getByText('netsh interface ipv6 set dnsservers name="Wi-Fi" source=static', { exact: false }).isVisible(), eleven || ten)
+        assert.equal(await dialog.getByText('DNSOverTLS=yes', { exact: false }).isVisible(), !platformVersion)
+        // A whole-PC change is said as one, with the way back beside every way there.
+        await dialog.getByText('This changes DNS for your whole PC', { exact: false }).waitFor()
+        assert.equal(await dialog.getByText('Automatic (DHCP)', { exact: false }).isVisible(), eleven)
+        assert.equal(await dialog.getByText('Obtain DNS server address automatically', { exact: false }).isVisible(), ten)
+        assert.equal(await dialog.getByText('netsh interface ipv6 set dnsservers name="Wi-Fi" source=dhcp', { exact: false }).isVisible(), eleven || ten)
+        assert.equal(await dialog.getByText('udpfallback=yes', { exact: false }).isVisible(), eleven)
+        assert.equal(await dialog.getByText('take those two lines out', { exact: false }).isVisible(), !platformVersion)
+        assert.equal(await dialog.getByText('Debian, Arch and many others', { exact: false }).isVisible(), !platformVersion)
+      } finally { await context.close() }
+    }
+  })
+  await check('with the status page unreachable too, the pop-up says Kryoto may be down instead of blaming the network', async () => {
+    const ui = await browser.newPage()
+    ui.on('pageerror', e => failures.push(e.message))
+    try {
+      await ui.goto(`${base}/test/ui.html`)
+      await ui.locator('#blocked-unsure').click()
+      const dialog = ui.getByRole('dialog', { name: 'kryo.to cannot be reached', exact: true })
+      await dialog.getByText('Kryoto may be down, or this network blocks it', { exact: false }).waitFor()
+      assert.equal(await dialog.getByText('Kryoto itself is up', { exact: false }).count(), 0)
+      // What gets around a block is still there, for when it is one.
+      await dialog.getByText('Turn on a VPN.', { exact: true }).waitFor()
+    } finally { await ui.close() }
+  })
+  await check('a saved game whose adult lookup failed once is asked again, and its cover clears', async () => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } })
+    page.on('pageerror', e => failures.push(e.message))
+    await page.addInitScript(() => { performance.setResourceTimingBufferSize(4000); localStorage.setItem('kryo:runtimes-ask', 'never') })
+    let asked = 0
+    await page.route('**/api/games/hades-ii', route => {
+      asked += 1
+      return asked === 1
+        ? route.fulfill({ status: 503, body: 'busy' })
+        : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ game: { title: 'Hades II', nsfw: false } }) })
+    })
+    const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64')
+    await page.route('**/api/steam/image.jpg?**', route => route.fulfill({ status: 200, contentType: 'image/png', body: pixel }))
+    try {
+      await page.goto(base)
+      await page.getByRole('checkbox', { name: /Show games not on this PC/ }).click()
+      const cover = page.getByRole('button', { name: 'Open Hades II', exact: true }).locator('img')
+      await cover.waitFor()
+      // Unknown counts as adult; the second answer, not a restart, says otherwise.
+      await page.waitForFunction(() => {
+        const img = document.querySelector('button[aria-label="Open Hades II"] img')
+        return !!img && !img.className.includes('blur-2xl')
+      }, null, { timeout: 30_000 })
+      assert.ok(asked >= 2)
+    } finally { await page.close() }
+  })
+  await check('a saved game that failed once and then turns out gone is not asked about over and over', async () => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } })
+    page.on('pageerror', e => failures.push(e.message))
+    await page.addInitScript(() => {
+      localStorage.setItem('kryo:runtimes-ask', 'never')
+      // A hook that keeps waking itself shows up as timers set back to back.
+      const set = window.setTimeout
+      window.timersSet = 0
+      window.setTimeout = (...a) => { window.timersSet += 1; return set(...a) }
+    })
+    let asked = 0
+    await page.route('**/api/games/hades-ii', route => {
+      asked += 1
+      return route.fulfill({ status: asked === 1 ? 503 : 404, body: '' })
+    })
+    try {
+      await page.goto(base)
+      await page.getByRole('checkbox', { name: /Show games not on this PC/ }).click()
+      for (const end = Date.now() + 30_000; asked < 2 && Date.now() < end;) await page.waitForTimeout(250)
+      assert.ok(asked >= 2)
+      await page.waitForTimeout(500)
+      const before = await page.evaluate(() => window.timersSet)
+      await page.waitForTimeout(1_000)
+      assert.ok(await page.evaluate(n => window.timersSet - n, before) < 50)
+    } finally { await page.close() }
+  })
+  await check('a saved game lookup that fails while the list changes is still asked again', async () => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } })
+    page.on('pageerror', e => failures.push(e.message))
+    await page.addInitScript(() => { performance.setResourceTimingBufferSize(4000); localStorage.setItem('kryo:runtimes-ask', 'never') })
+    let asked = 0
+    let answer = () => {}
+    const held = new Promise(resolve => { answer = resolve })
+    await page.route('**/api/games/hades-ii', async route => {
+      asked += 1
+      if (asked === 1) {
+        await held
+        return route.fulfill({ status: 503, body: 'busy' })
+      }
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ game: { title: 'Hades II', nsfw: false } }) })
+    })
+    const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64')
+    await page.route('**/api/steam/image.jpg?**', route => route.fulfill({ status: 200, contentType: 'image/png', body: pixel }))
+    try {
+      await page.goto(base)
+      const notHere = page.getByRole('checkbox', { name: /Show games not on this PC/ })
+      await notHere.click()
+      for (const end = Date.now() + 10_000; asked < 1 && Date.now() < end;) await page.waitForTimeout(100)
+      // The list changes while the lookup is out, so the run that asked is gone when it fails.
+      await notHere.click()
+      await notHere.click()
+      await page.getByRole('button', { name: 'Open Hades II', exact: true }).locator('img').waitFor()
+      answer()
+      await page.waitForFunction(() => {
+        const img = document.querySelector('button[aria-label="Open Hades II"] img')
+        return !!img && !img.className.includes('blur-2xl')
+      }, null, { timeout: 30_000 })
+      assert.ok(asked >= 2)
+    } finally { await page.close() }
+  })
+  await check('Settings > Graphics says when the Linux build draws on the CPU, and only there', async () => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15' })
+    await context.addInitScript(() => localStorage.setItem('kryo:runtimes-ask', 'never'))
+    const graphics = async (page, query) => {
+      page.on('pageerror', e => failures.push(e.message))
+      await page.goto(`${base}${query}`)
+      await page.getByRole('complementary', { name: 'Your games' }).waitFor()
+      await page.getByRole('button', { name: 'Account menu' }).click()
+      await page.getByRole('menuitem', { name: /Settings/ }).click()
+      await page.getByRole('button', { name: 'General', exact: true }).click()
+      await page.getByText('Built-in browser', { exact: true }).waitFor()
+    }
+    try {
+      const software = await context.newPage()
+      await graphics(software, '?software')
+      await software.getByText("Drawing on the CPU: the graphics driver is not in use. WebGL's renderer is llvmpipe (LLVM 19.1.7, 256 bits).", { exact: true }).waitFor()
+      const gpu = await context.newPage()
+      await graphics(gpu, '')
+      await gpu.getByText('Graphics', { exact: true }).waitFor()
+      await gpu.getByText(/^Now: Automatic/).waitFor()
+      assert.equal(await gpu.getByText(/Drawing on the CPU/).count(), 0)
+    } finally { await context.close() }
+    // Windows has no graphics modes, so no section.
+    const winContext = await browser.newContext({ viewport: { width: 1280, height: 900 }, userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36 Edg/140.0.0.0' })
+    await winContext.addInitScript(() => localStorage.setItem('kryo:runtimes-ask', 'never'))
+    const windows = await winContext.newPage()
+    try {
+      await graphics(windows, '?software')
+      await windows.waitForTimeout(300)
+      assert.equal(await windows.getByText(/^Now: /).count(), 0)
+      assert.equal(await windows.getByText(/Drawing on the CPU/).count(), 0)
+    } finally { await winContext.close() }
+  })
+  await check('Still backgrounds is on by itself while Linux draws on the CPU, and holds the welcome wall still', async () => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15' })
+    await context.addInitScript(() => {
+      performance.setResourceTimingBufferSize(4000)
+      localStorage.setItem('kryo:runtimes-ask', 'never')
+      localStorage.setItem('kryoto.wall', JSON.stringify(Array.from({ length: 12 }, (_, i) => `/brand/wall-web.jpg?${i}`)))
+    })
+    // The welcome screen's wall, drawn on its own: its last column's drift.
+    const wall = page => page.evaluate(async () => {
+      const loaded = n => performance.getEntriesByType('resource').map(r => r.name).find(url => url.includes(n))
+      // Vite serves React as CommonJS wrapped in a default export.
+      const react = await import(loaded('/deps/react.js'))
+      const dom = await import(loaded('/deps/react-dom_client.js'))
+      const createElement = react.createElement ?? react.default.createElement
+      const createRoot = dom.createRoot ?? dom.default.createRoot
+      const { CoverWall } = await import(loaded('/src/ui/CoverWall.tsx'))
+      const host = document.body.appendChild(document.createElement('div'))
+      host.id = 'wall-check'
+      createRoot(host).render(createElement(CoverWall))
+    })
+    const drift = page => page.waitForFunction(() => {
+      const track = document.querySelector('#wall-check .kryo-wall-track')
+      return track && getComputedStyle(track).animationName
+    }).then(h => h.jsonValue())
+    const settings = async page => {
+      page.on('pageerror', e => failures.push(e.message))
+      await page.getByRole('complementary', { name: 'Your games' }).waitFor()
+      await page.getByRole('button', { name: 'Account menu' }).click()
+      await page.getByRole('menuitem', { name: /Settings/ }).click()
+      await page.getByRole('button', { name: 'General', exact: true }).click()
+      return page.getByRole('checkbox', { name: 'Still backgrounds' })
+    }
+    try {
+      const software = await context.newPage()
+      await software.goto(`${base}?software`)
+      const still = await settings(software)
+      await still.waitFor()
+      assert.equal(await still.isChecked(), true)
+      await wall(software)
+      // Held still by the reduced-motion rule, not hidden.
+      await software.waitForFunction(() => getComputedStyle(document.querySelector('#wall-check .kryo-wall-track') ?? document.body).animationName === 'none')
+      assert.equal(await software.locator('#wall-check .kryo-wall').evaluate(el => getComputedStyle(el).opacity), '0.45')
+      // The player's choice wins: off, and the wall moves again.
+      await still.click()
+      await software.waitForFunction(async () => (await (await import('/src/lib/bridge.ts')).call('settings_get')).stillBackgrounds === false)
+      await software.waitForFunction(() => getComputedStyle(document.querySelector('#wall-check .kryo-wall-track')).animationName === 'kryo-wall-drift')
+      assert.equal(await still.isChecked(), false)
+      await software.close()
+      // A graphics driver in use: off until picked.
+      const gpu = await context.newPage()
+      await gpu.goto(base)
+      const moving = await settings(gpu)
+      await moving.waitFor()
+      assert.equal(await moving.isChecked(), false)
+      await wall(gpu)
+      assert.equal(await drift(gpu), 'kryo-wall-drift')
+    } finally { await context.close() }
+  })
+  await check('Settings > Graphics points to compatible graphics when Automatic on NVIDIA gets no driver for WebGL', async () => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15' })
+    await context.addInitScript(() => localStorage.setItem('kryo:runtimes-ask', 'never'))
+    const hint = async (query) => {
+      const page = await context.newPage()
+      page.on('pageerror', e => failures.push(e.message))
+      await page.goto(`${base}${query}`)
+      await page.getByRole('complementary', { name: 'Your games' }).waitFor()
+      await page.getByRole('button', { name: 'Account menu' }).click()
+      await page.getByRole('menuitem', { name: /Settings/ }).click()
+      await page.getByRole('button', { name: 'General', exact: true }).click()
+      await page.getByText(/^Now: Automatic/).waitFor()
+      return page.locator('p', { hasText: 'Window black or flickering?' })
+    }
+    try {
+      for (const query of ['?nowebgl', '?software']) {
+        const said = await hint(query)
+        assert.match(await said.textContent(), /^WebGL could not use the NVIDIA driver, so the window may stay black until something moves\. Window black/)
+        assert.match(await said.getAttribute('class'), /text-foreground/)
+      }
+      // The driver drew: the way out stays, quietly.
+      const quiet = await hint('')
+      assert.equal(await quiet.count(), 1)
+      assert.doesNotMatch(await quiet.textContent(), /WebGL could not/)
+      assert.match(await quiet.getAttribute('class'), /text-muted-foreground/)
+    } finally { await context.close() }
   })
   assert.deepEqual(failures, [])
   console.log('All Desktop UI regressions passed')

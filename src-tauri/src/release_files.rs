@@ -1205,6 +1205,7 @@ const INSTALLING: &str = "The game is being installed. Get its files back once t
 #[tauri::command]
 pub async fn game_files_restore(app: AppHandle, game_id: String) -> Result<Restored, String> {
     crate::required::refuse()?;
+    let _busy = crate::busy::enter(&game_id, "getting its files back")?;
     let game = game(&app, &game_id)?;
     if crate::library::is_running(&app, &game.id) {
         return Err("Close the game before getting its files back.".into());

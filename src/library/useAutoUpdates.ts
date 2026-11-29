@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { fetchCatalogGame, knowsBuild, latestFor, type LibraryGame } from '@/lib/library'
 import { isActive, type Download } from '@/lib/downloads'
+import { updatesByItself } from '@/lib/from-file'
 
 /** How often kryo.to is asked about the library's games. */
 const CHECK_EVERY_MS = 6 * 60 * 60 * 1000
@@ -28,7 +29,8 @@ export function nextUpdate(
   if (running.size > 0 || downloads.some(isActive)) return null
   return (
     games.find((g) => {
-      if (!followsUpdates(g) || tried.has(g.slug!)) return false
+      // A copy from the player's own file is still checked (its page offers kryo.to's build), never replaced by itself.
+      if (!followsUpdates(g) || !updatesByItself(g) || tried.has(g.slug!)) return false
       const want = latest[g.slug!]
       return !!want && want !== (g.version ?? '')
     }) ?? null
