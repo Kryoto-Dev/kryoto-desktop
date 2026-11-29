@@ -12,11 +12,18 @@ export function onSignInPage(url: string): boolean {
  * `elsewhere` (signed in, and the app taking the account in). Null while it
  * opens, loads or has failed, when it is neither yet.
  */
-export function settledOn(page: { url: string; loading: boolean; error: unknown; answered?: boolean }, opened: boolean): 'sign-in' | 'elsewhere' | null {
-  // Not until the page has reported itself: a load that finished on the web
-  // view's own error page (offline, a cut connection) stands at kryo.to's
-  // address too, and showing it was the empty box of KB-0404.
-  if (!opened || page.loading || page.error || !page.url || page.answered === false) return null
+export function settledOn(page: { url: string; loading: boolean; error: unknown; answered?: boolean; loads?: number }, asked: number | null): 'sign-in' | 'elsewhere' | null {
+  // `asked`: the view's load count when the box sent it to the sign-in page.
+  // Until a load after that has begun, the page is the one the Store was on
+  // before (the home page, a game page). Read as "signed in, moved on", it
+  // hid the view at the first open, and nothing showed it again: the empty
+  // box of KB-0404 (Desktop 0.4.0, 0.4.1). The second open worked because the
+  // Store was already on the sign-in page by then.
+  if (asked === null || (page.loads ?? 0) <= asked) return null
+  // Not until the page has reported itself either: a load that finished on
+  // the web view's own error page (offline, a cut connection) stands at
+  // kryo.to's address too.
+  if (page.loading || page.error || !page.url || page.answered === false) return null
   return onSignInPage(page.url) ? 'sign-in' : 'elsewhere'
 }
 

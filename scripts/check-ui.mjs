@@ -197,7 +197,18 @@ try {
     const signin = await browser.newPage({ viewport: { width: 1280, height: 1000 } })
     signin.on('pageerror', e => failures.push(e.message))
     await signin.goto(`${base}/test/signin.html`)
-    await signin.waitForFunction(() => window.signinFixture.shown() === true)
+    // KB-0404: the box opens with the Store still on the home page. That page
+    // is not the box's answer: no "Signing you in", the view stays hidden for
+    // the box's own load, and the first open shows the sign-in page once it
+    // has loaded. 0.4.0 and 0.4.1 hid the view here and never showed it again.
+    await signin.waitForTimeout(900)
+    assert.notEqual(await signin.evaluate(() => window.signinFixture.shown()), true)
+    assert.equal(await signin.getByText('Signing you in').count(), 0)
+    await signin.evaluate(() => window.signinFixture.at('https://kryo.to/login?next=/', true))
+    await signin.waitForTimeout(300)
+    assert.notEqual(await signin.evaluate(() => window.signinFixture.shown()), true)
+    await signin.evaluate(() => window.signinFixture.at('https://kryo.to/login?next=/'))
+    await signin.waitForFunction(() => window.signinFixture.shown() === true, null, { timeout: 5_000 })
     // Signed in: the page moves on, and the box says so over a hidden page.
     await signin.evaluate(() => window.signinFixture.at('https://kryo.to/'))
     await signin.waitForFunction(() => window.signinFixture.shown() === false)
