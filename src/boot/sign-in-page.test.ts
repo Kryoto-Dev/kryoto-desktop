@@ -31,6 +31,12 @@ test('the box is never an empty frame: the page shows only once it is there, els
   assert.equal(signInShows('sign-in', false, 60_000), 'page')
   // Signed in on the page: the account is on its way.
   assert.equal(signInShows('elsewhere', false, 60_000), 'finishing')
+  // Loaded at the sign-in address but the page never reported (the web view's
+  // own error page, nothing drawn): not the page, so it runs out to stuck.
+  const silent = settledOn({ url: 'https://kryo.to/login?next=/', loading: false, error: null, answered: false }, true)
+  assert.equal(silent, null)
+  assert.equal(signInShows(silent, false, SIGN_IN_PATIENCE_MS), 'stuck')
+  assert.equal(settledOn({ url: 'https://kryo.to/login?next=/', loading: false, error: null, answered: true }, true), 'sign-in')
   // A load that hangs, or one that failed: Try again and the browser.
   assert.equal(signInShows(null, false, SIGN_IN_PATIENCE_MS), 'stuck')
   assert.equal(signInShows(null, true, 0), 'stuck')
