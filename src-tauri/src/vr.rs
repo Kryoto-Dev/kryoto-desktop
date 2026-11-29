@@ -232,7 +232,7 @@ fn openvr_runtime_paths() -> Vec<PathBuf> {
 }
 
 #[cfg(windows)]
-fn reg_string(root: windows_sys::Win32::System::Registry::HKEY, key: &str, value: &str) -> Option<String> {
+pub(crate) fn reg_string(root: windows_sys::Win32::System::Registry::HKEY, key: &str, value: &str) -> Option<String> {
     use windows_sys::Win32::System::Registry::{RegGetValueW, RRF_RT_REG_SZ};
     let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
     let (key, value) = (wide(key), wide(value));

@@ -5,8 +5,8 @@
 //! [`PROVIDERS`]: where it keeps its data, whether it is open, and what games
 //! it has; and, when games can go out to it, [`Export`]. Everything else
 //! is here and shared: the review before anything is written, the merge rules,
-//! remembered answers, reports. Adding Epic, GOG or Heroic is a new file and a
-//! line in that list (Playnite and Lutris came that way).
+//! remembered answers, reports. A new launcher is a new file and a line in
+//! that list (Playnite, Lutris, Epic Games and GOG came that way).
 //!
 //! Bringing games in again updates the ones brought before (their play time,
 //! last played) and never adds them twice.
@@ -20,7 +20,9 @@
 //! (`<provider>-links.json`), so it is never asked twice. And one that keeps
 //! them (Steam, [`Provider::keeps_games`]): its games show in the Library and
 //! start through it, stay the player's own, are never linked to kryo.to, and
-//! their hours are that launcher's.
+//! their hours are that launcher's. A launcher that hands its games over can
+//! still keep some of them ([`Incoming::launch`]): an Epic game that signs in
+//! to Epic as it starts stays in Epic the way a Steam game stays in Steam.
 //!
 //! A launcher's files are only read, unless the player sends games out.
 //!
@@ -28,6 +30,8 @@
 //! Steam AppID, or a sure match by exe or title), `library_merge_offers`
 //! names it and the player says yes or no once.
 
+mod epic;
+mod gog;
 mod hydra;
 mod lutris;
 mod playnite;
@@ -48,7 +52,7 @@ const OWN: &str = "own";
 pub(crate) const INDEX_MAX_AGE: u64 = 6 * 3600;
 
 /// Every launcher Bridge knows.
-static PROVIDERS: &[&dyn Provider] = &[&hydra::Hydra, &steam::Steam, &playnite::Playnite, &lutris::Lutris];
+static PROVIDERS: &[&dyn Provider] = &[&hydra::Hydra, &steam::Steam, &epic::Epic, &gog::Gog, &playnite::Playnite, &lutris::Lutris];
 
 /* ── a launcher ────────────────────────────────────────────────────── */
 
@@ -83,6 +87,10 @@ pub(crate) struct Incoming {
     /// Why it cannot come over, in the player's words: the launcher starts it
     /// in a way Kryoto cannot (through Steam, a link, an emulator).
     pub cannot: Option<String>,
+    /// From a launcher that hands its games over, one that has to stay in it
+    /// all the same: the launcher's own link that starts it (an Epic game that
+    /// signs in to Epic). It comes over the way a Steam game does.
+    pub launch: Option<String>,
 }
 
 pub(crate) enum ReadProblem {
@@ -117,7 +125,9 @@ pub(crate) trait Provider: Sync {
     fn keeps_games(&self) -> bool {
         false
     }
-    /// For a launcher that keeps its games: the link Play opens for one.
+    /// For a launcher that keeps its games: the link Play opens for one. A
+    /// launcher that hands its games over answers for the ones it keeps
+    /// ([`Incoming::launch`]).
     fn launch_url(&self, _game: &Incoming) -> Option<String> {
         None
     }
@@ -197,6 +207,12 @@ pub struct Sent {
     pub pictures: usize,
     /// The copy of the file from before, for the report.
     pub backup: Option<String>,
+}
+
+/// This game stays in its launcher: all of that launcher's do, or this one has
+/// a link of the launcher's own to start it.
+fn stays(p: &dyn Provider, h: &Incoming) -> bool {
+    p.keeps_games() || p.launch_url(h).is_some()
 }
 
 fn provider(id: &str) -> Result<&'static dyn Provider, String> {
@@ -616,7 +632,8 @@ pub async fn bridge_scan(app: AppHandle, launcher_id: String, dir: Option<String
     } else {
         let index = match_index(&app, INDEX_MAX_AGE).await;
         let links = load_links(&app, p.id());
-        (incoming.iter().map(|h| judge(p.id(), h, index.as_ref(), &links, &games)).collect(), index.is_some())
+        let rows = incoming.iter().map(|h| if stays(p, h) { judge_kept(p.id(), h, &games) } else { judge(p.id(), h, index.as_ref(), &links, &games) }).collect();
+        (rows, index.is_some())
     };
     // These pictures are of games kryo.to may not list: straight from where
     // they are, not through kryo.to's image proxy.
@@ -799,6 +816,10 @@ pub async fn bridge_import(app: AppHandle, launcher_id: String, dir: Option<Stri
     if p.keeps_games() {
         return import_kept(&app, p, incoming, decisions).await;
     }
+    // The games this launcher keeps all the same come over as a Steam game
+    // does; the rest are handed over below.
+    let (kept, incoming): (Vec<Incoming>, Vec<Incoming>) = incoming.into_iter().partition(|h| stays(p, h));
+    let kept = if kept.is_empty() { None } else { Some(import_kept(&app, p, kept, decisions.clone()).await?) };
     let index = match_index(&app, INDEX_MAX_AGE).await;
     let endpoint = crate::settings::catalog_endpoint(&crate::settings::load(&app));
     let client = crate::net::builder()
@@ -948,12 +969,19 @@ pub async fn bridge_import(app: AppHandle, launcher_id: String, dir: Option<Stri
         .filter_map(|(id, key)| games.iter().find(|g| g.id == id).map(|g| BroughtOver { id, title: g.title.clone(), key }))
         .collect();
     out.saves = p.brought_over(&app, &root, brought);
+    if let Some(k) = kept {
+        out.own += k.own;
+        out.seconds += k.seconds;
+        out.updated += k.updated;
+        out.skipped.extend(k.skipped);
+    }
     Ok(out)
 }
 
-/// A launcher that keeps its games: each chosen one becomes an entry that
-/// starts through it, with its pictures from Steam's own store API. Nothing
-/// goes to kryo.to, and nothing is matched.
+/// A launcher that keeps its games (or the games one keeps): each chosen one
+/// becomes an entry that starts through it, with its pictures from Steam's own
+/// store API when it has a Steam AppID. Nothing goes to kryo.to, and nothing
+/// is matched.
 async fn import_kept(app: &AppHandle, p: &'static dyn Provider, incoming: Vec<Incoming>, decisions: Vec<Decision>) -> Result<Imported, String> {
     let chosen: Vec<&Incoming> = decisions.iter().filter_map(|d| incoming.iter().find(|h| h.key == d.key)).collect();
     let ids: Vec<String> = chosen.iter().filter_map(|h| h.steam_appid.clone()).collect();
@@ -1012,16 +1040,20 @@ pub(crate) fn open_launcher_link(link: &str) -> Result<(), String> {
     if !launcher_link(link) {
         return Err("That is not a link to a game in its launcher.".into());
     }
-    // Debug builds, against a fake Steam: noted, not opened.
+    // Debug builds, against a fake Steam or Epic: noted, not opened.
     #[cfg(debug_assertions)]
-    if let Some(dir) = env_path("KRYOTO_DEV_STEAM_DIR") {
-        return std::fs::write(dir.join("launched.txt"), link).map_err(|e| e.to_string());
+    {
+        let fake = if kryoto_import::epic::is_launch_link(link) { "KRYOTO_DEV_EPIC_DIR" } else { "KRYOTO_DEV_STEAM_DIR" };
+        if let Some(dir) = env_path(fake) {
+            return std::fs::write(dir.join("launched.txt"), link).map_err(|e| e.to_string());
+        }
     }
     crate::open_with_system(link)
 }
 
+/// Steam's "start this game" link, or Epic's.
 fn launcher_link(link: &str) -> bool {
-    link.strip_prefix("steam://rungameid/").is_some_and(|id| !id.is_empty() && id.len() <= 20 && id.bytes().all(|b| b.is_ascii_digit()))
+    link.strip_prefix("steam://rungameid/").is_some_and(|id| !id.is_empty() && id.len() <= 20 && id.bytes().all(|b| b.is_ascii_digit())) || kryoto_import::epic::is_launch_link(link)
 }
 
 /* ── Sending them out ──────────────────────────────────────────────── */
@@ -1409,6 +1441,23 @@ mod tests {
         // A name nothing like any listing: never offered.
         let other = LibraryGame { id: "x".into(), title: "My Mod".into(), install_dir: r"D:\Mods\x".into(), executable: "mod.exe".into(), ..Default::default() };
         assert!(offers(&i, &[other]).is_empty());
+    }
+
+    #[test]
+    fn a_handed_over_launcher_keeps_only_the_games_it_must_start() {
+        let free = Incoming { key: "Lantern".into(), title: "Lantern Rite".into(), ..Default::default() };
+        let signs_in = Incoming { key: "Fortress".into(), title: "Fortress".into(), launch: Some(kryoto_import::epic::launch_link("ns", "item", "Fortress")), folder: Some(std::env::temp_dir().to_string_lossy().into()), ..Default::default() };
+        let (epic, steam) = (provider("epic").unwrap(), provider("steam").unwrap());
+        assert!(!stays(epic, &free) && stays(epic, &signs_in));
+        assert!(stays(steam, &free), "every Steam game stays in Steam");
+        // The one that stays is reviewed as Steam's are: never matched.
+        let row = judge_kept("epic", &signs_in, &[]);
+        assert_eq!((row.kind, row.options.len()), ("stays", 0));
+        // Its entry starts through Epic's own link, which Play accepts.
+        let entry = kept_entry("epic", &signs_in, signs_in.launch.clone().unwrap());
+        assert_eq!((entry.launcher.as_deref(), entry.origin.as_deref()), (Some("epic"), Some("epic:Fortress")));
+        assert!(launcher_link(entry.launch_url.as_deref().unwrap()));
+        assert!(provider("gog").is_ok());
     }
 
     #[test]
