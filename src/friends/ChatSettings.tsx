@@ -145,7 +145,7 @@ function CallDevices() {
   if (!d) return null
   const unnamed = d.inputs.length > 0 && d.inputs.every((x) => /^Microphone \d+$/.test(x.label))
   return (
-    <Section title="Calls" hint="Calls ring at the sound volume in Settings > General, even with everyday sounds off.">
+    <Section title="Calls" hint="Calls ring even with everyday sounds off, at the app's sound volume.">
       <div className="grid gap-1.5">
         <span className="text-xs text-foreground">Microphone</span>
         <Dropdown
