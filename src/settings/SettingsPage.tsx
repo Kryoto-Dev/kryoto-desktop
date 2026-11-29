@@ -384,7 +384,7 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
               </details>
             </Section>
             <DownloadOrderSection settings={s} set={set} />
-            <Section title="Connections" hint="More may improve speed if the filehost allows it.">
+            <Section title="Connections" hint="For downloads from mirrors: more may be faster if the host allows it. Kryoto's own file host always uses up to 4, which keeps it fast for everyone.">
               <Segmented
                 label="Download connections" value={String(s.connections)}
                 options={['1', '4', '8', '16', '32'].map((v) => ({ value: v, label: v }))}

@@ -200,6 +200,16 @@ pub struct Download {
     /// row cannot go round them for ever. A Retry clears it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub tried_sources: Vec<String>,
+    /// The file's real size as kryo.to knows it (its file facts, `exact_size`),
+    /// read when a mirror row starts: a mirror offering fewer bytes has a copy
+    /// cut short and is skipped before anything is downloaded (KB-0367).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub true_size: Option<u64>,
+    /// Installed at the player's word although the archive failed kryo.to's
+    /// checksum (`download_install_anyway`). Never `verified`: what is said
+    /// about the install afterwards must not call the download intact.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub installed_unmatched: bool,
 }
 
 /// The archive this row may delete: one the app downloaded. A player's own
@@ -257,6 +267,41 @@ pub fn split(total: u64, n: u32) -> Vec<Segment> {
 }
 
 const RANGES_PER_CONNECTION: u64 = 4;
+
+/// The pieces dl.kryo.to keeps a big file in at the edge (its `SLICE_BYTES`,
+/// slices.ts): a file over the cache's 512 MB limit is fetched from Backblaze
+/// one 128 MiB slice at a time, and every range asked for is stitched from
+/// the slices it covers.
+const OWN_SLICE: u64 = 128 * 1024 * 1024;
+
+/// Files up to this size dl.kryo.to caches whole, so how they are cut up does
+/// not matter to it.
+const OWN_CACHED_WHOLE: u64 = 4 * OWN_SLICE;
+
+/// Connections (HTTP/2 streams) to our own host at most, whatever the
+/// player's setting: 16 at once, each with four ranges, is what came back
+/// from Backblaze's throttling as 16 busy answers at once (KB-0374). The
+/// setting still holds for mirrors, and a lower one holds here too.
+const OWN_CONNECTIONS: u32 = 4;
+
+/// The connections a download from our own host uses (`OWN_CONNECTIONS`).
+fn own_connections(setting: u32) -> u32 {
+    setting.clamp(1, OWN_CONNECTIONS)
+}
+
+/// `split` for our own host: a file it serves in slices is cut on whole
+/// slices (`OWN_SLICE`), so each range costs it the fewest Backblaze
+/// requests and no slice is fetched for two connections at once. Up to
+/// `RANGES_PER_CONNECTION` ranges per connection, as `split`.
+pub fn split_own(total: u64, n: u32) -> Vec<Segment> {
+    if total <= OWN_CACHED_WHOLE {
+        return split(total, n);
+    }
+    let slices = total.div_ceil(OWN_SLICE);
+    let per_range = slices.div_ceil(u64::from(n.max(1)) * RANGES_PER_CONNECTION).max(1);
+    let size = per_range * OWN_SLICE;
+    (0..total.div_ceil(size)).map(|i| Segment { start: i * size, end: ((i + 1) * size).min(total) - 1, done: 0 }).collect()
+}
 
 /// Bytes a connection gathers before writing them out. Writing each network
 /// chunk (a few KB) on its own went through the blocking pool once per chunk,
@@ -1124,6 +1169,7 @@ fn enqueue_item<R: Runtime>(
                 d.error = None;
                 d.sha256 = None;
                 d.verified = false;
+                d.installed_unmatched = false;
                 take_request(d, release.clone());
             });
             persist(app);
@@ -2500,7 +2546,9 @@ async fn fetch_source<R: Runtime>(
     client: &reqwest::Client,
 ) -> Result<Option<reqwest::Client>, (String, bool)> {
     let is_mirror = edit(app, id, |_| {}).is_some_and(|d| d.mirror.is_some());
-    let (mut client, mut connections) = (client.clone(), settings.connections);
+    // A mirror gets the player's count (and its host's own limit, in
+    // `mirror_client`); our own host a few at most (`own_connections`).
+    let (mut client, mut connections) = (client.clone(), if is_mirror { settings.connections } else { own_connections(settings.connections) });
     // Our own link: see `own_client`. The pass from an earlier run goes back in.
     let jar = Arc::new(reqwest::cookie::Jar::default());
     if !is_mirror {
@@ -2524,6 +2572,7 @@ async fn fetch_source<R: Runtime>(
             d.synced = None;
             d.segments.clear();
             d.verified = false;
+            d.installed_unmatched = false;
         });
     }
     let already_complete = {
@@ -2551,6 +2600,14 @@ async fn fetch_source<R: Runtime>(
                 Ok(v) => (client, connections) = v,
                 Err(_) if flag.load(Ordering::SeqCst) != RUN => return Ok(None),
                 Err(e) => return Err((e, true)),
+            }
+            // Starting from nothing: a copy shorter than the real file is
+            // left before a byte of it comes (KB-0367). A takeover was
+            // matched by size already (`take_over_from_mirror`).
+            if !taken_over {
+                if let Some(why) = mirror_too_short(app, id).await {
+                    return Err((why, false));
+                }
             }
         }
         set_status(app, id, Status::Downloading, None);
@@ -2630,6 +2687,7 @@ async fn fetch_filez<R: Runtime>(
             d.segments = filez_segments(file.size);
             d.etag = None;
             d.verified = false;
+            d.installed_unmatched = false;
         });
         persist(app);
     }
@@ -2680,6 +2738,12 @@ async fn fetch_filez<R: Runtime>(
             Err(Transfer::NoRanges) => return Err("filez.stream did not send the part of the file that was asked for.".into()),
             // Only the ranged path watches for a crawl.
             Err(Transfer::Slow) => {}
+            // Only our own host says it is busy; waited out all the same.
+            Err(Transfer::Busy(secs)) => {
+                if !wait_unless_stopped(flag, secs).await {
+                    return Ok(false);
+                }
+            }
         }
     }
 }
@@ -2913,6 +2977,7 @@ async fn fetch_all<R: Runtime>(
     let mut tried_mirrors = false;
     let mut is_mirror = is_mirror;
     let mut refreshed = 0u32;
+    let mut busy_run = BusyRun::default();
     // Once a server has answered a range with the whole file, it gets one
     // stream for the rest of this run.
     let mut one_stream = false;
@@ -2926,6 +2991,28 @@ async fn fetch_all<R: Runtime>(
             transfer(app, id, flag, client, settings, limiter).await
         } else {
             transfer_parallel(app, id, flag, client, settings, *connections, limiter, refreshed < SLOW_REFRESHES).await
+        };
+        // Our host asked for a pause (KB-0374): the whole download waits what
+        // it said, give or take, and goes on. Not a failure, not a cut, so a
+        // busy minute never adds up to a mirror takeover or a stop. Busy for
+        // longer than `BUSY_PATIENCE` with nothing arriving, it counts again.
+        let step = match step {
+            Err(Transfer::Busy(secs)) if busy_run.pause(Instant::now(), received_now(app, id)) => {
+                let wait = busy_wait(secs, jitter_seed());
+                crate::logging::warn("download", &format!("{id}: Kryoto's file host is busy (it asked for {secs} s); waiting {wait} s"));
+                edit(app, id, |d| {
+                    d.speed = 0;
+                    d.notice = Some(BUSY_NOTICE.into());
+                });
+                emit(app, true);
+                if !wait_unless_stopped(flag, wait).await {
+                    edit(app, id, |d| d.notice = None);
+                    return Ok(false);
+                }
+                continue;
+            }
+            Err(Transfer::Busy(_)) => Err(Transfer::Retry(format!("{OWN_TROUBLE}was busy for {} minutes", BUSY_PATIENCE.as_secs() / 60))),
+            other => other,
         };
         match step {
             Ok(true) => {
@@ -3008,6 +3095,8 @@ async fn fetch_all<R: Runtime>(
                     *client = fresh;
                 }
             }
+            // Turned into a wait or a retry above.
+            Err(Transfer::Busy(_)) => continue,
             Err(Transfer::Retry(e)) => {
                 let after = edit(app, id, |_| {}).map(|d| d.received).unwrap_or(0);
                 if after > before {
@@ -3083,6 +3172,28 @@ const OWN_CUTS_BEFORE_MIRROR: u32 = 6;
 /// 40 s. Cuts spread over a long, healthy download on a mobile line (one an
 /// hour) never add up, and used to move it to a mirror for good.
 const CUT_GAP: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+/// Busy answers from our own host (`Transfer::Busy`) since the last byte came
+/// in: the first one's time and what was on disk then.
+#[derive(Default)]
+struct BusyRun {
+    since: Option<(Instant, u64)>,
+}
+
+impl BusyRun {
+    /// A busy answer at `now`, with `received` bytes of the file on disk: true
+    /// while it is still a pause, false once the host has been busy for
+    /// `BUSY_PATIENCE` with nothing coming in. Any progress starts it again.
+    fn pause(&mut self, now: Instant, received: u64) -> bool {
+        match self.since {
+            Some((first, at)) if at == received => now.duration_since(first) < BUSY_PATIENCE,
+            _ => {
+                self.since = Some((now, received));
+                true
+            }
+        }
+    }
+}
 
 /// A cut at `now`: how many came in a row, each within `CUT_GAP` of the last.
 fn cuts_lately(run: &mut (u32, Option<Instant>), now: Instant) -> u32 {
@@ -3300,6 +3411,71 @@ async fn take_over_from_mirror<R: Runtime>(app: &AppHandle<R>, id: &str, flag: &
     Err(why.join("; "))
 }
 
+/// How every "this host's copy is shorter than the file" text reads, so a
+/// row that failed with one is handed on (`hand_on`).
+const CUT_SHORT: &str = "'s copy of this file is cut short";
+
+/// A mirror's copy offered at `offered` bytes where the file is `real`: its
+/// text when the copy is shorter, which `hand_on` moves on from.
+fn short_copy(host: &str, offered: u64, real: u64) -> Option<String> {
+    (offered < real).then(|| {
+        format!("{host}{CUT_SHORT}: {} of {}. {}", crate::storage::human_size(offered), crate::storage::human_size(real), another_source(host))
+    })
+}
+
+/// A size kryo.to lists that is the file's own, not one read back from the
+/// size shown on its page ("56.1 MB"): games migration 0030 filled the byte
+/// column from that text in binary units, and mirror jobs once kept decimal
+/// ones. Such a size is a whole number of tenths or hundredths of a MB, GB or
+/// TB, and a good copy can be a little longer or shorter than it, so it is
+/// never used to call a copy short. Under a megabyte nothing is checked.
+fn exact_size(bytes: u64) -> Option<u64> {
+    if bytes < 1024 * 1024 {
+        return None;
+    }
+    for base in [1024f64, 1000f64] {
+        for power in 2..=4 {
+            let unit = base.powi(power);
+            if (bytes as f64) < unit {
+                continue;
+            }
+            for places in 0..=2 {
+                let step = unit / 10f64.powi(places);
+                if ((bytes as f64 / step).round() * step).round() as u64 == bytes {
+                    return None;
+                }
+            }
+        }
+    }
+    Some(bytes)
+}
+
+/// A mirror row starting from nothing, with its host just asked
+/// (`mirror_client`): the file's real size from kryo.to's file facts, kept
+/// on the row (`true_size`), and the reason to leave this host when what it
+/// says it has is less. Nothing from the mirror is downloaded for this; the
+/// size it gave when it was asked is used, and the first range checks again
+/// (`transfer_parallel`). `None`: carry on.
+async fn mirror_too_short<R: Runtime>(app: &AppHandle<R>, id: &str) -> Option<String> {
+    let d = edit(app, id, |_| {})?;
+    if d.received > 0 || !d.segments.is_empty() {
+        return None;
+    }
+    let slug = d.slug.clone()?;
+    let mirror = d.mirror.clone()?;
+    // kryo.to's own client: never the mirror's cookies and referer.
+    let kryo = client_builder().build().ok()?;
+    let listing = game_listing(app, &kryo, &slug).await?;
+    let file = Some(d.file_name.clone()).filter(|n| !n.is_empty());
+    let real = listed_size(&listing, d.release.as_deref(), file.as_deref()).and_then(exact_size);
+    edit(app, id, |row| row.true_size = real);
+    let real = real?;
+    let offered = app.state::<Downloads>().resolved.lock().ok().and_then(|r| r.get(id).and_then(|r| r.size))?;
+    let why = short_copy(&mirror.host, offered, real)?;
+    crate::logging::error("download", &format!("{id}: {} offers {offered} bytes where kryo.to's file is {real}; skipped before downloading", mirror.host));
+    Some(why)
+}
+
 /// Our own copy, by name in the player's download order (Settings >
 /// Downloads); mirror hosts go by the name the resolvers give them.
 pub const OWN_SOURCE: &str = "kryoto";
@@ -3351,6 +3527,12 @@ fn next_source(order: &[String], failed: &str, has: &[&str], ours: bool, tried: 
     order[from..].iter().find(|o| open(o)).cloned().or_else(|| open(OWN_SOURCE).then(|| OWN_SOURCE.to_string()))
 }
 
+/// The order a row goes by when the player set none, as Settings describes
+/// it: our own copy, then the mirrors as kryo.to lists them (`has`).
+fn default_order(has: &[&str]) -> Vec<String> {
+    std::iter::once(OWN_SOURCE).chain(has.iter().copied()).map(str::to_string).collect()
+}
+
 /// The mirrors a failed row may be handed on to, as (host, page): only those
 /// that open no page (`resolvers::opens_no_page`), the rule a takeover from
 /// our own server keeps too (`take_over_from_mirror`). Nobody picked the next
@@ -3383,7 +3565,10 @@ enum HandOn {
 /// first, and a link that does not come leaves the row as it was.
 async fn hand_on<R: Runtime>(app: &AppHandle<R>, id: &str, flag: &AtomicU8, settings: &crate::settings::Settings, why: &str, blame: bool) -> HandOn {
     let stopped = || flag.load(Ordering::SeqCst) != RUN;
-    if settings.download_order.is_empty() || stopped() {
+    // A copy cut short moves on even with no order set (KB-0367): the next
+    // mirror kryo.to lists after it, else our own copy.
+    let short = why.contains(CUT_SHORT);
+    if (settings.download_order.is_empty() && !short) || stopped() {
         return HandOn::Stands;
     }
     let Some(d) = edit(app, id, |_| {}) else { return HandOn::Stands };
@@ -3408,7 +3593,8 @@ async fn hand_on<R: Runtime>(app: &AppHandle<R>, id: &str, flag: &AtomicU8, sett
     // Our link is minted for an account: asked for as a guest, it would open
     // Sign in and start the row again by itself later (`signed_out`).
     let ours = has_own_copy(&listing, d.release.as_deref()) && crate::phone::session(app).is_ok();
-    let Some(next) = next_source(&settings.download_order, &failed.host, &has, ours, &tried) else {
+    let order = if settings.download_order.is_empty() { default_order(&has) } else { settings.download_order.clone() };
+    let Some(next) = next_source(&order, &failed.host, &has, ours, &tried) else {
         crate::logging::warn("download", &format!("{id}: {} failed ({why}); no other source in the download order is left (tried {})", failed.host, tried.join(", ")));
         return HandOn::Stands;
     };
@@ -3475,6 +3661,7 @@ fn discard<R: Runtime>(app: &AppHandle<R>, id: &str) {
         d.segments.clear();
         d.etag = None;
         d.verified = false;
+        d.installed_unmatched = false;
         d.synced = None;
     });
     persist(app);
@@ -3720,7 +3907,8 @@ async fn verify<R: Runtime>(app: &AppHandle<R>, id: &str, flag: &Arc<AtomicU8>) 
     let d = edit(app, id, |_| {}).ok_or("The download is gone.")?;
     let Some(expected) = d.sha256.clone() else { return Ok(()) };
     // Partly unpacked in place, what is left of it can only fail the check.
-    if d.verified || crate::hatchzip::resumes(Path::new(&d.archive_path)) {
+    // Installed anyway: checked once, and the player chose.
+    if d.verified || d.installed_unmatched || crate::hatchzip::resumes(Path::new(&d.archive_path)) {
         return Ok(());
     }
     if flag.load(Ordering::SeqCst) != RUN {
@@ -4193,6 +4381,7 @@ fn requeue<R: Runtime>(app: &AppHandle<R>, id: &str) -> Result<(), String> {
             d.segments.clear();
             d.archive_path.clear();
             d.verified = false;
+            d.installed_unmatched = false;
         }
         d.error = None;
         d.status = Status::Queued;
@@ -4307,6 +4496,54 @@ enum Transfer {
     /// The connections slowed to a crawl (`SlowWatch`): what arrived is kept,
     /// and the download carries on over new ones.
     Slow,
+    /// Our own host said it is busy and when to come back (a 503 or 429 with
+    /// `Retry-After`, KB-0374: Backblaze throttling behind dl.kryo.to): the
+    /// whole download waits that long, and it is neither a failure nor a cut.
+    Busy(u64),
+}
+
+/// The longest one "busy, come back in N s" is waited out, whatever it asks.
+const BUSY_MAX_WAIT: u64 = 120;
+
+/// How long a download keeps waiting on busy answers alone, with no byte
+/// coming in, before the waits count as failures again (and so, after a few,
+/// hand it to a mirror): a host busy for this long is not busy for a moment.
+const BUSY_PATIENCE: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+/// What the player reads while our host asks for a pause.
+const BUSY_NOTICE: &str = "Kryoto's storage is busy, continuing in a moment.";
+
+/// A `Retry-After` in seconds, kept between 1 s and `BUSY_MAX_WAIT`.
+/// dl.kryo.to sends a number; an HTTP date (allowed, never sent by it) reads
+/// as the Worker's usual 10 s.
+fn retry_after_secs(value: &str) -> u64 {
+    value.trim().parse::<u64>().unwrap_or(10).clamp(1, BUSY_MAX_WAIT)
+}
+
+/// An answer from our own host asking us to come back later: a 503 or 429
+/// with a `Retry-After`. `None` for anything else, which stays a retry.
+fn busy_answer(code: u16, retry_after: Option<&str>, source: &str) -> Option<u64> {
+    if source != OWN_HOST || !matches!(code, 429 | 503) {
+        return None;
+    }
+    retry_after.map(retry_after_secs)
+}
+
+/// The wait for a busy answer: what it asked plus up to half again (at least
+/// a second), drawn from `seed`, so every PC told "10 s" at the same moment
+/// does not come back in the same second.
+fn busy_wait(asked: u64, seed: u64) -> u64 {
+    let spread = (asked / 2).max(1);
+    asked + seed % (spread + 1)
+}
+
+/// A random number for `busy_wait`.
+fn jitter_seed() -> u64 {
+    let mut b = [0u8; 8];
+    if getrandom::fill(&mut b).is_err() {
+        return SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| u64::from(d.subsec_nanos()));
+    }
+    u64::from_le_bytes(b)
 }
 
 /// The site's words when direct downloads are for supporters only (an owner
@@ -4786,6 +5023,7 @@ async fn transfer<R: Runtime>(
         if !resumed {
             d.etag = etag.clone();
             d.verified = false;
+            d.installed_unmatched = false;
             d.synced = Some(0);
         }
     });
@@ -5072,6 +5310,11 @@ const OWN_TROUBLE: &str = "Kryoto's file host ";
 /// answered 503", and the player read "Connection lost".
 async fn check_answer(res: reqwest::Response, source: &str) -> Result<reqwest::Response, Transfer> {
     let code = res.status().as_u16();
+    // "Busy, come back in N s" (KB-0374): a pause, not a failure.
+    let retry_after = res.headers().get(reqwest::header::RETRY_AFTER).and_then(|v| v.to_str().ok());
+    if let Some(secs) = busy_answer(code, retry_after, source) {
+        return Err(Transfer::Busy(secs));
+    }
     match check_status(code) {
         Ok(()) => Ok(res),
         Err(Transfer::Retry(e)) if code >= 500 && source == OWN_HOST => {
@@ -5145,7 +5388,7 @@ fn check_head(name: &str, head: &[u8], total: u64, source: &str) -> Result<(), S
     match seven_z_length(head) {
         None => Err(format!("{source} sent {} instead of the game's archive. {}", looks_like(head), another_source(source))),
         Some(len) if len > total => Err(format!(
-            "{source}'s copy of this file is cut short: {} of {}. {}",
+            "{source}{CUT_SHORT}: {} of {}. {}",
             crate::storage::human_size(total),
             crate::storage::human_size(len),
             another_source(source)
@@ -5228,6 +5471,11 @@ async fn transfer_parallel<R: Runtime>(
             crate::logging::error("download", &format!("{id}: {source} refused before writing: {} ({total} bytes on offer, starts as {})", why, looks_like(&head)));
             return Err(Transfer::Fatal(why));
         }
+        // Shorter than the file kryo.to knows (KB-0367), whatever its header says.
+        if let Some(why) = item.mirror.as_ref().zip(item.true_size).and_then(|(m, real)| short_copy(&m.host, total, real)) {
+            crate::logging::error("download", &format!("{id}: {source} refused before writing: {total} bytes on offer, kryo.to's file is {} bytes", item.true_size.unwrap_or(0)));
+            return Err(Transfer::Fatal(why));
+        }
         let dir = archive_dir(settings);
         crate::storage::check_download_room(&dir, &install_parent(app, &item, settings), total, total, install_size(&item), unpacks_in_place(&item), &item.meta.title).map_err(Transfer::Fatal)?;
         std::fs::create_dir_all(&dir).map_err(|e| Transfer::Fatal(format!("Cannot write to {}: {e}", dir.display())))?;
@@ -5236,7 +5484,7 @@ async fn transfer_parallel<R: Runtime>(
         let file = std::fs::File::create(&path).map_err(|e| Transfer::Fatal(format!("Cannot write {}: {e}", path.display())))?;
         file.set_len(total).map_err(|e| Transfer::Fatal(format!("Cannot make room for {}: {e}", path.display())))?;
         drop(file);
-        let segments = split(total, connections);
+        let segments = if source == OWN_HOST { split_own(total, connections) } else { split(total, connections) };
         edit(app, id, |d| {
             d.file_name = name.clone();
             name_from_file(d);
@@ -5245,6 +5493,7 @@ async fn transfer_parallel<R: Runtime>(
             d.segments = segments;
             d.etag = etag;
             d.verified = false;
+            d.installed_unmatched = false;
         });
         persist(app);
         item = edit(app, id, |_| {}).ok_or(Transfer::Fatal("The download is gone.".into()))?;
@@ -5384,6 +5633,9 @@ async fn transfer_parallel<R: Runtime>(
     let mut refused = None;
     let mut restart = None;
     let mut no_ranges = false;
+    // The longest wait any connection was asked for: one busy answer stops
+    // every connection (`HALT`), so the host is asked again once, not by each.
+    let mut busy: Option<u64> = None;
     for t in tasks {
         match t.await {
             Ok(Ok(())) => {}
@@ -5392,6 +5644,7 @@ async fn transfer_parallel<R: Runtime>(
             Ok(Err(Transfer::Refused(code))) => refused = Some(code),
             Ok(Err(Transfer::Restart(e))) => restart = Some(e),
             Ok(Err(Transfer::NoRanges)) => no_ranges = true,
+            Ok(Err(Transfer::Busy(secs))) => busy = busy.max(Some(secs)),
             Ok(Err(Transfer::Slow)) => {}
             Err(e) if e.is_cancelled() => {}
             Err(e) => retry = Some(e.to_string()),
@@ -5444,6 +5697,10 @@ async fn transfer_parallel<R: Runtime>(
     }
     if flag.load(Ordering::SeqCst) != RUN {
         return Ok(false);
+    }
+    // Before a retry: the others were stopped by the busy one, not cut.
+    if let Some(secs) = busy {
+        return Err(Transfer::Busy(secs));
     }
     if let Some(e) = retry {
         return Err(Transfer::Retry(e));
@@ -6049,7 +6306,7 @@ async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate::set
     .await
     .map_err(|e| e.to_string())??;
     let (damaged, journal, staged, over_addons) = damaged;
-    let warning = damage_warning(&damaged, item.verified);
+    let warning = damage_warning(&damaged, Checksum::of(&item));
     if let Some(w) = &warning {
         crate::logging::error("install", &format!("{title}: {w}"));
     }
@@ -6140,6 +6397,12 @@ async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate::set
                 )
                 .sound("ready"),
                 None => Notice::new(&format!("{title} is ready to play"), "Installed and added to your library.", Some(game.id)).sound("ready"),
+                Some(_) if damaged.is_empty() => Notice::new(
+                    &format!("{title} is installed, with a warning"),
+                    "Its download did not match kryo.to's checksum, so it may be damaged. Open Downloads for details.",
+                    Some(game.id),
+                )
+                .sound("ready"),
                 Some(_) => Notice::new(
                     &format!("{title} is installed, with a warning"),
                     "7-Zip reported a damaged file. It may still run: open Downloads for details.",
@@ -6170,7 +6433,9 @@ pub(crate) fn installed_entry(item: &Download, title: &str, root: &Path, executa
         source: item.meta.source.clone(),
         version: item.meta.version.clone(),
         // What the archive was, so a replaced upload reads as an update.
-        build_sha: item.sha256.clone().filter(|_| item.verified),
+        // Installed anyway, it is still that upload's copy: a fixed upload
+        // (another hash) then reads as an update.
+        build_sha: item.sha256.clone().filter(|_| item.verified || item.installed_unmatched),
         // The player's own file that matched nothing kryo.to lists.
         unverified: item.from_file && !item.verified,
         // An older build keeps itself; the current one follows updates.
@@ -6330,21 +6595,59 @@ fn first_line(text: &str) -> String {
     line.trim_start_matches("error:").trim().chars().take(300).collect()
 }
 
-/// What to tell the player when the unpacker reported damaged files.
-fn damage_warning(damaged: &[String], verified: bool) -> Option<String> {
-    let (first, rest) = damaged.split_first()?;
+/// How a download stood against kryo.to's checksum when it was installed.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Checksum {
+    /// It matched.
+    Matched,
+    /// It did not, and the player pressed Install anyway.
+    Mismatched,
+    /// Nothing to check it by (kryo.to lists no hash for the file).
+    Unchecked,
+}
+
+impl Checksum {
+    fn of(d: &Download) -> Self {
+        if d.installed_unmatched {
+            Checksum::Mismatched
+        } else if d.verified {
+            Checksum::Matched
+        } else {
+            Checksum::Unchecked
+        }
+    }
+}
+
+/// How a player reports a damaged release from the app: the game's page,
+/// then "Problem with this game?", which opens kryo.to's help with the game
+/// filled in.
+const REPORT_HOW: &str = "Report it with Problem with this game? on the game's page";
+
+/// What to tell the player when the unpacker reported damaged files, or (for
+/// an archive installed although it failed the checksum) that the copy is
+/// probably damaged where it came from. Never "intact" after a mismatch: an
+/// install anyway used to count as checked, and the next line said the
+/// download matched kryo.to's checksum right after it had not (KB-0367).
+fn damage_warning(damaged: &[String], checksum: Checksum) -> Option<String> {
+    let Some((first, rest)) = damaged.split_first() else {
+        return (checksum == Checksum::Mismatched).then(|| {
+            format!("Installed at your word although the download did not match kryo.to's checksum: this copy is probably damaged at its source. If the game crashes or looks wrong, try a mirror. {REPORT_HOW}, so the release can be fixed.")
+        });
+    };
     let files = match rest.len() {
         0 => first.clone(),
         n => format!("{first} and {n} more"),
     };
-    let origin = if verified {
-        "The download itself is intact (it matches kryo.to's checksum), so the damage is inside the archive as it was packed."
-    } else {
-        "The download may have been cut or corrupted on the way."
+    let origin = match checksum {
+        Checksum::Matched => "The download itself is intact (it matches kryo.to's checksum), so the damage is inside the archive as it was packed.",
+        Checksum::Mismatched => "The download did not match kryo.to's checksum either, so this copy is probably damaged at its source.",
+        Checksum::Unchecked => "The download may have been cut or corrupted on the way.",
     };
-    Some(format!(
-        "7-Zip reported a checksum error in {files}. The files were unpacked anyway and many games run fine like this. {origin} If the game crashes or looks wrong, try a mirror or report the release."
-    ))
+    let next = match checksum {
+        Checksum::Mismatched => format!("If the game crashes or looks wrong, try a mirror. {REPORT_HOW}, so the release can be fixed."),
+        _ => format!("If the game crashes or looks wrong, try a mirror. {REPORT_HOW}."),
+    };
+    Some(format!("7-Zip reported a checksum error in {files}. The files were unpacked anyway and many games run fine like this. {origin} {next}"))
 }
 
 /// A download that is a program rather than an archive of one: an installer,
@@ -6992,7 +7295,9 @@ pub fn download_install_anyway(app: AppHandle, id: String) -> Result<(), String>
             d.not_verified = true;
             d.sha256 = None;
         } else {
-            d.verified = true;
+            // Not `verified`: it did not match, and everything said about
+            // the install from here must say so (`damage_warning`).
+            d.installed_unmatched = true;
         }
     });
     persist(&app);
@@ -8414,7 +8719,145 @@ mod tests {
         // Anything else is a real failure.
         assert_eq!(damaged_files("Game.pck: Write failed: No space left on device\ntar.exe: Error exit delayed from previous errors."), None);
         assert_eq!(damaged_files("tar.exe: Error opening archive: Unrecognized archive format"), None);
-        assert!(damage_warning(&["a.pck".into(), "b.pck".into()], true).unwrap().contains("a.pck and 1 more"));
+        assert!(damage_warning(&["a.pck".into(), "b.pck".into()], Checksum::Matched).unwrap().contains("a.pck and 1 more"));
+    }
+
+    /// KB-0367: Install anyway after a mismatch is not a checked download.
+    /// What is said after it never calls the download intact, says it did
+    /// not match, and says how to report it; with no damaged files it still
+    /// warns. A Retry's fresh copy is checked again.
+    #[test]
+    fn install_anyway_never_reads_as_intact() {
+        let mut d = Download { sha256: Some("a".repeat(64)), hash_mismatch: true, ..Default::default() };
+        assert_eq!(Checksum::of(&d), Checksum::Unchecked);
+        // What download_install_anyway does to a downloaded row.
+        d.hash_mismatch = false;
+        d.installed_unmatched = true;
+        assert!(!d.verified);
+        assert_eq!(Checksum::of(&d), Checksum::Mismatched);
+        let damaged = damage_warning(&["pakchunk56.pak".into()], Checksum::of(&d)).unwrap();
+        assert!(!damaged.contains("intact"), "{damaged}");
+        assert!(damaged.contains("did not match kryo.to's checksum"), "{damaged}");
+        assert!(damaged.contains("Problem with this game?"), "{damaged}");
+        let clean = damage_warning(&[], Checksum::Mismatched).unwrap();
+        assert!(clean.contains("did not match") && clean.contains("damaged at its source"), "{clean}");
+        assert_eq!(damage_warning(&[], Checksum::Matched), None);
+        assert_eq!(damage_warning(&[], Checksum::Unchecked), None);
+        assert!(damage_warning(&["a.pck".into()], Checksum::Matched).unwrap().contains("intact"));
+        // Still that upload's copy, so a fixed upload reads as an update.
+        let entry = installed_entry(&d, "X", Path::new("C:/g"), String::new());
+        assert_eq!(entry.build_sha, d.sha256);
+        // The source still says so: the command sets it, and never `verified`.
+        let src = include_str!("downloads.rs");
+        let body = &src[src.find("pub fn download_install_anyway(").unwrap()..];
+        // A function ends at the first unindented brace (whatever the line endings).
+        let body = &body[..body.find("\n}").unwrap()];
+        assert!(body.contains("d.installed_unmatched = true") && !body.contains("d.verified = true"), "{body}");
+        // A fresh copy (discard) is checked again.
+        let discard = &src[src.find("fn discard<").unwrap()..];
+        assert!(discard[..discard.find("\n}").unwrap()].contains("d.installed_unmatched = false"));
+    }
+
+    /// KB-0374: dl.kryo.to's "busy, come back in N s" is a pause. Only our
+    /// own host's 503 or 429 with a Retry-After counts; the wait is what it
+    /// asked plus up to half again; and only a long busy stretch with
+    /// nothing arriving counts as failing again.
+    #[test]
+    fn a_busy_answer_from_our_host_is_a_pause_not_a_failure() {
+        assert_eq!(busy_answer(503, Some("10"), OWN_HOST), Some(10));
+        assert_eq!(busy_answer(429, Some(" 3 "), OWN_HOST), Some(3));
+        assert_eq!(busy_answer(503, Some("9999"), OWN_HOST), Some(BUSY_MAX_WAIT));
+        assert_eq!(busy_answer(503, Some("0"), OWN_HOST), Some(1));
+        assert_eq!(busy_answer(503, Some("Wed, 21 Oct 2026 07:28:00 GMT"), OWN_HOST), Some(10));
+        // No Retry-After, another code, or a mirror: a retry as before.
+        assert_eq!(busy_answer(503, None, OWN_HOST), None);
+        assert_eq!(busy_answer(502, Some("10"), OWN_HOST), None);
+        assert_eq!(busy_answer(503, Some("10"), "Pixeldrain"), None);
+        for seed in 0..50 {
+            let w = busy_wait(10, seed);
+            assert!((10..=15).contains(&w), "{w}");
+        }
+        assert!((0..50).map(|s| busy_wait(10, s)).collect::<std::collections::HashSet<_>>().len() > 1, "jittered");
+        assert!((1..=2).contains(&busy_wait(1, 7)));
+        let start = Instant::now();
+        let mut run = BusyRun::default();
+        // Waits do not add up while the host stays busy for a while...
+        for s in [0, 15, 60, 300, 590] {
+            assert!(run.pause(start + std::time::Duration::from_secs(s), 1000), "{s}");
+        }
+        // ...until it has been busy for BUSY_PATIENCE with nothing arriving.
+        assert!(!run.pause(start + BUSY_PATIENCE, 1000));
+        // Any byte in between starts it over.
+        assert!(run.pause(start + BUSY_PATIENCE + std::time::Duration::from_secs(1), 2000));
+        // The source counts nothing for it: no failure, no cut.
+        let src = include_str!("downloads.rs");
+        let arm = &src[src.find("Err(Transfer::Busy(secs)) if busy_run.pause(").unwrap()..];
+        let arm = &arm[..arm.find("continue;").unwrap()];
+        assert!(!arm.contains("failures") && !arm.contains("cuts"), "{arm}");
+    }
+
+    /// KB-0374: our own host gets a few connections, mirrors the player's
+    /// setting; a big file of ours is cut on the Worker's 128 MiB slices.
+    #[test]
+    fn our_host_gets_few_connections_and_ranges_on_its_slices() {
+        assert_eq!(own_connections(16), 4);
+        assert_eq!(own_connections(2), 2);
+        assert_eq!(own_connections(0), 1);
+        let covers = |segs: &[Segment], total: u64| {
+            segs.first().map(|s| s.start) == Some(0)
+                && segs.last().map(|s| s.end) == Some(total - 1)
+                && segs.windows(2).all(|w| w[1].start == w[0].end + 1)
+        };
+        // Cached whole: cut as before.
+        let small = 300 * 1024 * 1024;
+        assert_eq!(split_own(small, 4).len(), split(small, 4).len());
+        // 1 GiB: eight ranges of exactly one slice each.
+        let gib = 1024 * 1024 * 1024;
+        let one = split_own(gib, 4);
+        assert_eq!(one.len(), 8);
+        assert!(one.iter().all(|s| s.start % OWN_SLICE == 0 && s.len() == OWN_SLICE));
+        assert!(covers(&one, gib));
+        // 30 GB and odd: whole slices, the last one short, at most 4 per connection.
+        let big = 30_000_000_007u64;
+        let segs = split_own(big, 4);
+        assert!(segs.len() as u64 <= 4 * RANGES_PER_CONNECTION, "{}", segs.len());
+        assert!(segs.iter().all(|s| s.start % OWN_SLICE == 0));
+        assert!(segs[..segs.len() - 1].iter().all(|s| s.len() % OWN_SLICE == 0));
+        assert!(covers(&segs, big));
+        // Just over the cache limit.
+        let over = OWN_CACHED_WHOLE + 1;
+        let segs = split_own(over, 4);
+        assert!(covers(&segs, over) && segs.iter().all(|s| s.start % OWN_SLICE == 0));
+    }
+
+    /// KB-0367: a mirror's copy shorter than kryo.to's real file is left
+    /// before downloading, and handed on even with no download order; a size
+    /// read back from the page's display text is never trusted for it.
+    #[test]
+    fn a_mirror_shorter_than_the_real_file_is_skipped() {
+        let why = short_copy("Pixeldrain", 56_100_000, 58_809_968).unwrap();
+        assert!(why.contains(CUT_SHORT) && why.contains(GONE_FROM_HOST), "{why}");
+        assert!(worth_handing_on(&why, false, 0));
+        assert_eq!(short_copy("Pixeldrain", 58_809_968, 58_809_968), None);
+        assert_eq!(short_copy("Pixeldrain", 58_809_969, 58_809_968), None);
+        // Real sizes are kept...
+        assert_eq!(exact_size(58_809_968), Some(58_809_968));
+        assert_eq!(exact_size(2_155_367_012), Some(2_155_367_012));
+        assert_eq!(exact_size(1_364_990_605), Some(1_364_990_605));
+        // ...sizes parsed from "56.1 MB" (binary, games 0030) or "2 GB" (decimal) are not.
+        assert_eq!(exact_size((56.1f64 * 1048576.0).round() as u64), None);
+        assert_eq!(exact_size(2_000_000_000), None);
+        assert_eq!(exact_size((35.3f64 * 1073741824.0).round() as u64), None);
+        assert_eq!(exact_size((4.25f64 * 1073741824.0).round() as u64), None);
+        assert_eq!(exact_size(1000), None);
+        // With no order set: the next mirror kryo.to lists, then our own copy.
+        let order = default_order(&["Pixeldrain", "Gofile"]);
+        assert_eq!(next_source(&order, "Pixeldrain", &["Pixeldrain", "Gofile"], true, &[]).as_deref(), Some("Gofile"));
+        assert_eq!(next_source(&order, "Gofile", &["Pixeldrain", "Gofile"], true, &[]).as_deref(), Some(OWN_SOURCE));
+        // The probe's check and hand_on's rule are in the code, not only here.
+        let src = include_str!("downloads.rs");
+        assert!(src.matches("item.mirror.as_ref().zip(item.true_size).and_then(|(m, real)| short_copy(&m.host, total, real))").count() >= 2);
+        assert!(src.matches("let short = why.contains(CUT_SHORT);").count() >= 2);
     }
 
     #[test]
