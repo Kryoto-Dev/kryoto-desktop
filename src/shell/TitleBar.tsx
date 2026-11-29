@@ -30,9 +30,10 @@ export const FOLD = { tabIcons: 1, addIcon: 2, menus: 3, address: 4, news: 5, kr
 /**
  * How far the row has to fold to fit, measured and not guessed from the window:
  * a long name or a big font needs it sooner. `content` is whatever changes the
- * row's width without the window changing.
+ * row's width without the window changing; `rev` asks for the same measure
+ * again once something has finished moving (the row's search).
  */
-export function useRowFold(content: string) {
+export function useRowFold(content: string, rev = 0) {
   const row = useRef<HTMLElement | null>(null)
   const [fold, setFold] = useState(0)
   const [width, setWidth] = useState(0)
@@ -49,12 +50,12 @@ export function useRowFold(content: string) {
     watch.observe(el)
     return () => watch.disconnect()
   }, [])
-  useLayoutEffect(() => setFold(0), [content])
+  useLayoutEffect(() => setFold(0), [content, rev])
   useLayoutEffect(() => {
     // The navigation takes what is left, so it is where the row runs out.
     const nav = row.current?.querySelector('nav')
     if (nav && nav.scrollWidth > nav.clientWidth && fold < FOLD.labels) setFold(fold + 1)
-  }, [fold, width, content])
+  }, [fold, width, content, rev])
   return { row, fold }
 }
 

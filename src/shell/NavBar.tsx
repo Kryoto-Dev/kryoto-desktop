@@ -23,12 +23,12 @@ export type NavTabSpec = {
  * segmented pill - the white segment is where you are. Each tab opens its
  * section on click and shows its pages on hover, after a short pause so a
  * pointer sweeping across does not flash menus. Local pages keep menus in
- * the shell; over the Store they use the native menu view. The address then
+ * the shell; over the Store they use the native menu view. The row's search
+ * sits beside the tabs, so it is the same on every page. The address then
  * keeps to the account side of the row, with the space the row has left
- * between the tabs and the account controls dragging the window; it is the
- * first thing to give up room on a narrow window. This is the middle of the
- * window's one row (`TitleBar`): it takes what the menus and the window's own
- * controls leave.
+ * between them dragging the window; it is the first thing to give up room on a
+ * narrow window. This is the middle of the window's one row (`TitleBar`): it
+ * takes what the menus and the window's own controls leave.
  */
 export function NavBar({
   current,
@@ -38,6 +38,7 @@ export function NavBar({
   onBack,
   onForward,
   overStore = false,
+  search,
   right,
   fold = 0,
 }: {
@@ -49,6 +50,8 @@ export function NavBar({
   onForward: () => void
   /** Only the visible Store needs menus in a separate native web view. */
   overStore?: boolean
+  /** The row's search, beside the tabs: one icon that grows into a field. */
+  search?: ReactNode
   right?: ReactNode
   /** How much of the row has folded away (`useRowFold`). */
   fold?: number
@@ -125,6 +128,7 @@ export function NavBar({
           />
         ))}
       </div>
+      {search}
       {/* What is left of the row's middle drags the window, so the address
           ends up against the account instead of trailing the tabs. */}
       <div data-maximize className="drag min-w-4 flex-1 self-stretch" />
