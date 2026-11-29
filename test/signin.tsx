@@ -15,7 +15,13 @@ useWebBackend({
   },
   on: () => () => {},
 })
-const at = (url: string, loading: boolean): BrowserPageState => ({ url, title: '', loading, back: null, forward: null, error: null, retrying: false, notice: null })
+// As useBrowserPage counts them: every load that starts is one more, and a
+// page that has loaded has reported itself.
+let loads = 1
+const at = (url: string, loading: boolean): BrowserPageState => {
+  if (loading) loads += 1
+  return { url, title: '', loading, back: null, forward: null, error: null, retrying: false, notice: null, answered: !loading, loads }
+}
 let go: (page: BrowserPageState) => void = () => {}
 Object.assign(window, { signinFixture: {
   // Whether the Store's web view is showing now.
@@ -23,7 +29,8 @@ Object.assign(window, { signinFixture: {
   at: (url: string, loading = false) => go(at(url, loading)),
 } })
 function Harness() {
-  const [page, setPage] = useState(at('https://kryo.to/login?next=/', false))
+  // As in KB-0404: the Store is on kryo.to's home page, loaded, when the box opens.
+  const [page, setPage] = useState({ ...at('https://kryo.to/', false), loads: 1 })
   go = setPage
   return <main className="grid h-screen place-items-center bg-background text-foreground">
     <div className="grid h-[600px]"><SignInPanel page={page} onBack={() => {}} onRetry={() => {}} /></div>

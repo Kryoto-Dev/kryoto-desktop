@@ -337,7 +337,11 @@ const FINISH_WAIT_MS = 12_000
 /** kryo.to's sign-in page in a box, in the Store's web view. */
 export function SignInPanel({ page, onBack, onRetry }: { page: BrowserPageState; onBack: () => void; onRetry: () => void }) {
   const slot = useRef<HTMLDivElement | null>(null)
-  const [opened, setOpened] = useState(false)
+  // The view's load count when the box asked for the sign-in page: only a
+  // load after it is the box's page (`settledOn`, KB-0404).
+  const [asked, setAsked] = useState<number | null>(null)
+  const loadsNow = useRef(page.loads)
+  loadsNow.current = page.loads
 
   useEffect(() => {
     const el = slot.current
@@ -350,7 +354,8 @@ export function SignInPanel({ page, onBack, onRetry }: { page: BrowserPageState;
       void mountStore(`${STORE_HOME}login?next=/`, { x: r.left, y: r.top, width: r.width, height: r.height }, false).then(() => {
         if (!first) return
         first = false
-        void navigateCatalog('/login?next=/').finally(() => setOpened(true))
+        const before = loadsNow.current
+        void navigateCatalog('/login?next=/').finally(() => setAsked(before))
       })
     }
     // After the panel's grow-in has settled, so the page lands where the box is.
@@ -368,7 +373,7 @@ export function SignInPanel({ page, onBack, onRetry }: { page: BrowserPageState;
   // Try again. Past `SIGN_IN_PATIENCE_MS` the box says so (KB-0404).
   const [since, setSince] = useState(() => Date.now())
   const [now, setNow] = useState(() => Date.now())
-  const settled = settledOn(page, opened)
+  const settled = settledOn(page, asked)
   // Signed in on the page: it moves on from the sign-in pages while the app
   // takes the account in, said over the page until the account arrives
   // (Welcome then goes on by itself). Somewhere else for long is stuck too.
@@ -396,6 +401,8 @@ export function SignInPanel({ page, onBack, onRetry }: { page: BrowserPageState;
     setSince(Date.now())
     setNow(Date.now())
     setStale(false)
+    // The page from before the reload is not its answer either.
+    if (asked !== null) setAsked(loadsNow.current)
     onRetry()
   }
   return (
