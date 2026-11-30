@@ -55,8 +55,9 @@ if (local) {
 
 
 const extra = [...process.argv.slice(2).filter((a) => a !== '--local'), ...(local ? ['--config', '.tmp/local.conf.json'] : [])]
-const tauri = (args) => spawnSync(['pnpm tauri', ...args, ...extra].join(' '), { cwd: root, env, stdio: 'inherit', shell: true })
-const built = tauri(['build', '--no-bundle'])
+const tauri = (args) => spawnSync(process.execPath, [path.join(root, 'node_modules', '@tauri-apps', 'cli', 'tauri.js'), ...args, ...extra], { cwd: root, env, stdio: 'inherit' })
+const runner = env.KRYOTO_BUILD_RUNNER ? ['--runner', env.KRYOTO_BUILD_RUNNER] : []
+const built = tauri(['build', '--no-bundle', ...runner])
 if (built.status !== 0) process.exit(built.status ?? 1)
 
 const exe = path.join(process.env.CARGO_TARGET_DIR || path.join(root, 'src-tauri', 'target'), 'release', process.platform === 'win32' ? 'kryoto-desktop.exe' : 'kryoto-desktop')
