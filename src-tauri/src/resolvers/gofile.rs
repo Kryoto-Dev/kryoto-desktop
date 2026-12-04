@@ -16,6 +16,10 @@ static ID_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?:/d/|/)([A-Za-z0
 const LANG: &str = "en-US";
 const WT_SALT: &str = "9844d94d963d30";
 const WT_WINDOW_SECS: u64 = 14_400;
+/// Gofile's `error-notPremium`: said in the words that hand a row on to the
+/// next mirror (downloads.rs `GONE_FROM_HOST`), and that keep its page shut
+/// (`resolvers::resolve_with`).
+pub const NOT_FOR_GUESTS: &str = "only paying accounts can download this file now. Take another mirror, or Kryoto's own copy.";
 /// A guest token is good for a long while; one per half day is plenty.
 const TOKEN_TTL: std::time::Duration = std::time::Duration::from_secs(12 * 60 * 60);
 
@@ -87,6 +91,10 @@ pub async fn resolve(url: &str) -> Result<Resolved, String> {
     match json["status"].as_str() {
         Some("ok") => {}
         Some("error-notFound") => return Err("the file is gone from Gofile".into()),
+        // Gofile keeps its downloads for paying accounts now (KB-0412): its
+        // page would only show that wall, so no page opens and the next
+        // mirror is tried (downloads.rs `worth_handing_on`).
+        Some("error-notPremium") => return Err(NOT_FOR_GUESTS.into()),
         other => {
             // A stale token is the usual cause; the next try starts a new one.
             *TOKEN.lock().await = None;

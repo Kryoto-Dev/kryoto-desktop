@@ -8279,6 +8279,8 @@ mod tests {
         for gone in [fatal(404), fatal(451), web_page_sent("VikingFile"), check_head("x.7z", &[0u8; 32], 10, "Gofile").unwrap_err(), "The file is gone from filez.stream. Take another mirror.".into()] {
             assert!(worth_handing_on(&gone, false, 30 << 30), "{gone}");
         }
+        // KB-0412: Gofile refusing guests is for good, whatever is here.
+        assert!(worth_handing_on(&format!("Gofile: {}", crate::resolvers::gofile::NOT_FOR_GUESTS), false, 0));
         assert!(worth_handing_on("could not solve the page", true, 0));
         assert!(worth_handing_on(&refused_text(403, true), false, 0));
         assert!(worth_handing_on(filez_refused, false, 0));
