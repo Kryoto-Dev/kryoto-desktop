@@ -19,6 +19,8 @@ import { HelpButton } from '@/shell/WebView'
 import type { Account } from '@/hooks/useAccount'
 import type { BrowserPageState } from '@/hooks/useBrowserPage'
 import { cn } from '@/lib/utils'
+import { useDialogCount } from '@/lib/prompts'
+import { PreviewReportButton } from '@/shell/PreviewReport'
 
 /**
  * Before the client: the splash box, then the welcome screen with sign-in.
@@ -114,14 +116,17 @@ export function Welcome({
   onContinue,
   onGuest,
   onRetry,
+  ended = false,
 }: {
   account: Account | null | undefined
   page: BrowserPageState
   onContinue: () => void
   onGuest: () => void
   onRetry: () => void
+  /** The kryo.to sign-in ended while the client was open (not a sign-out here): straight to the box, saying so. */
+  ended?: boolean
 }) {
-  const [signingIn, setSigningIn] = useState(false)
+  const [signingIn, setSigningIn] = useState(ended)
   const [switching, setSwitching] = useState(false)
   // A check that takes this long is stuck on kryo.to's side: offer the ways on.
   const checking = account === undefined || switching
@@ -187,6 +192,10 @@ export function Welcome({
   return (
     <Box className="bg-black">
       <CoverWall />
+      {/* Kryoto Desktop Preview: Report reaches here too, signed in or not (sign-in is what breaks most). */}
+      <div className="no-drag absolute right-[76px] top-2.5 z-20">
+        <PreviewReportButton page={signingIn ? 'sign-in box' : 'welcome'} username={account && !account.guest ? account.username : null} />
+      </div>
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_60%_55%_at_center,rgba(0,0,0,0.85)_30%,rgba(0,0,0,0.55)_70%,rgba(0,0,0,0.2)_100%)]" />
       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-background to-transparent" />
 
@@ -212,6 +221,7 @@ export function Welcome({
             page={page}
             onBack={() => setSigningIn(false)}
             onRetry={onRetry}
+            note={ended ? 'Your kryo.to sign-in on this PC ended. Sign in again to carry on where you were.' : null}
           />
         ) : (
           <div className="no-drag kryo-in grid w-80 justify-items-center gap-3" style={{ animationDelay: '900ms' }}>
@@ -335,7 +345,7 @@ function GuestButton({ onGuest }: { onGuest: () => void }) {
 const FINISH_WAIT_MS = 12_000
 
 /** kryo.to's sign-in page in a box, in the Store's web view. */
-export function SignInPanel({ page, onBack, onRetry }: { page: BrowserPageState; onBack: () => void; onRetry: () => void }) {
+export function SignInPanel({ page, onBack, onRetry, note }: { page: BrowserPageState; onBack: () => void; onRetry: () => void; note?: string | null }) {
   const slot = useRef<HTMLDivElement | null>(null)
   // The view's load count when the box asked for the sign-in page: only a
   // load after it is the box's page (`settledOn`, KB-0404).
@@ -394,9 +404,11 @@ export function SignInPanel({ page, onBack, onRetry }: { page: BrowserPageState;
   // somewhere else, the box's own words are what the player sees, never an
   // empty frame. Sent back to a sign-in page later (the site bounced it to
   // /login, or wants the email checked), it shows again.
+  // A dialog over the box (an update offered) is drawn below the native view: the page steps aside for it.
+  const dialogs = useDialogCount()
   useEffect(() => {
-    if (isTauri()) void setStoreVisible(shows === 'page')
-  }, [shows])
+    if (isTauri()) void setStoreVisible(shows === 'page' && dialogs === 0)
+  }, [shows, dialogs])
   const retry = () => {
     setSince(Date.now())
     setNow(Date.now())
@@ -406,7 +418,7 @@ export function SignInPanel({ page, onBack, onRetry }: { page: BrowserPageState;
     onRetry()
   }
   return (
-    <section className="no-drag kryo-pop kryo-radius grid min-h-0 w-[460px] grid-rows-[auto_1fr] overflow-hidden border border-border bg-background shadow-2xl shadow-black/70">
+    <section className={cn('no-drag kryo-pop kryo-radius grid min-h-0 w-[460px] overflow-hidden border border-border bg-background shadow-2xl shadow-black/70', note ? 'grid-rows-[auto_auto_1fr]' : 'grid-rows-[auto_1fr]')}>
       <header className="flex items-center gap-2 border-b border-border px-2 py-2">
         <button
           type="button"
@@ -428,6 +440,11 @@ export function SignInPanel({ page, onBack, onRetry }: { page: BrowserPageState;
           <RotateCw className="size-3.5" />
         </button>
       </header>
+      {note ? (
+        <p role="status" className="border-b border-border px-3 py-2 text-[11px] leading-relaxed text-foreground">
+          {note}
+        </p>
+      ) : null}
       <div ref={slot} className="relative grid min-h-0 place-content-center justify-items-center gap-3 bg-background px-6">
         {shows === 'stuck' ? (
           <SignInStuck reason={page.error?.message ?? null} onRetry={retry} />

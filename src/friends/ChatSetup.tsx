@@ -149,6 +149,7 @@ export function ChatSetup({ available, onScan }: { available: boolean; onScan?: 
   if (!available && status.state === 'off') return null
   const on = status.state !== 'off'
   const canEnable = ['off', 'signInNeeded', 'unavailable', 'disabled', 'anonymousMode'].includes(status.state)
+  const signBackIn = status.state === 'signInNeeded' && status.why !== 'storeSignedOut' && status.why !== 'otherAccount'
 
   const run = async (work: () => Promise<unknown>) => {
     setAsking(null)
@@ -258,7 +259,13 @@ export function ChatSetup({ available, onScan }: { available: boolean; onScan?: 
       ) : null}
 
       <div className="flex flex-wrap gap-2">
-        {canEnable ? (
+        {signBackIn ? (
+          // The sign-in ran out: one press, no questions (the keys and messages stay).
+          <Button variant="primary" size="sm" disabled={busy} onClick={() => void run(() => chatEnable())}>
+            <Power className="size-3" aria-hidden />
+            Sign back in
+          </Button>
+        ) : canEnable ? (
           <Button variant="primary" size="sm" disabled={busy} onClick={() => setAsking('enable')}>
             <Power className="size-3" aria-hidden />
             Turn on chat

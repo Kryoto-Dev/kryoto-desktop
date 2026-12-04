@@ -61,7 +61,7 @@ function Frame({ children }: { children: React.ReactNode }) {
   return <div className="grid min-h-svh place-items-center bg-background p-6 text-center text-foreground">{children}</div>
 }
 
-function SignIn({ onToken }: { onToken: (t: string) => void }) {
+function SignIn({ onToken, expired }: { onToken: (t: string) => void; expired: boolean }) {
   const [started, setStarted] = useState<DeviceStart | null>(null)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
@@ -81,6 +81,7 @@ function SignIn({ onToken }: { onToken: (t: string) => void }) {
           <Label>Kryoto chat</Label>
           <p className="text-xl font-bold">Chat in your browser</p>
         </div>
+        {expired ? <p className="text-sm text-foreground">Your chat sign-in in this browser expired. Sign back in below; your messages here are kept.</p> : null}
         <p className="text-sm text-muted-foreground">
           End-to-end encrypted, like Kryoto Desktop: only the people in a conversation can read it, not Kryoto. A browser is
           a little less safe than the app - a compromised website could target it - so use Kryoto Desktop for anything
@@ -122,11 +123,13 @@ function SignIn({ onToken }: { onToken: (t: string) => void }) {
  * Signing in inside kryo.to's panel: the site shows its own Turn on chat
  * button and approves the code itself, so here there is only the wait.
  */
-function EmbeddedSignIn({ onToken }: { onToken: (t: string) => void }) {
+function EmbeddedSignIn({ onToken, expired }: { onToken: (t: string) => void; expired: boolean }) {
   const [error, setError] = useState<string | null>(null)
   const busy = useRef(false)
   useEffect(() => {
-    toSite({ type: 'state', state: 'signin' })
+    // `expired`: chat was on and its sign-in ran out, so the panel can start
+    // a new one by itself from the reader's kryo.to session (KB-0409).
+    toSite({ type: 'state', state: 'signin', detail: expired ? 'expired' : undefined })
     let cancelled = false
     const stop = fromSite((m) => {
       if (m.type !== 'signin-start' || busy.current) return
@@ -150,7 +153,7 @@ function EmbeddedSignIn({ onToken }: { onToken: (t: string) => void }) {
       cancelled = true
       stop()
     }
-  }, [onToken])
+  }, [onToken, expired])
   return (
     <Frame>
       <p className="text-xs text-muted-foreground">{error ?? 'Waiting for kryo.to...'}</p>
@@ -306,6 +309,8 @@ function App() {
   const [token, setToken] = useState<string | null | undefined>(undefined)
   const [me, setMe] = useState<Me | null | undefined>(undefined)
   const [error, setError] = useState<string | null>(null)
+  /** A stored chat sign-in kryo.to no longer knows: it ran out (KB-0409). */
+  const [expired, setExpired] = useState(false)
   const [lock, setLock] = useState<'pending' | 'held' | 'elsewhere'>('pending')
   const [busyElsewhere, setBusyElsewhere] = useState(false)
   // Other tabs ask before taking chat over; they must not end a call here.
@@ -336,15 +341,31 @@ function App() {
     let current = true
     setMe(undefined)
     setError(null)
-    void loadMe(token)
-      .then((m) => {
-        if (!current) return
-        if (!m) setToken(null)
-        else setMe(m)
-      })
-      .catch((e: unknown) => current && setError(e instanceof Error ? e.message : String(e)))
+    // kryo.to busy or out of reach (a 429, a 5xx, offline after sleep) is
+    // not a sign-out: asked again, waiting longer each time, with the same
+    // sign-in. Only kryo.to saying it does not know the sign-in ends it.
+    let wait = 2000
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const ask = () =>
+      void loadMe(token)
+        .then((m) => {
+          if (!current) return
+          setError(null)
+          if (!m) {
+            setExpired(true)
+            setToken(null)
+          } else setMe(m)
+        })
+        .catch(() => {
+          if (!current) return
+          setMe(undefined)
+          timer = setTimeout(ask, wait + Math.random() * wait * 0.25)
+          wait = Math.min(wait * 2, 60_000)
+        })
+    ask()
     return () => {
       current = false
+      if (timer) clearTimeout(timer)
     }
   }, [token])
   const ready = !!(token && me && !me.anonymous && me.web && me.chat && me.friends && !(EXPECTED_USER && me.id !== EXPECTED_USER))
@@ -411,7 +432,7 @@ function App() {
 
   if (state === 'unavailable') return <Frame><p className="max-w-sm text-sm text-muted-foreground">{error ?? 'Chat is not available for your account yet.'}</p></Frame>
   if (state === 'loading') return <Frame><Busy className="size-5 text-muted-foreground" label="Loading" /></Frame>
-  if (state === 'signin') return EMBEDDED ? <EmbeddedSignIn onToken={save} /> : <SignIn onToken={save} />
+  if (state === 'signin') return EMBEDDED ? <EmbeddedSignIn onToken={save} expired={expired} /> : <SignIn onToken={save} expired={expired} />
   if (state === 'anonymous') return <Frame><p className="max-w-sm text-sm">You need to turn off anonymous mode to use this feature.</p></Frame>
   if (state === 'other-account')
     return (

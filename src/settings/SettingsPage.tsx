@@ -421,6 +421,11 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
               />
             </Section>
             <Check checked={s.deleteArchives} onChange={(v) => set('deleteArchives', v)} label="Delete the archive once a game is installed" />
+            <Check
+              checked={s.autoShortcut !== false}
+              onChange={(v) => set('autoShortcut', v)}
+              label={isWindowsHost() ? 'Put a shortcut on the desktop when a game is installed' : 'Add a desktop and menu shortcut when a game is installed'}
+            />
             <Check checked={s.notifyDownloads} onChange={(v) => set('notifyDownloads', v)} label="Tell me when a game is ready to play" />
             <GameUpdatesSection settings={s} set={set} />
             <DebridSection s={s} onSaved={synced} />

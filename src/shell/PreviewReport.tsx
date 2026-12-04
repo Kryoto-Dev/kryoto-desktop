@@ -40,7 +40,8 @@ export function PreviewReportButton({ page, username }: { page: string; username
   const [open, setOpen] = useState(false)
   const [taking, setTaking] = useState(false)
   const [shot, setShot] = useState<string | null>(null)
-  if (!IS_PREVIEW_BUILD || !username) return null
+  // Signed out too: a tester who cannot sign in reports exactly that.
+  if (!IS_PREVIEW_BUILD) return null
 
   async function press() {
     setTaking(true)
@@ -70,9 +71,15 @@ export function PreviewReportButton({ page, username }: { page: string; username
 }
 
 /** Exported for the UI harness (test/ui.tsx); the app opens it from the button above. */
-export function ReportDialog({ page, username, shot, dropShot, onClose }: { page: string; username: string; shot: string | null; dropShot: () => void; onClose: () => void }) {
+export function ReportDialog({ page, username, shot, dropShot, onClose }: { page: string; username: string | null; shot: string | null; dropShot: () => void; onClose: () => void }) {
+  // Signed out (or a guest): kept on this PC and sent after the next sign-in,
+  // the words at once with this PC's diagnostic id (src-tauri preview_report.rs).
+  const signedOut = !username
+  const draftKey = username ?? ''
+  const [contact, setContact] = useState('')
+  const [diagnostic, setDiagnostic] = useState<{ id: string; sent: boolean } | null>(null)
   // What was typed before the dialog last closed comes back with it.
-  const [draft] = useState(() => readDraft(session(), username))
+  const [draft] = useState(() => readDraft(session(), draftKey))
   const [kind, setKind] = useState<Kind>(draft?.kind ?? 'bug')
   const [what, setWhat] = useState(draft?.what ?? '')
   const [steps, setSteps] = useState(draft?.steps ?? '')
@@ -94,14 +101,14 @@ export function ReportDialog({ page, username, shot, dropShot, onClose }: { page
     const now: ReportDraft = { kind, what, steps }
     unsaved.current = now
     const timer = window.setTimeout(() => {
-      if (!gone.current) saveDraft(session(), username, now)
+      if (!gone.current) saveDraft(session(), draftKey, now)
       unsaved.current = null
     }, 400)
     return () => window.clearTimeout(timer)
-  }, [kind, what, steps, sent, username])
+  }, [kind, what, steps, sent, draftKey])
   useEffect(() => () => {
-    if (unsaved.current && !gone.current) saveDraft(session(), username, unsaved.current)
-  }, [username])
+    if (unsaved.current && !gone.current) saveDraft(session(), draftKey, unsaved.current)
+  }, [draftKey])
 
   async function add(list: FileList) {
     for (const f of [...list].slice(0, 4 - files.length)) {
@@ -128,10 +135,12 @@ export function ReportDialog({ page, username, shot, dropShot, onClose }: { page
     if (!what.trim()) return setError(kind === 'bug' ? 'Say what happened.' : 'Say what you would like.')
     const all = [...(shot ? [{ name: 'screenshot.png', mime: 'image/png', data: shot }] : []), ...files]
     try {
-      await call('preview_report_send', { report: { kind, what, steps: kind === 'bug' ? steps : '', page, files: all } })
+      const report = { kind, what, steps: kind === 'bug' ? steps : '', page, files: all }
+      if (signedOut) setDiagnostic(await call<{ id: string; sent: boolean }>('preview_report_signed_out', { report, contact: contact.trim() || null }))
+      else await call('preview_report_send', { report })
       gone.current = true
       unsaved.current = null
-      clearDraft(session(), username)
+      clearDraft(session(), draftKey)
       setSent(true)
     } catch (e) {
       setError(typeof e === 'string' ? e : e instanceof Error ? e.message : 'Could not send it.')
@@ -141,7 +150,7 @@ export function ReportDialog({ page, username, shot, dropShot, onClose }: { page
   return (
     <Modal title={kind === 'yours' ? 'What you sent' : kind === 'bug' ? 'Report a bug' : 'Suggest something'} onClose={onClose}>
       <div role="tablist" className="kryo-pill flex w-fit items-center gap-1 border border-border p-0.5">
-        {(['bug', 'idea', 'yours'] as const).map((k) => (
+        {(signedOut ? (['bug', 'idea'] as const) : (['bug', 'idea', 'yours'] as const)).map((k) => (
           <button
             key={k}
             type="button"
@@ -157,6 +166,19 @@ export function ReportDialog({ page, username, shot, dropShot, onClose }: { page
       </div>
       {kind === 'yours' ? (
         <Yours />
+      ) : sent && signedOut ? (
+        <div className="grid justify-items-center gap-2 py-6 text-center">
+          <Send className="size-6 text-muted-foreground" />
+          <p className="text-sm font-bold text-foreground">{diagnostic?.sent ? 'Sent. Thank you.' : 'Saved on this PC.'}</p>
+          <p className="max-w-xs text-xs text-muted-foreground">
+            {diagnostic?.sent
+              ? "Staff can read what you wrote now, under this PC's diagnostic id. "
+              : 'kryo.to could not be reached just now. '}
+            The whole report, picture included, goes to the Preview by itself the next time you sign in here.
+          </p>
+          {diagnostic ? <p className="text-[11px] text-muted-foreground">Diagnostic id: <span className="select-all font-bold text-foreground">{diagnostic.id}</span></p> : null}
+          <Button onClick={onClose}>Done</Button>
+        </div>
       ) : sent ? (
         <div className="grid justify-items-center gap-2 py-6 text-center">
           <Send className="size-6 text-muted-foreground" />
@@ -220,8 +242,23 @@ export function ReportDialog({ page, username, shot, dropShot, onClose }: { page
               </p>
             ))}
           </div>
+          {signedOut ? (
+            <div className="grid gap-1.5">
+              <Label>How to reach you (optional)</Label>
+              <input
+                aria-label="How to reach you"
+                maxLength={120}
+                value={contact}
+                onChange={(e) => setContact(e.target.value)}
+                placeholder="Your kryo.to or Discord name"
+                className="kryo-pill h-8 w-full border border-border bg-background px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:border-foreground"
+              />
+            </div>
+          ) : null}
           <p className="text-[11px] leading-relaxed text-muted-foreground">
-            Sent with it, so nobody has to ask: where you were ({page}), Kryoto Desktop Preview {__APP_VERSION__}, your system, and your account ({username}).
+            {signedOut
+              ? `You are not signed in, so it goes as this PC (its diagnostic id), with where you were (${page}), Kryoto Desktop Preview ${__APP_VERSION__} and your system. The picture and files follow once you sign in.`
+              : `Sent with it, so nobody has to ask: where you were (${page}), Kryoto Desktop Preview ${__APP_VERSION__}, your system, and your account (${username}).`}
           </p>
           {error ? <p className="text-xs text-destructive" role="alert">{error}</p> : null}
           <div>

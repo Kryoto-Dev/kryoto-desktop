@@ -437,7 +437,12 @@ async fn resolve<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame) -> Option<S
         return None;
     }
     let (client, endpoint) = client(app)?;
-    let answer = match client.get(format!("{endpoint}/api/games/{slug}/downloads")).send().await {
+    let mut req = client.get(format!("{endpoint}/api/games/{slug}/downloads"));
+    // Signed in: counted against the account under kryo.to's API gate.
+    if let Some(token) = crate::phone::bearer(app) {
+        req = req.bearer_auth(token);
+    }
+    let answer = match req.send().await {
         Ok(res) => {
             let status = res.status().as_u16();
             if crate::catalog_gone::says_gone(status) {

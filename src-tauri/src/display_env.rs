@@ -478,12 +478,10 @@ mod linux {
 
     /// The app's data folder, worked out before Tauri exists (the same place
     /// Tauri's `app_data_dir` gives later: `$XDG_DATA_HOME/<identifier>`).
+    /// This build's own identifier: the Preview and dev builds kept their
+    /// graphics markers in the release's folder before.
     pub fn data_dir() -> Option<PathBuf> {
-        let base = std::env::var_os("XDG_DATA_HOME")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local").join("share")))?;
-        Some(base.join("to.kryo.desktop"))
+        crate::channel::data_dir()
     }
 
     pub fn mode_file() -> Option<PathBuf> {

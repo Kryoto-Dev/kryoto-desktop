@@ -10,11 +10,14 @@ import { usePromptTurn } from '@/lib/prompts'
  * Offer a new version; never take the decision. Installing means restarting,
  * and a game or a download may be running, so the player picks the moment:
  * Update now installs and restarts, Later asks again next launch. Checked
- * once per launch, not on a timer, so it never interrupts a session.
+ * once per launch, not on a timer, so it never interrupts a session; except
+ * Kryoto Desktop Preview, which looks every 15 minutes, and asks again for a
+ * build newer than the one put off.
  */
 export function UpdatePrompt({ busy }: { busy: { games: number; downloads: number } }) {
   const state = useUpdates()
-  const [dismissed, setDismissed] = useState(false)
+  // "Later" is for this version: a newer one (the Preview gets one per push) asks again.
+  const [dismissedFor, setDismissedFor] = useState<string | null>(null)
   const [changelogError, setChangelogError] = useState<string | null>(null)
 
   async function openChangelog() {
@@ -32,6 +35,8 @@ export function UpdatePrompt({ busy }: { busy: { games: number; downloads: numbe
   }, [])
 
   const { update } = state
+  const dismissed = !!update && dismissedFor === update.version
+  const setDismissed = (on: boolean) => setDismissedFor(on && update ? update.version : null)
   const working = state.status === 'downloading' || state.status === 'ready'
   // The check at launch reached neither GitHub nor kryo.to: said once in a few
   // days, with the download by hand, rather than never (KB-0352).

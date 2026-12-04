@@ -300,6 +300,20 @@ pub fn network_block(message: &str) -> bool {
         || has(&["dns error", "no such host", "failed to lookup", "name or service not known", "os error 11001", "temporary failure in name resolution"])
 }
 
+/// Where error reports go: kryo.to, also from Kryoto Desktop Preview, whose
+/// preview.kryo.to lets no request in without a member's sign-in (its
+/// reports were refused with 403 and lost). The same database either way.
+pub const REPORTS_ORIGIN: &str = "https://kryo.to";
+
+fn reports_endpoint(settings: &crate::settings::Settings) -> String {
+    let endpoint = crate::settings::catalog_endpoint(settings);
+    if crate::channel::PREVIEW && endpoint == crate::settings::DEFAULT_CATALOG_ENDPOINT {
+        REPORTS_ORIGIN.to_string()
+    } else {
+        endpoint
+    }
+}
+
 /// Written to the log, and queued for kryo.to.
 pub fn error(scope: &str, message: &str) {
     if benign(message) || network_block(message) {
@@ -332,7 +346,7 @@ async fn flush<R: Runtime>(app: &AppHandle<R>) {
         "account": l.account.lock().ok().and_then(|a| a.clone()),
         "entries": batch,
     });
-    let endpoint = crate::settings::catalog_endpoint(&settings);
+    let endpoint = reports_endpoint(&settings);
     // kryo.to's name encrypted where that works (net.rs `kryoto_tls`, KB-0347):
     // a network that cuts the app's own requests would cut its reports too.
     let Ok(client) = crate::net::kryoto_tls(&endpoint, crate::net::builder())

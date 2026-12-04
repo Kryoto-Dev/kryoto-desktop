@@ -178,6 +178,38 @@ pub async fn game_shortcut(app: AppHandle, id: String) -> Result<String, String>
     Ok(place.to_string())
 }
 
+/// Whether this game already has a shortcut of ours, on the desktop or (Linux)
+/// in the applications menu: one made by hand, or an earlier install's.
+pub fn exists<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame) -> bool {
+    let link = link_to(game);
+    let stem = file_stem(&game.title);
+    let mut files = Vec::new();
+    if let Some(dir) = desktop_dir(app) {
+        for extension in ["url", "desktop"] {
+            files.push(dir.join(format!("{stem}.{extension}")));
+            files.push(dir.join(format!("{stem} ({}).{extension}", game.id)));
+        }
+    }
+    #[cfg(not(windows))]
+    files.extend(menu_entry(game));
+    files.iter().any(|f| is_ours(f, &link))
+}
+
+/// A game was installed for the first time (Suggestion #129): its shortcut,
+/// when Settings > Downloads says so and it has none yet. Never a second one.
+pub fn after_install<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame) {
+    if !crate::settings::load(app).auto_shortcut || exists(app, game) || crate::links::parse(&link_to(game)).is_none_or(|l| l.slug != game.id) {
+        return;
+    }
+    let (app, game) = (app.clone(), game.clone());
+    tauri::async_runtime::spawn(async move {
+        match create(&app, &game).await {
+            Ok(place) => crate::logging::info("shortcuts", &format!("{}: shortcut made after the install ({place})", game.title)),
+            Err(e) => crate::logging::warn("shortcuts", &format!("{}: no shortcut after the install: {e}", game.title)),
+        }
+    });
+}
+
 /// The game left the library: its shortcuts would only say so.
 pub fn remove<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame) {
     let link = link_to(game);

@@ -40,6 +40,33 @@ export type UpdateState = {
   unreachable: boolean
 }
 
+/**
+ * What the shell shows, for the copy after the update to open again (set by
+ * the Shell; src-tauri window_place.rs keeps it across the restart).
+ */
+let currentView: (() => unknown) | null = null
+export function setRestartView(get: (() => unknown) | null) {
+  currentView = get
+}
+
+/**
+ * Just before the installer runs: the copy after the update comes back the
+ * way this window is, open and on this page, even when this copy was started
+ * at sign-in with `--tray`, which the updater passes on to the restart.
+ */
+async function prepareRestart() {
+  let view: string | null = null
+  try {
+    view = currentView ? JSON.stringify(currentView()) : null
+  } catch {
+    view = null
+  }
+  await call('update_restart_prepare', { view }).catch(() => {})
+}
+
+/** How often Kryoto Desktop Preview asks for a newer build. */
+const PREVIEW_RECHECK_MS = 15 * 60_000
+
 /** A check must not spin forever on a server that accepts and then stalls. */
 const CHECK_TIMEOUT_MS = 20_000
 
@@ -103,6 +130,15 @@ export const updates = {
     }
     launchChecked = true
     await updates.check()
+    // Kryoto Desktop Preview: testers get each new build within minutes,
+    // without looking for it (a push to `preview` is a new build).
+    if (IS_PREVIEW_BUILD) setInterval(() => void updates.recheck(), PREVIEW_RECHECK_MS)
+  },
+
+  /** Asked again on a timer (Preview only): quietly, never while one is in hand. */
+  async recheck() {
+    if (!isOnline() || busy() || state.status === 'available') return
+    await updates.check()
   },
 
   /** Download, install, restart. The restart is the point of no return. */
@@ -111,11 +147,11 @@ export const updates = {
     if (!found || state.status === 'downloading' || state.status === 'ready') return
     set({ status: 'downloading', error: null, got: 0, total: null })
     const run = (u: Update) =>
-      u.downloadAndInstall((event) => {
+      prepareRestart().then(() => u.downloadAndInstall((event) => {
         if (event.event === 'Started') set({ total: event.data.contentLength ?? null, got: 0 })
         else if (event.event === 'Progress') set({ got: state.got + event.data.chunkLength })
         else if (event.event === 'Finished') set({ status: 'ready' })
-      })
+      }))
     try {
       await run(found)
       await relaunch()

@@ -57,6 +57,8 @@ pub struct Settings {
     pub close_to_tray: bool,
     /// Start (to the tray) when you sign in to Windows.
     pub start_with_system: bool,
+    /// A desktop shortcut for each game once it is installed (Suggestion #129).
+    pub auto_shortcut: bool,
     /// Buttons press in under the pointer, as on kryo.to.
     pub press_effect: bool,
     /// Add play time to the account on kryo.to (community statistics).
@@ -279,6 +281,7 @@ impl Default for Settings {
             send_reports: true,
             close_to_tray: true,
             start_with_system: false,
+            auto_shortcut: true,
             press_effect: true,
             share_playtime: true,
             connections: 16,

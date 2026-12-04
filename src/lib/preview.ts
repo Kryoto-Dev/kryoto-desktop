@@ -155,6 +155,7 @@ const settings: Record<string, unknown> = {
   sendReports: true,
   closeToTray: true,
   startWithSystem: false,
+  autoShortcut: true,
   pressEffect: true,
   sharePlaytime: true,
   connections: 16,

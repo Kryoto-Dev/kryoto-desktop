@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
-import { LogicalSize } from '@tauri-apps/api/dpi'
-import { currentMonitor, getCurrentWindow } from '@tauri-apps/api/window'
+import { LogicalSize, PhysicalPosition } from '@tauri-apps/api/dpi'
+import { availableMonitors, currentMonitor, getCurrentWindow } from '@tauri-apps/api/window'
 import { call, isTauri, on } from '@/lib/bridge'
 import { noteStore } from '@/lib/popup'
 import { SITE_ORIGIN } from '@/lib/endpoint'
 import { onTextSize, textSizeApi } from '@/lib/text-size'
-import { fitWindow, type Size } from '@/lib/window-fit'
+import { fitWindow, placeOnScreen, type Area, type Size } from '@/lib/window-fit'
 
 export { isTauri }
 
@@ -69,20 +69,30 @@ async function placeWindow(kind: WindowKind, again: boolean) {
       if (currentKind && currentKind !== 'main') void applyWindow(currentKind, true)
     })
   }
+  // The client's moves and resizes are kept (src-tauri window_place.rs); a
+  // box's never are, and a maximized client becomes a box restored.
+  if (kind !== 'main') {
+    await call('window_saving', { on: false }).catch(() => undefined)
+    if (!first && (await win.isMaximized().catch(() => false))) await win.unmaximize().catch(() => undefined)
+  }
   const size = kind === 'main' ? SIZES.main : await boxSize(SIZES[kind], zoom)
   const logical = new LogicalSize(size.width, size.height)
-  if (kind === 'main' && !first) {
-    // Keep a size the player chose last time they were in the client.
-    try {
-      const saved = JSON.parse(localStorage.getItem('kryoto.window') ?? 'null') as { width: number; height: number } | null
-      if (saved && saved.width >= 1000 && saved.height >= 640) logical.width = saved.width
-      if (saved && saved.height >= 640) logical.height = saved.height
-    } catch {
-      /* first run, or storage unavailable */
-    }
+  // Where the client was last time, and whether it was maximized.
+  const saved = kind === 'main' && !first ? await savedPlacement() : null
+  if (saved) {
+    logical.width = Math.max(saved.width, MAIN_MIN.width)
+    logical.height = Math.max(saved.height, MAIN_MIN.height)
   }
   await win.setResizable(kind === 'main')
+  let placed = false
   if (kind === 'main') {
+    // Back on the screen it was on, when that screen is still there; first,
+    // so the size below is worked out at that screen's scale.
+    if (saved?.x !== undefined && saved.y !== undefined) {
+      const spot = placeOnScreen({ x: saved.x, y: saved.y }, logical, await screenAreas())
+      // Never in the way of the client opening: a refused move is a centred window.
+      if (spot) placed = await win.setPosition(new PhysicalPosition(spot.x, spot.y)).then(() => true, () => false)
+    }
     // Inside the screen it opens on, whatever its scale (KB-0321).
     const fitted = fitWindow({ width: logical.width, height: logical.height }, MAIN_MIN, await screenRoom())
     logical.width = fitted.size.width
@@ -94,9 +104,36 @@ async function placeWindow(kind: WindowKind, again: boolean) {
     await win.setMaxSize(logical)
   }
   await win.setSize(logical)
-  await win.center()
+  if (!placed) await win.center()
+  if (saved?.maximized) await win.maximize().catch(() => undefined)
+  if (kind === 'main') await call('window_saving', { on: true }).catch(() => undefined)
   // A tiling desktop floated the fixed-size box this window was: have it looked at again.
   if (kind === 'main' && !first) await call('window_became_client').catch(() => undefined)
+}
+
+/** `x`/`y` are missing for a size kept by a version before 0.4.2 (the page's own copy). */
+type Placement = { x?: number; y?: number; width: number; height: number; maximized: boolean }
+
+/** The client's last place and size (window_place.rs), or a size kept by a version before it. */
+async function savedPlacement(): Promise<Placement | null> {
+  const kept = await call<Placement | null>('window_saved_get').catch(() => null)
+  if (kept) return kept
+  try {
+    const old = JSON.parse(localStorage.getItem('kryoto.window') ?? 'null') as { width: number; height: number } | null
+    if (old && old.width >= MAIN_MIN.width && old.height >= MAIN_MIN.height) return { width: old.width, height: old.height, maximized: false }
+  } catch {
+    /* nothing kept */
+  }
+  return null
+}
+
+/** Every screen's work area, in physical pixels. */
+async function screenAreas(): Promise<Area[]> {
+  try {
+    return (await availableMonitors()).map((m) => ({ x: m.workArea.position.x, y: m.workArea.position.y, width: m.workArea.size.width, height: m.workArea.size.height, scale: m.scaleFactor }))
+  } catch {
+    return []
+  }
 }
 
 /** A box's size at the text size, kept inside the screen it is on. */
@@ -185,15 +222,6 @@ export const exitApp = () => (isTauri() ? call<void>('app_exit') : Promise.resol
 /* ── Store web view ─────────────────────────────────────── */
 
 export const STORE_HOME = `${SITE_ORIGIN}/`
-
-/** Remember the client's size for next time. */
-export function rememberWindowSize(width: number, height: number) {
-  try {
-    localStorage.setItem('kryoto.window', JSON.stringify({ width, height }))
-  } catch {
-    /* not important */
-  }
-}
 
 /**
  * Create the Store web view (first call) or move it. It carries this
@@ -294,7 +322,12 @@ export function controlBrowser(action: 'back' | 'forward' | 'reload' | 'stop') {
   return call<void>('control_catalog', { action })
 }
 
+/** When this app last signed the account out itself (App.tsx tells that from a sign-in that ended). */
+let signedOutAt = 0
+export const signedOutHereRecently = () => Date.now() - signedOutAt < 60_000
+
 export function signOut() {
+  signedOutAt = Date.now()
   if (!isTauri()) return Promise.resolve()
   return call<void>('store_sign_out')
 }

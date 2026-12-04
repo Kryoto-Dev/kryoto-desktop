@@ -75,6 +75,7 @@ mod storage;
 mod system;
 mod text_size;
 mod vr;
+mod window_place;
 
 use serde::{Deserialize, Serialize};
 use tauri::plugin::Builder as PluginBuilder;
@@ -2091,8 +2092,20 @@ pub fn run() {
         // not leave the "did it draw?" marker behind (KB-0311).
         return;
     }
+    let context = tauri::generate_context!();
+    channel::set_identifier(&context.config().identifier);
     let args: Vec<String> = std::env::args().collect();
-    let to_tray = display_env::to_tray(&args, display_env::relaunched());
+    // `--tray` (a start at sign-in) keeps the window hidden, except for the
+    // start an update makes from the open window (window_place.rs).
+    let relaunch = channel::data_dir().and_then(|d| window_place::take_relaunch(&d));
+    let version = context.package_info().version.to_string();
+    let version_changed = channel::data_dir()
+        .and_then(|d| window_place::swap_version(&d, &version))
+        .is_some_and(|before| before != version);
+    let to_tray = window_place::stays_in_tray(display_env::to_tray(&args, display_env::relaunched()), relaunch.as_ref(), version_changed);
+    if let Some(note) = &relaunch {
+        window_place::remember_view(note.view.clone());
+    }
     // Still before GTK starts (the Builder below), which reads these variables.
     display_env::apply(display_env::arms_probe(true, to_tray));
     appimage_tls::apply();
@@ -2218,10 +2231,15 @@ pub fn run() {
             });
             if window.label() == "main" {
                 system::on_main_window_event(window, event);
+                window_place::on_main_window_event(window, event);
             } else if window.label() == pet::LABEL {
                 pet::on_window_event(window, event);
             } else if window.label() == system::TRAY_PANEL_LABEL && matches!(event, WindowEvent::Focused(false)) {
-                let _ = window.hide();
+                // After the focus event, not inside it (system.rs `later`, KB-0370).
+                let w = window.clone();
+                system::later(window.app_handle(), move || {
+                    let _ = w.hide();
+                });
             }
         })
         // Updates: checked against latest.json on the newest GitHub release,
@@ -2396,6 +2414,9 @@ pub fn run() {
             screenshots::screenshots_forget_game,
             screenshots::screenshots_set_dir,
             preview_report::preview_report_send,
+            preview_report::preview_report_signed_out,
+            preview_report::preview_report_flush,
+            phone::catalog_downloads,
             preview_report::preview_reports_mine,
             community_offer::community_offer_add_shot,
             community_offer::community_offer_send,
@@ -2682,6 +2703,10 @@ pub fn run() {
             system::window_became_client,
             system::pet_desktop_note,
             system::window_state_get,
+            window_place::window_saved_get,
+            window_place::window_saving,
+            window_place::update_restart_prepare,
+            window_place::relaunch_view,
             pet::pet_menu,
             pet::pet_drag,
             pet::pet_hit,
@@ -2709,7 +2734,7 @@ pub fn run() {
             store_library_changed,
             menus::menu_hover
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running Kryoto Desktop");
 }
 

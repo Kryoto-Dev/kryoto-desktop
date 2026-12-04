@@ -52,6 +52,8 @@ export type Settings = {
   sendReports: boolean
   closeToTray: boolean
   startWithSystem: boolean
+  /** A desktop shortcut for each game once it is first installed (Suggestion #129). */
+  autoShortcut?: boolean
   /** Buttons press in under the pointer. */
   pressEffect: boolean
   /** Add play time to the kryo.to account. */

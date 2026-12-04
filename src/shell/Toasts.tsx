@@ -107,40 +107,45 @@ function useChatSound() {
 }
 
 /**
- * Corner pop-ups, the site's toast: a card with a white badge. Only drawn
- * where nothing native covers the corner; over the Store the footer carries
- * the latest one instead. `children` sit above them in the same corner.
+ * A notice's words on one line: the title, then the body after it, joined
+ * the way a sentence would be ("Pet hidden. Bring it back in Settings...").
+ */
+export function toastLine(t: Pick<Toast, 'title' | 'body'>): string {
+  const title = (t.title ?? '').trim()
+  const body = (t.body ?? '').trim()
+  if (!body) return title
+  if (!title) return body
+  return /[.!?:]$/.test(title) ? `${title} ${body}` : `${title}. ${body}`
+}
+
+/**
+ * Corner pop-ups, as dense as the row they sit under (owner, 2026-12-04: the
+ * tall card with a big round badge was too much): one line where the words
+ * fit, two at most, a small icon, and Undo (or Yes and No) as small words at
+ * the right, in the nav pill's height, corners and border. Only drawn where
+ * nothing native covers the corner; over the Store the footer carries the
+ * latest one instead. `children` sit above them in the same corner.
  */
 export function Toasts({ toasts, onOpen, onDismiss, children }: { toasts: Toast[]; onOpen: (t: Toast) => void; onDismiss: (key: number) => void; children?: ReactNode }) {
   return (
-    <div aria-live="polite" className="fixed bottom-14 right-4 z-[600] grid justify-items-end gap-2">
+    <div aria-live="polite" className="fixed bottom-14 right-4 z-[600] grid max-w-[min(30rem,calc(100vw-2rem))] justify-items-end gap-1.5">
       {children}
       {toasts.map((t) => (
-        <div key={t.key} className="kryo-toast kryo-radius flex w-80 items-stretch overflow-hidden border border-border bg-card shadow-2xl shadow-black/60">
+        <div key={t.key} className="kryo-toast kryo-pill flex min-h-8 max-w-full items-center gap-1 border border-border bg-card py-1 pl-1 pr-1.5 shadow-lg shadow-black/40">
           <button
             type="button"
             onClick={() => {
               onDismiss(t.key)
               onOpen(t)
             }}
-            className="grid min-w-0 grow grid-cols-[36px_1fr] items-center gap-3 p-3 text-left hover:bg-secondary/50"
+            title={toastLine(t)}
+            className="kryo-pill flex min-w-0 items-center gap-2 px-2 py-0.5 text-left hover:bg-secondary/60"
           >
-            <span className="kryo-pill grid size-9 place-items-center bg-primary text-primary-foreground">
-              {t.gameId ? <Play className="size-4" /> : <Matrix state="info" className="size-3.5" />}
-            </span>
-            <span className="min-w-0">
-              <span className="line-clamp-2 text-xs font-bold text-foreground [overflow-wrap:anywhere]">{t.title}</span>
-              <span className="line-clamp-3 text-[11px] leading-snug text-muted-foreground [overflow-wrap:anywhere]">{t.body}</span>
-            </span>
+            {t.gameId ? <Play className="size-3 shrink-0 text-foreground" aria-hidden /> : <Matrix state="info" className="size-3 shrink-0 text-foreground" />}
+            <span className="line-clamp-2 min-w-0 text-[11px] leading-snug text-foreground [overflow-wrap:anywhere]">{toastLine(t)}</span>
           </button>
-          {t.action && t.decline ? (
-            <span className="grid shrink-0 grid-rows-2 border-l border-border">
-              <ToastActionButton toast={t} onDismiss={onDismiss} className="px-3" />
-              <ToastActionButton toast={t} which="decline" onDismiss={onDismiss} className="border-t border-border px-3 text-muted-foreground" />
-            </span>
-          ) : t.action ? (
-            <ToastActionButton toast={t} onDismiss={onDismiss} className="border-l border-border px-3" />
-          ) : null}
+          {t.action ? <ToastActionButton toast={t} onDismiss={onDismiss} className="kryo-pill h-6 px-2" /> : null}
+          {t.decline ? <ToastActionButton toast={t} which="decline" onDismiss={onDismiss} className="kryo-pill h-6 px-2 text-muted-foreground" /> : null}
         </div>
       ))}
     </div>

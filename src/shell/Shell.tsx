@@ -56,6 +56,7 @@ import { BottomBar } from '@/shell/BottomBar'
 import { ServiceNotice } from '@/shell/ServiceNotice'
 import { NetworkBlocked } from '@/shell/NetworkBlocked'
 import { UpdateCheck, UpdatePrompt } from '@/shell/UpdatePrompt'
+import { setRestartView } from '@/lib/updates'
 import { CloudSavesPrompt } from '@/shell/CloudSavesPrompt'
 import { FeatureNotice, useNewSettings, type WhatsNewPlace } from '@/ui/FeatureNotice'
 import { WriteupNudge } from '@/ui/WriteupNudge'
@@ -78,7 +79,7 @@ import { Bridge } from '@/library/Bridge'
 import { ScreenshotsPage } from '@/library/Screenshots'
 import { carry, launcherName, merges } from '@/lib/launchers'
 import { discordGames, useDiscord } from '@/lib/discord'
-import { SITE_ORIGIN } from '@/lib/endpoint'
+import { IS_PREVIEW_BUILD, SITE_ORIGIN } from '@/lib/endpoint'
 import { DownloadsPage } from '@/downloads/DownloadsPage'
 import { ArchiveDrop, InstallFromFile, pickArchive } from '@/downloads/InstallFromFile'
 import { isWebSection, SettingsPage, type SettingsSection } from '@/settings/SettingsPage'
@@ -233,6 +234,25 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   const forward = useCallback(() => setHistory((h) => nav.step(h, 1)), [])
   const canBack = history.index > 0
   const canForward = history.index < history.stack.length - 1
+  // Kryoto Desktop Preview: reports made while signed out go now, as this account.
+  useEffect(() => {
+    if (IS_PREVIEW_BUILD && isTauri() && !guest) void call<number>('preview_report_flush').catch(() => 0)
+  }, [guest, account.username])
+  // An update restarts the app: it comes back on the page it was on (src-tauri window_place.rs).
+  const viewNow = useRef(view)
+  viewNow.current = view
+  useEffect(() => {
+    setRestartView(() => viewNow.current)
+    if (isTauri()) {
+      void call<string | null>('relaunch_view')
+        .then((text) => {
+          const back = nav.parseView(text)
+          if (back) go(back)
+        })
+        .catch(() => {})
+    }
+    return () => setRestartView(null)
+  }, [go])
 
   // The Store's web view follows the entry being shown. Where the page's own
   // history already has it one step away, that step is taken (instant, from

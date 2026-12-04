@@ -2693,6 +2693,8 @@ async fn fetch_filez<R: Runtime>(
     }
     let mut asked_again = false;
     let mut failures = 0u32;
+    // Refusals waited out with a real amount of the file here (KB-0411).
+    let mut refusals = 0u32;
     loop {
         let before = edit(app, id, |_| {}).map(|d| d.received).unwrap_or(0);
         match filez_pass(app, id, flag, client, limiter, &file).await {
@@ -2713,10 +2715,42 @@ async fn fetch_filez<R: Runtime>(
                 file = edit(app, id, |_| {}).and_then(|d| crate::resolvers::filez::file_for(&d.url)).unwrap_or(file);
                 set_status(app, id, Status::Downloading, None);
             }
+            // Refused again after a fresh check (KB-0411). Little or nothing
+            // here yet: the row goes on to the next mirror (`hand_on`, for
+            // everyone). A real amount here: kept, and filez asked again
+            // after a growing wait, with a fresh check each time; only then
+            // the choice is the player's.
             Err(Transfer::Refused(code)) => {
-                return Err(format!(
-                    "filez.stream refused the download twice (it answered {code}). Its check is tied to the network that passed it: press Retry, or take another mirror."
-                ))
+                let have = edit(app, id, |_| {}).map(|d| d.received).unwrap_or(0);
+                match filez_refusal_step(have, refusals) {
+                    FilezRefusal::HandOn => {
+                        return Err(format!(
+                            "filez.stream refused the download twice (it answered {code}). Its check is tied to the network that passed it: press Retry, or take another mirror."
+                        ))
+                    }
+                    FilezRefusal::Wait(wait) => {
+                        refusals += 1;
+                        crate::logging::warn("download", &format!("{id}: filez refused again ({code}) with {have} bytes here; keeping them, asking again in {wait} s ({refusals} of {FILEZ_REFUSAL_RETRIES})"));
+                        edit(app, id, |d| d.notice = Some(format!("filez.stream refused for now. What you have is kept; asking again in {wait} s.")));
+                        emit(app, true);
+                        if !wait_unless_stopped(flag, wait).await {
+                            return Ok(false);
+                        }
+                        match mirror_client(app, id, flag, true, false, FILEZ_CONNECTIONS as u32).await {
+                            Ok((c, _)) => *client = c,
+                            Err(_) if flag.load(Ordering::SeqCst) != RUN => return Ok(false),
+                            Err(e) => return Err(e),
+                        }
+                        file = edit(app, id, |_| {}).and_then(|d| crate::resolvers::filez::file_for(&d.url)).unwrap_or(file);
+                        set_status(app, id, Status::Downloading, None);
+                    }
+                    FilezRefusal::Ask => {
+                        return Err(format!(
+                            "filez.stream keeps refusing this download (it answered {code}), {} times after a fresh check. What you have is kept: press Retry later to carry on, or take another mirror to start over there.",
+                            refusals + 2
+                        ))
+                    }
+                }
             }
             Err(Transfer::Restart(e)) | Err(Transfer::Retry(e)) => {
                 let after = edit(app, id, |_| {}).map(|d| d.received).unwrap_or(0);
@@ -3415,6 +3449,34 @@ async fn take_over_from_mirror<R: Runtime>(app: &AppHandle<R>, id: &str, flag: &
 /// row that failed with one is handed on (`hand_on`).
 const CUT_SHORT: &str = "'s copy of this file is cut short";
 
+/// Below this much of a filez.stream file, a refusal hands the row on to
+/// the next mirror (KB-0411: the refusals come at the very start); from it,
+/// the bytes are kept and filez is asked again.
+const FILEZ_LITTLE: u64 = 32 * 1024 * 1024;
+/// How many more times filez is asked, with a fresh check, before the
+/// player chooses.
+const FILEZ_REFUSAL_RETRIES: u32 = 3;
+
+#[derive(Debug, PartialEq)]
+enum FilezRefusal {
+    HandOn,
+    /// Wait this many seconds, pass the check again, carry on.
+    Wait(u64),
+    Ask,
+}
+
+/// What a second filez refusal leads to, by how much of the file is here
+/// and how many refusals were already waited out.
+fn filez_refusal_step(have: u64, waited: u32) -> FilezRefusal {
+    if have < FILEZ_LITTLE {
+        FilezRefusal::HandOn
+    } else if waited < FILEZ_REFUSAL_RETRIES {
+        FilezRefusal::Wait(30u64 << waited)
+    } else {
+        FilezRefusal::Ask
+    }
+}
+
 /// A mirror's copy offered at `offered` bytes where the file is `real`: its
 /// text when the copy is shorter, which `hand_on` moves on from.
 fn short_copy(host: &str, offered: u64, real: u64) -> Option<String> {
@@ -3508,7 +3570,13 @@ const GONE_FROM_HOST: &str = "Take another mirror";
 /// stands, as before: Retry carries on from where it got. Not a full disk,
 /// a write that failed or a dropped line, which follow the player anywhere.
 fn worth_handing_on(why: &str, blame: bool, received: u64) -> bool {
-    why.contains(GONE_FROM_HOST) || (received == 0 && (blame || why.to_ascii_lowercase().contains("another mirror")))
+    why.contains(GONE_FROM_HOST) || (received == 0 && (blame || why.to_ascii_lowercase().contains("another mirror"))) || refused_early(why, received)
+}
+
+/// filez.stream refusing at the start of a download (KB-0411): little of it
+/// here, so starting over at the next mirror loses nothing worth keeping.
+fn refused_early(why: &str, received: u64) -> bool {
+    why.starts_with("filez.stream refused the download twice") && received < FILEZ_LITTLE
 }
 
 /// Where a failed mirror row goes next by the player's download order: the
@@ -3568,10 +3636,12 @@ async fn hand_on<R: Runtime>(app: &AppHandle<R>, id: &str, flag: &AtomicU8, sett
     // A copy cut short moves on even with no order set (KB-0367): the next
     // mirror kryo.to lists after it, else our own copy.
     let short = why.contains(CUT_SHORT);
-    if (settings.download_order.is_empty() && !short) || stopped() {
+    let Some(d) = edit(app, id, |_| {}) else { return HandOn::Stands };
+    // So does filez.stream refusing at the start (KB-0411).
+    let alone = short || refused_early(why, d.received);
+    if (settings.download_order.is_empty() && !alone) || stopped() {
         return HandOn::Stands;
     }
-    let Some(d) = edit(app, id, |_| {}) else { return HandOn::Stands };
     let (Some(failed), Some(slug)) = (d.mirror.clone(), d.slug.clone()) else { return HandOn::Stands };
     if !worth_handing_on(why, blame, d.received) {
         return HandOn::Stands;
@@ -6325,7 +6395,12 @@ async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate::set
     // What the unpack wrote, from the game's root: all the release record
     // lists, never what the folder already held (saves, mods, the player's own files).
     let staged: Vec<String> = staged.iter().filter_map(|rel| from_root(&dest, &root, rel)).collect();
+    // Installed before (an update, a repair, a reinstall over it): no new shortcut.
+    let first_install = library::load(app).map(|games| !games.iter().any(|g| g.slug.is_some() && g.slug == item.slug && !g.install_dir.is_empty())).unwrap_or(false);
     let game = library::upsert_installed(app, installed_entry(&item, &title, &root, executable))?;
+    if first_install && journal.is_none() {
+        crate::shortcuts::after_install(app, &game);
+    }
     // Files the update wrote over an add-on's are the new build's: Undo must
     // neither delete them nor put the old build's originals back over them.
     // Said on every update, even of none of them, so Go back to the previous
@@ -8178,6 +8253,22 @@ mod tests {
     /// Suggestion #110: a mirror's failure is handed on when its copy is gone
     /// for good, or when none of the file is here yet. Part of a file is never
     /// thrown away for a timeout or a refusal that a Retry may get past.
+    #[test]
+    fn a_filez_refusal_at_the_start_moves_on_and_later_ones_keep_the_bytes() {
+        // KB-0411: nothing or very little here: the next mirror, for everyone.
+        assert_eq!(filez_refusal_step(0, 0), FilezRefusal::HandOn);
+        assert_eq!(filez_refusal_step(FILEZ_LITTLE - 1, 0), FilezRefusal::HandOn);
+        // A real amount here: kept, asked again after 30, 60, 120 s, then the player chooses.
+        assert_eq!(filez_refusal_step(FILEZ_LITTLE, 0), FilezRefusal::Wait(30));
+        assert_eq!(filez_refusal_step(5 << 30, 1), FilezRefusal::Wait(60));
+        assert_eq!(filez_refusal_step(5 << 30, 2), FilezRefusal::Wait(120));
+        assert_eq!(filez_refusal_step(5 << 30, 3), FilezRefusal::Ask);
+        let refused = "filez.stream refused the download twice (it answered 403). Its check is tied to the network that passed it: press Retry, or take another mirror.";
+        assert!(refused_early(refused, 4 << 20));
+        assert!(!refused_early(refused, FILEZ_LITTLE));
+        assert!(worth_handing_on(refused, false, 4 << 20));
+    }
+
     #[test]
     fn only_a_failing_source_is_handed_on() {
         let fatal = |code| match check_status(code) {

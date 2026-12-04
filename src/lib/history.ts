@@ -31,6 +31,41 @@ export type View =
 
 export type History = { stack: View[]; index: number }
 
+/**
+ * A view kept as text (the page the window showed before an update,
+ * src-tauri window_place.rs), or null when it is not one this shell knows.
+ */
+export function parseView(text: string | null | undefined): View | null {
+  if (!text) return null
+  let v: Record<string, unknown>
+  try {
+    v = JSON.parse(text) as Record<string, unknown>
+  } catch {
+    return null
+  }
+  if (!v || typeof v !== 'object') return null
+  const str = (k: string) => (typeof v[k] === 'string' && (v[k] as string).length > 0 ? (v[k] as string) : null)
+  switch (v.kind) {
+    case 'web': {
+      const url = str('url')
+      return url && /^https?:\/\//.test(url) ? { kind: 'web', url } : null
+    }
+    case 'game':
+      return str('id') ? { kind: 'game', id: str('id')! } : null
+    case 'catalog':
+      return str('slug') ? { kind: 'catalog', slug: str('slug')! } : null
+    case 'settings':
+      return str('section') ? { kind: 'settings', section: str('section') as SettingsSection } : null
+    case 'home':
+    case 'downloads':
+    case 'screenshots':
+    case 'friends':
+      return { kind: v.kind }
+    default:
+      return null
+  }
+}
+
 /** How the Store's page moved: a full load, `pushState`, `replaceState`, or its own back/forward. */
 export type WebNav = 'load' | 'push' | 'replace' | 'pop'
 

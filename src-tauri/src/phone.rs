@@ -786,6 +786,10 @@ pub struct Session {
     pub client: reqwest::Client,
     pub endpoint: String,
     cookie: String,
+    /// kryo.to's session itself, when signed in: sent as `Authorization:
+    /// Bearer` on `/api/games/<slug>/downloads`, so kryo.to's API gate counts
+    /// the call against this account's allowance rather than the network's.
+    token: Option<String>,
     /// The Store holds kryo.to's session cookie: without it kryo.to cannot
     /// count a mint as this install's (a guest), and only the check can.
     signed_in: bool,
@@ -821,6 +825,7 @@ pub fn session_over<R: Runtime>(app: &AppHandle<R>, local: Option<std::net::IpAd
     // Only kryo.to's session signs the app in (`session_cookie`). A guest
     // still gets a session with the Store's other cookies: its mint waits for
     // a sign-in (`mint_release`) unless the page's own check came with it.
+    let token = found.iter().filter(|(name, value, _)| name == SESSION_COOKIE && !value.trim().is_empty()).max_by_key(|(_, _, expires)| expires.unwrap_or(i64::MAX)).map(|(_, value, _)| value.clone());
     let (cookie, signed_in) = match session_cookie(&found) {
         Some(cookie) => (cookie, true),
         None => (found.iter().map(|(name, value, _)| format!("{name}={value}")).collect::<Vec<_>>().join("; "), false),
@@ -836,7 +841,8 @@ pub fn session_over<R: Runtime>(app: &AppHandle<R>, local: Option<std::net::IpAd
         .local_address(local)
         .build()
         .map_err(|e| e.to_string())?;
-    Ok(Session { client, endpoint, cookie, signed_in })
+    let token = token.filter(|_| signed_in);
+    Ok(Session { client, endpoint, cookie, token, signed_in })
 }
 
 /// What a request from the phone that needs an account says.
@@ -890,6 +896,12 @@ fn signed_in_again(app: &AppHandle) {
     }
 }
 
+/// kryo.to's session from the Store, when signed in: the `Authorization:
+/// Bearer` of a `/api/games/<slug>/downloads` call made without `Session`.
+pub fn bearer<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
+    session(app).ok().and_then(|s| s.token)
+}
+
 /// kryo.to's session cookie (kryo.to lib/session.ts `SESSION_COOKIE`).
 const SESSION_COOKIE: &str = "kryo_session";
 
@@ -932,9 +944,11 @@ pub(crate) fn session_cookie(cookies: &[(String, String, Option<i64>)]) -> Optio
 /// `/api/games/<slug>/downloads` as the signed-in app, which kryo.to answers
 /// with the links (an anonymous caller may get the metadata only).
 pub async fn listing(session: &Session, slug: &str) -> Result<serde_json::Value, String> {
-    session
-        .get(&format!("/api/games/{slug}/downloads"))
-        .send()
+    let mut req = session.get(&format!("/api/games/{slug}/downloads"));
+    if let Some(token) = &session.token {
+        req = req.bearer_auth(token);
+    }
+    req.send()
         .await
         .map_err(|e| format!("Could not reach kryo.to: {}", crate::logging::why(&e)))?
         .error_for_status()
@@ -949,6 +963,25 @@ pub async fn listing(session: &Session, slug: &str) -> Result<serde_json::Value,
 
 /// What `listing` says for a game kryo.to took off (404 or 410).
 const NO_SUCH_GAME: &str = "kryo.to has no such game.";
+
+/// A game's `/api/games/<slug>/downloads` for the shell (src/lib/library.ts
+/// `fetchGameApi`), asked here so a signed-in call carries the account's
+/// session as `Authorization: Bearer` without the page ever holding it.
+/// Answers kryo.to's status and body as it gave them.
+#[tauri::command(async)]
+pub async fn catalog_downloads(app: AppHandle, slug: String) -> Result<(u16, String), String> {
+    if slug.is_empty() || slug.len() > 160 || !slug.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+        return Err("Not a game.".into());
+    }
+    let s = session(&app)?;
+    let mut req = s.get(&format!("/api/games/{slug}/downloads"));
+    if let Some(token) = &s.token {
+        req = req.bearer_auth(token);
+    }
+    let res = req.send().await.map_err(|e| format!("Could not reach kryo.to: {}", crate::logging::why(&e)))?;
+    let status = res.status().as_u16();
+    Ok((status, res.text().await.map_err(|e| e.to_string())?))
+}
 
 /// Whether `listing`'s error means the game is gone from kryo.to (catalog_gone.rs).
 pub fn listing_says_gone(error: &str) -> bool {

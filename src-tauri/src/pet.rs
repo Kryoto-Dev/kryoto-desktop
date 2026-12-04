@@ -105,7 +105,13 @@ fn create<R: Runtime>(app: &AppHandle<R>, saved: Option<[i32; 2]>) -> Result<(),
     }
     keep_in(&window);
     let handle = app.clone();
-    window.on_menu_event(move |_, event| on_menu(&handle, event.id().as_ref()));
+    // After the menu's event, not inside it: showing the main window or
+    // putting the pet away there ran Windows' message loop inside tao's
+    // handler (KB-0370, breadcrumb 'menu pick').
+    window.on_menu_event(move |_, event| {
+        let (app, id) = (handle.clone(), event.id().as_ref().to_string());
+        crate::system::later(&handle, move || on_menu(&app, &id));
+    });
     watch_memory(app);
     Ok(())
 }
@@ -385,7 +391,9 @@ pub fn pet_hit(window: tauri::WebviewWindow, over: bool) -> Result<(), String> {
 }
 
 /// The right-click menu: which mascot, open Kryoto, or put the pet away.
-#[tauri::command]
+/// Off the main thread: the menu's own message loop then runs from the event
+/// loop's queue, not inside this call's handler (KB-0370).
+#[tauri::command(async)]
 pub fn pet_menu(app: AppHandle) -> Result<(), String> {
     let window = app.get_webview_window(LABEL).ok_or("The pet is not out.")?;
     let current = crate::settings::load(&app).pet_mascot;

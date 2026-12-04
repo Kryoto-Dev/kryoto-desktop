@@ -387,8 +387,13 @@ fn raise(view: &tauri::Webview) {
 /// Something in the menu was picked. The shell runs it.
 #[tauri::command]
 pub fn menu_pick(app: AppHandle, id: String) {
-    close(&app);
-    focus_page(&app);
+    // Hiding the menu's view and moving the keyboard run Windows' message
+    // loop: after this call, not inside it (system.rs `later`, KB-0370).
+    let a = app.clone();
+    crate::system::later(&app, move || {
+        close(&a);
+        focus_page(&a);
+    });
     let _ = app.emit_to("main", "menu-pick", id);
 }
 
