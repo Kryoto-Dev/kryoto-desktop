@@ -24,7 +24,7 @@ pub mod filez;
 #[cfg(windows)]
 mod ublock;
 mod buzzheavier;
-mod gofile;
+pub(crate) mod gofile;
 mod mediafire;
 mod mocha;
 mod pixeldrain;
@@ -303,6 +303,8 @@ async fn resolve_with<R: Runtime>(app: &AppHandle<R>, url: &str, pages: bool) ->
             match api {
                 Ok(r) => Ok(r),
                 Err(e) if !pages => Err(e),
+                // Its page shows only the paywall the API already reported.
+                Err(e) if e == gofile::NOT_FOR_GUESTS => Err(e),
                 Err(e) => {
                     crate::logging::info("resolver", &format!("{name}: {e}; trying its page"));
                     browser::solve(app, url, &name, browser::Mode::Host).await.map_err(|b| format!("{e}; {b}"))
