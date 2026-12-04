@@ -118,10 +118,9 @@ body:
 
         **Logs are public. Check for anything private before posting!**
 
-        Logs usually contain your OS username if you care about opsec, 
-        also can contain more information like steamid
-        but it should be fake if using kryoto-online or online-fix
-        use (log-redactor)[https://www.fixgamerhub.com/tools/proton-log-inspector] if you are paranoid!
+        Logs usually contain your OS username, and can contain a Steam ID
+        (a made-up one when the game uses Kryoto Online or an online fix).
+        Replace anything you do not want public before pasting.
       render: shell
 
   - type: upload
