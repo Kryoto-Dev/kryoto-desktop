@@ -303,8 +303,10 @@ async fn resolve_with<R: Runtime>(app: &AppHandle<R>, url: &str, pages: bool) ->
             match api {
                 Ok(r) => Ok(r),
                 Err(e) if !pages => Err(e),
-                // Its page shows only the paywall the API already reported.
-                Err(e) if e == gofile::NOT_FOR_GUESTS || e == gofile::NO_GUEST => Err(e),
+                // Gofile's page lets a guest do no more than its API does now
+                // (KB-0412): it showed the paywall, or asked for a guest
+                // session it would not give, until the player closed it.
+                Err(e) if gofile::matches(url) => Err(gofile::without_page(e)),
                 Err(e) => {
                     crate::logging::info("resolver", &format!("{name}: {e}; trying its page"));
                     browser::solve(app, url, &name, browser::Mode::Host).await.map_err(|b| format!("{e}; {b}"))
