@@ -71,6 +71,7 @@ export function TitleBar({
   inbox,
   news,
   accountMenu,
+  markMenu,
   newSettings = false,
   nav,
   rowRef,
@@ -88,6 +89,8 @@ export function TitleBar({
   inbox: Inbox
   news: News | null
   accountMenu: MenuEntry[]
+  /** The K// mark's quick menu (Shell): shortcuts to places that live elsewhere too. */
+  markMenu?: MenuEntry[]
   /** A dot on the account menu: something new in Settings the player has not opened. */
   newSettings?: boolean
   /** Back, forward, the tabs and the address: `NavBar`. */
@@ -111,9 +114,20 @@ export function TitleBar({
 
   return (
     <header ref={rowRef} className="relative z-50 flex h-13 shrink-0 select-none items-stretch border-b border-border bg-background">
-      <div data-maximize className="drag flex shrink-0 items-center pl-3.5 pr-2">
-        <KryoMark className="pointer-events-none h-3.5" />
-      </div>
+      {markMenu ? (
+        <>
+          {/* Its own control beside the drag area, never inside it: inside one a control loses its cursor (WebView2). */}
+          <div data-maximize className="drag w-1.5 shrink-0" />
+          <div className="no-drag flex shrink-0 items-center">
+            <MarkButton items={markMenu} />
+          </div>
+          <div data-maximize className="drag w-1 shrink-0" />
+        </>
+      ) : (
+        <div data-maximize className="drag flex shrink-0 items-center pl-3.5 pr-2">
+          <KryoMark className="pointer-events-none h-3.5" />
+        </div>
+      )}
       {nav}
       <div data-maximize className="drag min-w-6 flex-1" />
 
@@ -300,5 +314,26 @@ function WindowButton({
     >
       {children}
     </button>
+  )
+}
+
+/**
+ * The K// mark as a button (owner, 2026-12-04): a press wipes the real mark
+ * in again in pixel steps, a third of a second (none with reduced motion),
+ * and opens the quick menu in the menu view, like the account menu. Enter or
+ * Space opens it, arrows move, Esc closes (MenuButton).
+ */
+function MarkButton({ items }: { items: MenuEntry[] }) {
+  const [presses, setPresses] = useState(0)
+  return (
+    <div onPointerDown={() => setPresses((n) => n + 1)} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ' ? setPresses((n) => n + 1) : undefined)}>
+      <MenuButton
+        native="mark"
+        label="Kryoto menu"
+        items={items}
+        className="kryo-pill grid h-8 place-items-center px-2 text-foreground transition-colors hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary aria-expanded:bg-secondary"
+        trigger={<KryoMark key={presses} mode={presses ? 'reveal' : 'still'} stepMs={22} className="pointer-events-none h-3.5" label="Kryoto" />}
+      />
+    </div>
   )
 }

@@ -142,7 +142,15 @@ export function Toasts({ toasts, onOpen, onDismiss, children }: { toasts: Toast[
             className="kryo-pill flex min-w-0 items-center gap-2 px-2 py-0.5 text-left hover:bg-secondary/60"
           >
             {t.gameId ? <Play className="size-3 shrink-0 text-foreground" aria-hidden /> : <Matrix state="info" className="size-3 shrink-0 text-foreground" />}
-            <span className="line-clamp-2 min-w-0 text-[11px] leading-snug text-foreground [overflow-wrap:anywhere]">{toastLine(t)}</span>
+            <span className="line-clamp-2 min-w-0 text-[11px] leading-snug text-foreground [overflow-wrap:anywhere]">
+              <span className="font-bold">{t.title}</span>
+              {t.body ? (
+                <>
+                  {/[.!?:]$/.test(t.title.trim()) ? ' ' : '. '}
+                  <span className="text-muted-foreground">{t.body}</span>
+                </>
+              ) : null}
+            </span>
           </button>
           {t.action ? <ToastActionButton toast={t} onDismiss={onDismiss} className="kryo-pill h-6 px-2" /> : null}
           {t.decline ? <ToastActionButton toast={t} which="decline" onDismiss={onDismiss} className="kryo-pill h-6 px-2 text-muted-foreground" /> : null}

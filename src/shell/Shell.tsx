@@ -39,6 +39,8 @@ import {
   ScrollText,
   Wrench,
   Wine,
+  Search as SearchIcon,
+  Power,
 } from '@/ui/pixel-icons'
 import { ACTION_FAILED_EVENT, Button, ContextMenu, Modal, type MenuEntry } from '@/ui'
 import { KryoAscii } from '@/ui/ascii/KryoAscii'
@@ -497,6 +499,17 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
     if (page.error) pokeHealth()
   }, [page.error])
 
+  /** The Library's search, focused (Ctrl+F, and the K// menu). */
+  const searchLibrary = useCallback(() => {
+    if (view.kind !== 'home' && view.kind !== 'game' && view.kind !== 'catalog') go({ kind: 'home' })
+    // After the Library has drawn its rail.
+    setTimeout(() => {
+      const field = document.getElementById('library-search') as HTMLInputElement | null
+      field?.focus()
+      field?.select()
+    }, 30)
+  }, [view.kind, go])
+
   // Ctrl+F searches your library, Ctrl+, opens Settings - the keys every
   // desktop app uses. Over the Store the page keeps its own Ctrl+F.
   useEffect(() => {
@@ -507,18 +520,12 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
         openSettings()
       } else if (e.key.toLowerCase() === 'f' && view.kind !== 'web') {
         e.preventDefault()
-        if (view.kind !== 'home' && view.kind !== 'game' && view.kind !== 'catalog') go({ kind: 'home' })
-        // After the Library has drawn its rail.
-        setTimeout(() => {
-          const field = document.getElementById('library-search') as HTMLInputElement | null
-          field?.focus()
-          field?.select()
-        }, 30)
+        searchLibrary()
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [view.kind, go, openSettings])
+  }, [view.kind, go, openSettings, searchLibrary])
 
   // F11, like every other full-screen app.
   useEffect(() => {
@@ -1284,6 +1291,36 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
         { label: 'Exit Kryoto', onSelect: () => void exitApp() },
       ]
 
+  // The K// mark's quick menu (owner, 2026-12-04): the few things wanted
+  // fast. Each one also lives where it always has (tabs, account menu,
+  // Library); this is a shortcut, not their home.
+  const recent = [...shownGames]
+    .filter((g) => g.lastPlayed)
+    .sort((a, b) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0))
+    .slice(0, 3)
+  const markMenu: MenuEntry[] = [
+    { label: 'Store home', icon: <House />, onSelect: () => openWeb('/') },
+    { label: 'Search your games', icon: <SearchIcon />, hint: 'Ctrl F', onSelect: searchLibrary },
+    { label: 'Downloads', icon: <DownloadIcon />, onSelect: () => go({ kind: 'downloads' }) },
+    { label: 'Add a game', icon: <Plus />, onSelect: () => setOverlay({ kind: 'add', slug: null }) },
+    ...(recent.length
+      ? [
+          { separator: true as const },
+          ...recent.map((g) => ({
+            label: g.title,
+            icon: <Play />,
+            hint: lib.running.has(g.id) ? 'Running' : undefined,
+            disabled: lib.running.has(g.id),
+            onSelect: () => play(g),
+          })),
+        ]
+      : []),
+    { separator: true },
+    { label: 'Settings', icon: <SettingsIcon />, hint: 'Ctrl ,', onSelect: () => openSettings() },
+    { label: "What's new", icon: <Sparkles />, onSelect: () => setOverlay({ kind: 'news' }) },
+    { label: 'Exit Kryoto', icon: <Power />, onSelect: () => void exitApp() },
+  ]
+
   /** A row of What's new, pressed: the place it names. */
   const openPlace = (place: WhatsNewPlace) => {
     if (place.kind === 'settings') openSettings(place.section, place.anchor)
@@ -1538,6 +1575,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
         inbox={inbox}
         news={news}
         accountMenu={accountMenu}
+        markMenu={markMenu}
         newSettings={newSettings.length > 0}
         rowRef={row}
         fold={fold}

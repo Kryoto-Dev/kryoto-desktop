@@ -470,6 +470,13 @@ try {
       // No menu bar (F5): what it held that has no tab is in the account menu.
       assert.equal(await game.getByRole('group', { name: 'Menus' }).count(), 0)
       for (const name of ['View', 'Games', 'Help']) assert.equal(await game.getByRole('button', { name, exact: true }).count(), 0, name)
+      // The K// mark: a button with the quick menu (owner, 2026-12-04), from the keyboard too.
+      const mark = game.getByRole('button', { name: 'Kryoto menu', exact: true })
+      await mark.focus()
+      await game.keyboard.press('Enter')
+      for (const name of ['Store home', 'Search your games', 'Downloads', 'Add a game', 'Settings', "What's new", 'Exit Kryoto']) await game.getByRole('menuitem', { name: new RegExp(`^${name}`) }).first().waitFor()
+      await game.keyboard.press('Escape')
+      assert.equal(await game.getByRole('menuitem', { name: /^Store home/ }).count(), 0)
       await game.getByRole('button', { name: 'Account menu' }).click()
       for (const name of ['Support', "What's new", 'About Kryoto Desktop', 'Exit Kryoto']) await game.getByRole('menuitem', { name, exact: true }).waitFor()
       await game.getByRole('menuitem', { name: /^Settings/ }).waitFor()

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowUpRight, BookOpen, Camera, CircleHelp, Download, FileArchive, FileWarning, FolderInput, Layers, Settings, Trash2, X } from '@/ui/pixel-icons'
+import { ArrowUpRight, BookOpen, Camera, CircleHelp, Download, FileArchive, FileWarning, FolderInput, Layers, LayoutGrid, Maximize2, Monitor, Settings, Trash2, X } from '@/ui/pixel-icons'
 import { Button, Caption, IconButton } from '@/ui'
 import { SceneMotion, type AnyScene } from '@/ui/ascii/SceneMotion'
 import { HATCH } from '@/ui/ascii/motion'
@@ -70,6 +70,27 @@ export type WhatsNewPlace = (SettingsTarget & { kind: 'settings' }) | { kind: 'l
  * 0.4.1 brought, and the update after them.
  */
 export const WHATS_NEW: { title: string; body: string; where: string; icon: ReactNode; place: WhatsNewPlace }[] = [
+  {
+    title: 'The K// menu',
+    body: 'Press the K// in the top left for the quick ways: the Store, searching your games, Downloads, adding a game, your last three games, Settings and Exit.',
+    where: 'Top left, K//',
+    icon: <LayoutGrid />,
+    place: { kind: 'library' },
+  },
+  {
+    title: 'Back the way you left it',
+    body: 'Kryoto opens maximized if you left it maximized, otherwise where and as big as it was. After an update it comes back open, on the page you were on.',
+    where: 'The window',
+    icon: <Maximize2 />,
+    place: { kind: 'library' },
+  },
+  {
+    title: 'A desktop shortcut by itself',
+    body: 'A game gets its desktop shortcut once it is installed, and never a second one. Turn it off in Settings, Downloads.',
+    where: 'Settings, Downloads',
+    icon: <Monitor />,
+    place: { kind: 'settings', section: 'downloads' },
+  },
   {
     title: 'Screenshots',
     body: 'Press F12 while a game you started from Kryoto is in front: the picture goes in a folder for that game, on this PC only. Its page shows them, and the Library has them all. Windows for now.',
