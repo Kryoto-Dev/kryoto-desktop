@@ -11,6 +11,7 @@ import {
   PRESETS,
   fetchCatalogGame,
   hasChoice,
+  isMacHost,
   startEntry,
   waysToPlay,
   isWindowsHost,
@@ -20,6 +21,7 @@ import {
   startFileTypes,
   withExecutable,
   type LibraryGame,
+  type SikarugirRenderer,
 } from '@/lib/library'
 import { cn } from '@/lib/utils'
 import { openSettingsSection } from '@/lib/window'
@@ -32,6 +34,16 @@ import { usePadStore } from '@/hooks/usePads'
 import { ArtworkEditor } from '@/library/ArtworkEditor'
 
 type Tab = 'general' | 'artwork' | 'compat' | 'controller' | 'files' | 'versions' | 'kryoto' | 'logs' | 'repair'
+
+const RENDERERS: { value: 'auto' | SikarugirRenderer; label: string; hint: string }[] = [
+  { value: 'auto', label: 'Automatic (WineD3D)', hint: 'Use the engine default' },
+  { value: 'd3dmetal', label: 'D3DMetal', hint: 'DirectX 11/12 through Metal' },
+  { value: 'dxvk', label: 'DXVK', hint: 'DirectX 10/11 through Vulkan' },
+  { value: 'cnc_ddraw', label: 'CNC-DDRAW', hint: 'Classic 2D DirectDraw games' },
+  { value: 'd9vk', label: 'D9VK', hint: 'DirectX 8/9 through Vulkan' },
+  { value: 'dxmt', label: 'DXMT', hint: 'DirectX 10/11 through Metal' },
+  { value: 'wined3d', label: 'WineD3D', hint: 'DirectX 7 and older' },
+]
 
 const TABS = [
   ['general', 'General'],
@@ -181,6 +193,7 @@ export function GameProperties({
   }
 
   const windows = isWindowsHost()
+  const mac = isMacHost()
   const preset = presetFor(draft.source)
   // Behind the same account flag as Settings > Devices, after General's neighbours.
   const tabs = padsOn ? ([...TABS.slice(0, 2), ['controller', 'Controller'], ...TABS.slice(2)] as readonly (readonly [Tab, string])[]) : TABS
@@ -400,6 +413,19 @@ export function GameProperties({
                 .
               </p>
             )}
+            {mac ? (
+              <Section
+                title="Wine renderer"
+                hint="Used by Kryoto's managed Sikarugir Wine engine. A Sikarugir wrapper keeps the renderer configured in that wrapper."
+              >
+                <Dropdown
+                  label="Wine renderer"
+                  value={draft.renderer ?? 'auto'}
+                  options={RENDERERS}
+                  onChange={(v) => set('renderer', v === 'auto' ? null : v)}
+                />
+              </Section>
+            ) : null}
             <Check
               checked={draft.applyOverrides}
               onChange={(v) => set('applyOverrides', v)}

@@ -56,6 +56,8 @@ pub struct LibraryGame {
     pub launch_options: String,
     /// Wine or Proton, for a non-Windows host.
     pub compat_tool: Option<String>,
+    /// Sikarugir's macOS renderer override (`None` uses WineD3D/default).
+    pub renderer: Option<String>,
     /// Add the release's WINEDLLOVERRIDES automatically under Wine/Proton.
     pub apply_overrides: bool,
     /// Windows: Play starts it elevated, with Windows' own prompt.
@@ -1301,13 +1303,33 @@ pub async fn storage_delete_prefix(app: AppHandle, id: String) -> Result<(), Str
 
 /// Bytes the game's folder takes, for Installed Files.
 /// A game's Wine prefix, for "Browse Wine prefix" in its Manage menu: the
-/// folder Wine or Proton keeps its Windows in (the C: drive, the registry,
+/// folder Wine, Proton or Sikarugir keeps its Windows in (the C: drive, the registry,
 /// most saves and crash dumps). `None` until the game has been started once,
 /// and always on Windows, where there is none.
 #[tauri::command]
 pub fn library_prefix_folder(app: AppHandle, id: String) -> Result<Option<String>, String> {
     if cfg!(windows) {
         return Ok(None);
+    }
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return Err("Not a game.".into());
+    }
+    if cfg!(target_os = "macos") {
+        // Sikarugir owns the prefix inside its wrapper instead of Kryoto's
+        // per-game data directory. Prefer it even if a legacy Kryoto prefix
+        // happens to remain from an earlier build.
+        if let Ok(games) = load(&app) {
+            if let Some(game) = games.into_iter().find(|game| game.id == id) {
+                let settings = crate::settings::load(&app);
+                if let Some(tool) = tool_for(&app, &game, &settings).ok().flatten() {
+                    if crate::compat::kind_of(&tool) == "sikarugir" {
+                        return Ok(crate::compat::sikarugir_prefix(&tool)
+                            .filter(|prefix| prefix.is_dir())
+                            .map(|prefix| prefix.to_string_lossy().into_owned()));
+                    }
+                }
+            }
+        }
     }
     let root = prefix_root(&app, &id)?;
     if !root.is_dir() {
@@ -1739,14 +1761,15 @@ pub(crate) fn plan_for<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame, entry
     };
     let prefix = data_dir(app)?.join("prefixes").join(&game.id);
     // The game's own pick, else the one in Settings, else the best one found
-    // on this computer (newest Proton, then umu-run, then Wine).
+    // on this computer (newest Proton, then umu-run, then Wine on Linux;
+    // Sikarugir wrappers on macOS).
     let settings = crate::settings::load(app);
     let managed = crate::compat::managed_dir(app);
     let umu = crate::compat::umu_run(managed.as_deref());
     // Settings > Compatibility's switches, only when the tool is really there.
     let mut wrappers = Vec::new();
     let mut env = Vec::new();
-    if !cfg!(windows) {
+    if cfg!(target_os = "linux") {
         if settings.linux_gamemode {
             wrappers.extend(crate::compat::on_path("gamemoderun").map(|p| p.to_string_lossy().into_owned()));
         }
@@ -1770,6 +1793,7 @@ pub(crate) fn plan_for<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame, entry
         launch_options: &game.launch_options,
         compat_tool: tool,
         prefix_dir: &prefix,
+        renderer: game.renderer.as_deref(),
         source: game.source.as_deref(),
         apply_overrides: game.apply_overrides,
         windows_host: cfg!(windows),
@@ -1781,13 +1805,23 @@ pub(crate) fn plan_for<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame, entry
     Ok((plan, tool_path))
 }
 
-fn tool_for<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame, settings: &crate::settings::Settings) -> Result<Option<PathBuf>, String> {
+pub(crate) fn tool_for<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame, settings: &crate::settings::Settings) -> Result<Option<PathBuf>, String> {
     // A start script is this system's own program, with no Wine to find.
     if cfg!(windows) || launch::is_shell_script(&game.executable) {
         return Ok(None);
     }
     let saved = game.compat_tool.as_deref().filter(|t| !t.trim().is_empty()).or(settings.default_compat_tool.as_deref().filter(|t| !t.trim().is_empty()));
-    crate::compat::resolve_tool(saved, &crate::compat::detect_in(crate::compat::managed_dir(app).as_deref()))
+    let detected = crate::compat::detect_in(crate::compat::managed_dir(app).as_deref());
+    let resolved = crate::compat::resolve_tool(saved, &detected);
+    if cfg!(target_os = "macos") {
+        return match resolved {
+            Ok(Some(path)) if crate::compat::kind_of(&path) == "sikarugir" || crate::compat::is_sikarugir_engine(&path) => Ok(Some(path)),
+            Ok(Some(_)) => Err("macOS uses Sikarugir Wine as its Windows-game backend. Get Sikarugir Wine in Settings > Compatibility, or select a Sikarugir wrapper.".into()),
+            Ok(None) => Ok(None),
+            Err(_) => Err("No Sikarugir Wine engine or wrapper was found. Get Sikarugir Wine in Settings > Compatibility, or select a wrapper.".into()),
+        };
+    }
+    resolved
 }
 
 /// The exact line Play would run, for the Properties window.
@@ -1959,8 +1993,11 @@ fn launch_reserved(app: AppHandle, id: String, entry: Option<usize>, join_lobby:
     if !plan.cwd.is_dir() {
         plan.cwd = plan.exe.parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from(&game.install_dir));
     }
-    if let Some(prefix) = plan.env.iter().find(|(k, _)| k == "WINEPREFIX" || k == "STEAM_COMPAT_DATA_PATH") {
-        std::fs::create_dir_all(&prefix.1).map_err(|e| format!("Could not create the game's compatibility prefix: {e}"))?;
+    let wrapper_owns_prefix = cfg!(target_os = "macos") && tool.as_deref().is_some_and(|p| crate::compat::kind_of(p) == "sikarugir");
+    if !wrapper_owns_prefix {
+        if let Some(prefix) = plan.env.iter().find(|(k, _)| k == "WINEPREFIX" || k == "STEAM_COMPAT_DATA_PATH") {
+            std::fs::create_dir_all(&prefix.1).map_err(|e| format!("Could not create the game's compatibility prefix: {e}"))?;
+        }
     }
     // Online-Fix and Kryoto Online under Proton: Steam's client files (compat.rs).
     let steam_note = if cfg!(target_os = "linux") && tool.as_deref().is_some_and(|p| crate::compat::kind_of(p) == "proton") {
@@ -2014,6 +2051,17 @@ fn launch_reserved(app: AppHandle, id: String, entry: Option<usize>, join_lobby:
     if let (Some(log), Some(note)) = (&log, steam_note.as_deref()) {
         log.note(note);
     }
+    #[cfg(target_os = "macos")]
+    let wine = match crate::wine_session::WineSession::prepare(&plan, tool.as_deref(), &data_dir(&app)?.join("prefixes").join(&id), Path::new(&game.install_dir)) {
+        Ok(wine) => wine,
+        Err(e) => {
+            if let Some(log) = &log {
+                log.note(&e);
+                log.finish(None, 0, None);
+            }
+            return Err(e);
+        }
+    };
     let before = crate::handoff::existing();
     session.track(Path::new(&game.install_dir), &before);
     // Properties > General: this game always starts elevated.
@@ -2111,6 +2159,11 @@ fn launch_reserved(app: AppHandle, id: String, entry: Option<usize>, join_lobby:
             }
         }
         let seconds = if followed.is_some() { started_at.elapsed().as_secs() } else { exited_after };
+        #[cfg(target_os = "macos")]
+        {
+            finish_wine(wine.as_ref(), log.as_ref());
+            drop(wine);
+        }
         // A start that failed at once under Wine, Proton or umu: why, in their
         // own last lines (the threads reading them get a moment to finish).
         let detail = (!cfg!(windows) && !session.stopped() && seconds < 5 && code.is_some_and(|c| c != 0))
@@ -2158,6 +2211,19 @@ fn launch_reserved(app: AppHandle, id: String, entry: Option<usize>, join_lobby:
         crate::saves::after_exit(app.clone(), id, tracer);
     });
     Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn finish_wine(wine: Option<&crate::wine_session::WineSession>, log: Option<&crate::game_logs::GameLog>) {
+    let Some(wine) = wine else { return };
+    let note = match wine.cleanup() {
+        Ok(()) => "Wine services for this game's prefix have stopped.".to_string(),
+        Err(e) => {
+            crate::logging::warn("library", &e);
+            format!("Wine cleanup: {e}")
+        }
+    };
+    if let Some(log) = log { log.note(&note); }
 }
 
 fn add_playtime(g: &mut LibraryGame, seconds: u64) {
@@ -2525,6 +2591,7 @@ mod tests {
             launch_options: "",
             compat_tool: Some(&tool),
             prefix_dir: &prefix,
+            renderer: None,
             source: None,
             apply_overrides: true,
             windows_host: cfg!(windows),

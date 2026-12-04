@@ -248,15 +248,15 @@ fn sdl_line(prefs: &PadPrefs) -> Option<String> {
     Some(parsed.remapped(&prefs.remap).to_line())
 }
 
-/// What Play adds to a game's environment on Linux (a setup or a remap saved):
+/// What Play adds to a game's environment on a Unix compatibility host (a
+/// setup or a remap saved):
 ///
 /// - `SDL_GAMECONTROLLERCONFIG`: the mappings, which SDL reads before its own
 ///   database.
-/// - `SDL_JOYSTICK_HIDAPI=0`: SDL's HIDAPI drivers address PlayStation and
-///   Switch pads by another GUID than evdev's, so the mapping would not reach
-///   them; this keeps SDL on evdev, where it does.
-/// - `PROTON_PREFER_SDL=1`: likewise for Proton, which otherwise hands some
-///   pads to Windows games raw (hidraw), around SDL.
+///
+/// On Linux, it also disables HIDAPI and asks Proton to prefer SDL. Those two
+/// settings are Linux/evdev-specific and must not be sent to Sikarugir on
+/// macOS, where HIDAPI is the native SDL path.
 ///
 /// Windows games get the virtual controller instead ([`virt`]). Values in the
 /// game's own launch options win (`launch::set_default`). A game set to off, or
