@@ -7,7 +7,7 @@
 //!
 //! See FRIENDS-AND-CHAT.md at the top of the workspace.
 
-mod auth;
+pub(crate) mod auth;
 mod engine;
 mod history;
 mod identity;
