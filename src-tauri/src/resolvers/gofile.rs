@@ -20,6 +20,10 @@ const WT_WINDOW_SECS: u64 = 14_400;
 /// next mirror (downloads.rs `GONE_FROM_HOST`), and that keep its page shut
 /// (`resolvers::resolve_with`).
 pub const NOT_FOR_GUESTS: &str = "only paying accounts can download this file now. Take another mirror, or Kryoto's own copy.";
+/// Gofile would not start a guest session (it limits them per network). Said
+/// so that a row with nothing downloaded yet goes on to the next mirror
+/// (downloads.rs `worth_handing_on`), and one with part of the file keeps it.
+pub const NO_GUEST: &str = "Gofile is not letting new guests download from this network right now. Try again later, or take another mirror.";
 /// A guest token is good for a long while; one per half day is plenty.
 const TOKEN_TTL: std::time::Duration = std::time::Duration::from_secs(12 * 60 * 60);
 
@@ -55,7 +59,9 @@ async fn guest_token(client: &reqwest::Client) -> Result<String, String> {
     }
     let res = client.post("https://api.gofile.io/accounts").send().await.map_err(|e| format!("Gofile did not answer ({})", crate::logging::why(&e)))?;
     let json: serde_json::Value = res.json().await.map_err(|_| "Gofile's answer was unreadable")?;
-    let token = json["data"]["token"].as_str().ok_or("Gofile would not start a guest session")?.to_string();
+    // Gofile hands out few guest sessions per network (`error-rateLimit`,
+    // 429): its page asks for one the same way, so it is not opened.
+    let token = json["data"]["token"].as_str().ok_or(NO_GUEST)?.to_string();
     *cached = Some((token.clone(), std::time::Instant::now()));
     Ok(token)
 }
