@@ -24,6 +24,17 @@ pub const NOT_FOR_GUESTS: &str = "only paying accounts can download this file no
 /// so that a row with nothing downloaded yet goes on to the next mirror
 /// (downloads.rs `worth_handing_on`), and one with part of the file keeps it.
 pub const NO_GUEST: &str = "Gofile is not letting new guests download from this network right now. Try again later, or take another mirror.";
+/// A Gofile failure as the player reads it with no page to fall back on:
+/// one that does not say what to do yet says to try later or another mirror,
+/// which hands a row with nothing downloaded on (downloads.rs `worth_handing_on`).
+pub fn without_page(e: String) -> String {
+    if e.to_ascii_lowercase().contains("another mirror") {
+        e
+    } else {
+        format!("{e}. Try again later, or take another mirror.")
+    }
+}
+
 /// A guest token is good for a long while; one per half day is plenty.
 const TOKEN_TTL: std::time::Duration = std::time::Duration::from_secs(12 * 60 * 60);
 
@@ -132,6 +143,13 @@ pub async fn resolve(url: &str) -> Result<Resolved, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_gofile_failure_says_what_to_do() {
+        assert_eq!(without_page("Gofile did not answer (timed out)".into()), "Gofile did not answer (timed out). Try again later, or take another mirror.");
+        assert_eq!(without_page(NOT_FOR_GUESTS.into()), NOT_FOR_GUESTS);
+        assert_eq!(without_page(NO_GUEST.into()), NO_GUEST);
+    }
 
     #[test]
     fn website_token_matches_the_reference() {
