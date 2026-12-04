@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import {
   Ban,
   BellOff,
+  Gamepad2,
   Bell,
   Check,
   Ellipsis,
@@ -35,6 +36,7 @@ import { AddFriendDialog, AddFriendForm } from './AddFriendDialog'
 import { ChatSettingsDialog } from './ChatSettings'
 import {
   chatAccountDevices,
+  chatSend,
   chatConversations,
   chatGroups,
   chatHistoryAnswer,
@@ -370,6 +372,20 @@ export function FriendsPage({
     const name = friendName(f)
     return [
       ...(chatOn ? [{ label: 'Message', icon: <MessageSquare />, onSelect: () => setSelected(f.id) }] : []),
+      // Suggestion #134: like Steam's Ask to join. A chat message they can answer
+      // with an invite (Invite to play), which carries Kryoto Online's lobby.
+      ...(chatOn && f.playing
+        ? [
+            {
+              label: `Ask to join ${f.playing.title}`,
+              icon: <Gamepad2 />,
+              onSelect: () =>
+                void chatSend(f.id, `Can I join you in ${f.playing!.title}? Send me an invite from the chat when you can.`)
+                  .then(() => setFlash({ ok: true, text: `Asked ${name} to let you join.` }))
+                  .catch((e) => setFlash({ ok: false, text: errorText(e) })),
+            },
+          ]
+        : []),
       ...(chatOn && account.voice
         ? [{ label: 'Call', icon: <Phone />, onSelect: () => void startCall(f.id).catch((e) => setFlash({ ok: false, text: errorText(e) })) }]
         : []),

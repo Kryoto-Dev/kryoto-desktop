@@ -60,6 +60,7 @@ import { NetworkBlocked } from '@/shell/NetworkBlocked'
 import { UpdateCheck, UpdatePrompt } from '@/shell/UpdatePrompt'
 import { setRestartView } from '@/lib/updates'
 import { PreviewAbout, usePreviewRound } from '@/shell/PreviewWelcome'
+import { InviteFriendDialog } from '@/friends/InviteFriendDialog'
 import { CloudSavesPrompt } from '@/shell/CloudSavesPrompt'
 import { FeatureNotice, useNewSettings, type WhatsNewPlace } from '@/ui/FeatureNotice'
 import { WriteupNudge } from '@/ui/WriteupNudge'
@@ -150,6 +151,7 @@ type Overlay =
   | { kind: 'setup' }
   | { kind: 'news' }
   | { kind: 'preview' }
+  | { kind: 'invite'; id: string }
 
 /** Which top tab a kryo.to address lights, the way Steam lights its nav. */
 /** A Store page's path for a report: never its query, which can carry a code. */
@@ -955,6 +957,8 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   const manageMenu = (g: LibraryGame, onBar = false): MenuEntry[] => g.launcher ? [
     // Its files, settings and saves are that launcher's.
     ...(onBar ? [] : [{ label: 'Open folder', icon: <FolderOpen />, onSelect: () => void library.openFolder(g.installDir) }]),
+    // Suggestion #130: the game's pictures (cover, banner, logo, icon) by name, in a folder of their own.
+    ...(onBar ? [] : [{ label: 'Open images folder', icon: <Images />, onSelect: () => void call('game_images_folder', { id: g.id }).catch((e: unknown) => lib.setError(errorText(e))) }]),
     ...hideItems(g),
     { label: 'Remove from Library', icon: <Trash2 />, danger: true, onSelect: () => setOverlay({ kind: 'uninstall', id: g.id }) },
   ] : [
@@ -966,6 +970,8 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
     ...(padStore.on ? [{ label: 'Controller', icon: <Gamepad2 />, onSelect: () => setOverlay({ kind: 'props', id: g.id, tab: 'controller' }) }] : []),
     ...(padStore.on && padSetups.includes(g.id) ? [{ label: 'Remove controller setup', icon: <Gamepad2 />, onSelect: () => removePadSetup(g) }] : []),
     ...(onBar ? [] : [{ label: 'Open folder', icon: <FolderOpen />, onSelect: () => void library.openFolder(g.installDir) }]),
+    // Suggestion #130: the game's pictures (cover, banner, logo, icon) by name, in a folder of their own.
+    ...(onBar ? [] : [{ label: 'Open images folder', icon: <Images />, onSelect: () => void call('game_images_folder', { id: g.id }).catch((e: unknown) => lib.setError(errorText(e))) }]),
     ...(!plainPath(g.installDir) ? [{ label: 'Rename folder', hint: 'Plain letters', icon: <PenLine />, disabled: lib.running.has(g.id), onSelect: () => plainFolder(g) }] : []),
     ...(onBar ? [] : [{ label: 'Create desktop shortcut', icon: <Monitor />, onSelect: () => makeShortcut(g) }]),
     // Where Wine or Proton keeps this game's Windows: saves, settings, crash
@@ -1006,6 +1012,8 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
     lib.running.has(g.id)
       ? { label: 'Stop', icon: <Square />, onSelect: () => void lib.stop(g.id) }
       : { label: 'Play', icon: <Play />, onSelect: () => play(g) },
+    // Suggestion #134: like Steam's, from the game you are in (or any game kryo.to lists).
+    ...(g.slug && account.friends && !guest ? [{ label: 'Invite to play', icon: <MessageCircle />, onSelect: () => setOverlay({ kind: 'invite', id: g.id }) }] : []),
     ...(g.entries.length > 1 && !lib.running.has(g.id)
       ? [
           { heading: 'Play as' } as MenuEntry,
@@ -1817,6 +1825,10 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
           }}
         />
       ) : null}
+      {overlay?.kind === 'invite' ? (() => {
+        const g = lib.games.find((x) => x.id === overlay.id)
+        return g?.slug ? <InviteFriendDialog game={{ id: g.id, slug: g.slug, title: g.title }} onClose={() => setOverlay(null)} /> : null
+      })() : null}
       {overlay?.kind === 'news' ? (
         <SetupDialog
           steps={SETUP_NEWS}

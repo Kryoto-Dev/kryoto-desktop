@@ -19,7 +19,7 @@ commands.allow = [
   "take_pending_link",
   "update_check_mirror",
   "required_check", "required_held",
-  "preview_report_screenshot", "preview_report_send", "preview_reports_mine", "preview_report_signed_out", "preview_report_flush", "catalog_downloads", "preview_round",
+  "preview_report_screenshot", "preview_report_send", "preview_reports_mine", "preview_report_signed_out", "preview_report_flush", "catalog_downloads", "preview_round", "game_images_folder",
   "screenshots_list", "screenshots_all", "screenshot_delete", "screenshot_open", "screenshot_reveal", "screenshots_forget_game", "screenshots_set_dir",
   "pet_menu", "pet_drag", "pet_mascot", "pet_size", "pet_hit", "pet_shown",
   "display_rendered", "display_webgl_ask",

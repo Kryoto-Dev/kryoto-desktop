@@ -24,7 +24,7 @@ fn link_to(game: &LibraryGame) -> String {
 }
 
 /// A title as a file name on every system this runs on.
-fn file_stem(title: &str) -> String {
+pub(crate) fn file_stem(title: &str) -> String {
     let s: String = title
         .chars()
         .map(|c| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { ' ' } else { c })

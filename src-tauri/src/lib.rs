@@ -2418,6 +2418,7 @@ pub fn run() {
             preview_report::preview_report_flush,
             phone::catalog_downloads,
             preview_report::preview_round,
+            art::game_images_folder,
             preview_report::preview_reports_mine,
             community_offer::community_offer_add_shot,
             community_offer::community_offer_send,
