@@ -724,7 +724,7 @@ try {
       await order.getByRole('button', { name: 'Library', exact: true }).click()
       await rail.getByRole('button', { name: 'Celeste', exact: true }).click()
       const region = order.getByRole('region', { name: 'Celeste', exact: true })
-      await region.getByRole('button', { name: 'Manage', exact: true }).click()
+      await region.locator('button[aria-label="Manage"]').click()
       await order.getByRole('menuitem', { name: 'Properties', exact: true }).click()
       await order.getByRole('button', { name: 'Builds', exact: true }).click()
       const build = order.getByRole('dialog').getByRole('listitem').filter({ hasText: 'Current' })

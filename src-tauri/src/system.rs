@@ -423,7 +423,23 @@ pub fn app_exit(app: AppHandle) {
 
 /// Every way out: friends stop seeing this PC online at once, rather than when
 /// its last beat runs out.
+/// The app is on its way out: nothing waits on the event loop any more.
+pub static EXITING: AtomicBool = AtomicBool::new(false);
+
+/// The Store's cookies for `url`, from any thread. Tauri asks the event loop
+/// and unwraps its answer, which panicked ("RecvError", KB-0419) when the
+/// player closed Kryoto while a download, chat or the phone asked: after the
+/// close nothing is asked, and a panic during it is caught.
+pub fn store_cookies<R: Runtime>(app: &AppHandle<R>, url: url::Url) -> Option<Vec<tauri::webview::Cookie<'static>>> {
+    if EXITING.load(Ordering::SeqCst) {
+        return None;
+    }
+    let view = app.get_webview(crate::STORE)?;
+    crate::logging::quietly(move || view.cookies_for_url(url).ok()).flatten()
+}
+
 fn quit<R: Runtime>(app: &AppHandle<R>) {
+    EXITING.store(true, Ordering::SeqCst);
     crate::presence::disconnect(app);
     // A move in the last moment before quitting is not lost.
     crate::window_place::save_now(app);
@@ -1261,5 +1277,40 @@ mod tiling_tests {
             assert!(!tiling_desktop(env(&[("XDG_CURRENT_DESKTOP", desktop)])), "{desktop}");
         }
         assert!(!tiling_desktop(env(&[])));
+    }
+}
+
+#[cfg(test)]
+mod later_tests {
+    use super::*;
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Arc;
+
+    /// KB-0370: window work from an event handler runs after the handler has
+    /// returned, never inside it (where it would run Windows' message loop
+    /// inside tao's handler). Driven on tauri's mock runtime, no real window.
+    #[test]
+    fn window_work_from_an_event_runs_after_the_event() {
+        let app = tauri::test::mock_app();
+        let ran = Arc::new(AtomicBool::new(false));
+        let r = ran.clone();
+        later(app.handle(), move || r.store(true, Ordering::SeqCst));
+        // Back in the handler: nothing has run yet.
+        assert!(!ran.load(Ordering::SeqCst));
+        let start = std::time::Instant::now();
+        while !ran.load(Ordering::SeqCst) && start.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(ran.load(Ordering::SeqCst), "the work never ran");
+    }
+
+    /// KB-0419: once the app is quitting, the Store's cookies are not asked of
+    /// the event loop (whose answer Tauri unwraps).
+    #[test]
+    fn no_cookie_read_while_quitting() {
+        let app = tauri::test::mock_app();
+        EXITING.store(true, Ordering::SeqCst);
+        assert!(store_cookies(app.handle(), "https://kryo.to".parse().unwrap()).is_none());
+        EXITING.store(false, Ordering::SeqCst);
     }
 }

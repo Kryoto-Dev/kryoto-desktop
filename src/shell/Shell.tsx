@@ -59,6 +59,7 @@ import { ServiceNotice } from '@/shell/ServiceNotice'
 import { NetworkBlocked } from '@/shell/NetworkBlocked'
 import { UpdateCheck, UpdatePrompt } from '@/shell/UpdatePrompt'
 import { setRestartView } from '@/lib/updates'
+import { PreviewAbout, usePreviewRound } from '@/shell/PreviewWelcome'
 import { CloudSavesPrompt } from '@/shell/CloudSavesPrompt'
 import { FeatureNotice, useNewSettings, type WhatsNewPlace } from '@/ui/FeatureNotice'
 import { WriteupNudge } from '@/ui/WriteupNudge'
@@ -148,6 +149,7 @@ type Overlay =
   /** The setup again, from Settings, or What's new alone, from the account menu. */
   | { kind: 'setup' }
   | { kind: 'news' }
+  | { kind: 'preview' }
 
 /** Which top tab a kryo.to address lights, the way Steam lights its nav. */
 /** A Store page's path for a report: never its query, which can carry a code. */
@@ -236,6 +238,8 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   const forward = useCallback(() => setHistory((h) => nav.step(h, 1)), [])
   const canBack = history.index > 0
   const canForward = history.index < history.stack.length - 1
+  // Kryoto Desktop Preview: what it is, once per install and per round (PreviewWelcome.tsx).
+  const previewWelcome = usePreviewRound(!guest)
   // Kryoto Desktop Preview: reports made while signed out go now, as this account.
   useEffect(() => {
     if (IS_PREVIEW_BUILD && isTauri() && !guest) void call<number>('preview_report_flush').catch(() => 0)
@@ -1318,6 +1322,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
     { separator: true },
     { label: 'Settings', icon: <SettingsIcon />, hint: 'Ctrl ,', onSelect: () => openSettings() },
     { label: "What's new", icon: <Sparkles />, onSelect: () => setOverlay({ kind: 'news' }) },
+    ...(IS_PREVIEW_BUILD ? [{ label: 'About the Preview', icon: <FlaskConical />, onSelect: () => setOverlay({ kind: 'preview' }) }] : []),
     { label: 'Exit Kryoto', icon: <Power />, onSelect: () => void exitApp() },
   ]
 
@@ -1576,6 +1581,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
         news={news}
         accountMenu={accountMenu}
         markMenu={markMenu}
+        onAboutPreview={IS_PREVIEW_BUILD ? () => setOverlay({ kind: 'preview' }) : undefined}
         newSettings={newSettings.length > 0}
         rowRef={row}
         fold={fold}
@@ -1793,6 +1799,24 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
       />
       {overlay?.kind === 'bridge' ? <Bridge onClose={() => setOverlay(null)} /> : null}
       {overlay?.kind === 'setup' ? <SetupDialog steps={SETUP_AGAIN} title="Set up Kryoto Desktop" onClose={() => setOverlay(null)} /> : null}
+      {overlay?.kind === 'preview' || (previewWelcome.due && !overlay) ? (
+        <PreviewAbout
+          round={previewWelcome.round}
+          onClose={() => {
+            previewWelcome.dismiss()
+            if (overlay?.kind === 'preview') setOverlay(null)
+          }}
+          onWhatToTest={() => {
+            previewWelcome.dismiss()
+            if (overlay?.kind === 'preview') setOverlay(null)
+            openWeb(previewWelcome.round?.slug ? `/preview/${previewWelcome.round.slug}` : '/preview')
+          }}
+          onWhatsNew={() => {
+            previewWelcome.dismiss()
+            setOverlay({ kind: 'news' })
+          }}
+        />
+      ) : null}
       {overlay?.kind === 'news' ? (
         <SetupDialog
           steps={SETUP_NEWS}

@@ -9,6 +9,7 @@ import { Matrix, MenuButton, MenuList, type MenuEntry } from '@/ui'
 import { KryoMark } from '@/ui/ascii/KryoMark'
 import { DevEndpointNotice } from '@/ui/DevEndpointNotice'
 import { PreviewReportButton } from '@/shell/PreviewReport'
+import { PreviewPill } from '@/shell/PreviewWelcome'
 import { KryosCoin, compactKryos } from '@/ui/KryosCoin'
 import { closeWindow, isTauri, minimizeWindow, toggleFullscreen, toggleMaximize, useWindowState } from '@/lib/window'
 import { openInbox } from '@/lib/popup'
@@ -72,6 +73,7 @@ export function TitleBar({
   news,
   accountMenu,
   markMenu,
+  onAboutPreview,
   newSettings = false,
   nav,
   rowRef,
@@ -91,6 +93,8 @@ export function TitleBar({
   accountMenu: MenuEntry[]
   /** The K// mark's quick menu (Shell): shortcuts to places that live elsewhere too. */
   markMenu?: MenuEntry[]
+  /** Kryoto Desktop Preview: the pill beside K// opens what the Preview is. */
+  onAboutPreview?: () => void
   /** A dot on the account menu: something new in Settings the player has not opened. */
   newSettings?: boolean
   /** Back, forward, the tabs and the address: `NavBar`. */
@@ -143,6 +147,8 @@ export function TitleBar({
         ) : null}
         <DevEndpointNotice compact />
         {/* Kryoto Desktop Preview only (src/lib/endpoint.ts IS_PREVIEW_BUILD). */}
+        {/* "Preview" beside Report, as on preview.kryo.to; a flask alone when the row is short. */}
+        {onAboutPreview ? <PreviewPill onOpen={onAboutPreview} compact={fold >= FOLD.news} /> : null}
         <PreviewReportButton page={where} username={account.guest ? null : account.username} />
         {news?.version && fold < FOLD.news ? (
           <button

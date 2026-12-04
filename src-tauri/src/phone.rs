@@ -817,9 +817,7 @@ pub fn session<R: Runtime>(app: &AppHandle<R>) -> Result<Session, String> {
 pub fn session_over<R: Runtime>(app: &AppHandle<R>, local: Option<std::net::IpAddr>) -> Result<Session, String> {
     let endpoint = settings::catalog_endpoint(&settings::load(app));
     let base = url::Url::parse(&endpoint).map_err(|e| e.to_string())?;
-    let found: Vec<(String, String, Option<i64>)> = app
-        .get_webview(crate::STORE)
-        .and_then(|view| view.cookies_for_url(base.clone()).ok())
+    let found: Vec<(String, String, Option<i64>)> = crate::system::store_cookies(app, base.clone())
         .map(|jar| jar.iter().map(|c| (c.name().to_string(), c.value().to_string(), c.expires_datetime().map(|t| t.unix_timestamp()))).collect())
         .unwrap_or_default();
     // Only kryo.to's session signs the app in (`session_cookie`). A guest
