@@ -34,6 +34,16 @@ achievement pop-ups.
 - **What it cannot do.** It cannot take a controller's input inside the game, and it takes the keyboard
   while it is open: Esc or the hotkey gives the keyboard back.
 
+**First-time notice** (owner, 2026-12-04). The first time the panel is turned on or shown, a short
+notice appears once, with Got it. The same line stays in Settings beside the switch:
+
+> The companion panel works over games in borderless or windowed mode. It cannot appear over a game in
+> exclusive fullscreen: switch the game to Borderless (or Windowed) in its own display settings.
+> Ctrl+Shift+Tab shows and hides it.
+
+(Pick the hotkey so it clashes with neither Steam's Shift+Tab nor the screenshot key F12. It can be
+changed in Settings.)
+
 Work involved: the window and its page, which reuse the friends and chat components; the hotkey; and
 focus handling, so that showing the panel does not minimize a borderless game. Some games minimize when
 they lose focus, so the panel must open without taking focus where Windows allows it
