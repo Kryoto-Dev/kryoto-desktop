@@ -1,0 +1,141 @@
+# yaml-language-server: $schema=https://www.schemastore.org/github-issue-forms.json
+name: Game issue
+description: A specific game won't launch, crashes, or runs badly in Kryoto Desktop.
+labels: ["bug", "game"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a game problem. Please search the [existing issues](https://github.com/Kryoto-Dev/kryoto-desktop/issues?q=is%3Aissue) first, in case it's already known for this game.
+
+        If the problem is in the app itself (Library, Downloads, Friends, Settings, …) and not tied to one game, use the **Bug report** form instead.
+
+  - type: input
+    id: game
+    attributes:
+      label: Game
+      description: Its name or slug (i.e. resident-evil-5)
+    validations:
+      required: true
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: Describe the problem. Include any error message exactly as it was shown.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: How can we make it happen again?
+      placeholder: |
+        1. Open the Library
+        2. Click Play on …
+        3. …
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What did you expect to happen instead?
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: Which version of Kryoto Desktop are you running?
+      placeholder: "0.4.1"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows
+        - Linux
+    validations:
+      required: true
+
+  - type: input
+    id: os-version
+    attributes:
+      label: OS version or distribution
+      placeholder: "Windows 11 24H2, Arch Linux (KDE, Wayland), …"
+
+  - type: dropdown
+    id: install-type
+    attributes:
+      label: How you installed it
+      options:
+        - Windows installer (NSIS)
+        - AppImage
+        - .deb (apt, synaptic, or dpkg)
+        - .rpm (yum, DNF, zypper)
+        - Built from source
+    validations:
+      required: true
+
+  - type: input
+    id: cpu-model
+    attributes:
+      label: CPU
+      description: |
+        Windows: Task Manager (Ctrl+Shift+Esc) → Performance → CPU, name at top right.
+        Linux: run `lscpu | grep 'Model name'`
+      placeholder: "AMD Ryzen 7 5800X"
+
+  - type: input
+    id: gpu-model
+    attributes:
+      label: GPU and driver version
+      description: |
+        Windows: Task Manager (Ctrl+Shift+Esc) → Performance → GPU, name at top right; driver version below the graphs.
+        Linux: run `lspci | grep -iE 'vga|3d'`, and `glxinfo -B` for the driver.
+      placeholder: "NVIDIA RTX 3070, driver 565.77"
+
+  - type: input
+    id: proton
+    attributes:
+      label: Proton / Wine version
+      description: Linux only.
+      placeholder: "GE-Proton11-15"
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |
+        In Settings → Troubleshooting, press **Copy** and paste here. The full file is under **Open log folder** (`~/.local/share/to.kryo.desktop/logs/` on Linux, `%APPDATA%\to.kryo.desktop\logs\` on Windows). Also attach the game's `launch.log`.
+
+        **Logs are public. Check for anything private before posting!**
+
+        Logs usually contain your OS username if you care about opsec, 
+        also can contain more information like steamid
+        but it should be fake if using kryoto-online or online-fix
+        use (log-redactor)[https://www.fixgamerhub.com/tools/proton-log-inspector] if you are paranoid!
+      render: shell
+
+  - type: upload
+    id: context
+    attributes:
+      label: Screenshots or extra context
+      description: Drag images or files here.
+
+  - type: checkboxes
+    id: searched
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched the existing issues and this hasn't been reported yet for this game.
+          required: true
+        - label: I googled this game and scrolled for over 20 seconds
+          required: true
