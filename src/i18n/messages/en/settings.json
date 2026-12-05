@@ -4,6 +4,8 @@
   "settings.language.followSite": "Follow kryo.to",
   "settings.language.helpTranslate": "Help translate Kryoto",
   "settings.language.hint": "Menus, pages and dialogs. Follow kryo.to uses the language chosen on your account, in every app. What people write and game titles stay as they are; the language games start in is under Running games.",
+  "settings.language.machine": "Machine translated",
+  "settings.language.machineNote": "This language is machine translated, so some of it may read oddly. Help improve it on kryo.to.",
   "settings.language.notOpen": "This language is still being translated: what is not translated yet shows in English.",
   "settings.language.saved": "Language saved to your K// account.",
   "settings.language.title": "Language"

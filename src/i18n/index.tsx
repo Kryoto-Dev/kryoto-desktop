@@ -36,9 +36,15 @@ const FILES: Record<string, Catalog> = Object.fromEntries(
   Object.entries(reviewed).map(([path, catalog]) => [path.replace(/^.*\/(.+)\.json$/, '$1'), catalog]),
 )
 
+// Machine translations (kryo.to's messages/apps/drafts), one chunk per language,
+// loaded only for a language kryo.to shows machine translated: works offline.
+const DRAFTS = import.meta.glob<Catalog>('./messages/drafts/*.json', { import: 'default' })
+const draftOf = (lang: string) => DRAFTS[`./messages/drafts/${lang}.json`]
+
 const CHOICE = 'kryoto.language'
 const SITE = 'kryoto.language.site'
 const OFFERED = 'kryoto.language.offered'
+const MACHINE = 'kryoto.language.machine'
 const WORDS = 'kryoto.language.words.'
 
 function readStored(key: string): string | null {
@@ -69,6 +75,8 @@ type Context = Translator & {
   siteLanguage: string | null
   /** The languages staff have opened to players, English first. */
   offered: string[]
+  /** The offered languages staff offer machine translated (labelled, with a link to improve them). */
+  machine: string[]
   /** The account's `languages` flag. */
   enabled: boolean
   setChoice: (choice: LanguageChoice) => void
@@ -80,6 +88,7 @@ const I18n = createContext<Context>({
   choice: 'account',
   siteLanguage: null,
   offered: [DEFAULT_LANGUAGE],
+  machine: [],
   enabled: false,
   setChoice: () => {},
 })
@@ -101,6 +110,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     return v && languageInfo(v) ? v : null
   })
   const [offered, setOffered] = useState<string[]>(() => readJson<string[]>(OFFERED) ?? [DEFAULT_LANGUAGE])
+  const [machine, setMachine] = useState<string[]>(() => readJson<string[]>(MACHINE) ?? [])
 
   // The Store page reports the site's language with its look.
   useEffect(() => {
@@ -141,11 +151,15 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     void catalogApiUrl(`/api/i18n/apps/${encodeURIComponent(lang)}`)
       .then((url) => fetch(url))
       .then((r) => (r.ok ? r.json() : null))
-      .then((data: { messages?: Catalog; offered?: string[] } | null) => {
+      .then((data: { messages?: Catalog; offered?: string[]; machine?: string[] } | null) => {
         if (!active || !data) return
         if (Array.isArray(data.offered) && data.offered.length) {
           setOffered(data.offered)
           store(OFFERED, JSON.stringify(data.offered))
+        }
+        if (Array.isArray(data.machine)) {
+          setMachine(data.machine)
+          store(MACHINE, JSON.stringify(data.machine))
         }
         if (lang !== DEFAULT_LANGUAGE && data.messages) {
           setWords(data.messages)
@@ -162,21 +176,39 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     document.documentElement.lang = language
   }, [language])
 
+  const [draft, setDraft] = useState<{ lang: string; messages: Catalog } | null>(null)
+  const isMachine = enabled && machine.includes(language)
+  useEffect(() => {
+    const load = isMachine ? draftOf(language) : undefined
+    if (!load) return
+    let active = true
+    void load()
+      .then((messages) => {
+        if (active) setDraft({ lang: language, messages })
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [isMachine, language])
+
   const value = useMemo<Context>(() => {
-    const messages = language === DEFAULT_LANGUAGE ? null : { ...(FILES[language] ?? {}), ...(words ?? {}) }
+    const machineWords = isMachine && draft?.lang === language ? draft.messages : {}
+    const messages = language === DEFAULT_LANGUAGE ? null : { ...machineWords, ...(FILES[language] ?? {}), ...(words ?? {}) }
     const translator = language === DEFAULT_LANGUAGE ? ENGLISH_T : createTranslator(language, messages, ENGLISH)
     return {
       ...translator,
       choice,
       siteLanguage,
       offered,
+      machine,
       enabled,
       setChoice: (next: LanguageChoice) => {
         store(CHOICE, next === 'account' ? null : next)
         setChoiceState(next)
       },
     }
-  }, [language, words, choice, siteLanguage, offered, enabled])
+  }, [language, words, choice, siteLanguage, offered, machine, enabled, isMachine, draft])
 
   return <I18n.Provider value={value}>{children}</I18n.Provider>
 }

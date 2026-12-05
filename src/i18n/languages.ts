@@ -49,7 +49,29 @@ export const LANGUAGES: readonly LanguageInfo[] = [
   { code: 'zh-CN', name: '简体中文', english: 'Chinese (Simplified)', dir: 'ltr' },
   { code: 'zh-TW', name: '繁體中文', english: 'Chinese (Traditional)', dir: 'ltr' },
   { code: 'ar', name: 'العربية', english: 'Arabic', dir: 'rtl' },
+  // Added 2026-12-05 with the machine pass (docs/languages.md), by how often
+  // players' countries and browsers ask for them.
+  { code: 'ja', name: '日本語', english: 'Japanese', dir: 'ltr' },
+  { code: 'ko', name: '한국어', english: 'Korean', dir: 'ltr' },
+  { code: 'nl', name: 'Nederlands', english: 'Dutch', dir: 'ltr' },
+  { code: 'sv', name: 'Svenska', english: 'Swedish', dir: 'ltr' },
+  { code: 'cs', name: 'Čeština', english: 'Czech', dir: 'ltr' },
+  { code: 'ro', name: 'Română', english: 'Romanian', dir: 'ltr' },
+  { code: 'hu', name: 'Magyar', english: 'Hungarian', dir: 'ltr' },
+  { code: 'el', name: 'Ελληνικά', english: 'Greek', dir: 'ltr' },
+  { code: 'th', name: 'ไทย', english: 'Thai', dir: 'ltr' },
+  { code: 'hi', name: 'हिन्दी', english: 'Hindi', dir: 'ltr' },
+  { code: 'da', name: 'Dansk', english: 'Danish', dir: 'ltr' },
+  { code: 'fi', name: 'Suomi', english: 'Finnish', dir: 'ltr' },
+  // Browsers send "no" and "nn" as often as "nb": matchAcceptLanguage maps them here.
+  { code: 'nb', name: 'Norsk bokmål', english: 'Norwegian', dir: 'ltr' },
+  // Browsers may send the older "tl" (Tagalog): matched here too.
+  { code: 'fil', name: 'Filipino', english: 'Filipino', dir: 'ltr' },
+  { code: 'he', name: 'עברית', english: 'Hebrew', dir: 'rtl' },
 ]
+
+/** Codes a browser sends for a language listed under another code. */
+const ALIASES: Record<string, string> = { no: 'nb', nn: 'nb', tl: 'fil', iw: 'he', in: 'id' }
 
 /** The language every key exists in, and the one anything missing falls back to. */
 export const DEFAULT_LANGUAGE = 'en'
@@ -146,7 +168,8 @@ export function matchAcceptLanguage(header: string | null | undefined, offered: 
   for (const { tag } of wanted) {
     const exact = offered.find((code) => code.toLowerCase() === tag)
     if (exact) return exact
-    const base = tag.split('-')[0]
+    const first = tag.split('-')[0]!
+    const base = ALIASES[first] ?? first
     const near = offered.find((code) => code.toLowerCase().split('-')[0] === base)
     if (near) return near
   }
