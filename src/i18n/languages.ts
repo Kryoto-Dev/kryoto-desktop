@@ -31,8 +31,8 @@ export type LanguageInfo = {
 
 export const LANGUAGES: readonly LanguageInfo[] = [
   { code: 'en', name: 'English', english: 'English', dir: 'ltr' },
-  // Latin American neutral Spanish, informal "tú". Its first pass is a machine
-  // draft (messages/drafts/es.json), waiting in the review queue for a native speaker.
+  // Latin American neutral Spanish, informal "tú". Every language here has a
+  // machine translation (messages/drafts, docs/languages.md) until reviewers replace it.
   { code: 'es', name: 'Español', english: 'Spanish', dir: 'ltr' },
   { code: 'pt-BR', name: 'Português (Brasil)', english: 'Portuguese (Brazil)', dir: 'ltr' },
   { code: 'fr', name: 'Français', english: 'French', dir: 'ltr' },

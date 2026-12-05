@@ -91,10 +91,10 @@ export function RuntimesPrompt({ missing, onDone }: { missing: Runtime[]; onDone
         <p className="max-w-[17rem] text-[11px] leading-relaxed text-foreground/85">
           {missing.length === 1
             ? mb
-              ? t('boot.runtimes.missingOneWithSize', { name: missing[0]!.name, mb })
+              ? t('boot.runtimes.missingOneWithSize', { name: missing[0]!.name, mb: String(mb) })
               : t('boot.runtimes.missingOne', { name: missing[0]!.name })
             : mb
-              ? t('boot.runtimes.missingManyWithSize', { names: namesOf(missing, t), mb })
+              ? t('boot.runtimes.missingManyWithSize', { names: namesOf(missing, t), mb: String(mb) })
               : t('boot.runtimes.missingMany', { names: namesOf(missing, t) })}
         </p>
       )}
