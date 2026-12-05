@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Download, ListChecks, X } from '@/ui/pixel-icons'
 import { AsciiBar, Button, Section } from '@/ui'
-import { T, useT } from '@/i18n'
 import { call, errorText, isTauri, on } from '@/lib/bridge'
 import { library, type LibraryGame } from '@/lib/library'
 import { alarms, checkedWhen, countLine, fileName, restoredLine, roleWords, type FileFinding, type FilesProgress, type FilesState, type RestoreProgress } from '@/lib/release-files'
@@ -20,7 +19,6 @@ type InstalledReport = { missing: string[]; missingCount: number }
  * files changes nothing, only swapping the emulator is held back.
  */
 export function FilesRow({ game, running, onGetFiles }: { game: LibraryGame; running: boolean; onGetFiles: () => void }) {
-  const t = useT()
   const [state, setState] = useState<FilesState | null>(null)
   const [installed, setInstalled] = useState<InstalledReport | null>(null)
   const [busy, setBusy] = useState<'check' | 'full' | 'restore' | 'download' | null>(null)
@@ -84,7 +82,7 @@ export function FilesRow({ game, running, onGetFiles }: { game: LibraryGame; run
       // Fetches the list first when it is due.
       const next = await library.filesCheck(id, full)
       if (next.report?.cancelled) {
-        setDone(t('library.files.stopped'))
+        setDone('Stopped. Nothing was changed.')
         load()
         return
       }
@@ -122,11 +120,11 @@ export function FilesRow({ game, running, onGetFiles }: { game: LibraryGame; run
 
   return (
     <Section
-      title={t('library.files.title')}
+      title="Files"
       hint={
         withList
-          ? t('library.files.hintWithList', { count: state.files })
-          : t('library.files.hintInstalled')
+          ? `Checks the game's folder against the ${state.files.toLocaleString('en-US')} files its release was made with, to find one an antivirus took. Files your mods changed are fine.`
+          : "Checks that the programs Kryoto installed are still in the game's folder, to find one an antivirus took."
       }
     >
       {withList && report && !checking ? (
@@ -134,30 +132,17 @@ export function FilesRow({ game, running, onGetFiles }: { game: LibraryGame; run
           <FoundList found={found} />
         ) : (
           <p className="text-xs text-foreground">
-            {t(
-              report.files - report.skipped === report.files
-                ? (report.full ? 'library.files.allMatch' : 'library.files.allThere')
-                : (report.full ? 'library.files.someMatch' : 'library.files.someThere'),
-              { count: report.files - report.skipped, when: checkedWhen(report.at) },
-            )}
+            {report.files - report.skipped === report.files ? 'All' : 'The'} {(report.files - report.skipped).toLocaleString('en-US')} files are there
+            {report.full ? ' and match the release' : ''}, checked {checkedWhen(report.at)}.
           </p>
         )
       ) : null}
       {withList && report && !checking && report.changed > 0 ? (
         <p className="text-[11px] leading-snug text-muted-foreground">
-          {report.changed > 3 ? (
-            <T
-              k="library.files.changedMore"
-              vars={{ count: report.changed, files: report.changedSample.slice(0, 3).map((f) => fileName(f.path)).join(', '), more: report.changed - 3 }}
-              tags={{ files: (c) => <span className="select-text break-all font-mono">{c}</span> }}
-            />
-          ) : (
-            <T
-              k="library.files.changed"
-              vars={{ count: report.changed, files: report.changedSample.slice(0, 3).map((f) => fileName(f.path)).join(', ') }}
-              tags={{ files: (c) => <span className="select-text break-all font-mono">{c}</span> }}
-            />
-          )}
+          {report.changed.toLocaleString('en-US')} {report.changed === 1 ? 'file is' : 'files are'} not as the release shipped{' '}
+          {report.changed === 1 ? 'it' : 'them'}, like a mod or a setting the game saved. That is fine:{' '}
+          <span className="select-text break-all font-mono">{report.changedSample.slice(0, 3).map((f) => fileName(f.path)).join(', ')}</span>
+          {report.changed > 3 ? ` and ${(report.changed - 3).toLocaleString('en-US')} more` : ''}.
         </p>
       ) : null}
       {!withList && installed && !checking ? (
@@ -165,17 +150,17 @@ export function FilesRow({ game, running, onGetFiles }: { game: LibraryGame; run
           <p className="text-xs leading-relaxed text-foreground">
             {countLine(installed.missingCount, 'missing')}:{' '}
             <span className="select-text break-all font-mono text-[11px]">{installed.missing.slice(0, 3).join(', ')}</span>
-            {installed.missingCount > 3 ? ` ${t('library.files.andMore', { count: installed.missingCount - 3 })}` : ''}.
+            {installed.missingCount > 3 ? ` and ${installed.missingCount - 3} more` : ''}.
           </p>
         ) : (
-          <p className="text-xs text-foreground">{t('library.files.allProgramsThere')}</p>
+          <p className="text-xs text-foreground">Every program Kryoto installed is there.</p>
         )
       ) : null}
 
       {checking ? (
         <div role="status" aria-live="polite" className="grid gap-1.5">
           <p className="text-xs text-muted-foreground">
-            {busy === 'full' && progress ? t('library.files.checkingProgress', { done: progress.done, total: progress.total }) : t('library.files.checking')}
+            {busy === 'full' && progress ? `Checking ${progress.done.toLocaleString('en-US')} of ${progress.total.toLocaleString('en-US')} files` : 'Checking the files'}
           </p>
           {busy === 'full' ? <AsciiBar fraction={fraction} cells={24} /> : null}
         </div>
@@ -191,35 +176,35 @@ export function FilesRow({ game, running, onGetFiles }: { game: LibraryGame; run
       <div className="flex flex-wrap gap-2">
         {withList && found.length && !checking ? (
           <Button size="sm" variant="primary" disabled={!!busy || running} busy={busy === 'restore'} onClick={() => void restore()}>
-            <Download className="size-3.5" aria-hidden /> {t('library.files.getBack')}
+            <Download className="size-3.5" aria-hidden /> Get the files back
           </Button>
         ) : null}
         {left || (!withList && (installed?.missingCount ?? 0) > 0) ? (
           <Button size="sm" variant={left ? 'primary' : 'outline'} disabled={!!busy || running} busy={busy === 'download'} onClick={() => void download()}>
-            <Download className="size-3.5" aria-hidden /> {state?.downloadSize ? t('library.files.downloadAgainSize', { size: state.downloadSize }) : t('library.files.downloadAgain')}
+            <Download className="size-3.5" aria-hidden /> Download it again{state?.downloadSize ? ` (${state.downloadSize})` : ''}
           </Button>
         ) : null}
         {busy === 'full' ? (
           <Button size="sm" variant="ghost" onClick={() => void library.filesCheckCancel(id)}>
-            <X className="size-3.5" aria-hidden /> {t('library.common.cancel')}
+            <X className="size-3.5" aria-hidden /> Cancel
           </Button>
         ) : (
           <>
             <Button size="sm" variant="outline" disabled={!!busy || !state} busy={busy === 'check'} onClick={() => void check(false)}>
-              <ListChecks className="size-3.5" aria-hidden /> {t('library.files.checkFiles')}
+              <ListChecks className="size-3.5" aria-hidden /> Check files
             </Button>
             {withList ? (
               <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => void check(true)}>
-                {t('library.files.checkEveryFile')}
+                Check every file
               </Button>
             ) : null}
           </>
         )}
       </div>
       {withList && !checking ? (
-        <p className="text-[10px] text-muted-foreground">{t('library.files.checkEveryHint')}</p>
+        <p className="text-[10px] text-muted-foreground">Check every file reads the whole game, which takes a while on a hard disk.</p>
       ) : null}
-      {running && (found.length > 0 || left) ? <p className="text-[11px] text-muted-foreground">{t('library.files.closeFirst')}</p> : null}
+      {running && (found.length > 0 || left) ? <p className="text-[11px] text-muted-foreground">Close the game before getting its files back.</p> : null}
       {error ? <p role="alert" className="break-words text-xs text-destructive">{error}</p> : null}
     </Section>
   )
@@ -227,7 +212,6 @@ export function FilesRow({ game, running, onGetFiles }: { game: LibraryGame; run
 
 /** "2 files are missing: `bin/steam_api64.dll` (the emulator's Steam file), `PlayGTAV.exe` (part of the game)." */
 export function FoundList({ found, max = 3 }: { found: FileFinding[]; max?: number }) {
-  const t = useT()
   return (
     <>
       {(['missing', 'broken'] as const).map((problem) => {
@@ -243,7 +227,7 @@ export function FoundList({ found, max = 3 }: { found: FileFinding[]; max?: numb
                 <span className="text-muted-foreground">({roleWords(f.role)})</span>
               </span>
             ))}
-            {these.length > max ? ` ${t('library.files.andMore', { count: these.length - max })}` : ''}.
+            {these.length > max ? ` and ${these.length - max} more` : ''}.
           </p>
         )
       })}

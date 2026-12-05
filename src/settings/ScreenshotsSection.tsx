@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Camera, FolderOpen } from '@/ui/pixel-icons'
 import { Button, Section, Segmented } from '@/ui'
-import { useT } from '@/i18n'
 import { errorText } from '@/lib/bridge'
 import { isWindowsHost, library } from '@/lib/library'
 import { pickPath } from '@/lib/pick'
@@ -15,7 +14,6 @@ import { cn } from '@/lib/utils'
  * front; anywhere else it does what it always does. Linux: not yet.
  */
 export function ScreenshotsSection({ s, patch, onSaved }: { s: Settings; patch: (p: Partial<Settings>) => void; onSaved: (saved: Settings) => void }) {
-  const t = useT()
   const shots: ShotSettings = { ...DEFAULT_SHOT_SETTINGS, ...s.screenshots }
   const set = (p: Partial<ShotSettings>) => patch({ screenshots: { ...shots, ...p } })
   const sep = isWindowsHost() ? '\\' : '/'
@@ -23,7 +21,7 @@ export function ScreenshotsSection({ s, patch, onSaved }: { s: Settings; patch: 
   const [listening, setListening] = useState(false)
   const [keyError, setKeyError] = useState<string | null>(null)
   const [moving, setMoving] = useState(false)
-  const [note, setNote] = useState<{ text: string; ok?: boolean } | null>(null)
+  const [note, setNote] = useState<string | null>(null)
 
   // Listening for the new key: the next key pressed anywhere in the window.
   useEffect(() => {
@@ -55,9 +53,9 @@ export function ScreenshotsSection({ s, patch, onSaved }: { s: Settings; patch: 
     setNote(null)
     let dir: string | null
     try {
-      dir = await pickPath({ directory: true, title: t('desktopSettings.screenshots.pickTitle'), defaultPath: folder })
+      dir = await pickPath({ directory: true, title: 'Keep screenshots in', defaultPath: folder })
     } catch (e) {
-      setNote({ text: t('desktopSettings.screenshots.pickerFailed', { error: errorText(e) }) })
+      setNote(`The folder picker did not open: ${errorText(e)}`)
       return
     }
     if (typeof dir !== 'string' || !dir) return
@@ -65,12 +63,9 @@ export function ScreenshotsSection({ s, patch, onSaved }: { s: Settings; patch: 
     try {
       const moved = await screenshots.setDir(dir)
       onSaved(await settingsApi.get())
-      setNote({
-        text: moved ? t('desktopSettings.screenshots.moved', { count: moved }) : t('desktopSettings.screenshots.newGoThere'),
-        ok: true,
-      })
+      setNote(moved ? `${moved} screenshot${moved === 1 ? '' : 's'} moved there.` : 'New screenshots go there.')
     } catch (e) {
-      setNote({ text: errorText(e) })
+      setNote(errorText(e))
     } finally {
       setMoving(false)
     }
@@ -78,33 +73,33 @@ export function ScreenshotsSection({ s, patch, onSaved }: { s: Settings; patch: 
 
   if (!isWindowsHost()) {
     return (
-      <Section title={t('desktopSettings.screenshots.title')} anchor="screenshots" hint={t('desktopSettings.screenshots.linuxHint')}>
+      <Section title="Screenshots" anchor="screenshots" hint="Taking screenshots with a key is not on Linux yet. Pictures you put in a game's screenshots folder show on its page and under Library, Screenshots.">
         <FolderRow folder={folder} />
       </Section>
     )
   }
   return (
     <Section
-      title={t('desktopSettings.screenshots.title')}
+      title="Screenshots"
       anchor="screenshots"
-      hint={t('desktopSettings.screenshots.hint')}
+      hint="While a game you started from Kryoto is in front, this key saves a picture of it in a folder for that game, on this PC only. Anywhere else the key does what it always does. A game in exclusive full screen cannot be pictured: switch it to borderless."
     >
       <div className="grid gap-1.5">
         <span className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant={listening ? 'primary' : 'outline'} aria-live="polite" onClick={() => { setKeyError(null); setListening((l) => !l) }}>
             <Camera className="size-3" />
-            {listening ? t('desktopSettings.screenshots.pressKey') : t('desktopSettings.screenshots.keyLabel', { key: keyLabel(shots.key) })}
+            {listening ? 'Press a key, Esc to keep it' : `Key: ${keyLabel(shots.key)}`}
           </Button>
           {shots.key !== DEFAULT_SHOT_SETTINGS.key && !listening ? (
             <Button size="sm" variant="ghost" onClick={() => set({ key: DEFAULT_SHOT_SETTINGS.key })}>
-              {t('desktopSettings.screenshots.backToF12')}
+              Back to F12
             </Button>
           ) : null}
         </span>
         {keyError ? <p className="text-[11px] text-destructive">{keyError}</p> : null}
       </div>
       <Segmented
-        label={t('desktopSettings.screenshots.saveAs')}
+        label="Save as"
         value={shots.format}
         options={[
           { value: 'png', label: 'PNG' },
@@ -112,23 +107,22 @@ export function ScreenshotsSection({ s, patch, onSaved }: { s: Settings; patch: 
         ]}
         onChange={(format) => set({ format })}
       />
-      <p className="text-[11px] text-muted-foreground">{t('desktopSettings.screenshots.formatHint')}</p>
+      <p className="text-[11px] text-muted-foreground">PNG keeps every pixel; JPEG files are several times smaller.</p>
       <div className="grid gap-1.5">
         <FolderRow folder={folder}>
           <Button size="sm" variant="outline" busy={moving} onClick={() => void choose()}>
             <FolderOpen className="size-3" />
-            {t('desktopSettings.screenshots.changeFolder')}
+            Change folder
           </Button>
         </FolderRow>
-        {note ? <p className={cn('text-[11px]', note.ok ? 'text-muted-foreground' : 'text-destructive')}>{note.text}</p> : null}
-        <p className="text-[11px] text-muted-foreground">{t('desktopSettings.screenshots.folderHint')}</p>
+        {note ? <p className={cn('text-[11px]', /moved there|go there/.test(note) ? 'text-muted-foreground' : 'text-destructive')}>{note}</p> : null}
+        <p className="text-[11px] text-muted-foreground">Changing it moves the screenshots you have. Uninstalling a game keeps its screenshots unless you tick "Also delete its screenshots".</p>
       </div>
     </Section>
   )
 }
 
 function FolderRow({ folder, children }: { folder: string; children?: React.ReactNode }) {
-  const t = useT()
   return (
     <span className="flex flex-wrap items-center gap-2">
       {children}
@@ -136,7 +130,7 @@ function FolderRow({ folder, children }: { folder: string; children?: React.Reac
         {folder}
       </span>
       <Button size="sm" variant="ghost" onClick={() => void library.openFolder(folder, true)}>
-        {t('desktopSettings.screenshots.open')}
+        Open
       </Button>
     </span>
   )

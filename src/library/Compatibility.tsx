@@ -2,7 +2,6 @@ import { TeamName } from '@/ui/TeamName'
 import { useEffect, useState } from 'react'
 import { ChevronDown } from '@/ui/pixel-icons'
 import { Caption } from '@/ui'
-import { useT } from '@/i18n'
 import { useOnline } from '@/lib/online'
 import { cn } from '@/lib/utils'
 import { RichText } from '@/rich/RichText'
@@ -21,7 +20,6 @@ const linkClass = 'kryo-radius text-foreground underline-offset-2 hover:underlin
  * is on kryo.to.
  */
 export function CompatibilityFacts({ slug, onWeb }: { slug: string; onWeb: (path: string) => void }) {
-  const t = useT()
   const [compat, setCompat] = useState<Compat | null>(null)
   const online = useOnline()
   useEffect(() => {
@@ -52,9 +50,9 @@ export function CompatibilityFacts({ slug, onWeb }: { slug: string; onWeb: (path
   return (
     <div className="grid gap-2 border-t border-border pt-3 text-xs">
       <div className="flex items-baseline justify-between gap-2">
-        <Caption>{t('library.compat.onPlatform', { platform: PLATFORM_LABEL[platform] })}</Caption>
+        <Caption>On {PLATFORM_LABEL[platform]}</Caption>
         <a href={`https://kryo.to${listPath}`} onClick={go(listPath)} className={cn(linkClass, 'text-[11px] text-muted-foreground')}>
-          {t('library.compat.reports', { count })}
+          {count === 0 ? 'No reports' : count === 1 ? '1 report' : `${count} reports`}
         </a>
       </div>
       <p className={cn('m-0 font-bold', TONE[info.tone])}>{info.label}</p>
@@ -63,7 +61,7 @@ export function CompatibilityFacts({ slug, onWeb }: { slug: string; onWeb: (path
       {setup ? (
         <details className="group" open={here.status === 'setup' || undefined}>
           <summary className="flex cursor-pointer list-none items-center justify-between text-[10px] uppercase tracking-wider text-muted-foreground transition-colors hover:text-foreground">
-            {t('library.compat.setupThatWorked')}
+            Setup that worked
             <ChevronDown className="size-3 transition-transform group-open:rotate-180" />
           </summary>
           <div className="mt-2 grid gap-2">
@@ -79,8 +77,8 @@ export function CompatibilityFacts({ slug, onWeb }: { slug: string; onWeb: (path
                 <span className="text-foreground">{setup.tester.name}</span>
               )}
               {how ? `, ${how}` : ''}
-              {setup.version ? `, ${t('library.compat.build', { version: setup.version })}` : ''}
-              {setup.current ? '' : ` ${t('library.compat.olderBuild')}`}
+              {setup.version ? `, build ${setup.version}` : ''}
+              {setup.current ? '' : ' (an older build)'}
             </p>
           </div>
         </details>

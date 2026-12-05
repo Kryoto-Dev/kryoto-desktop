@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import { Dropdown, inputCls } from '@/ui'
-import { useT } from '@/i18n'
 import { call } from '@/lib/bridge'
 
 export type CompatTool = { name: string; path: string; kind: 'proton' | 'umu' | 'wine' }
@@ -27,35 +26,33 @@ export function useCompatTools() {
 export function CompatPicker({
   value,
   onChange,
-  autoLabel,
+  autoLabel = 'Automatic',
 }: {
   value: string | null
   onChange: (v: string | null) => void
   autoLabel?: string
 }) {
-  const t = useT()
   const tools = useCompatTools()
-  const known = tools?.some((tool) => tool.path === value)
+  const known = tools?.some((t) => t.path === value)
   const [custom, setCustom] = useState(!!value && tools !== null && !known)
   /** Picked just now (not restored from a saved path): the field takes the cursor. */
   const [picked, setPicked] = useState(false)
   useEffect(() => {
-    if (tools && value && !tools.some((tool) => tool.path === value)) setCustom(true)
+    if (tools && value && !tools.some((t) => t.path === value)) setCustom(true)
   }, [tools, value])
 
-  const effectiveAutoLabel = autoLabel ?? t('desktopSettings.compatPicker.automatic')
   const first = tools?.[0]
   const options = [
-    { value: AUTO, label: first ? t('desktopSettings.compatPicker.autoWithFirst', { label: effectiveAutoLabel, name: first.name }) : effectiveAutoLabel },
-    ...(tools ?? []).map((tool) => ({ value: tool.path, label: tool.name, hint: tool.kind === 'proton' ? 'Proton' : tool.kind === 'umu' ? 'umu' : 'Wine' })),
-    { value: CUSTOM, label: t('desktopSettings.compatPicker.anotherOne') },
+    { value: AUTO, label: first ? `${autoLabel} (${first.name})` : autoLabel },
+    ...(tools ?? []).map((t) => ({ value: t.path, label: t.name, hint: t.kind === 'proton' ? 'Proton' : t.kind === 'umu' ? 'umu' : 'Wine' })),
+    { value: CUSTOM, label: 'Another one…' },
   ]
   const current = custom ? CUSTOM : value && known ? value : AUTO
 
   return (
     <div className="grid gap-2">
       <Dropdown
-        label={t('desktopSettings.compatPicker.label')}
+        label="Compatibility tool"
         value={current}
         options={options}
         onChange={(v) => {
@@ -72,12 +69,12 @@ export function CompatPicker({
           className={inputCls}
           autoFocus={picked}
           value={value ?? ''}
-          placeholder={t('desktopSettings.compatPicker.placeholder')}
+          placeholder="/path/to/proton or /usr/bin/wine"
           onChange={(e) => onChange(e.target.value || null)}
         />
       ) : null}
       {tools && tools.length === 0 ? (
-        <p className="text-xs text-muted-foreground">{t('desktopSettings.compatPicker.noneFound')}</p>
+        <p className="text-xs text-muted-foreground">No Proton or Wine found. Install Steam with Proton, or Wine, then reopen this.</p>
       ) : null}
     </div>
   )

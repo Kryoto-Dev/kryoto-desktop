@@ -3,7 +3,6 @@ import { isOnline } from '@/lib/online'
 import { gameContext } from './context'
 import { FileArchive, FolderOpen, Globe, Layers } from '@/ui/pixel-icons'
 import { AsciiBar, Button, Caption, Card, Fact, IconButton, Label, Modal } from '@/ui'
-import { useT } from '@/i18n'
 import { fetchCatalogGame, type CatalogGame } from '@/lib/library'
 import { isActive, phaseOf, progressOf, type Download as DownloadItem } from '@/lib/downloads'
 import { errorText } from '@/lib/bridge'
@@ -58,7 +57,6 @@ export function CatalogGamePage({
   /** Opens a chat with this account on the Friends page. */
   onChat?: (username: string) => void
 }) {
-  const t = useT()
   const [game, setGame] = useState<CatalogGame | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [versions, setVersions] = useState(false)
@@ -72,12 +70,12 @@ export function CatalogGamePage({
       .then((g) => !cancelled && setGame(g))
       .catch((e) =>
         !cancelled &&
-        setError(isOnline() ? errorText(e) : t('library.catalog.offline')),
+        setError(isOnline() ? errorText(e) : 'This PC is offline. Its description and art come from kryo.to and show up once the connection is back.'),
       )
     return () => {
       cancelled = true
     }
-  }, [slug, t])
+  }, [slug])
 
   const title = game?.title ?? fallback.title
   // Unknown counts as adult until kryo.to has said, like the rail's covers.
@@ -94,7 +92,7 @@ export function CatalogGamePage({
         logo={game?.logo}
         caption={
           <span className="flex items-center gap-2">
-            <Caption>{t('library.catalog.notOnPc')}</Caption>
+            <Caption>Not on this PC</Caption>
             <VrTag vr={game?.vr} />
           </span>
         }
@@ -102,8 +100,8 @@ export function CatalogGamePage({
 
       <div className="kryo-radius relative z-10 mx-6 -mt-2 flex flex-wrap items-center gap-6 border border-border bg-card/90 p-4 backdrop-blur">
         {going ? (
-          <button type="button" onClick={onDownloads} className="kryo-square grid min-w-56 gap-1.5 text-left" title={t('library.catalog.openDownloads')}>
-            <Caption>{going.status === 'paused' ? t('library.catalog.paused') : phaseOf(going)}</Caption>
+          <button type="button" onClick={onDownloads} className="kryo-square grid min-w-56 gap-1.5 text-left" title="Open Downloads">
+            <Caption>{going.status === 'paused' ? 'Paused' : phaseOf(going)}</Caption>
             <span className="flex items-center gap-3 text-sm text-foreground">
               <AsciiBar fraction={progressOf(going)} cells={18} />
             </span>
@@ -121,10 +119,10 @@ export function CatalogGamePage({
         <ListStatusMenu status={savedStatus} onSet={onSetStatus} />
 
         <div className="ml-auto flex gap-2">
-          <IconButton label={t('library.common.builds')} onClick={() => setVersions(true)}>
+          <IconButton label="Builds" onClick={() => setVersions(true)}>
             <Layers className="size-4" />
           </IconButton>
-          <IconButton label={t('library.common.storePage')} onClick={onStorePage}>
+          <IconButton label="Store page" onClick={onStorePage}>
             <Globe className="size-4" />
           </IconButton>
         </div>
@@ -136,13 +134,13 @@ export function CatalogGamePage({
           {/* The download would not start: a copy from the site or a mirror does the same job. */}
           {onInstallFile ? (
             <button type="button" onClick={onInstallFile} className="kryo-square w-fit text-foreground underline-offset-4 hover:underline">
-              {t('library.catalog.installFromPcLink')}
+              Already have the file? Install it from your PC
             </button>
           ) : null}
         </div>
       ) : null}
       {versions ? (
-        <Modal title={t('library.common.buildsModalTitle', { title })} onClose={() => setVersions(false)}>
+        <Modal title={`${title}: builds`} onClose={() => setVersions(false)}>
           <VersionsList
             slug={slug}
             title={title}
@@ -161,26 +159,26 @@ export function CatalogGamePage({
       <div className="grid items-start gap-4 p-6 lg:grid-cols-[minmax(0,1fr)_320px] [&>*]:min-w-0">
         <div className="grid gap-4">
         <Card>
-          <Label className="mb-3">{t('library.common.about')}</Label>
+          <Label className="mb-3">About</Label>
           {error ? (
             <p className="text-sm leading-relaxed text-destructive">{error}</p>
           ) : !game ? (
             <AsciiBar fraction={null} cells={16} showPct={false} className="text-muted-foreground" />
           ) : (
             <p className="text-sm leading-relaxed text-muted-foreground">
-              {game.short ?? t('library.catalog.noDescription')}
+              {game.short ?? 'kryo.to has no description for this one yet. Its store page has everything else.'}
             </p>
           )}
         </Card>
         {onWeb ? <PlayersHere slug={slug} onWeb={onWeb} onChat={onChat} /> : null}
         </div>
         <Card className="grid gap-3">
-          <Label>{t('library.common.info')}</Label>
+          <Label>Info</Label>
           {game ? (
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-xs">
-              {game.developer ? <Fact k={t('library.common.developer')} v={game.developer} /> : null}
-              {game.source ? <Fact k={t('library.common.release')} v={game.source} /> : null}
-              {game.version ? <Fact k={t('library.common.build')} v={game.version} /> : null}
+              {game.developer ? <Fact k="Developer" v={game.developer} /> : null}
+              {game.source ? <Fact k="Release" v={game.source} /> : null}
+              {game.version ? <Fact k="Build" v={game.version} /> : null}
             </dl>
           ) : null}
           {onHaveIt || onInstallFile ? (
@@ -188,13 +186,13 @@ export function CatalogGamePage({
               {onHaveIt ? (
                 <Button variant="ghost" size="sm" onClick={onHaveIt} className="w-fit">
                   <FolderOpen className="size-3" />
-                  {t('library.catalog.onThisPc')}
+                  It's on this PC
                 </Button>
               ) : null}
               {onInstallFile ? (
                 <Button variant="ghost" size="sm" onClick={onInstallFile} className="w-fit">
                   <FileArchive className="size-3" />
-                  {t('library.catalog.installFromArchive')}
+                  Install from its .7z
                 </Button>
               ) : null}
             </div>

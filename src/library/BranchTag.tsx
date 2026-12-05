@@ -1,5 +1,4 @@
 import { Folder, Gamepad2, GitBranch } from '@/ui/pixel-icons'
-import { useT } from '@/i18n'
 import { launcherName } from '@/lib/launchers'
 import { cn } from '@/lib/utils'
 import type { LibraryGame } from '@/lib/library'
@@ -71,7 +70,6 @@ export function BranchTag({
   copy?: string | null
   className?: string
 }) {
-  const t = useT()
   const keeper = launcherName(launcher)
   const label = keeper ?? branchLabel(branch, title)
   const pill = 'kryo-pill inline-flex max-w-full shrink-0 items-center gap-1 border px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider'
@@ -80,16 +78,16 @@ export function BranchTag({
     <>
       {label ? (
         <span
-          title={keeper ? t('library.branch.startsThrough', { launcher: keeper }) : t('library.branch.steamTitle', { branch: branch?.trim() ?? '' })}
+          title={keeper ? `Starts through ${keeper}` : `Steam's ${branch?.trim()} branch: a different build from the main game`}
           className={cn(pill, keeper ? 'border-border bg-background/80 text-muted-foreground' : 'border-foreground/50 bg-background/90 text-foreground', className)}
         >
           {keeper ? <Gamepad2 className="size-3 shrink-0" aria-hidden /> : <GitBranch className="size-3 shrink-0" aria-hidden />}
           {keeper ? label : <span className="truncate">{label}</span>}
-          {keeper ? null : <span className="sr-only"> {t('library.branch.srSuffix')}</span>}
+          {keeper ? null : <span className="sr-only"> branch</span>}
         </span>
       ) : null}
       {copy ? (
-        <span title={t('library.branch.copyTitle', { folder: copy })} className={cn(pill, 'max-w-40 border-foreground/50 bg-background/90 text-foreground', className)}>
+        <span title={`Another copy of this game is in your Library. This one is in the folder ${copy}.`} className={cn(pill, 'max-w-40 border-foreground/50 bg-background/90 text-foreground', className)}>
           <Folder className="size-3 shrink-0" aria-hidden />
           <span className="truncate normal-case tracking-normal">{copy}</span>
         </span>

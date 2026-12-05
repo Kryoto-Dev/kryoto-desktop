@@ -1,4 +1,3 @@
-import { useT } from '@/i18n'
 import { discordGames, discordWords, useDiscord } from '@/lib/discord'
 import { openSettingsSection } from '@/lib/window'
 
@@ -10,7 +9,6 @@ const LINK = 'kryo-square text-foreground/80 underline-offset-4 hover:text-foreg
  * another launcher keeps.
  */
 export function DiscordChip({ id, named = false, stat = false }: { id: string; named?: boolean; stat?: boolean }) {
-  const t = useT()
   const d = useDiscord()
   const g = d?.games.find((x) => x.id === id)
   if (!d || !g) return null
@@ -18,11 +16,11 @@ export function DiscordChip({ id, named = false, stat = false }: { id: string; n
   const action =
     g.why === 'off' ? (
       <button type="button" className={LINK} onClick={() => openSettingsSection('runtimes', 'discord')}>
-        {t('library.discord.settings')}
+        Settings
       </button>
     ) : (
       <button type="button" className={LINK} title={g.why === 'adult' ? tip : undefined} onClick={() => void discordGames.set(id, !!g.why)}>
-        {g.why ? t('library.discord.show') : t('library.discord.hide')}
+        {g.why ? 'Show' : 'Hide'}
       </button>
     )
   // On a game's page it sits among Last played and Play time, so it is drawn like
@@ -30,7 +28,7 @@ export function DiscordChip({ id, named = false, stat = false }: { id: string; n
   if (stat) {
     return (
       <div className="grid min-w-0 gap-1" title={tip}>
-        <span className="text-[10px] uppercase tracking-wider text-muted-foreground">{t('library.discord.label')}</span>
+        <span className="text-[10px] uppercase tracking-wider text-muted-foreground">Discord</span>
         <span className="flex min-w-0 items-baseline gap-2 text-sm text-foreground">
           {g.now ? <span className="kryo-blink size-1.5 shrink-0 self-center rounded-full bg-success" aria-hidden /> : null}
           <span className="truncate">{text.replace(/ (on|from) Discord/, '')}</span>

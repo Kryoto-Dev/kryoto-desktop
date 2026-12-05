@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Download, ExternalLink, FileArchive, RotateCcw, RotateCw } from '@/ui/pixel-icons'
 import { Busy, Button, Section } from '@/ui'
-import { useT } from '@/i18n'
 import { errorText, on } from '@/lib/bridge'
 import { library } from '@/lib/library'
 import { ONLINE_FIX_HINT, onlineFixView, type OnlineFixState } from '@/lib/online-fix'
@@ -23,7 +22,6 @@ import { KryoFix } from './KryoFix'
  * release blocks it (GameRepair.tsx, lib/autofix.ts).
  */
 export function OnlineFixRow({ gameId, slug, backend, onGet }: { gameId: string; slug: string | null; backend: RepairBackend; onGet: () => void }) {
-  const t = useT()
   const [state, setState] = useState<OnlineFixState | null>(null)
   const [busy, setBusy] = useState<'get' | 'file' | 'look' | 'remove' | null>(null)
   const [status, setStatus] = useState<string | null>(null)
@@ -92,24 +90,24 @@ export function OnlineFixRow({ gameId, slug, backend, onGet }: { gameId: string;
       setStatus(null)
     }
   }
-  const doneMsg = t('library.onlineFix.done')
-  const get = () => act('get', () => library.onlineFixGet(gameId), doneMsg)
+  const DONE = 'Done. Start the game with Steam running. Friends who play with you need the same fix and game version.'
+  const get = () => act('get', () => library.onlineFixGet(gameId), DONE)
   const fromFile = async () => {
-    const path = await pickPath({ title: t('library.onlineFix.pickTitle'), extensions: ['rar', 'zip', '7z'], filterName: t('library.onlineFix.title') }).catch(() => null)
-    if (path) await act('file', () => library.onlineFixFromFile(gameId, path), doneMsg)
+    const path = await pickPath({ title: "Pick the online fix's archive", extensions: ['rar', 'zip', '7z'], filterName: 'Online fix' }).catch(() => null)
+    if (path) await act('file', () => library.onlineFixFromFile(gameId, path), DONE)
   }
-  const remove = () => act('remove', () => backend.undo(), t('library.onlineFix.removed'))
+  const remove = () => act('remove', () => backend.undo(), "The online fix is out. The release's own files are back.")
 
   if (state?.blocked) return null
   const view = state ? onlineFixView(state) : null
 
   return (
-    <Section title={t('library.onlineFix.title')} hint={ONLINE_FIX_HINT}>
+    <Section title="Online fix" hint={ONLINE_FIX_HINT}>
       {slug ? <KryoFix gameId={gameId} slug={slug} onGet={onGet} bare /> : null}
       {!view ? (
         error ? null : (
           <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
-            <Busy className="size-3.5" /> {t('library.onlineFix.looking')}
+            <Busy className="size-3.5" /> Looking on online-fix.me
           </p>
         )
       ) : (
@@ -117,7 +115,7 @@ export function OnlineFixRow({ gameId, slug, backend, onGet }: { gameId: string;
           <p className="text-xs text-foreground">{view.line}</p>
           {view.version ? <p className={`text-[11px] ${state?.lookup?.newerNeeded ? 'text-warning' : 'text-muted-foreground'}`}>{view.version}</p> : null}
           {view.get && state && !state.sevenZip ? (
-            <p className="text-[11px] text-muted-foreground">{t('library.onlineFix.needsSevenZip')}</p>
+            <p className="text-[11px] text-muted-foreground">Opening it needs 7-Zip (7-zip.org) on this PC.</p>
           ) : null}
         </div>
       )}
@@ -135,27 +133,27 @@ export function OnlineFixRow({ gameId, slug, backend, onGet }: { gameId: string;
         <div className="flex flex-wrap gap-2">
           {view.get ? (
             <Button size="sm" variant={view.get === 'primary' ? 'primary' : 'outline'} disabled={!!busy} busy={busy === 'get'} onClick={() => void get()}>
-              <Download className="size-3.5" aria-hidden /> {view.get === 'primary' ? t('library.onlineFix.get') : t('library.onlineFix.getAgain')}
+              <Download className="size-3.5" aria-hidden /> {view.get === 'primary' ? 'Get the online fix' : 'Get its files again'}
             </Button>
           ) : null}
           {view.fromFile ? (
             <Button size="sm" variant="ghost" disabled={!!busy} busy={busy === 'file'} onClick={() => void fromFile()}>
-              <FileArchive className="size-3.5" aria-hidden /> {t('library.onlineFix.haveFile')}
+              <FileArchive className="size-3.5" aria-hidden /> I have the file
             </Button>
           ) : null}
           {view.openPage ? (
             <Button size="sm" variant="ghost" onClick={() => void library.onlineFixOpenPage(gameId).catch((e: unknown) => setError(errorText(e)))}>
-              <ExternalLink className="size-3.5" aria-hidden /> {t('library.onlineFix.openSite')}
+              <ExternalLink className="size-3.5" aria-hidden /> Open online-fix.me
             </Button>
           ) : null}
           {view.retry ? (
             <Button size="sm" variant="ghost" disabled={!!busy} busy={busy === 'look'} onClick={() => void act('look', () => look(true), null)}>
-              <RotateCw className="size-3.5" aria-hidden /> {t('library.onlineFix.lookAgain')}
+              <RotateCw className="size-3.5" aria-hidden /> Look again
             </Button>
           ) : null}
           {view.remove ? (
             <Button size="sm" variant="ghost" disabled={!!busy} busy={busy === 'remove'} onClick={() => void remove()}>
-              <RotateCcw className="size-3.5" aria-hidden /> {t('library.onlineFix.remove')}
+              <RotateCcw className="size-3.5" aria-hidden /> Remove the online fix
             </Button>
           ) : null}
         </div>

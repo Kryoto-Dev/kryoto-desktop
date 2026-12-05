@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Download, RefreshCw, Trash2 } from '@/ui/pixel-icons'
 import { AsciiBar, Button, Caption, Check, Section } from '@/ui'
-import { useT } from '@/i18n'
 import { call, errorText, on } from '@/lib/bridge'
 import type { Settings } from '@/lib/settings'
 import { CompatPicker, type CompatTool } from '@/settings/CompatPicker'
@@ -25,35 +24,34 @@ export const protonFound = () => call<Status>('compat_status').then((s) => s.too
  * from the system, is picked up too.
  */
 export function CompatPane({ s, set }: { s: Settings; set: <K extends keyof Settings>(k: K, v: Settings[K]) => void }) {
-  const t = useT()
   const [version, setVersion] = useState(0)
   const [status, setStatus] = useState<Status | null>(null)
   return (
     <>
       <ProtonSection defaultTool={s.defaultCompatTool} onDefaultTool={(tool) => set('defaultCompatTool', tool)} onStatus={setStatus} onChanged={() => setVersion((v) => v + 1)} />
 
-      <Section title={t('desktopSettings.compat.runWithTitle')} anchor="run-windows-games-with" hint={t('desktopSettings.compat.runWithHint')}>
+      <Section title="Run Windows games with" hint="Each game can pick its own under Properties, Compatibility.">
         <CompatPicker key={version} value={s.defaultCompatTool} onChange={(v) => set('defaultCompatTool', v)} />
       </Section>
 
-      <Section title={t('desktopSettings.compat.whilePlayingTitle')} anchor="while-playing">
+      <Section title="While playing">
         <div className="grid gap-3">
           <Check
             checked={s.linuxMangohud && !!status?.mangohud}
             disabled={!status?.mangohud}
             onChange={(v) => set('linuxMangohud', v)}
-            label={status?.mangohud ? t('desktopSettings.compat.mangohud') : t('desktopSettings.compat.mangohudMissing')}
+            label={status?.mangohud ? 'Show frame rate and load (MangoHud)' : 'Show frame rate and load (install MangoHud first)'}
           />
           <Check
             checked={s.linuxGamemode && !!status?.gamemode}
             disabled={!status?.gamemode}
             onChange={(v) => set('linuxGamemode', v)}
-            label={status?.gamemode ? t('desktopSettings.compat.gamemode') : t('desktopSettings.compat.gamemodeMissing')}
+            label={status?.gamemode ? 'Give games full speed (GameMode)' : 'Give games full speed (install GameMode first)'}
           />
           <Check
             checked={s.linuxFsr}
             onChange={(v) => set('linuxFsr', v)}
-            label={t('desktopSettings.compat.fsr')}
+            label="Sharpen games played below your screen's resolution (FSR, Proton-GE only)"
           />
         </div>
       </Section>
@@ -73,7 +71,6 @@ export function ProtonSection({
   onStatus?: (status: Status) => void
   onChanged?: () => void
 }) {
-  const t = useT()
   const [status, setStatusHere] = useState<Status | null>(null)
   const [busy, setBusy] = useState<Progress | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -107,10 +104,10 @@ export function ProtonSection({
 
   const install = async () => {
     setError(null)
-    setBusy({ step: t('desktopSettings.compat.starting'), fraction: null })
+    setBusy({ step: 'Starting', fraction: null })
     try {
       const tool = await call<CompatTool>('compat_install')
-      if (!defaultTool || !status?.tools.some((entry) => entry.path === defaultTool)) onDefaultTool(tool.path)
+      if (!defaultTool || !status?.tools.some((t) => t.path === defaultTool)) onDefaultTool(tool.path)
     } catch (e) {
       setError(errorText(e))
     } finally {
@@ -130,33 +127,33 @@ export function ProtonSection({
     refresh()
   }
 
-  const protons = status?.tools.filter((tool) => tool.kind !== 'umu') ?? []
-  const ownProton = protons.some((tool) => tool.managed && tool.kind === 'proton')
+  const protons = status?.tools.filter((t) => t.kind !== 'umu') ?? []
+  const ownProton = protons.some((t) => t.managed && t.kind === 'proton')
 
   return (
-    <Section title={t('desktopSettings.compat.protonTitle')} anchor="proton" hint={t('desktopSettings.compat.protonHint')}>
+    <Section title="Proton" hint="Proton runs Windows games on Linux. Kryoto gets it for you, like Steam does.">
         <div className="grid gap-3">
           {protons.length ? (
             <ul className="kryo-radius grid gap-px overflow-hidden border border-border bg-border">
-              {protons.map((tool) => (
-                <li key={tool.path} className="flex items-center gap-3 bg-card px-3 py-2.5">
+              {protons.map((t) => (
+                <li key={t.path} className="flex items-center gap-3 bg-card px-3 py-2.5">
                   <span className="grid min-w-0 grow">
-                    <b className="truncate text-xs text-foreground">{tool.name}</b>
+                    <b className="truncate text-xs text-foreground">{t.name}</b>
                     <span className="truncate text-[10px] text-muted-foreground">
-                      {tool.managed ? t('desktopSettings.compat.fromKryoto') : tool.kind === 'proton' ? t('desktopSettings.compat.fromSteam') : t('desktopSettings.compat.installedLocal')}
+                      {t.managed ? 'From Kryoto' : t.kind === 'proton' ? 'From Steam' : 'Installed on this computer'}
                     </span>
                   </span>
-                  {tool.managed ? (
-                    <Button size="sm" variant="ghost" onClick={() => remove(tool)} disabled={!!busy}>
+                  {t.managed ? (
+                    <Button size="sm" variant="ghost" onClick={() => remove(t)} disabled={!!busy}>
                       <Trash2 className="size-3" />
-                      {t('desktopSettings.compat.remove')}
+                      Remove
                     </Button>
                   ) : null}
                 </li>
               ))}
             </ul>
           ) : status ? (
-            <Caption>{t('desktopSettings.compat.noneYet')}</Caption>
+            <Caption>No Proton or Wine on this computer yet.</Caption>
           ) : null}
 
           {busy ? (
@@ -168,17 +165,17 @@ export function ProtonSection({
             <div className="flex flex-wrap items-center gap-2">
               <Button variant={ownProton ? 'outline' : 'primary'} onClick={() => install()}>
                 {ownProton ? <RefreshCw className="size-3" /> : <Download className="size-3" />}
-                {ownProton ? t('desktopSettings.compat.getNewestProton') : t('desktopSettings.compat.getProton')}
+                {ownProton ? 'Get the newest Proton' : 'Get Proton'}
               </Button>
-              <Caption>{t('desktopSettings.compat.about500mb')}</Caption>
+              <Caption>About 500 MB, once.</Caption>
             </div>
           )}
           {error ? <p className="text-xs text-destructive">{error}</p> : null}
           {status ? (
             <Caption>
               {status.umu
-                ? t('desktopSettings.compat.umuReady')
-                : t('desktopSettings.compat.umuSetup')}
+                ? "Games run inside Steam's game runtime, the same way Steam runs them."
+                : "Get Proton also sets up Steam's game runtime, so games run the way Steam runs them."}
             </Caption>
           ) : null}
         </div>

@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { Glasses, Play } from '@/ui/pixel-icons'
 import { Button, Check, Modal, Tag } from '@/ui'
-import { useT } from '@/i18n'
 import { startEntry, waysToPlay, type LibraryGame } from '@/lib/library'
 import { cn } from '@/lib/utils'
 
@@ -21,31 +20,30 @@ export function LaunchChooser({
   onPlay: (entry: number | null, remember: boolean) => void
   onClose: () => void
 }) {
-  const t = useT()
   const ways = waysToPlay(game)
   const [picked, setPicked] = useState<number | null>(startEntry(game))
   const [remember, setRemember] = useState(false)
   return (
     <Modal
-      title={t('library.launchChooser.title', { title: game.title })}
+      title={`Play ${game.title}`}
       onClose={onClose}
       footer={
         <>
           <span className="grow">
-            <Check checked={remember} onChange={setRemember} label={t('library.launchChooser.dontAskAgain')} />
+            <Check checked={remember} onChange={setRemember} label="Don't ask again" />
           </span>
           <Button variant="ghost" onClick={onClose}>
-            {t('library.common.cancel')}
+            Cancel
           </Button>
           <Button variant="primary" onClick={() => onPlay(picked, remember)}>
             <Play className="size-3.5 fill-current" />
-            {t('library.common.play')}
+            Play
           </Button>
         </>
       }
     >
-      <p className="text-xs leading-relaxed text-muted-foreground">{t('library.launchChooser.body')}</p>
-      <div role="radiogroup" aria-label={t('library.launchChooser.groupLabel')} className="grid gap-2">
+      <p className="text-xs leading-relaxed text-muted-foreground">This game starts more than one way. Pick how you want to play.</p>
+      <div role="radiogroup" aria-label="How to play" className="grid gap-2">
         {ways.map((w) => (
           <button
             key={w.entry ?? 'normal'}
@@ -70,7 +68,7 @@ export function LaunchChooser({
             <span className="grid min-w-0 gap-0.5">
               <span className="text-sm font-bold text-foreground">
                 {w.label}
-                {w.vr ? <Tag className="ml-2 align-middle">{t('library.launchChooser.headset')}</Tag> : null}
+                {w.vr ? <Tag className="ml-2 align-middle">headset</Tag> : null}
               </span>
               <span className="kryo-ascii-art truncate text-[11px] text-muted-foreground">{w.detail}</span>
             </span>

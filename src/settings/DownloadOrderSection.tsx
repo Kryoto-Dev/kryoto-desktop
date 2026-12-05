@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Button, Section } from '@/ui'
 import { ChevronDown, ChevronUp } from '@/ui/pixel-icons'
-import { useT } from '@/i18n'
 import { call } from '@/lib/bridge'
 import { moveIn, orderList, OURS } from '@/lib/download-order'
 import type { Settings } from '@/lib/settings'
@@ -24,7 +23,6 @@ export function DownloadOrderSection({
   settings: Settings
   set: <K extends keyof Settings>(k: K, v: Settings[K]) => void
 }) {
-  const t = useT()
   const [hosts, setHosts] = useState<string[]>([])
   useEffect(() => {
     let cancelled = false
@@ -38,22 +36,20 @@ export function DownloadOrderSection({
   const order = s.downloadOrder ?? []
   const list = orderList(order, hosts)
   const move = (i: number, by: -1 | 1) => set('downloadOrder', moveIn(list, i, by))
-  const label = (name: string): string => (name === OURS ? t('desktopSettings.downloadOrder.kryotoCopy') : name)
+  const starts = "Download buttons in the Library and on the Downloads page start from the first of these a build has. The Store page and your phone start from kryo.to's pick."
+  const handsOn =
+    "Wherever a download started, when a mirror has lost the file, or fails before any of it arrives, the next one below it that the build has takes over, then Kryoto's own copy if you are signed in. Mirrors that open a web page of their own are skipped, so no window pops up."
   return (
-    <Section
-      title={t('desktopSettings.downloadOrder.title')}
-      anchor="download-order"
-      hint={order.length ? t('desktopSettings.downloadOrder.startsAndHandsOn') : t('desktopSettings.downloadOrder.starts')}
-    >
-      <ol aria-label={t('desktopSettings.downloadOrder.title')} className="kryo-radius grid border border-border">
+    <Section title="Download order" anchor="download-order" hint={order.length ? `${starts} ${handsOn}` : starts}>
+      <ol aria-label="Download order" className="kryo-radius grid border border-border">
         {list.map((name, i) => (
           <li key={name} className="flex items-center gap-2 border-b border-border px-3 py-1.5 last:border-b-0">
             <span className="w-5 text-right font-mono text-[11px] text-muted-foreground">{i + 1}</span>
             <span className="grow text-xs text-foreground">{label(name)}</span>
-            <Button size="sm" variant="ghost" aria-label={t('desktopSettings.downloadOrder.moveUp', { name: label(name) })} disabled={i === 0} onClick={() => move(i, -1)}>
+            <Button size="sm" variant="ghost" aria-label={`Move ${label(name)} up`} disabled={i === 0} onClick={() => move(i, -1)}>
               <ChevronUp className="size-3" />
             </Button>
-            <Button size="sm" variant="ghost" aria-label={t('desktopSettings.downloadOrder.moveDown', { name: label(name) })} disabled={i === list.length - 1} onClick={() => move(i, 1)}>
+            <Button size="sm" variant="ghost" aria-label={`Move ${label(name)} down`} disabled={i === list.length - 1} onClick={() => move(i, 1)}>
               <ChevronDown className="size-3" />
             </Button>
           </li>
@@ -62,12 +58,16 @@ export function DownloadOrderSection({
       <div className="flex flex-wrap items-center gap-2">
         {order.length ? (
           <Button size="sm" variant="outline" onClick={() => set('downloadOrder', [])}>
-            {t('desktopSettings.downloadOrder.useDefault')}
+            Use kryo.to's order
           </Button>
         ) : (
-          <span className="text-[11px] text-muted-foreground">{t('desktopSettings.downloadOrder.defaultHint')}</span>
+          <span className="text-[11px] text-muted-foreground">kryo.to's order: our copy first, then its mirrors, and nothing taken over when one fails.</span>
         )}
       </div>
     </Section>
   )
+}
+
+function label(name: string): string {
+  return name === OURS ? "Kryoto's own copy" : name
 }
