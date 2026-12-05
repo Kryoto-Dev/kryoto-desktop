@@ -859,6 +859,13 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   // than one mode still asks which. Not installed: its page, to get it.
   // kryoto://chat/<username>: the Friends page opens that conversation.
   const [chatWith, setChatWith] = useState<{ username: string; at: number } | null>(null)
+  const chatTo = useCallback(
+    (username: string) => {
+      setChatWith({ username, at: Date.now() })
+      go({ kind: 'friends' })
+    },
+    [go],
+  )
   const openLink = useCallback(
     (link: { action: string; slug: string }) => {
       if (link.action === 'settings') {
@@ -866,11 +873,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
         if (target) openSettings(target.section, target.anchor)
         return
       }
-      if (link.action === 'chat') {
-        setChatWith({ username: link.slug, at: Date.now() })
-        go({ kind: 'friends' })
-        return
-      }
+      if (link.action === 'chat') return chatTo(link.slug)
       // Another launcher's shortcut to a library game (Bridge). Never kryo.to:
       // it may be one of the player's own.
       if (link.action === 'library') {
@@ -888,7 +891,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
         openWeb(`/game/${encodeURIComponent(link.slug)}`)
       }
     },
-    [lib.games, lib.running, go, play, openWeb, openSettings],
+    [lib.games, lib.running, go, play, openWeb, openSettings, chatTo],
   )
   const openLinkRef = useRef(openLink)
   openLinkRef.current = openLink
@@ -1621,6 +1624,8 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
             onHaveIt={() => setOverlay({ kind: 'add', slug: catalogSlug })}
             onInstallFile={() => installFromFile(catalogSlug)}
             onDownloads={() => go({ kind: 'downloads' })}
+            onWeb={openWeb}
+            onChat={chatTo}
           />
         ) : (view.kind === 'game' || catalogInstalled) && selected ? (
           <GamePage
@@ -1644,6 +1649,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
             onDownloads={() => go({ kind: 'downloads' })}
             onLatest={noteLatest}
             onGameChanged={lib.upsert}
+            onChat={chatTo}
             savedStatus={selected.slug ? (saved.find((e) => e.slug === selected.slug)?.status ?? null) : null}
             onSetStatus={guest ? undefined : (st) =>
               selected.slug &&

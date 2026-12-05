@@ -22,6 +22,7 @@ import { ScreenshotsCard, useShotKey } from '@/library/Screenshots'
 import { CommunityOfferCard } from '@/library/CommunityOfferCard'
 import { CompatibilityFacts } from '@/library/Compatibility'
 import { LibraryWriteups } from '@/library/Writeups'
+import { PlayersHere } from '@/library/PlayersHere'
 import { STATUSES, STATUS_LABEL, type SavedStatus } from '@/hooks/useSaved'
 import { automaticArtwork } from '@/lib/game-artwork'
 import { BranchTag, branchLabel } from '@/library/BranchTag'
@@ -85,6 +86,7 @@ export function GamePage({
   onSetStatus,
   onGameChanged,
   onContext,
+  onChat,
   copy = null,
 }: {
   game: LibraryGame
@@ -115,6 +117,8 @@ export function GamePage({
   onSetStatus?: (status: SavedStatus | null) => void
   onGameChanged?: (g: LibraryGame) => void
   onContext?: (x: number, y: number) => void
+  /** Opens a chat with this account on the Friends page (Playing now, Played, Find players). */
+  onChat?: (username: string) => void
 }) {
   const [latest, setLatest] = useState<string | null>(null)
   const [exeBusy, setExeBusy] = useState(false)
@@ -497,6 +501,7 @@ export function GamePage({
           ) : game.slug && onWeb ? (
             <LibraryWriteups slug={game.slug} onWeb={onWeb} own />
           ) : null}
+          {game.slug && onWeb ? <PlayersHere slug={game.slug} onWeb={onWeb} onChat={onChat} /> : null}
           <AntivirusCard game={game} running={running} error={error} onGetFiles={onGetUpdate} />
           <AddonsCard game={game} onGet={onGetUpdate} onChanged={(g) => onGameChanged?.(g)} />
           <AchievementsCard game={game} running={running} />

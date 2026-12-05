@@ -5,14 +5,16 @@ import { EmojiButton, RichTextarea } from '@/rich/RichEditor'
 import { plainRich } from '@/rich/rich-text'
 import { Button, Caption, Check, Dropdown, Modal } from '@/ui'
 
-const REASONS = [
+/** kryo.to's report reasons (lib/chat-report.ts), for chat and Find players posts alike. */
+export const REPORT_REASONS = [
   { value: 'spam', label: 'Spam' },
   { value: 'harassment', label: 'Harassment or threats' },
   { value: 'scam', label: 'Scam or phishing' },
   { value: 'inappropriate', label: 'Inappropriate content' },
   { value: 'other', label: 'Something else' },
 ] as const
-type Reason = (typeof REASONS)[number]['value']
+export type ReportReason = (typeof REPORT_REASONS)[number]['value']
+type Reason = ReportReason
 
 /**
  * Report messages to Kryoto staff. Chat is end-to-end encrypted, so staff can
@@ -87,7 +89,7 @@ export function ReportDialog({
       </p>
       <div className="grid gap-1.5">
         <Caption>Why</Caption>
-        <Dropdown value={reason} onChange={setReason} options={[...REASONS]} label="Reason" />
+        <Dropdown value={reason} onChange={setReason} options={[...REPORT_REASONS]} label="Reason" />
       </div>
       <div className="grid gap-1.5">
         <Caption>Messages to send ({picked.size})</Caption>

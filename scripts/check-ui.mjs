@@ -1177,6 +1177,38 @@ try {
       await card.getByRole('button', { name: 'Show all 7' }).waitFor()
     } finally { await shell.close() }
   })
+  await check('a game page shows Playing now, Looking to play and Played, and Find players asks before posting (#133)', async () => {
+    const shell = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+    shell.on('pageerror', e => failures.push(e.message))
+    await shell.addInitScript(() => localStorage.setItem('kryo:runtimes-ask', 'never'))
+    try {
+      await shell.goto(base)
+      await shell.getByRole('complementary', { name: 'Your games' }).getByRole('button', { name: 'Captain Hardcore', exact: true }).first().click()
+      const card = shell.locator('div').filter({ has: shell.getByText('Looking to play', { exact: true }) }).filter({ hasText: 'Playing now' }).last()
+      await card.getByText('Playing now · 1').waitFor()
+      // Names and pictures go through ProfileLink (a link to the profile in the
+      // app; fixture names stay plain text here); the buttons sit beside it.
+      await card.getByText('Bo', { exact: true }).waitFor()
+      await card.getByRole('button', { name: 'Message Bo' }).waitFor()
+      // A post's note is drawn by the rich-text renderer.
+      await card.locator('strong', { hasText: 'two more' }).waitFor()
+      await card.getByText('Discord: sol_').waitFor()
+      await card.getByRole('button', { name: 'Show more' }).click()
+      await card.getByText('Kit', { exact: true }).waitFor()
+      // Find players says what it posts, and where, before anything goes up.
+      await card.getByRole('button', { name: 'Find players' }).click()
+      await card.getByText('This posts your name and this game on kryo.to and in our Discord.', { exact: false }).waitFor()
+      await card.getByRole('textbox', { name: 'Note' }).fill('Two more for a run')
+      await card.getByRole('button', { name: 'Post it' }).click()
+      await card.getByText('Your post is up for two hours.').waitFor()
+      await card.getByRole('button', { name: 'Take it down' }).click()
+      await card.getByText('Taken down.').waitFor()
+      // Someone else's post can be reported; it becomes a ticket.
+      await card.getByRole('button', { name: 'Report this post' }).click()
+      await shell.getByRole('dialog').getByRole('button', { name: 'Send report' }).click()
+      await card.getByText('Report sent. Staff will look at it.').waitFor()
+    } finally { await shell.close() }
+  })
   await check('Bridge lists Epic Games and GOG beside the other launchers', async () => {
     const shell = await browser.newPage({ viewport: { width: 1280, height: 800 } })
     shell.on('pageerror', e => failures.push(e.message))

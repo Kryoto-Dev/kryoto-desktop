@@ -42,6 +42,7 @@ export const SETTING_INDEX: SettingEntry[] = [
   },
   { section: 'general', label: 'Built-in browser', keywords: 'ads ad blocker adblock filter other sites' },
   { section: 'general', label: 'Play time and activity', keywords: 'playtime privacy telemetry share statistics stats online idle' },
+  { section: 'general', anchor: 'same-game', label: 'Show me to others playing the same game', keywords: 'playing now played find players looking to play privacy visible who sees' },
   { section: 'general', label: 'Setup', keywords: 'first run welcome onboarding wizard extras windows security proton where games go' },
 
   // ── Display & sound ───────────────────────────────────────────────────

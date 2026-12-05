@@ -25,6 +25,8 @@ export type Account = {
   controller?: boolean
   /** Cloud saves are rolled out to this account (kryo.to feature flag `cloud_saves`). */
   cloudSaves?: boolean
+  /** Playing now, Played and Find players are on for this account (kryo.to feature flag `looking_to_play`). */
+  looking?: boolean
   /**
    * Their Kryos, kryo.to's coin for perks and badges. Shown beside the
    * account; a click opens the wallet (claims, the shop) in the Store.
@@ -90,7 +92,7 @@ export function useAccount(): Account | null | undefined {
   const [account, setAccount] = useState<Account | null | undefined>(() =>
     isTauri()
       ? remembered()
-      : { username: 'mira', displayName: 'Mira', avatarUrl: null, appearance: null, kryos: null, chat: true, friends: true, groups: true, room: true, voice: true, controller: true, cloudSaves: true },
+      : { username: 'mira', displayName: 'Mira', avatarUrl: null, appearance: null, kryos: null, chat: true, friends: true, groups: true, room: true, voice: true, controller: true, cloudSaves: true, looking: true },
   )
   useEffect(() => {
     let stop: (() => void) | undefined

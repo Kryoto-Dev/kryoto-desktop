@@ -668,6 +668,12 @@ export function FriendsPage({
                   })}
                 </div>
               ) : null}
+              {/* Everyone's Find players posts, for every online game (each game's own are on its Library page). */}
+              {account.looking ? (
+                <button type="button" className="justify-self-start text-[11px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline" onClick={() => onWeb('/looking-to-play')}>
+                  Looking to play
+                </button>
+              ) : null}
               <button type="button" className="justify-self-start text-[11px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline" onClick={() => onWeb('/friends')}>
                 Privacy and blocked people
               </button>
@@ -1054,7 +1060,8 @@ function SelfCard({ account, chat, onProfile }: { account: Account; chat: ChatSt
   )
 }
 
-function Face({ url, name, className }: { url: string | null; name: string; className?: string }) {
+/** A person's picture, or their initial when they have none. */
+export function Face({ url, name, className }: { url: string | null; name: string; className?: string }) {
   return url ? (
     <img decoding="async" src={artSrc(url) ?? undefined} alt="" className={cn('kryo-pill shrink-0 object-cover', className)} />
   ) : (
