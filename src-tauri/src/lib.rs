@@ -148,6 +148,9 @@ struct Account {
     /// Kryoto in other languages is rolled out to this account (flag `languages`).
     #[serde(default)]
     languages: bool,
+    /// Playing now, Played and Find players are on for this account (flag `looking_to_play`).
+    #[serde(default)]
+    looking: bool,
     /// Remote is on for this account (kryo.to lib/remote-consent.ts, remote.rs).
     /// Missing (an older kryo.to) is off.
     #[serde(default)]
@@ -770,6 +773,7 @@ const BROWSER_STATE_SCRIPT: &str = r#"
           controller: !!(u.features && u.features.controller),
           cloudSaves: !!(u.features && u.features.cloud_saves),
           languages: !!(u.features && u.features.languages),
+          looking: !!(u.features && u.features.looking_to_play),
           remote: !!(u.remote && u.remote.enabled === true),
           remoteDecided: !!(u.remote && u.remote.decided === true),
           kryos: coins,
@@ -1983,6 +1987,20 @@ fn friend_route_allowed(method: &str, path: &str) -> bool {
         ("DELETE", ["", "api", "account", "collections", n, rest]) => {
             id(n) && rest.strip_prefix("items?slug=").is_some_and(collections::plain_slug)
         }
+        // Playing now, Played and Find players on a game's Library page
+        // (library/PlayersHere.tsx): one game's lists, Played a page at a
+        // time, the account's own post, reporting someone else's, and the
+        // "Show me to others playing the same game" setting.
+        ("GET", ["", "api", "games", slug, rest]) => {
+            collections::plain_slug(slug)
+                && (*rest == "players"
+                    || rest
+                        .strip_prefix("players?list=played&cursor=")
+                        .is_some_and(|c| !c.is_empty() && c.len() <= 4 && c.bytes().all(|b| b.is_ascii_digit())))
+        }
+        ("POST" | "DELETE", ["", "api", "games", slug, "looking"]) => collections::plain_slug(slug),
+        ("POST", ["", "api", "looking", n, "report"]) => id(n),
+        ("GET" | "PUT", ["", "api", "privacy", "social"]) => true,
         _ => false,
     }
 }
@@ -2053,7 +2071,9 @@ fn store_friend_fetch(
 #[tauri::command]
 fn store_friend_done(app: tauri::AppHandle, webview: tauri::Webview, result: serde_json::Value) -> Result<(), String> {
     from_kryoto_store(&app, &webview)?;
-    if result.to_string().len() > 16 * 1024 || !result.get("id").is_some_and(|v| v.is_string()) {
+    // A game's Players answer (12 playing, 10 played, its Find players posts)
+    // passes 16 KB on a busy game; past the cap the shell would only time out.
+    if result.to_string().len() > 64 * 1024 || !result.get("id").is_some_and(|v| v.is_string()) {
         return Err("Not an answer.".into());
     }
     app.emit_to("main", "store-friend-done", result).map_err(|e| e.to_string())
@@ -2863,6 +2883,43 @@ mod tests {
             ("DELETE", too_long.as_str()),
             ("DELETE", "/api/account/collections/12"),
             ("POST", "/api/account/collections/12/items/x"),
+        ] {
+            assert!(!friend_route_allowed(m, p), "{m} {p}");
+        }
+    }
+
+    /// Players on a game's page reach one game's lists, the account's own
+    /// post, a report and the one privacy setting, nothing wider.
+    #[test]
+    fn players_stay_on_their_routes() {
+        for (m, p) in [
+            ("GET", "/api/games/deep-rock-galactic/players"),
+            ("GET", "/api/games/deep-rock-galactic/players?list=played&cursor=10"),
+            ("POST", "/api/games/deep-rock-galactic/looking"),
+            ("DELETE", "/api/games/deep-rock-galactic/looking"),
+            ("POST", "/api/looking/123/report"),
+            ("GET", "/api/privacy/social"),
+            ("PUT", "/api/privacy/social"),
+        ] {
+            assert!(friend_route_allowed(m, p), "{m} {p}");
+        }
+        for (m, p) in [
+            ("GET", "/api/games/../players"),
+            ("GET", "/api/games/Deep/players"),
+            ("GET", "/api/games/drg/players?list=played"),
+            ("GET", "/api/games/drg/players?list=played&cursor=10&x=1"),
+            ("GET", "/api/games/drg/players?list=played&cursor=99999"),
+            ("GET", "/api/games/drg/players?x=1"),
+            ("POST", "/api/games/drg/players"),
+            ("GET", "/api/games/drg/looking"),
+            ("PUT", "/api/games/drg/looking"),
+            ("GET", "/api/games/drg/downloads"),
+            ("GET", "/api/looking"),
+            ("DELETE", "/api/looking/123"),
+            ("POST", "/api/looking/abc/report"),
+            ("POST", "/api/admin/looking/mutes"),
+            ("DELETE", "/api/privacy/social"),
+            ("PUT", "/api/privacy"),
         ] {
             assert!(!friend_route_allowed(m, p), "{m} {p}");
         }

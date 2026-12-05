@@ -546,8 +546,58 @@ function previewCollectionItem(a: Record<string, unknown>): Record<string, unkno
   return { ok: true }
 }
 
+/**
+ * Playing now, Played and Find players for any game (library/PlayersHere.tsx),
+ * and the "Show me to others playing the same game" setting: Bo plays now, two
+ * people played, Sol is looking, and Mira (you) can post.
+ */
+let previewSameGame = 'everyone'
+let previewMyPost: Record<string, unknown> | null = null
+function previewPlayers(a: Record<string, unknown>): Record<string, unknown> {
+  const path = String(a.path)
+  const method = String(a.method)
+  if (path === '/api/privacy/social') {
+    if (method === 'PUT') previewSameGame = String((a.body as { sameGameTo?: unknown } | null)?.sameGameTo ?? previewSameGame)
+    return { privacy: { sameGameTo: previewSameGame } }
+  }
+  const slug = decodeURIComponent(path.split('/')[3] ?? '')
+  const at = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()
+  const game = { slug, title: games.find((g) => g.slug === slug)?.title ?? slug, cover: null }
+  if (path.endsWith('/looking')) {
+    if (method === 'DELETE') previewMyPost = null
+    else {
+      const body = (a.body ?? {}) as { note?: string }
+      previewMyPost = { id: '77', game, person: { username: 'mira', displayName: 'Mira', avatarUrl: null }, note: body.note ?? null, discord: null, createdAt: at(0), expiresAt: new Date(Date.now() + 2 * 3_600_000).toISOString(), mine: true }
+    }
+    return method === 'DELETE' ? { ok: true } : { post: previewMyPost }
+  }
+  if (path.endsWith('/report')) return { ok: true }
+  const person = (username: string, displayName: string, friend: boolean) => ({ username, displayName, avatarUrl: null, friend, canMessage: true, canAddFriend: !friend })
+  const played = [
+    { ...person('sol', 'Sol', false), lastPlayedAt: at(60 * 26), hours: 12.5 },
+    { ...person('rook', 'Rook', false), lastPlayedAt: at(60 * 24 * 5), hours: 0.4 },
+  ]
+  if (path.includes('list=played')) return { played: { people: [{ ...person('kit', 'Kit', false), lastPlayedAt: at(60 * 24 * 40), hours: 140 }], next: null } }
+  const sol = { id: '12', game, person: { username: 'sol', displayName: 'Sol', avatarUrl: null }, note: 'Need **two more** for a run tonight', discord: 'sol_', createdAt: at(12), expiresAt: at(-108), mine: false }
+  return {
+    online: true,
+    signedIn: true,
+    counts: { playingNow: 1, players: 3 },
+    playingNow: { people: [{ ...person('bo', 'Bo', true), since: at(65) }], more: 0 },
+    played: { people: played, next: '10' },
+    posts: previewMyPost ? [sol, previewMyPost] : [sol],
+    postCount: previewMyPost ? 2 : 1,
+    mine: { post: previewMyPost, canPost: true, why: null },
+  }
+}
+
 const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
-  friends_fetch: (a) => (String(a.path).startsWith('/api/account/collections/') ? previewCollectionItem(a) : previewFriendFetch(a)),
+  friends_fetch: (a) => {
+    const path = String(a.path)
+    if (path.startsWith('/api/account/collections/')) return previewCollectionItem(a)
+    if (/^\/api\/games\/[^/]+\/(players|looking)/.test(path) || path.startsWith('/api/looking/') || path === '/api/privacy/social') return previewPlayers(a)
+    return previewFriendFetch(a)
+  },
   store_refresh_account: () => null,
   // Community updates (src-tauri community_offer.rs): the first game has a newer build, half played.
   community_offer_state: (a) => (a.id === games[0]?.id

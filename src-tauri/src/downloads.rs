@@ -5342,8 +5342,57 @@ async fn refuse_by_type(res: reqwest::Response, source: &str) -> Result<reqwest:
     match not_the_file(content_type(&res), &[]) {
         None => Ok(res),
         Some(NotTheFile::Json(None)) => Err(refuse_answer(NotTheFile::Json(json_error(&small_body(res).await)), source)),
+        // Which page, and from where: a network's or a security program's
+        // block page arrives as dl.kryo.to's answer, and "a web page" alone
+        // left twelve failures with nothing to go on (2026-12-05).
+        Some(NotTheFile::Page) => {
+            let host = res.url().host_str().unwrap_or_default().to_string();
+            let title = page_title(&small_body(res).await);
+            Err(Transfer::Fatal(web_page_named(source, title.as_deref(), &host)))
+        }
         Some(what) => Err(refuse_answer(what, source)),
     }
+}
+
+/// `web_page_sent`, saying which page it was (its title) and, when it is not
+/// the host asked, who sent it.
+fn web_page_named(source: &str, title: Option<&str>, host: &str) -> String {
+    let base = web_page_sent(source);
+    let asked = source_host_is(source, host);
+    let what = match (title, asked) {
+        (Some(t), true) => format!(" (\"{t}\")"),
+        (Some(t), false) => format!(" (\"{t}\", from {host})"),
+        (None, false) if !host.is_empty() => format!(" (from {host})"),
+        _ => return base,
+    };
+    base.replacen(" instead of the file.", &format!(" instead of the file{what}."), 1)
+}
+
+/// Whether `host` is the host `source` names (our own is dl.kryo.to).
+fn source_host_is(source: &str, host: &str) -> bool {
+    if source == OWN_HOST {
+        return host == "dl.kryo.to" || host.ends_with(".kryo.to") || host == "kryo.to";
+    }
+    // A mirror is named by its service; its pages come from its own hosts.
+    !host.is_empty() && host.to_ascii_lowercase().contains(&source.to_ascii_lowercase().replace(' ', ""))
+}
+
+/// A page's `<title>`, as plain words (at most 80 characters), when it has one.
+fn page_title(body: &[u8]) -> Option<String> {
+    let text = String::from_utf8_lossy(body);
+    let lower = text.to_ascii_lowercase();
+    let open = lower.find("<title")?;
+    let start = open + lower[open..].find('>')? + 1;
+    let end = start + lower[start..].find("</title")?;
+    let raw = text[start..end]
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&#039;", "'");
+    let words: String = raw.split_whitespace().collect::<Vec<_>>().join(" ").chars().filter(|c| !c.is_control()).take(80).collect();
+    (!words.is_empty()).then_some(words)
 }
 
 /// What to do with an answer that is not the file. A message from our own
@@ -8061,6 +8110,25 @@ mod tests {
         assert!(web_page_sent(OWN_HOST).contains("one of the game's mirrors"));
         assert!(!web_page_sent(OWN_HOST).contains("Kryoto's own copy"));
         assert!(web_page_sent("VikingFile").ends_with("Take another mirror, or Kryoto's own copy."));
+    }
+
+    /// Which page came instead of the file, and from where (2026-12-05: twelve
+    /// failures said only "a web page").
+    #[test]
+    fn a_page_in_place_of_the_file_is_named() {
+        let page = b"<!doctype html><html><head><meta charset=utf-8><TITLE>\n  Access  denied &amp; blocked\n</TITLE></head>";
+        assert_eq!(page_title(page).as_deref(), Some("Access denied & blocked"));
+        assert_eq!(page_title(b"<html><body>no title</body></html>"), None);
+        assert_eq!(page_title(b"<title></title>"), None);
+        assert_eq!(page_title(format!("<title>{}</title>", "x".repeat(200)).as_bytes()).map(|t| t.len()), Some(80));
+        assert_eq!(
+            web_page_named(OWN_HOST, Some("Site blocked"), "block.isp.example"),
+            "Kryoto's file host (dl.kryo.to) sent a web page instead of the file (\"Site blocked\", from block.isp.example). Retry in a few minutes, or download it from one of the game's mirrors on its page."
+        );
+        assert!(web_page_named(OWN_HOST, Some("This link was made for another network - Kryoto"), "dl.kryo.to")
+            .contains("instead of the file (\"This link was made for another network - Kryoto\")."));
+        assert!(web_page_named("FileDitch", None, "fileditch.com").starts_with("FileDitch sent a web page instead of the file. "));
+        assert_eq!(web_page_named(OWN_HOST, None, "dl.kryo.to"), web_page_sent(OWN_HOST));
     }
 
     /// A page or a JSON message where the file should be is told by its type,
