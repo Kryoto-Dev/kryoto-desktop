@@ -11,15 +11,22 @@ import { adultBlur, useShowAdult } from '@/lib/adult'
 import { artSrc } from '@/lib/art'
 import { cn } from '@/lib/utils'
 import { GameSearch } from '@/library/AddGameDialog'
+import { useT } from '@/i18n'
+import type { Translator } from '@/i18n/core'
 
 /**
  * The system's file picker for a game's archive, opened on the Downloads
  * folder, where a browser puts it. Rejects when it cannot open (KB-0042):
  * callers say so.
  */
-export async function pickArchive(): Promise<string | null> {
+export async function pickArchive(t?: Translator['t']): Promise<string | null> {
   const defaultPath = isTauri() ? await downloadDir().catch(() => undefined) : undefined
-  return pickPath({ title: "Pick the game's .7z file", extensions: ARCHIVE_EXTENSIONS, filterName: 'Game archive (.7z)', defaultPath })
+  return pickPath({
+    title: t ? t('downloads.file.pickTitle') : "Pick the game's .7z file",
+    extensions: ARCHIVE_EXTENSIONS,
+    filterName: t ? t('downloads.file.filterName') : 'Game archive (.7z)',
+    defaultPath,
+  })
 }
 
 /**
@@ -46,6 +53,7 @@ export function InstallFromFile({
   /** An add-on whose game is not installed: that game's page, to install it first. */
   onOpenCatalog: (slug: string) => void
 }) {
+  const t = useT()
   const showAdult = useShowAdult()
   const [file, setFile] = useState(path)
   const [chosen, setChosen] = useState<string | null>(slug)
@@ -81,13 +89,13 @@ export function InstallFromFile({
   const another = async () => {
     setError(null)
     try {
-      const picked = await pickArchive()
+      const picked = await pickArchive(t)
       if (picked) {
         setFile(picked)
         setChosen(slug)
       }
     } catch (e) {
-      setError(`The file picker did not open: ${errorText(e)}`)
+      setError(t('downloads.file.pickerFailed', { error: errorText(e) }))
     }
   }
 
@@ -107,28 +115,28 @@ export function InstallFromFile({
   }
 
   const name = look?.fileName ?? file.split(/[\\/]/).pop() ?? file
-  const facts = look ? [look.addon, look.addon ? null : look.version ? `build ${look.version}` : null, formatBytes(look.size)].filter(Boolean).join(' · ') : ''
+  const facts = look ? [look.addon, look.addon ? null : look.version ? t('downloads.meta.build', { version: look.version }) : null, formatBytes(look.size)].filter(Boolean).join(' · ') : ''
 
   return (
     <Modal
-      title="Install from a file"
+      title={t('downloads.installFromFile')}
       onClose={onClose}
       footer={
         <>
           <Button variant="ghost" disabled={busy} onClick={() => void another()}>
             <FolderOpen className="size-3.5" />
-            Another file
+            {t('downloads.file.anotherFile')}
           </Button>
           {look && verdict?.kind === 'needs-game' && look.slug ? (
             <Button variant="primary" onClick={() => onOpenCatalog(look.slug!)}>
               <Library className="size-3.5" />
-              Open {look.title ?? 'the game'}
+              {t('downloads.openGame', { title: look.title ?? t('downloads.file.theGame') })}
             </Button>
           ) : null}
           {look && verdict?.kind === 'install' && !searching ? (
             <Button variant="primary" disabled={busy} onClick={() => void install(verdict.anyway)}>
               <FileArchive className="size-3.5" />
-              {busy ? 'Adding' : verdict.button}
+              {busy ? t('downloads.file.adding') : verdict.button}
             </Button>
           ) : null}
         </>
@@ -143,7 +151,7 @@ export function InstallFromFile({
       {!look && !error ? (
         <div role="status" className="grid gap-1">
           <AsciiBar fraction={null} cells={18} showPct={false} className="text-muted-foreground" />
-          <span className="text-xs text-muted-foreground">Looking at the file</span>
+          <span className="text-xs text-muted-foreground">{t('downloads.file.looking')}</span>
         </div>
       ) : null}
       {look && look.slug && !searching ? (
@@ -169,7 +177,7 @@ export function InstallFromFile({
               }}
               className="kryo-square w-fit text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
             >
-              Not this game?
+              {t('downloads.file.notThisGame')}
             </button>
           </div>
         </div>
@@ -177,7 +185,7 @@ export function InstallFromFile({
       {look && searching ? (
         <>
           <p className="text-xs leading-relaxed text-muted-foreground">
-            {verdict?.kind === 'pick' ? verdict.line : 'Which game is this?'}
+            {verdict?.kind === 'pick' ? verdict.line : t('downloads.file.whichGame')}
           </p>
           <GameSearch
             inputRef={input}
@@ -192,7 +200,7 @@ export function InstallFromFile({
           {look.slug ? (
             <Button variant="ghost" size="sm" className="w-fit" onClick={() => setSearching(false)}>
               <ArrowLeft className="size-3" />
-              Back
+              {t('downloads.file.back')}
             </Button>
           ) : null}
         </>
@@ -202,7 +210,7 @@ export function InstallFromFile({
           {error}
         </p>
       ) : null}
-      <p className="text-[11px] text-muted-foreground">Your file stays where it is. Kryoto only reads it.</p>
+      <p className="text-[11px] text-muted-foreground">{t('downloads.file.staysNote')}</p>
     </Modal>
   )
 }
@@ -214,6 +222,7 @@ export function InstallFromFile({
  * a file is dragged over, the area says what a drop does.
  */
 export function ArchiveDrop({ enabled, onFile }: { enabled: boolean; onFile: (path: string) => void }) {
+  const t = useT()
   const [over, setOver] = useState(false)
   const latest = useRef({ enabled, onFile })
   latest.current = { enabled, onFile }
@@ -251,8 +260,8 @@ export function ArchiveDrop({ enabled, onFile }: { enabled: boolean; onFile: (pa
     <div role="status" className="kryo-radius pointer-events-none absolute inset-3 z-40 grid place-items-center border-2 border-dashed border-foreground/60 bg-background/85">
       <div className="grid justify-items-center gap-2 px-6 text-center">
         <FileArchive className="size-8 text-foreground" />
-        <b className="text-sm text-foreground">Drop to install from this file</b>
-        <span className="text-xs text-muted-foreground">A game&apos;s .7z from kryo.to or a mirror. Your file stays where it is.</span>
+        <b className="text-sm text-foreground">{t('downloads.file.dropTitle')}</b>
+        <span className="text-xs text-muted-foreground">{t('downloads.file.dropBody')}</span>
       </div>
     </div>
   )

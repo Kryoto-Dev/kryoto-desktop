@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { CircleCheck, CircleX, Flame } from '@/ui/pixel-icons'
 import { Caption } from '@/ui'
+import { useT } from '@/i18n'
 import { catalogApiUrl } from '@/lib/endpoint'
 import { fetchGameApi } from '@/lib/library'
 import { accountFetch } from '@/lib/friends'
@@ -36,6 +37,7 @@ function signed(method: 'GET' | 'POST', path: string, body?: Record<string, unkn
 }
 
 export function LibraryWriteups({ slug, onWeb, own = false }: { slug: string; onWeb: (path: string) => void; own?: boolean }) {
+  const t = useT()
   const account = useAccount()
   const signedIn = !!account && !account.guest
   const rank = account?.rank !== undefined ? account.rank : account?.supporter ? 'supporter' : null
@@ -56,11 +58,11 @@ export function LibraryWriteups({ slug, onWeb, own = false }: { slug: string; on
       if (!live) return
       setList(top)
       if (!top.length) return
-      const t = top.map((w) => `comment:${w.id}`).join(',')
+      const targets = top.map((w) => `comment:${w.id}`).join(',')
       // Signed in, the Store page asks, so your own reactions show as yours.
       const got = signedIn
-        ? await signed('GET', `/api/reactions?t=${t}`).catch(() => null)
-        : await fetch(await catalogApiUrl(`/api/reactions?t=${t}`)).then((r) => (r.ok ? r.json() : null)).catch(() => null)
+        ? await signed('GET', `/api/reactions?t=${targets}`).catch(() => null)
+        : await fetch(await catalogApiUrl(`/api/reactions?t=${targets}`)).then((r) => (r.ok ? r.json() : null)).catch(() => null)
       if (live && got && typeof got.reactions === 'object') setReactions(got.reactions as Record<string, Reaction[]>)
     })()
     return () => {
@@ -76,7 +78,7 @@ export function LibraryWriteups({ slug, onWeb, own = false }: { slug: string; on
       const got = await signed('POST', '/api/reactions', { target: `comment:${id}`, emoji, on })
       if (Array.isArray(got.reactions)) setReactions((r) => ({ ...r, [`comment:${id}`]: got.reactions as Reaction[] }))
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'That could not be saved.')
+      setError(e instanceof Error ? e.message : t('library.writeups.saveFailed'))
     } finally {
       setBusy(false)
     }
@@ -87,13 +89,13 @@ export function LibraryWriteups({ slug, onWeb, own = false }: { slug: string; on
   return (
     <div className={cn('grid gap-3', own ? 'border border-border bg-card p-5' : 'mt-4 border-t border-border pt-3')}>
       <div className="flex items-center justify-between gap-2">
-        <Caption>What players thought</Caption>
+        <Caption>{t('library.writeups.title')}</Caption>
         <button type="button" onClick={() => onWeb(`/game/${encodeURIComponent(slug)}#writeups`)} className="text-[11px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
-          All write-ups
+          {t('library.writeups.all')}
         </button>
       </div>
       {list.map((w) => {
-        const name = w.author.displayName || w.author.username || 'Anonymous'
+        const name = w.author.displayName || w.author.username || t('library.writeups.anonymous')
         const rs = reactions[`comment:${w.id}`] ?? []
         return (
           <article key={w.id} className="grid gap-1.5">
@@ -104,34 +106,37 @@ export function LibraryWriteups({ slug, onWeb, own = false }: { slug: string; on
                   {name}
                 </button>
               ) : (
-                <span className="font-bold text-foreground">{w.author.displayName || 'Anonymous'}</span>
+                <span className="font-bold text-foreground">{w.author.displayName || t('library.writeups.anonymous')}</span>
               )}
               {w.writeup?.topOfWeek ? (
                 <span className="inline-flex items-center gap-1 font-bold uppercase tracking-wider text-primary">
-                  <Flame className="size-3" aria-hidden /> Top write-up this week
+                  <Flame className="size-3" aria-hidden /> {t('library.writeups.topOfWeek')}
                 </span>
               ) : null}
               {w.writeup?.recommends === true ? (
                 <span className="inline-flex items-center gap-1 font-bold uppercase tracking-wider text-primary">
-                  <CircleCheck className="size-3" aria-hidden /> Recommends it
+                  <CircleCheck className="size-3" aria-hidden /> {t('library.writeups.recommends')}
                 </span>
               ) : w.writeup?.recommends === false ? (
                 <span className="inline-flex items-center gap-1 font-bold uppercase tracking-wider text-destructive">
-                  <CircleX className="size-3" aria-hidden /> Does not recommend it
+                  <CircleX className="size-3" aria-hidden /> {t('library.writeups.doesNotRecommend')}
                 </span>
               ) : null}
             </div>
             <p className="line-clamp-3 break-words text-sm leading-relaxed text-foreground/90">
               <RichText text={w.body} />
             </p>
-            <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Reactions">
+            <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t('library.writeups.reactionsLabel')}>
               {rs.map((r) => (
                 <button
                   key={r.emoji}
                   type="button"
                   disabled={!signedIn || busy}
                   aria-pressed={r.mine}
-                  title={`${r.people.map((p) => p.name).join(', ') || 'Somebody'} reacted with ${isEmojiName(r.emoji) ? `:${r.emoji}:` : r.emoji}`}
+                  title={t('library.writeups.reactedWith', {
+                    who: r.people.map((p) => p.name).join(', ') || t('library.writeups.somebody'),
+                    emoji: isEmojiName(r.emoji) ? `:${r.emoji}:` : r.emoji,
+                  })}
                   onClick={() => void react(w.id, r.emoji, !r.mine)}
                   className={cn(
                     'kryo-pill inline-flex h-8 items-center gap-1 border px-2 text-xs tabular-nums transition-colors disabled:cursor-default',

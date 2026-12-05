@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useT } from '@/i18n'
 import { artSrc } from '@/lib/art'
 import { errorText } from '@/lib/bridge'
 import { chatSendInvite, onlineLobby } from '@/lib/chat'
@@ -12,6 +13,7 @@ import { Caption, inputCls, Modal } from '@/ui'
  * other way in is InvitePicker, from a chat: pick the game.
  */
 export function InviteFriendDialog({ game, onClose }: { game: { id: string; slug: string; title: string }; onClose: () => void }) {
+  const t = useT()
   const state = useFriends()
   const [query, setQuery] = useState('')
   const [lobby, setLobby] = useState<{ lobby: string; hostSteamId: string } | null>(null)
@@ -47,12 +49,12 @@ export function InviteFriendDialog({ game, onClose }: { game: { id: string; slug
   }
 
   return (
-    <Modal title={`Invite to play ${game.title}`} onClose={onClose}>
+    <Modal title={t('friends.inviteFriend.title', { title: game.title })} onClose={onClose}>
       <div className="grid gap-3">
-        <input className={inputCls} placeholder="Find a friend" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Find a friend" autoFocus />
-        {lobby ? <Caption>Your Steam lobby goes with it: Join puts them straight into your game.</Caption> : null}
-        {state === null ? <p className="text-xs text-muted-foreground">Loading your friends...</p> : null}
-        {state && list.length === 0 ? <p className="text-xs text-muted-foreground">{query ? 'No friend by that name.' : 'No friends yet. Add some in Friends.'}</p> : null}
+        <input className={inputCls} placeholder={t('friends.inviteFriend.searchPlaceholder')} value={query} onChange={(e) => setQuery(e.target.value)} aria-label={t('friends.inviteFriend.searchPlaceholder')} autoFocus />
+        {lobby ? <Caption>{t('friends.inviteFriend.steamLobbyHint')}</Caption> : null}
+        {state === null ? <p className="text-xs text-muted-foreground">{t('friends.inviteFriend.loading')}</p> : null}
+        {state && list.length === 0 ? <p className="text-xs text-muted-foreground">{query ? t('friends.inviteFriend.noMatch') : t('friends.inviteFriend.noFriends')}</p> : null}
         <ul className="grid max-h-80 gap-1 overflow-auto">
           {list.map((f) => {
             const done = sent.includes(f.id)
@@ -67,7 +69,7 @@ export function InviteFriendDialog({ game, onClose }: { game: { id: string; slug
                   {f.avatarUrl ? <img src={artSrc(f.avatarUrl) ?? undefined} alt="" className="kryo-pill size-6 object-cover" /> : <span className="kryo-pill size-6 bg-secondary" aria-hidden />}
                   <span className="min-w-0 grow truncate">{friendName(f)}</span>
                   <span className="shrink-0 text-[10px] text-muted-foreground">
-                    {done ? 'Invited' : busy === f.id ? 'Sending...' : f.playing ? `Playing ${f.playing.title}` : f.online ? 'Online' : ''}
+                    {done ? t('friends.inviteFriend.invited') : busy === f.id ? t('friends.inviteFriend.sending') : f.playing ? t('friends.status.playing', { title: f.playing.title }) : f.online ? t('friends.status.online') : ''}
                   </span>
                 </button>
               </li>

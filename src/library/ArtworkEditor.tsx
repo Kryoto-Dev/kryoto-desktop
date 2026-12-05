@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ImagePlus, Search } from '@/ui/pixel-icons'
 import { Button, Section, inputCls } from '@/ui'
+import { useT } from '@/i18n'
 import { errorText, isTauri } from '@/lib/bridge'
 import { pickPath } from '@/lib/pick'
 import { artSrc } from '@/lib/art'
@@ -11,10 +12,10 @@ import { Art } from '@/library/Art'
 
 type Slot = 'customCover' | 'customHero' | 'customIcon'
 
-const PICK_TITLE: Record<Slot, string> = {
-  customCover: 'Choose a cover picture',
-  customHero: 'Choose a banner picture',
-  customIcon: 'Choose an icon picture',
+const PICK_TITLE_KEY: Record<Slot, string> = {
+  customCover: 'library.artwork.pickCover',
+  customHero: 'library.artwork.pickBanner',
+  customIcon: 'library.artwork.pickIcon',
 }
 
 /**
@@ -25,10 +26,10 @@ const PICK_TITLE: Record<Slot, string> = {
 function slots(value: Artwork) {
   const [icon, ...iconFallback] = iconsFor(value)
   return [
-    { slot: 'customCover', label: 'Cover', src: coverFor(value), fallback: [value.cover, value.header], shape: 'aspect-[2/3]' },
-    { slot: 'customHero', label: 'Banner', src: heroFor(value), fallback: [value.hero, value.header, coverFor(value)], shape: 'aspect-[96/31]' },
-    { slot: 'customIcon', label: 'Icon', src: icon, fallback: [...iconFallback, value.header], shape: 'aspect-square' },
-  ] as const satisfies readonly { slot: Slot; label: string; src: string | null | undefined; fallback: (string | null | undefined)[]; shape: string }[]
+    { slot: 'customCover', labelKey: 'library.artwork.cover', chooseKey: 'library.artwork.chooseCover', defaultKey: 'library.artwork.defaultCover', src: coverFor(value), fallback: [value.cover, value.header], shape: 'aspect-[2/3]' },
+    { slot: 'customHero', labelKey: 'library.artwork.banner', chooseKey: 'library.artwork.chooseBanner', defaultKey: 'library.artwork.defaultBanner', src: heroFor(value), fallback: [value.hero, value.header, coverFor(value)], shape: 'aspect-[96/31]' },
+    { slot: 'customIcon', labelKey: 'library.artwork.icon', chooseKey: 'library.artwork.chooseIcon', defaultKey: 'library.artwork.defaultIcon', src: icon, fallback: [...iconFallback, value.header], shape: 'aspect-square' },
+  ] as const satisfies readonly { slot: Slot; labelKey: string; chooseKey: string; defaultKey: string; src: string | null | undefined; fallback: (string | null | undefined)[]; shape: string }[]
 }
 
 export function ArtworkEditor({ title, value, adult = false, onChange, onBusy }: {
@@ -38,6 +39,7 @@ export function ArtworkEditor({ title, value, adult = false, onChange, onBusy }:
   onChange: (art: Partial<Artwork>) => void
   onBusy?: (busy: boolean) => void
 }) {
+  const t = useT()
   const [query, setQuery] = useState(title)
   const [matches, setMatches] = useState<ArtMatch[] | null>(null)
   const [busy, setBusy] = useState(false)
@@ -53,7 +55,7 @@ export function ArtworkEditor({ title, value, adult = false, onChange, onBusy }:
     signal?.throwIfAborted()
     onChange({ ...art, customCover: null, customHero: null, customIcon: null })
     setMatches(null)
-    setNote(`Using Steam artwork for ${match.title}.`)
+    setNote(t('library.artwork.usingSteam', { title: match.title }))
   }
 
   async function run(work: (signal: AbortSignal) => Promise<void>) {
@@ -73,7 +75,7 @@ export function ArtworkEditor({ title, value, adult = false, onChange, onBusy }:
     if (match) await useSteam(match, signal)
     else {
       setMatches(results)
-      if (!results.length) setNote('No Steam match. Try another name or choose your own pictures.')
+      if (!results.length) setNote(t('library.artwork.noSteamMatch'))
     }
   }
 
@@ -84,9 +86,9 @@ export function ArtworkEditor({ title, value, adult = false, onChange, onBusy }:
     setError(null)
     let path: string | null
     try {
-      path = await pickPath({ title: PICK_TITLE[slot], extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif'] })
+      path = await pickPath({ title: t(PICK_TITLE_KEY[slot]), extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif'] })
     } catch (e) {
-      setError(`The file window did not open: ${errorText(e)}`)
+      setError(t('library.artwork.fileWindowFailed', { error: errorText(e) }))
       return
     }
     if (!path) return
@@ -95,27 +97,30 @@ export function ArtworkEditor({ title, value, adult = false, onChange, onBusy }:
       const uri = await importArtwork(picked)
       if (signal.aborted) return
       onChange({ [slot]: uri })
-      setNote('Picture copied to Kryoto. You can move or delete the original.')
+      setNote(t('library.artwork.copiedNote'))
     })
   }
 
   return (
-    <Section title="Artwork" hint="Choose Steam artwork or your own pictures. Custom pictures are copied into Kryoto's app storage and kept when the artwork cache is cleared.">
+    <Section title={t('library.artwork.title')} hint={t('library.artwork.hint')}>
       <div className="grid grid-cols-[7rem_1fr_7rem] items-start gap-4">
-        {slots(value).map(({ slot, label, src, fallback, shape }) => (
-          <div key={slot} className="grid min-w-0 gap-2">
-            <Art src={src} fallback={fallback} title={label} adult={adult} className={cn(shape, 'w-full object-cover')} />
-            <span className="text-xs font-bold text-foreground">{label}</span>
-            <Button size="sm" disabled={busy || !isTauri()} aria-label={`Choose ${label.toLowerCase()} picture`} onClick={() => choose(slot)}>
-              <ImagePlus className="size-3.5" /> Choose picture
-            </Button>
-            {value[slot] ? <Button size="sm" variant="ghost" disabled={busy} onClick={() => onChange({ [slot]: null })}>Use default {label.toLowerCase()}</Button> : null}
-          </div>
-        ))}
+        {slots(value).map(({ slot, labelKey, chooseKey, defaultKey, src, fallback, shape }) => {
+          const label = t(labelKey)
+          return (
+            <div key={slot} className="grid min-w-0 gap-2">
+              <Art src={src} fallback={fallback} title={label} adult={adult} className={cn(shape, 'w-full object-cover')} />
+              <span className="text-xs font-bold text-foreground">{label}</span>
+              <Button size="sm" disabled={busy || !isTauri()} aria-label={t(chooseKey)} onClick={() => choose(slot)}>
+                <ImagePlus className="size-3.5" /> {t('library.artwork.choosePicture')}
+              </Button>
+              {value[slot] ? <Button size="sm" variant="ghost" disabled={busy} onClick={() => onChange({ [slot]: null })}>{t(defaultKey)}</Button> : null}
+            </div>
+          )
+        })}
       </div>
       <div className="flex gap-2">
-        <input aria-label="Game name for Steam artwork" className={inputCls} value={query} maxLength={120} placeholder="Game name on Steam" disabled={busy} onChange={(e) => setQuery(e.target.value)} />
-        <Button disabled={busy || query.trim().length < 2} onClick={() => run(find)}><Search className="size-3.5" /> Find art</Button>
+        <input aria-label={t('library.artwork.searchLabel')} className={inputCls} value={query} maxLength={120} placeholder={t('library.artwork.searchPlaceholder')} disabled={busy} onChange={(e) => setQuery(e.target.value)} />
+        <Button disabled={busy || query.trim().length < 2} onClick={() => run(find)}><Search className="size-3.5" /> {t('library.artwork.findArt')}</Button>
       </div>
       {matches?.length ? <ul className="grid gap-1">
         {matches.map((match) => <li key={match.appid}><button type="button" disabled={busy} onClick={() => void run((signal) => useSteam(match, signal))} className="kryo-radius flex w-full items-center gap-3 p-2 text-left text-xs text-foreground hover:bg-secondary disabled:opacity-40">
@@ -123,10 +128,10 @@ export function ArtworkEditor({ title, value, adult = false, onChange, onBusy }:
           <span>{match.title}</span>
         </button></li>)}
       </ul> : null}
-      {busy ? <p role="status" className="text-xs text-muted-foreground">Loading artwork...</p> : null}
+      {busy ? <p role="status" className="text-xs text-muted-foreground">{t('library.artwork.loading')}</p> : null}
       {note ? <p role="status" className="text-xs text-muted-foreground">{note}</p> : null}
       {error ? <p role="alert" className="text-xs text-destructive">{error}</p> : null}
-      {!isTauri() ? <p className="text-xs text-muted-foreground">Choose local pictures in the desktop app.</p> : null}
+      {!isTauri() ? <p className="text-xs text-muted-foreground">{t('library.artwork.desktopOnly')}</p> : null}
     </Section>
   )
 }

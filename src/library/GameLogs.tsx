@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Copy, FolderOpen, RefreshCw } from '@/ui/pixel-icons'
 import { Button, Section } from '@/ui'
+import { useT } from '@/i18n'
 import { errorText } from '@/lib/bridge'
 import { formatBytes } from '@/lib/downloads'
 import { gameLogs, library, type GameLogInfo } from '@/lib/library'
@@ -13,6 +14,7 @@ import { cn } from '@/lib/utils'
  * paste it to staff, or open the folder.
  */
 export function GameLogs({ id }: { id: string }) {
+  const t = useT()
   const [list, setList] = useState<GameLogInfo[] | null>(null)
   const [picked, setPicked] = useState<string | null>(null)
   const [text, setText] = useState<string>('')
@@ -51,12 +53,12 @@ export function GameLogs({ id }: { id: string }) {
       setCopied(true)
       setTimeout(() => setCopied(false), 1500)
     } catch {
-      setError('Could not copy. Select the text and copy it instead.')
+      setError(t('library.logs.copyFailed'))
     }
   }
 
   return (
-    <Section title="Launch logs" hint="A new log every time you press Play: what was started, on which system, and everything the game printed. The last 10 are kept.">
+    <Section title={t('library.logs.title')} hint={t('library.logs.hint')}>
       <div className="flex flex-wrap items-center gap-2">
         {(list ?? []).map((l) => (
           <button
@@ -73,18 +75,18 @@ export function GameLogs({ id }: { id: string }) {
           </button>
         ))}
         <span className="ml-auto flex gap-2">
-          <Button size="sm" onClick={() => load()} title="Look for new logs">
+          <Button size="sm" onClick={() => load()} title={t('library.logs.refreshTitle')}>
             <RefreshCw className="size-3" aria-hidden />
           </Button>
           <Button size="sm" disabled={!text} onClick={() => copy()}>
-            <Copy className="size-3" aria-hidden /> {copied ? 'Copied' : 'Copy'}
+            <Copy className="size-3" aria-hidden /> {copied ? t('library.common.copied') : t('library.common.copy')}
           </Button>
           <Button size="sm" onClick={() => gameLogs.folder(id).then((dir) => library.openFolder(dir, true))}>
-            <FolderOpen className="size-3" aria-hidden /> Open folder
+            <FolderOpen className="size-3" aria-hidden /> {t('library.common.openFolder')}
           </Button>
         </span>
       </div>
-      {list && !list.length ? <p className="text-xs text-muted-foreground">No logs yet. Press Play and one is written.</p> : null}
+      {list && !list.length ? <p className="text-xs text-muted-foreground">{t('library.logs.empty')}</p> : null}
       {error ? <p className="text-xs text-destructive">{error}</p> : null}
       {text ? (
         <pre className="kryo-radius max-h-[50vh] select-text overflow-auto whitespace-pre-wrap break-all border border-border bg-background/60 p-3 font-mono text-[11px] leading-relaxed text-foreground">

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { CheckCircle2, Download, ExternalLink, RotateCw } from '@/ui/pixel-icons'
 import { AsciiBar, Button, Section } from '@/ui'
+import { useT } from '@/i18n'
 import { errorText } from '@/lib/bridge'
 import { fetchAddons, library, type KryoAddon } from '@/lib/library'
 import { downloads, isActive, phaseOf, progressOf, useDownloads } from '@/lib/downloads'
@@ -18,6 +19,7 @@ import { downloads, isActive, phaseOf, progressOf, useDownloads } from '@/lib/do
  * an online fix is, as its first choice.
  */
 export function KryoFix({ gameId, slug, onGet, bare = false }: { gameId: string; slug: string; onGet: () => void; bare?: boolean }) {
+  const t = useT()
   const [fixes, setFixes] = useState<KryoAddon[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -56,33 +58,33 @@ export function KryoFix({ gameId, slug, onGet, bare = false }: { gameId: string;
         return (
           <div key={String(f.id)} className="flex flex-wrap items-center gap-3">
             <span className="grow text-xs">
-              <b className="text-foreground">{f.label ?? 'Fix'}</b>
+              <b className="text-foreground">{f.label ?? t('library.kryoFix.defaultLabel')}</b>
               {f.download_size ? <span className="text-muted-foreground"> · {f.download_size}</span> : null}
-              {moving ? <span className="block text-muted-foreground" aria-live="polite">{d.status === 'queued' ? 'Waiting its turn in Downloads' : phaseOf(d)}</span> : null}
-              {d?.status === 'installed' ? <span className="block text-muted-foreground">Applied. Back to the release's own files, above, takes it out.</span> : null}
+              {moving ? <span className="block text-muted-foreground" aria-live="polite">{d.status === 'queued' ? t('library.kryoFix.queued') : phaseOf(d)}</span> : null}
+              {d?.status === 'installed' ? <span className="block text-muted-foreground">{t('library.kryoFix.appliedNote')}</span> : null}
               {d?.status === 'failed' && d.error ? <span className="block text-destructive">{d.error}</span> : null}
               {!moving && f.note && d?.status !== 'failed' ? <span className="block text-muted-foreground">{f.note}</span> : null}
             </span>
             {moving ? (
               <AsciiBar fraction={d.status === 'queued' || d.status === 'resolving' ? null : progressOf(d)} cells={12} className="text-muted-foreground" />
             ) : d?.status === 'installed' ? (
-              <CheckCircle2 className="size-4 text-primary" aria-label="Applied" />
+              <CheckCircle2 className="size-4 text-primary" aria-label={t('library.kryoFix.applied')} />
             ) : d?.status === 'failed' ? (
               /download window/i.test(d.error ?? '') ? (
                 <Button size="sm" variant="outline" onClick={onGet}>
                   <ExternalLink className="size-3.5" />
-                  Download window
+                  {t('library.kryoFix.downloadWindow')}
                 </Button>
               ) : (
                 <Button size="sm" variant="outline" onClick={() => void downloads.resume(d.id).catch((e) => setError(errorText(e)))}>
                   <RotateCw className="size-3.5" />
-                  Retry
+                  {t('library.common.retry')}
                 </Button>
               )
             ) : (
               <Button size="sm" variant="outline" busy={busy} onClick={() => void get(f)}>
                 <Download className="size-3.5" />
-                Get it
+                {t('library.kryoFix.getIt')}
               </Button>
             )}
           </div>
@@ -94,15 +96,15 @@ export function KryoFix({ gameId, slug, onGet, bare = false }: { gameId: string;
   if (bare) {
     return (
       <div className="grid gap-2">
-        <p className="text-[11px] text-muted-foreground">kryo.to keeps this game&apos;s fix, packed and checked by staff. It is the quickest way in:</p>
+        <p className="text-[11px] text-muted-foreground">{t('library.kryoFix.bareIntro')}</p>
         {items}
       </div>
     )
   }
   return (
     <Section
-      title="From kryo.to"
-      hint="A fix kryo.to keeps for this game. It replaces only the files it ships, keeps a backup of each, and Undo puts them back. Online-Fix needs Steam running and signed in."
+      title={t('library.kryoFix.title')}
+      hint={t('library.kryoFix.hint')}
     >
       {items}
     </Section>

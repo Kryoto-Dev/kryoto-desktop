@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { FACE, glyphBits, padArt, paletteOf, PALETTE, type PadControl, type PadFamily, type Tone } from '@/lib/pad-art'
 import { padLabel, type PadAxesEvent } from '@/lib/pad'
 import { cn } from '@/lib/utils'
+import { useT } from '@/i18n'
 
 /**
  * A controller, drawn (src/lib/pad-art.ts), alive: a held key lights up and
@@ -58,6 +59,7 @@ export function PadArtView({
   pointer?: Pointer | null
   className?: string
 }) {
+  const t = useT()
   const art = useMemo(() => padArt(family), [family])
   const colours = useMemo(() => paletteOf(family), [family])
   const fill = (tone: Tone) => `var(--pad-${tone}, ${colours[tone]})`
@@ -77,7 +79,7 @@ export function PadArtView({
       viewBox={`${-side} -2 ${art.width + side * 2} ${art.height + 4}`}
       shapeRendering="crispEdges"
       role="img"
-      aria-label={`${family} controller`}
+      aria-label={t('bigpicture.padArt.label', { family })}
       className={cn('block h-auto w-full select-none', className)}
       onMouseLeave={() => onHover?.(null)}
     >

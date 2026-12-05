@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ChevronDown } from '@/ui/pixel-icons'
 import { Check, Dropdown, Section, Segmented, inputCls } from '@/ui'
+import { useT } from '@/i18n'
 import { call, isTauri } from '@/lib/bridge'
 import { artSrc } from '@/lib/art'
 import type { DiscordPresence, PresenceButton, Settings } from '@/lib/settings'
@@ -24,29 +25,30 @@ type Status = {
   } | null
 }
 
-const KINDS: { value: PresenceButton['kind']; label: string }[] = [
-  { value: 'desktop', label: 'Get Kryoto Desktop' },
-  { value: 'game', label: "The game's page" },
-  { value: 'donate', label: 'Donate to Kryoto' },
-  { value: 'profile', label: 'My Kryoto profile' },
-  { value: 'custom', label: 'My own link' },
-  { value: 'none', label: 'No button' },
+const KIND_KEYS: { value: PresenceButton['kind']; key: string }[] = [
+  { value: 'desktop', key: 'desktopSettings.discord.btn.desktop' },
+  { value: 'game', key: 'desktopSettings.discord.btn.game' },
+  { value: 'donate', key: 'desktopSettings.discord.btn.donate' },
+  { value: 'profile', key: 'desktopSettings.discord.btn.profile' },
+  { value: 'custom', key: 'desktopSettings.discord.btn.custom' },
+  { value: 'none', key: 'desktopSettings.discord.btn.none' },
 ]
 
 /** Only the second button: it stays in the list so it can be chosen again. */
-const ROTATE = { value: 'rotate' as const, label: 'Game page and Donate, taking turns' }
+const ROTATE_KEY = { value: 'rotate' as const, key: 'desktopSettings.discord.btn.rotate' }
 
-const LABELS: Record<PresenceButton['kind'], string> = {
-  desktop: 'Get Kryoto Desktop',
-  rotate: '',
-  game: 'Open in Kryoto',
-  donate: 'Donate to Kryoto',
-  profile: 'My Kryoto profile',
-  custom: 'Words on the button',
-  none: '',
+const LABEL_KEYS: Record<PresenceButton['kind'], string | null> = {
+  desktop: 'desktopSettings.discord.btn.desktop',
+  rotate: null,
+  game: 'desktopSettings.discord.btnPlaceholder.game',
+  donate: 'desktopSettings.discord.btn.donate',
+  profile: 'desktopSettings.discord.btn.profile',
+  custom: 'desktopSettings.discord.wordsOnButton',
+  none: null,
 }
 
 export function DiscordPane({ s, patch }: { s: Settings; patch: (p: Partial<Settings>) => void }) {
+  const t = useT()
   const d = s.discord
   const set = (p: Partial<DiscordPresence>) => patch({ discord: { ...d, ...p } })
   const [status, setStatus] = useState<Status | null>(null)
@@ -56,16 +58,19 @@ export function DiscordPane({ s, patch }: { s: Settings; patch: (p: Partial<Sett
     const look = () => void call<Status>('discord_presence_status').then((v) => !off && setStatus(v)).catch(() => {})
     look()
     if (!isTauri()) return
-    const t = window.setInterval(look, 5000)
+    const timer = window.setInterval(look, 5000)
     return () => {
       off = true
-      window.clearInterval(t)
+      window.clearInterval(timer)
     }
   }, [d])
 
+  const kinds = KIND_KEYS.map((k) => ({ value: k.value, label: t(k.key) }))
+  const rotate = { value: ROTATE_KEY.value, label: t(ROTATE_KEY.key) }
+
   return (
-    <Section title="Discord" hint="Anyone who can see you on Discord sees what you play here, with the words and links you pick.">
-      <Check checked={d.on} onChange={(on) => set({ on })} label="Show what I play on Discord" />
+    <Section title={t('desktopSettings.discord.title')} anchor="discord" hint={t('desktopSettings.discord.hint')}>
+      <Check checked={d.on} onChange={(on) => set({ on })} label={t('desktopSettings.discord.showWhatIPlay')} />
       {d.on ? (
         <>
           <Preview status={status} />
@@ -73,37 +78,37 @@ export function DiscordPane({ s, patch }: { s: Settings; patch: (p: Partial<Sett
           <details className="group grid">
             <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 text-[10px] uppercase tracking-wider text-muted-foreground transition-colors hover:text-foreground">
               <ChevronDown className="size-3 transition-transform group-open:rotate-180" aria-hidden />
-              Words, picture and buttons
+              {t('desktopSettings.discord.customize')}
             </summary>
             <div className="grid gap-5 pt-4">
               <div className="grid gap-2">
-                <Line label="First line" value={d.line1} onSave={(line1) => set({ line1 })} />
-                <Line label="Second line" value={d.line2} onSave={(line2) => set({ line2 })} />
+                <Line label={t('desktopSettings.discord.firstLine')} value={d.line1} onSave={(line1) => set({ line1 })} />
+                <Line label={t('desktopSettings.discord.secondLine')} value={d.line2} onSave={(line2) => set({ line2 })} />
                 <p className="text-[11px] text-muted-foreground">
-                  {'Use {game}, {playtime}, {version} and {developer}. A line that needs something a game does not have is left out.'}
+                  {t('desktopSettings.discord.lineHint', { game: '{game}', playtime: '{playtime}', version: '{version}', developer: '{developer}' })}
                 </p>
               </div>
               <Segmented
-                label="Picture"
+                label={t('desktopSettings.discord.picture')}
                 value={d.picture}
                 options={[
-                  { value: 'cover', label: 'Game cover' },
-                  { value: 'kryoto', label: 'Kryoto logo' },
-                  { value: 'none', label: 'None' },
+                  { value: 'cover', label: t('desktopSettings.discord.pictureCover') },
+                  { value: 'kryoto', label: t('desktopSettings.discord.pictureKryoto') },
+                  { value: 'none', label: t('desktopSettings.discord.pictureNone') },
                 ]}
                 onChange={(picture) => set({ picture })}
               />
               <div className="grid gap-2">
-                <Check checked={d.elapsed} onChange={(elapsed) => set({ elapsed })} label="Show how long I've been playing" />
-                <Check checked={d.playtime} onChange={(playtime) => set({ playtime })} label="Show my total play time" />
-                <Check checked={d.browsing} onChange={(browsing) => set({ browsing })} label="Show Kryoto when no game is running" />
-                <Check checked={d.adultNames} onChange={(adultNames) => set({ adultNames })} label="Show the name and art of adult games" />
-                <p className="pl-6.5 text-[11px] text-muted-foreground">Anyone who can see you on Discord will see them. Off, it just says Playing a game.</p>
+                <Check checked={d.elapsed} onChange={(elapsed) => set({ elapsed })} label={t('desktopSettings.discord.elapsed')} />
+                <Check checked={d.playtime} onChange={(playtime) => set({ playtime })} label={t('desktopSettings.discord.playtime')} />
+                <Check checked={d.browsing} onChange={(browsing) => set({ browsing })} label={t('desktopSettings.discord.browsing')} />
+                <Check checked={d.adultNames} onChange={(adultNames) => set({ adultNames })} label={t('desktopSettings.discord.adultNames')} />
+                <p className="pl-6.5 text-[11px] text-muted-foreground">{t('desktopSettings.discord.adultNamesHint')}</p>
               </div>
               <div className="grid gap-3">
-                <ButtonRow name="First button" value={d.button1} kinds={KINDS} onChange={(button1) => set({ button1 })} />
-                <ButtonRow name="Second button" value={d.button2} kinds={[ROTATE, ...KINDS]} onChange={(button2) => set({ button2 })} />
-                {d.button2.kind === 'rotate' ? <p className="text-[11px] text-muted-foreground">They swap every 5 minutes. Pick one to keep it there.</p> : null}
+                <ButtonRow name={t('desktopSettings.discord.firstButton')} value={d.button1} kinds={kinds} onChange={(button1) => set({ button1 })} />
+                <ButtonRow name={t('desktopSettings.discord.secondButton')} value={d.button2} kinds={[rotate, ...kinds]} onChange={(button2) => set({ button2 })} />
+                {d.button2.kind === 'rotate' ? <p className="text-[11px] text-muted-foreground">{t('desktopSettings.discord.rotateHint')}</p> : null}
               </div>
             </div>
           </details>
@@ -115,6 +120,7 @@ export function DiscordPane({ s, patch }: { s: Settings; patch: (p: Partial<Sett
 
 /** What other people would see, on the game last played. */
 function Preview({ status }: { status: Status | null }) {
+  const t = useT()
   const p = status?.preview
   return (
     <div className="grid gap-1.5">
@@ -132,7 +138,7 @@ function Preview({ status }: { status: Status | null }) {
           <span className="grid min-w-0 gap-0.5">
             <span className="truncate text-sm font-bold text-foreground">{p.details}</span>
             {p.state ? <span className="truncate text-xs text-muted-foreground">{p.state}</span> : null}
-            {p.timestamps ? <span className="text-[11px] text-muted-foreground">00:12 elapsed</span> : null}
+            {p.timestamps ? <span className="text-[11px] text-muted-foreground">{t('desktopSettings.discord.previewElapsed')}</span> : null}
             {p.buttons?.length ? <span className="truncate text-[11px] text-muted-foreground">{p.buttons.map((b) => b.label).join(' · ')}</span> : null}
           </span>
         </div>
@@ -144,19 +150,25 @@ function Preview({ status }: { status: Status | null }) {
 
 /** Where it stands right now, in the same words as a game's page. */
 function Standing() {
+  const t = useT()
   const d = useDiscord()
   const live = d?.games.find((g) => g.now)
-  const text = live ? `Showing ${live.title} on Discord now.` : d?.open ? 'Discord is open. Shows while a game runs.' : "Discord isn't open. Shows while a game runs and it is."
+  const text = live
+    ? t('desktopSettings.discord.standingLive', { title: live.title })
+    : d?.open
+      ? t('desktopSettings.discord.standingOpen')
+      : t('desktopSettings.discord.standingClosed')
   return <span className="text-[11px] text-muted-foreground">{text}</span>
 }
 
 /** The games that do not follow the switches above, to change in one place. */
 function SetDifferently() {
+  const t = useT()
   const games = useDiscord()?.games.filter((g) => g.set) ?? []
   if (!games.length) return null
   return (
     <div className="grid gap-1.5">
-      <span className="text-[10px] uppercase tracking-wider text-muted-foreground">Set differently</span>
+      <span className="text-[10px] uppercase tracking-wider text-muted-foreground">{t('desktopSettings.discord.setDifferently')}</span>
       {games.map((g) => (
         <DiscordChip key={g.id} id={g.id} named />
       ))}
@@ -177,14 +189,16 @@ function Line({ label, value, placeholder, onSave }: { label: string; value: str
 }
 
 function ButtonRow({ name, value, kinds, onChange }: { name: string; value: PresenceButton; kinds: { value: PresenceButton['kind']; label: string }[]; onChange: (b: PresenceButton) => void }) {
+  const t = useT()
+  const placeholderKey = LABEL_KEYS[value.kind]
   return (
     <div className="grid gap-1.5">
       <span className="flex items-center gap-3 text-[11px] text-muted-foreground">
         {name}
         <Dropdown size="sm" label={name} value={value.kind} options={kinds} onChange={(kind) => onChange({ ...value, kind })} className="w-52" />
       </span>
-      {value.kind !== 'none' && value.kind !== 'rotate' ? <Line label="Words on the button" value={value.label} placeholder={LABELS[value.kind]} onSave={(label) => onChange({ ...value, label })} /> : null}
-      {value.kind === 'custom' ? <Line label="Link" value={value.url} placeholder="https://" onSave={(url) => onChange({ ...value, url })} /> : null}
+      {value.kind !== 'none' && value.kind !== 'rotate' ? <Line label={t('desktopSettings.discord.wordsOnButton')} value={value.label} placeholder={placeholderKey ? t(placeholderKey) : ''} onSave={(label) => onChange({ ...value, label })} /> : null}
+      {value.kind === 'custom' ? <Line label={t('desktopSettings.discord.link')} value={value.url} placeholder="https://" onSave={(url) => onChange({ ...value, url })} /> : null}
     </div>
   )
 }

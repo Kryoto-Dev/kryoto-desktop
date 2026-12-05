@@ -3,6 +3,7 @@ import { Button, Check, Modal } from '@/ui'
 import { errorText } from '@/lib/bridge'
 import { downloads, formatBytes, useDownloads } from '@/lib/downloads'
 import { FolderChoice, defaultFolder, useLibraryFolders } from '@/downloads/FolderChoice'
+import { T, useT } from '@/i18n'
 
 /**
  * "Where should it go?" (suggestion #59): with two library folders or more, a
@@ -11,6 +12,7 @@ import { FolderChoice, defaultFolder, useLibraryFolders } from '@/downloads/Fold
  * default" stops the question (Settings > Storage turns it back on).
  */
 export function InstallFolderPrompt() {
+  const t = useT()
   const { list } = useDownloads()
   const waiting = list.find((d) => d.askFolder && d.status === 'queued') ?? null
   const { folders, error: foldersError } = useLibraryFolders(!!waiting, waiting?.id)
@@ -39,22 +41,25 @@ export function InstallFolderPrompt() {
 
   return (
     <Modal
-      title="Where should it go?"
+      title={t('downloads.folder.whereTitle')}
       onClose={() => answer(downloads.pickFolder(waiting.id, defaultFolder(folders)?.path ?? picked, false))}
       footer={
         <>
           <Button variant="ghost" disabled={busy} onClick={() => answer(downloads.cancel(waiting.id))}>
-            Cancel download
+            {t('downloads.folder.cancelDownload')}
           </Button>
           <Button variant="primary" disabled={busy || !picked} onClick={() => answer(downloads.pickFolder(waiting.id, picked, always))}>
-            Install here
+            {t('downloads.folder.installHere')}
           </Button>
         </>
       }
     >
       <p className="text-xs leading-relaxed text-muted-foreground">
-        Pick the library folder for <span className="font-bold text-foreground">{waiting.meta.title}</span>
-        {size ? `, about ${formatBytes(size)} to download` : ''}.
+        <T
+          k={size ? 'downloads.folder.promptBodySized' : 'downloads.folder.promptBody'}
+          vars={{ title: waiting.meta.title, size: size ? formatBytes(size) : '' }}
+          tags={{ title: (c) => <span className="font-bold text-foreground">{c}</span> }}
+        />
       </p>
       <FolderChoice folders={folders ?? []} picked={picked} onPick={setPicked} needs={needs} />
       <Check
@@ -64,7 +69,7 @@ export function InstallFolderPrompt() {
           const def = defaultFolder(folders)
           if (v && def) setPicked(def.path)
         }}
-        label="Always use the default, and stop asking"
+        label={t('downloads.folder.alwaysDefault')}
       />
       {error || foldersError ? <p className="text-xs text-destructive">{error ?? foldersError}</p> : null}
     </Modal>

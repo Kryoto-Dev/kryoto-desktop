@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Check as CheckIcon, Download, RotateCw, ShieldCheck, Trash2 } from '@/ui/pixel-icons'
 import { AsciiBar, Button, Check, Section } from '@/ui'
+import { useT } from '@/i18n'
 import { errorText } from '@/lib/bridge'
 import { formatBytes } from '@/lib/downloads'
 import { asksAtStartup, busy, runtimesApi, setAskAtStartup, useRuntimesProgress, type Runtime, type RuntimesProgress } from '@/lib/runtimes'
@@ -13,6 +14,7 @@ import { cn } from '@/lib/utils'
  * Microsoft and are checked for Microsoft's signature before they run.
  */
 export function RuntimesPane() {
+  const t = useT()
   const [list, setList] = useState<Runtime[] | null>(null)
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [note, setNote] = useState<string | null>(null)
@@ -62,8 +64,8 @@ export function RuntimesPane() {
 
   if (list && !list.length) {
     return (
-      <Section title="Game runtimes">
-        <p className="text-xs leading-relaxed text-muted-foreground">Only for Windows. On Linux, Proton brings the runtimes Windows games need.</p>
+      <Section title={t('desktopSettings.runtimes.title')} anchor="game-runtimes">
+        <p className="text-xs leading-relaxed text-muted-foreground">{t('desktopSettings.runtimes.windowsOnly')}</p>
       </Section>
     )
   }
@@ -71,14 +73,15 @@ export function RuntimesPane() {
   return (
     <>
       <Section
-        title="On this PC"
-        hint="Most Windows games need some of these Microsoft runtimes and fail to start, or say a DLL is missing, without them. Kryoto Desktop downloads them from Microsoft, checks each one carries Microsoft's signature, and installs them together, so Windows asks for permission once."
+        title={t('desktopSettings.runtimes.onThisPcTitle')}
+        anchor="on-this-pc"
+        hint={t('desktopSettings.runtimes.onThisPcHint')}
       >
         {list === null ? (
           <AsciiBar fraction={null} cells={16} showPct={false} />
         ) : (
           <p className="text-xs text-foreground">
-            {missing.length ? `${missing.length} of ${list.length} are not installed on this PC.` : 'Everything is installed.'}
+            {missing.length ? t('desktopSettings.runtimes.missingSummary', { missing: missing.length, total: list.length }) : t('desktopSettings.runtimes.allInstalled')}
           </p>
         )}
       </Section>
@@ -96,7 +99,7 @@ export function RuntimesPane() {
                 </div>
                 <span className={cn('flex items-center gap-1.5 pt-0.5 text-[10px] font-bold uppercase tracking-wider', r.installed ? 'text-success' : 'text-muted-foreground')}>
                   {r.installed ? <CheckIcon className="size-3" /> : null}
-                  {r.installed ? 'Installed' : 'Missing'}
+                  {r.installed ? t('desktopSettings.runtimes.installed') : t('desktopSettings.runtimes.missing')}
                 </span>
               </li>
             ))}
@@ -105,39 +108,42 @@ export function RuntimesPane() {
       ))}
 
       {list?.length ? (
-        <Section title="Install">
+        <Section title={t('desktopSettings.runtimes.installTitle')} anchor="install">
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="primary" disabled={running || !chosen.length} onClick={() => install(chosen.map((r) => r.id), repairing)}>
               {repairing ? <RotateCw className="size-3" /> : <Download className="size-3" />}
-              {repairing ? `Install or repair ${chosen.length}` : chosen.length ? `Install ${chosen.length}` : 'Pick some to install'}
+              {repairing
+                ? t('desktopSettings.runtimes.installOrRepairCount', { count: chosen.length })
+                : chosen.length
+                  ? t('desktopSettings.runtimes.installCount', { count: chosen.length })
+                  : t('desktopSettings.runtimes.pickSome')}
             </Button>
             <Button disabled={running || !missing.length} onClick={() => install(missing.map((r) => r.id), false)}>
-              Install everything missing
+              {t('desktopSettings.runtimes.installMissing')}
             </Button>
             <Button variant="ghost" disabled={running} onClick={refresh}>
-              Check again
+              {t('desktopSettings.runtimes.checkAgain')}
             </Button>
           </div>
           <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
             <ShieldCheck className="size-3.5" />
-            {mb ? `About ${mb} MB to download. ` : ''}
-            Installing over one that is already there repairs it.
+            {mb ? t('desktopSettings.runtimes.downloadAndRepairHint', { mb }) : t('desktopSettings.runtimes.repairHint')}
           </p>
         </Section>
       ) : null}
 
-      <Section title="At startup">
+      <Section title={t('desktopSettings.runtimes.atStartupTitle')} anchor="at-startup">
         <Check
           checked={ask}
           onChange={(v) => {
             setAsk(v)
             setAskAtStartup(v)
           }}
-          label="Offer missing runtimes when Kryoto Desktop starts"
+          label={t('desktopSettings.runtimes.offerAtStartup')}
         />
       </Section>
 
-      <Section title="Downloaded installers" hint="Kept so a repair needs no download. They take up a little over 100 MB when all are there.">
+      <Section title={t('desktopSettings.runtimes.cacheTitle')} anchor="downloaded-installers" hint={t('desktopSettings.runtimes.cacheHint')}>
         <div>
           <Button
             size="sm"
@@ -147,14 +153,14 @@ export function RuntimesPane() {
                 .clearCache()
                 .then((n) => {
                   setError(null)
-                  setNote(n ? `Freed ${formatBytes(n)}.` : 'Nothing to clear.')
+                  setNote(n ? t('desktopSettings.runtimes.freed', { size: formatBytes(n) }) : t('desktopSettings.runtimes.nothingToClear'))
                   refresh()
                 })
                 .catch((e: unknown) => setError(errorText(e)))
             }
           >
             <Trash2 className="size-3" />
-            Clear downloaded installers
+            {t('desktopSettings.runtimes.clearCache')}
           </Button>
         </div>
       </Section>
@@ -165,14 +171,14 @@ export function RuntimesPane() {
   )
 }
 
-const PHASE: Record<RuntimesProgress['phase'], string> = {
-  idle: '',
-  downloading: 'Downloading',
-  permission: 'Waiting for permission',
-  installing: 'Installing',
-  done: 'Done',
-  failed: 'Not finished',
-  canceled: 'Canceled',
+const PHASE_KEY: Record<RuntimesProgress['phase'], string | null> = {
+  idle: null,
+  downloading: 'desktopSettings.runtimes.phase.downloading',
+  permission: 'desktopSettings.runtimes.phase.permission',
+  installing: 'desktopSettings.runtimes.phase.installing',
+  done: 'desktopSettings.runtimes.phase.done',
+  failed: 'desktopSettings.runtimes.phase.failed',
+  canceled: 'desktopSettings.runtimes.phase.canceled',
 }
 
 /**
@@ -180,17 +186,19 @@ const PHASE: Record<RuntimesProgress['phase'], string> = {
  * Cancel while it runs. Shared with the start-screen prompt.
  */
 export function RuntimesProgressView({ progress: p, onCancel, compact = false, children }: { progress: RuntimesProgress; onCancel?: () => void; compact?: boolean; children?: React.ReactNode }) {
+  const t = useT()
   const running = busy(p)
   const failed = p.results.filter((r) => !r.ok)
+  const phaseKey = PHASE_KEY[p.phase]
+  const phaseLabel = phaseKey ? t(phaseKey) : ''
   return (
     <div role="status" aria-live="polite" className={cn('grid gap-2', compact ? 'justify-items-center text-center' : 'kryo-radius border border-border bg-card/60 p-4')}>
       <p className="text-[10px] font-bold uppercase tracking-[0.25em] text-muted-foreground">
-        {PHASE[p.phase]}
-        {running && p.steps ? ` · ${Math.max(1, p.step)} of ${p.steps}` : ''}
+        {running && p.steps ? t('desktopSettings.runtimes.stepProgress', { phase: phaseLabel, step: Math.max(1, p.step), steps: p.steps }) : phaseLabel}
       </p>
       <AsciiBar fraction={p.phase === 'permission' ? null : p.fraction} cells={compact ? 18 : 28} showPct={!compact || running} />
       <p className={cn('text-xs', p.phase === 'failed' ? 'text-destructive' : 'text-foreground')}>
-        {running ? (p.phase === 'permission' ? 'Say yes in the Windows prompt to install.' : p.current) : p.message}
+        {running ? (p.phase === 'permission' ? t('desktopSettings.runtimes.permissionPrompt') : p.current) : p.message}
       </p>
       {!running && failed.length ? (
         <ul className={cn('grid gap-0.5 text-[11px] text-muted-foreground', compact && 'hidden')}>
@@ -204,7 +212,7 @@ export function RuntimesProgressView({ progress: p, onCancel, compact = false, c
       {running && onCancel ? (
         <div className="flex gap-2">
           <Button size="sm" variant="ghost" onClick={onCancel}>
-            Cancel
+            {t('desktopSettings.runtimes.cancel')}
           </Button>
           {children}
         </div>

@@ -17,6 +17,7 @@ import { play } from '@/lib/sound'
 import { dialogCount } from '@/ui/dialog-focus'
 import { BigPictureIntro } from './BigPictureIntro'
 import { Screensaver } from './Screensaver'
+import { useT } from '@/i18n'
 
 /**
  * Big Picture: Kryoto for the couch, made for a controller.
@@ -32,7 +33,11 @@ import { Screensaver } from './Screensaver'
 
 type Tab = 'library' | 'recent' | 'hidden'
 
-const TAB_LABEL: Record<Tab, string> = { library: 'Library', recent: 'Recently played', hidden: 'Hidden' }
+const TAB_LABEL_KEY: Record<Tab, string> = {
+  library: 'bigpicture.tab.library',
+  recent: 'bigpicture.tab.recent',
+  hidden: 'bigpicture.tab.hidden',
+}
 
 export function BigPicture({
   games,
@@ -55,6 +60,7 @@ export function BigPicture({
   onProfile?: () => void
   onContext?: (g: LibraryGame, x: number, y: number) => void
 }) {
+  const t = useT()
   const exit = useRef(onExit)
   exit.current = () => {
     play('bpExit', { bigPicture: true })
@@ -193,34 +199,34 @@ export function BigPicture({
       ref={root}
       role="dialog"
       aria-modal="true"
-      aria-label="Big Picture"
+      aria-label={t('bigpicture.title')}
       className="kryo-bp fixed inset-0 z-[450] grid grid-rows-[auto_1fr_auto] overflow-hidden bg-background text-foreground"
     >
       {/* Top: the mark, the rows, the time. */}
       <header className="flex items-center gap-8 px-12 pb-4 pt-8">
         <KryoMark className="h-6" />
-        <nav aria-label="Big Picture rows" className="flex gap-2">
-          {tabs.map((t) => (
+        <nav aria-label={t('bigpicture.rowsLabel')} className="flex gap-2">
+          {tabs.map((k) => (
             <button
-              key={t}
+              key={k}
               type="button"
               onClick={() => {
-                if (t !== tab) switchTab(t)
+                if (k !== tab) switchTab(k)
               }}
-              aria-current={tab === t ? 'page' : undefined}
+              aria-current={tab === k ? 'page' : undefined}
               className={cn(
                 'kryo-pill h-10 px-5 text-sm font-bold uppercase tracking-wider transition-colors',
-                tab === t ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground',
+                tab === k ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground',
               )}
             >
-              {TAB_LABEL[t]}
+              {t(TAB_LABEL_KEY[k])}
             </button>
           ))}
         </nav>
         <div className="grow" />
         <span className="flex items-center gap-2 text-sm text-muted-foreground">
           {pad ? <Matrix state="online" className="size-3.5 text-success" /> : null}
-          {pad ? pad.name : 'No controller'}
+          {pad ? pad.name : t('bigpicture.noController')}
         </span>
         <span className="text-lg font-bold tabular-nums">{clock}</span>
         {playerUsername ? <a href={`https://kryo.to/user/${encodeURIComponent(playerUsername)}`} onClick={e => { if (onProfile) { e.preventDefault(); onProfile() } }} className="kryo-pill text-sm text-muted-foreground hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"><TeamName username={playerUsername}>{playerName}</TeamName></a> : <span className="text-sm text-muted-foreground">{playerName}</span>}
@@ -257,13 +263,15 @@ export function BigPicture({
                 <Art adult={hero.nsfw} src={hero.hero} fallback={[hero.header, hero.cover]} title={hero.title} className="absolute inset-0 size-full object-cover" />
                 <span className="hero-side absolute inset-0" />
                 <span className="absolute bottom-8 left-10 grid gap-2">
-                  <span className="text-xs uppercase tracking-[0.25em] text-muted-foreground">{hero.lastPlayed ? 'Continue playing' : 'In your library'}</span>
+                  <span className="text-xs uppercase tracking-[0.25em] text-muted-foreground">
+                    {hero.lastPlayed ? t('bigpicture.continuePlaying') : t('bigpicture.inYourLibrary')}
+                  </span>
                   <span className="text-4xl font-bold">{hero.title}</span>
                 </span>
               </button>
             ) : null}
             {shown.length ? (
-              <section aria-label={tab === 'library' ? 'All games' : TAB_LABEL[tab]} className="grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-6">
+              <section aria-label={tab === 'library' ? t('bigpicture.allGames') : t(TAB_LABEL_KEY[tab])} className="grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-6">
                 {shown.map((g, i) => (
                   <button
                     key={g.id}
@@ -280,7 +288,7 @@ export function BigPicture({
                     {running.has(g.id) ? (
                       <span className="kryo-pill absolute right-2 top-2 flex items-center gap-1.5 bg-success px-2.5 py-1 text-[10px] font-bold uppercase text-background">
                         <Matrix state="busy" className="size-2.5" />
-                        Running
+                        {t('bigpicture.running')}
                       </span>
                     ) : null}
                   </button>
@@ -288,7 +296,7 @@ export function BigPicture({
               </section>
             ) : (
               <p className="py-20 text-center text-lg text-muted-foreground">
-                {tab === 'recent' ? 'Nothing played yet.' : 'No games yet. Get some from the Store, then come back here.'}
+                {tab === 'recent' ? t('bigpicture.emptyRecent') : t('bigpicture.emptyLibrary')}
               </p>
             )}
           </div>
@@ -298,20 +306,20 @@ export function BigPicture({
       {/* What each button does here, named the way this pad prints it. Narrow (a small
           window, or a large text size) it drops the shoulder buttons: the tabs above show them. */}
       <footer className="flex items-center gap-8 border-t border-border bg-card/60 px-12 py-4 text-sm text-muted-foreground">
-        {hint(confirmOf(family), open ? (running.has(open.id) ? 'Stop' : 'Play') : 'Open')}
-        {hint(backOf(family), open ? 'Back' : 'Leave Big Picture')}
+        {hint(confirmOf(family), open ? (running.has(open.id) ? t('bigpicture.stop') : t('bigpicture.play')) : t('bigpicture.open'))}
+        {hint(backOf(family), open ? t('bigpicture.back') : t('bigpicture.leave'))}
         {open ? null : (
           <span className="hidden items-center gap-2 whitespace-nowrap lg:flex">
             <PadBadge family={family} control="leftshoulder" label={padLabel(family, 'leftshoulder').long} className="h-7 min-w-7 text-[11px]" />
             <PadBadge family={family} control="rightshoulder" label={padLabel(family, 'rightshoulder').long} className="h-7 min-w-7 text-[11px]" />
-            Library or Recently played
+            {t('bigpicture.switchTabs')}
           </span>
         )}
         <span className="grow" />
         <button type="button" onClick={leave} className="flex items-center gap-2 whitespace-nowrap hover:text-foreground">
           <PadBadge family={family} control="back" label={padLabel(family, 'back').long} className="h-7 min-w-7 text-[11px]" />
           <PadBadge family={family} control="start" label={padLabel(family, 'start').long} className="h-7 min-w-7 text-[11px]" />
-          Hold to leave
+          {t('bigpicture.holdToLeave')}
         </button>
       </footer>
       {intro ? <BigPictureIntro onDone={() => setIntro(false)} /> : <Screensaver games={games} running={running.size > 0} />}
@@ -320,6 +328,7 @@ export function BigPicture({
 }
 
 function Detail({ game, running, onPlay, onStop, family, onContext }: { game: LibraryGame; running: boolean; onPlay: () => void; onStop: () => void; family: PadFamily; onContext?: (x: number, y: number) => void }) {
+  const t = useT()
   const hours = Math.floor(game.playtimeSeconds / 3600)
   const minutes = Math.floor((game.playtimeSeconds % 3600) / 60)
   return (
@@ -329,7 +338,11 @@ function Detail({ game, running, onPlay, onStop, family, onContext }: { game: Li
       <div className="relative grid gap-5 p-10">
         <h1 className="text-5xl font-bold">{game.title}</h1>
         <p className="text-sm text-muted-foreground">
-          {game.playtimeSeconds ? `${hours ? `${hours} h ` : ''}${minutes} min played` : 'Not played yet'}
+          {game.playtimeSeconds
+            ? hours
+              ? t('bigpicture.playtimeHours', { hours, minutes })
+              : t('bigpicture.playtimeMinutes', { minutes })
+            : t('bigpicture.notPlayedYet')}
           {game.developer ? ` · ${game.developer}` : ''}
         </p>
         {game.short ? <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">{game.short}</p> : null}
@@ -346,11 +359,11 @@ function Detail({ game, running, onPlay, onStop, family, onContext }: { game: Li
             <PadBadge family={family} control={confirmOf(family)} label={padLabel(family, confirmOf(family)).long} className="h-7 min-w-7" />
             {running ? (
               <>
-                <Square className="size-6" /> Stop
+                <Square className="size-6" /> {t('bigpicture.stop')}
               </>
             ) : (
               <>
-                <Play className="size-6" /> Play
+                <Play className="size-6" /> {t('bigpicture.play')}
               </>
             )}
           </button>

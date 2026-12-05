@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useT } from '@/i18n'
 import { call, errorText, on } from '@/lib/bridge'
 import { fetchCatalogGame, library } from '@/lib/library'
 import { openExternal, openStorePage } from '@/lib/window'
@@ -19,6 +20,7 @@ import { KryoFix } from './KryoFix'
  * (OnlineFixRow.tsx) instead of the panel.
  */
 export function GameRepair({ gameId, slug = null, initialOnline = false, purpose = 'repair', onLeave, view = 'panel', onGetFix }: { gameId: string; slug?: string | null; initialOnline?: boolean; purpose?: 'repair' | 'achievements'; onLeave?: () => void; view?: 'panel' | 'row'; /** Row view: kryo.to's fix needs the game's download window. */ onGetFix?: () => void }) {
+  const t = useT()
   const backend = useMemo<RepairBackend>(() => ({
     sources: () => call('repair_sources'),
     state: () => call('repair_state', { gameId }),
@@ -50,21 +52,21 @@ export function GameRepair({ gameId, slug = null, initialOnline = false, purpose
   if (blocked === undefined) {
     return (
       <p role="status" className="flex items-center justify-center gap-2 py-6 text-xs text-muted-foreground">
-        <Busy className="size-3.5" /> Checking this release
+        <Busy className="size-3.5" /> {t('library.repair.checkingRelease')}
       </p>
     )
   }
   if (blocked) {
     const notice = (
-      <section aria-label="Repair game" className="grid justify-items-center gap-3 text-center">
+      <section aria-label={t('library.repair.sectionLabel')} className="grid justify-items-center gap-3 text-center">
         <TriangleAlert className="size-6 text-warning" aria-hidden />
         <p className="max-w-sm text-xs leading-relaxed text-foreground">{blocked.notice}</p>
-        {blocked.reason ? <p className="max-w-sm text-[11px] leading-relaxed text-foreground">Why: {blocked.reason}</p> : null}
-        <p className="max-w-sm text-[11px] leading-relaxed text-muted-foreground">Kryoto&apos;s repair is off for this release. Still stuck? Ask on its kryo.to page or in support.</p>
+        {blocked.reason ? <p className="max-w-sm text-[11px] leading-relaxed text-foreground">{t('library.repair.blockedWhy', { reason: blocked.reason })}</p> : null}
+        <p className="max-w-sm text-[11px] leading-relaxed text-muted-foreground">{t('library.repair.blockedNote')}</p>
         <BackToOwnFiles gameId={gameId} backend={backend} />
         {slug ? (
           <Button size="sm" variant="outline" onClick={() => { onLeave?.(); openStorePage(`/game/${slug}`) }}>
-            <ExternalLink className="size-3.5" aria-hidden /> Its kryo.to page
+            <ExternalLink className="size-3.5" aria-hidden /> {t('library.repair.storePage')}
           </Button>
         ) : null}
       </section>
@@ -99,6 +101,7 @@ export function GameRepair({ gameId, slug = null, initialOnline = false, purpose
  * before the mark could otherwise only reinstall. Nothing new goes in here.
  */
 function BackToOwnFiles({ gameId, backend }: { gameId: string; backend: RepairBackend }) {
+  const t = useT()
   const [undo, setUndo] = useState(false)
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState(false)
@@ -138,13 +141,13 @@ function BackToOwnFiles({ gameId, backend }: { gameId: string; backend: RepairBa
     <div className="grid justify-items-center gap-2">
       {undo ? (
         <>
-          <p className="max-w-sm text-[11px] leading-relaxed text-muted-foreground">Kryoto changed this game&apos;s files before. You can still put the release&apos;s own back.</p>
+          <p className="max-w-sm text-[11px] leading-relaxed text-muted-foreground">{t('library.repair.backToOwnHint')}</p>
           <Button size="sm" variant="outline" disabled={busy} busy={busy} onClick={() => void restore()}>
-            <RotateCcw className="size-3.5" aria-hidden /> Back to the release&apos;s own files
+            <RotateCcw className="size-3.5" aria-hidden /> {t('library.repair.backToOwn')}
           </Button>
         </>
       ) : null}
-      {done && !undo ? <p role="status" className="text-xs text-foreground">The release&apos;s own files are back.</p> : null}
+      {done && !undo ? <p role="status" className="text-xs text-foreground">{t('library.repair.backToOwnDone')}</p> : null}
       {error ? <p role="alert" className="max-w-sm break-words text-xs text-destructive">{error}</p> : null}
     </div>
   )

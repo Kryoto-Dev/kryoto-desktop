@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ArrowUpRight, Check as CheckIcon, Cloud, KeyRound, Trophy, Zap } from '@/ui/pixel-icons'
 import { Button, Section, Segmented, inputCls } from '@/ui'
+import { useT } from '@/i18n'
 import { errorText } from '@/lib/bridge'
 import { settingsApi, type Settings } from '@/lib/settings'
 import { patchbay, usePatchbay, type PatchbaySlot } from '@/lib/patchbay'
@@ -19,6 +20,7 @@ const TORBOX_TOKEN = 'https://torbox.app/settings'
  * tokens go to the OS secure store and never come back to this page.
  */
 export function PatchbayPane({ s, onSaved }: { s: Settings; onSaved: (s: Settings) => void }) {
+  const t = useT()
   const [status, setStatus] = usePatchbay()
 
   const save = async (p: Partial<Settings>) => {
@@ -31,32 +33,31 @@ export function PatchbayPane({ s, onSaved }: { s: Settings; onSaved: (s: Setting
   return (
     <>
       <p className="text-xs leading-relaxed text-muted-foreground">
-        A server of your own gets your saves or achievements instead of kryo.to, and kryo.to never sees them or your tokens. Switch back to kryo.to any time: each
-        place keeps its own.
+        {t('desktopSettings.patchbay.intro')}
       </p>
 
       <Endpoint
         slot="saves"
         icon={<Cloud className="size-3.5" aria-hidden />}
-        title="Cloud saves server"
-        hint="Games back their saves up here when they close, and newer saves come back before they start. Your Cloud settings (when to back up, how saves are found) still apply."
+        title={t('desktopSettings.patchbay.savesTitle')}
+        hint={t('desktopSettings.patchbay.savesHint')}
         value={s.savesEndpoint ?? ''}
         hasToken={!!status?.saves.token}
         onApply={async (endpoint) => (await save({ savesEndpoint: endpoint })).savesEndpoint}
-        onToken={async (t) => setStatus(await patchbay.setToken('saves', t))}
+        onToken={async (tok) => setStatus(await patchbay.setToken('saves', tok))}
       />
       <Endpoint
         slot="achievements"
         icon={<Trophy className="size-3.5" aria-hidden />}
-        title="Achievements server"
-        hint="Achievements you unlock are sent here every half minute, and ones from your other PCs come back into your games."
+        title={t('desktopSettings.patchbay.achievementsTitle')}
+        hint={t('desktopSettings.patchbay.achievementsHint')}
         value={s.achievementsEndpoint ?? ''}
         hasToken={!!status?.achievements.token}
         onApply={async (endpoint) => (await save({ achievementsEndpoint: endpoint })).achievementsEndpoint}
-        onToken={async (t) => setStatus(await patchbay.setToken('achievements', t))}
+        onToken={async (tok) => setStatus(await patchbay.setToken('achievements', tok))}
       />
       <Button size="sm" variant="ghost" className="justify-self-start" onClick={() => openExternal(DOCS)}>
-        How to run your own server
+        {t('desktopSettings.patchbay.docs')}
         <ArrowUpRight className="size-3" aria-hidden />
       </Button>
     </>
@@ -65,6 +66,7 @@ export function PatchbayPane({ s, onSaved }: { s: Settings; onSaved: (s: Setting
 
 /** Real-Debrid or TorBox in front of downloads, in Settings > Downloads. */
 export function DebridSection({ s, onSaved }: { s: Settings; onSaved: (s: Settings) => void }) {
+  const t = useT()
   const [status, setStatus] = usePatchbay()
   const save = async (p: Partial<Settings>) => {
     const latest = await settingsApi.get()
@@ -74,14 +76,15 @@ export function DebridSection({ s, onSaved }: { s: Settings; onSaved: (s: Settin
   }
   return (
       <Section
-        title="Debrid"
-        hint="Downloads from hosts your debrid service supports go through it first: faster, more connections, no waiting pages. If it can't unlock a link, Kryoto downloads it the usual way."
+        title={t('desktopSettings.patchbay.debridTitle')}
+        anchor="debrid"
+        hint={t('desktopSettings.patchbay.debridHint')}
       >
         <Segmented
-          label="Debrid service"
+          label={t('desktopSettings.patchbay.debridService')}
           value={s.debrid || 'off'}
           options={[
-            { value: 'off', label: 'Off' },
+            { value: 'off', label: t('desktopSettings.patchbay.debridOff') },
             { value: 'real-debrid', label: 'Real-Debrid' },
             { value: 'torbox', label: 'TorBox' },
           ]}
@@ -91,12 +94,12 @@ export function DebridSection({ s, onSaved }: { s: Settings; onSaved: (s: Settin
           <TokenField
             key="real-debrid"
             slot="real-debrid"
-            label="Real-Debrid API token"
+            label={t('desktopSettings.patchbay.realDebridToken')}
             hasToken={!!status?.debridToken}
-            onToken={async (t) => setStatus(await patchbay.setToken('real-debrid', t))}
+            onToken={async (tok) => setStatus(await patchbay.setToken('real-debrid', tok))}
             extra={
               <Button size="sm" variant="ghost" onClick={() => openExternal(RD_TOKEN)}>
-                Get your token
+                {t('desktopSettings.patchbay.getToken')}
                 <ArrowUpRight className="size-3" aria-hidden />
               </Button>
             }
@@ -105,12 +108,12 @@ export function DebridSection({ s, onSaved }: { s: Settings; onSaved: (s: Settin
           <TokenField
             key="torbox"
             slot="torbox"
-            label="TorBox API key"
+            label={t('desktopSettings.patchbay.torboxKey')}
             hasToken={!!status?.torboxToken}
-            onToken={async (t) => setStatus(await patchbay.setToken('torbox', t))}
+            onToken={async (tok) => setStatus(await patchbay.setToken('torbox', tok))}
             extra={
               <Button size="sm" variant="ghost" onClick={() => openExternal(TORBOX_TOKEN)}>
-                Get your key
+                {t('desktopSettings.patchbay.getKey')}
                 <ArrowUpRight className="size-3" aria-hidden />
               </Button>
             }
@@ -139,6 +142,7 @@ function Endpoint({
   onApply: (endpoint: string) => Promise<string>
   onToken: (token: string | null) => Promise<void>
 }) {
+  const t = useT()
   const [draft, setDraft] = useState(value)
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
@@ -150,7 +154,7 @@ function Endpoint({
     void onApply(draft.trim())
       .then((saved) => {
         setDraft(saved)
-        setNote({ ok: true, text: saved ? `Using ${new URL(saved).host}.` : 'Back on kryo.to.' })
+        setNote({ ok: true, text: saved ? t('desktopSettings.patchbay.usingHost', { host: new URL(saved).host }) : t('desktopSettings.patchbay.backOnKryoto') })
       })
       .catch((e: unknown) => setNote({ ok: false, text: errorText(e) }))
       .finally(() => setBusy(false))
@@ -162,20 +166,20 @@ function Endpoint({
         {icon}
         {title}
         <span className={cn('ml-auto text-[10px] font-normal uppercase tracking-wider', value ? 'text-primary' : 'text-muted-foreground')}>
-          {value ? 'Your server' : 'kryo.to'}
+          {value ? t('desktopSettings.patchbay.yourServer') : 'kryo.to'}
         </span>
       </span>
       <p className="text-[11px] leading-relaxed text-muted-foreground">{hint}</p>
       <label className="grid gap-1.5 text-[10px] uppercase tracking-wider text-muted-foreground">
-        Address
+        {t('desktopSettings.patchbay.address')}
         <span className="flex gap-2">
-          <input className={cn(inputCls, 'grow')} type="url" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Blank uses kryo.to" spellCheck={false} />
+          <input className={cn(inputCls, 'grow')} type="url" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={t('desktopSettings.patchbay.addressPlaceholder')} spellCheck={false} />
           <Button size="sm" variant="primary" disabled={busy || draft.trim() === value} onClick={apply}>
-            {draft.trim() || !value ? 'Apply' : 'Use kryo.to'}
+            {draft.trim() || !value ? t('desktopSettings.patchbay.apply') : t('desktopSettings.patchbay.useKryoto')}
           </Button>
         </span>
       </label>
-      {value ? <TokenField slot={slot} label="Token (optional)" hasToken={hasToken} onToken={onToken} /> : null}
+      {value ? <TokenField slot={slot} label={t('desktopSettings.patchbay.tokenOptional')} hasToken={hasToken} onToken={onToken} /> : null}
       {note ? <p className={cn('text-[11px]', note.ok ? 'text-muted-foreground' : 'text-destructive')}>{note.text}</p> : null}
     </div>
   )
@@ -198,6 +202,7 @@ function TokenField({
   onToken: (token: string | null) => Promise<void>
   extra?: React.ReactNode
 }) {
+  const t = useT()
   const [draft, setDraft] = useState('')
   const [editing, setEditing] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -231,10 +236,10 @@ function TokenField({
         <span className="flex flex-wrap items-center gap-2">
           <span className="flex items-center gap-1.5 text-[11px] text-foreground">
             <CheckIcon className="size-3 text-primary" aria-hidden />
-            Kept in this PC's secure store
+            {t('desktopSettings.patchbay.keptInStore')}
           </span>
-          <Button size="sm" onClick={() => setEditing(true)}>Replace</Button>
-          <Button size="sm" variant="ghost" disabled={busy} onClick={() => run(onToken(null))}>Remove</Button>
+          <Button size="sm" onClick={() => setEditing(true)}>{t('desktopSettings.patchbay.replace')}</Button>
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => run(onToken(null))}>{t('desktopSettings.patchbay.remove')}</Button>
         </span>
       ) : (
         <span className="flex gap-2">
@@ -244,7 +249,7 @@ function TokenField({
             autoComplete="off"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
-            placeholder="Paste the token"
+            placeholder={t('desktopSettings.patchbay.pasteToken')}
             spellCheck={false}
           />
           <Button
@@ -258,14 +263,14 @@ function TokenField({
               })
             }
           >
-            Keep
+            {t('desktopSettings.patchbay.keep')}
           </Button>
         </span>
       )}
       <span className="flex flex-wrap items-center gap-2">
         <Button size="sm" disabled={busy} onClick={test}>
           <Zap className="size-3" aria-hidden />
-          Test
+          {t('desktopSettings.patchbay.test')}
         </Button>
         {extra}
       </span>
