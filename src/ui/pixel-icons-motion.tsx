@@ -636,6 +636,10 @@ export function PixelSplash({
   const offset = artOffset(art)
   const ref = useRef<SVGSVGElement>(null)
   const [layers, setLayers] = useState<[string, string, string, string]>(() => {
+    // With motion the rain builds the picture from nothing: drawing it whole
+    // first and wiping it at the first drop read as a jump and a restart on
+    // every step of the setup (owner, 2026-12-05). Held still, it is whole.
+    if (typeof document !== 'undefined' && !still(document.documentElement, true)) return ['', '', '', '']
     const g = parseArt(art)
     const full: Array<[number, number]> = []
     const dim: Array<[number, number]> = []
