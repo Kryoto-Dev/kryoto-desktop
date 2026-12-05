@@ -53,6 +53,7 @@ import { friendName, useFriends } from '@/hooks/useFriends'
 import { FOLD, TitleBar, useRowFold } from '@/shell/TitleBar'
 import { compactKryos } from '@/ui/KryosCoin'
 import { NavBar, type NavTabSpec, type TopTab } from '@/shell/NavBar'
+import { RowSearch, type SearchAction, type SearchGame } from '@/shell/RowSearch'
 import { AdblockDialog, UrlPill, WebSlot } from '@/shell/WebView'
 import { BottomBar } from '@/shell/BottomBar'
 import { ServiceNotice } from '@/shell/ServiceNotice'
@@ -104,7 +105,8 @@ import { useOnline } from '@/lib/online'
 import { isOutage, pokeHealth, useServiceHealth } from '@/lib/health'
 import { holdPrompts, useDialogCount } from '@/lib/prompts'
 import { settingsApi, useSettings } from '@/lib/settings'
-import { parseSettingsAddress, revealSetting, settingsHome } from '@/lib/settings-links'
+import { anchorOf, parseSettingsAddress, revealSetting, settingsHome } from '@/lib/settings-links'
+import { SETTING_INDEX, SETTING_PAGE } from '@/settings/settings-index'
 import * as nav from '@/lib/history'
 import type { View } from '@/lib/history'
 import { call, errorText, on } from '@/lib/bridge'
@@ -345,6 +347,12 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   // Menus open in their own window over the Store; only dialogs hide it, every
   // one of them: the Store is a native layer and would cover any it left up.
   const dialogs = useDialogCount()
+  // The findings cannot draw over the Store's web view, so it steps aside.
+  const [searchOpen, setSearchOpen] = useState(false)
+  // The search bar takes its room at once, but its width settles a moment
+  // later; the row measures again then (see `useRowFold`).
+  const [rowFoldRev, setRowFoldRev] = useState(0)
+  const settleRowFold = useCallback(() => setRowFoldRev((n) => n + 1), [])
   const online = useOnline()
   // Offline says so by itself (the title bar): the service's health only counts with a connection.
   const liveHealth = useServiceHealth()
@@ -357,6 +365,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
     online &&
     (view.kind === 'web' || (view.kind === 'settings' && isWebSection(view.section))) &&
     !dialogs &&
+    !searchOpen &&
     !bigPicture &&
     !page.error &&
     !page.retrying &&
@@ -1122,6 +1131,73 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   const openStore = () =>
     openWeb(view.kind !== 'web' && tabForUrl(page.url, settings?.catalogEndpoint) === 'store' ? undefined : '/')
   const webUrl = view.kind === 'web' ? view.url : page.url
+
+  // Every game on this PC, then the account's kryo.to library.
+  const searchGames: SearchGame[] = useMemo(() => {
+    const here = new Set(lib.games.map((g) => g.slug ?? g.id))
+    return [
+      ...lib.games.map((g) => ({ id: g.id, title: g.title, cover: g.cover ?? null, nsfw: g.nsfw, onOpen: () => go({ kind: 'game' as const, id: g.id }) })),
+      ...saved
+        .filter((e) => !here.has(e.slug))
+        .map((e) => ({ id: `saved:${e.slug}`, title: e.title, cover: e.cover ?? null, onOpen: () => go({ kind: 'catalog' as const, slug: e.slug }) })),
+    ]
+  }, [lib.games, saved, go])
+
+  // Every Settings page and every setting on it (settings/settings-index.ts);
+  // `keywords` are the other words people use for them ("theme", "saves").
+  // Picking a setting opens its page and lights the row it lives in.
+  const searchActions: SearchAction[] = [
+    { id: 'settings:general', group: 'Settings', label: 'General', hint: 'Section', keywords: 'start page startup tray browser play time setup', onSelect: () => openSettings('general') },
+    { id: 'settings:display', group: 'Settings', label: 'Display & sound', hint: 'Section', keywords: 'theme pet mascot sounds volume motion animations text size graphics', onSelect: () => openSettings('display') },
+    { id: 'settings:downloads', group: 'Settings', label: 'Downloads', hint: 'Section', keywords: 'speed limit bandwidth folder install queue location', onSelect: () => openSettings('downloads') },
+    { id: 'settings:storage', group: 'Settings', label: 'Storage', hint: 'Section', keywords: 'disk space leftovers cache clean uninstall', onSelect: () => openSettings('storage') },
+    { id: 'settings:cloud', group: 'Settings', label: 'Cloud', hint: 'Section', keywords: 'save saves achievements backup sync', onSelect: () => openSettings('cloud') },
+    { id: 'settings:devices', group: 'Settings', label: 'Devices', hint: 'Section', keywords: 'phone controller qr pad mobile link', onSelect: () => openSettings('devices') },
+    { id: 'settings:logs', group: 'Settings', label: 'Troubleshooting', hint: 'Section', keywords: 'log logs errors debug report crash', onSelect: () => openSettings('logs') },
+    ...(isWindowsHost()
+      ? [{ id: 'settings:runtimes', group: 'Settings', label: 'Running games', hint: 'Section', keywords: 'wine proton runtime prefix dll compatibility', onSelect: () => openSettings('runtimes') }]
+      : [{ id: 'settings:compat', group: 'Settings', label: 'Running games', hint: 'Section', keywords: 'wine proton runtime prefix dll compatibility', onSelect: () => openSettings('compat') }]),
+    ...(account.chat && !guest
+      ? [{ id: 'settings:chat', group: 'Settings', label: 'Chat & calls', hint: 'Section', keywords: 'friends voice mic call messages', onSelect: () => openSettings('chat') }]
+      : []),
+    // A guest has no kryo.to settings, and chat is behind its flag.
+    ...SETTING_INDEX.filter((e) => (e.section !== 'chat' || (account.chat && !guest)) && !(guest && isWebSection(e.section))).map<SearchAction>((e) => {
+      const anchor = e.anchor ?? anchorOf(e.label)
+      return {
+        id: `setting:${e.section}:${anchor}`,
+        group: 'Settings',
+        label: e.label,
+        hint: SETTING_PAGE[e.section],
+        keywords: e.keywords,
+        onSelect: () => openSettings(e.section, anchor),
+      }
+    }),
+    // Places: the client's own pages, then kryo.to's, then the dialogs.
+    { id: 'page:apply', group: 'Pages', label: 'Apply for a role', keywords: 'job staff moderator testers application', onSelect: () => openWeb('/apply') },
+    { id: 'page:store', group: 'Pages', label: 'Store home', keywords: 'front page discover', onSelect: () => openWeb('/') },
+    { id: 'page:browse', group: 'Pages', label: 'Browse the catalogue', keywords: 'store search games', onSelect: () => openWeb('/browse') },
+    { id: 'page:requests', group: 'Pages', label: 'Request a game', keywords: 'game requests ask for a game', onSelect: () => openWeb('/requests') },
+    { id: 'page:library', group: 'Pages', label: 'Library', keywords: 'your library games installed home', onSelect: () => go({ kind: 'home' }) },
+    { id: 'page:downloads', group: 'Pages', label: 'Downloads', keywords: 'queue progress', onSelect: () => go({ kind: 'downloads' }) },
+    { id: 'page:screenshots', group: 'Pages', label: 'Screenshots', keywords: 'pictures captures gallery', onSelect: () => go({ kind: 'screenshots' }) },
+    ...(account.friends && !guest
+      ? [{ id: 'page:friends', group: 'Pages', label: 'Friends', keywords: 'chat messages dm social', onSelect: () => go({ kind: 'friends' }) }]
+      : []),
+    { id: 'page:blog', group: 'Pages', label: 'Blog', keywords: 'news posts', onSelect: () => openWeb('/blog') },
+    { id: 'page:collections', group: 'Pages', label: 'Collections', keywords: 'lists curated', onSelect: () => openWeb('/collections/discover') },
+    { id: 'page:playtest', group: 'Pages', label: 'Game testers', keywords: 'playtest testers builds', onSelect: () => openWeb('/testers') },
+    { id: 'page:stats', group: 'Pages', label: 'Statistics', keywords: 'top games charts', onSelect: () => openWeb('/community?tab=stats') },
+    { id: 'page:art', group: 'Pages', label: 'Art', keywords: 'fan art drawings gallery', onSelect: () => openWeb('/art') },
+    { id: 'page:contribute', group: 'Pages', label: 'Contribute', keywords: 'help out volunteer upload', onSelect: () => openWeb('/contribute') },
+    { id: 'page:support', group: 'Pages', label: 'Support', keywords: 'help contact', onSelect: () => openWeb('/support') },
+    { id: 'page:perks', group: 'Pages', label: 'Kryos and perks', keywords: 'coins wallet shop', onSelect: () => openWeb('/perks') },
+    { id: 'page:add', group: 'Pages', label: 'Add a game', keywords: 'import exe link install', onSelect: () => setOverlay({ kind: 'add', slug: null }) },
+    { id: 'page:bridge', group: 'Pages', label: 'Bridge', keywords: 'bring games from another launcher steam epic gog hydra import', onSelect: () => setOverlay({ kind: 'bridge' }) },
+    { id: 'page:news', group: 'Pages', label: "What's new", keywords: 'changelog update version', onSelect: () => setOverlay({ kind: 'news' }) },
+    { id: 'page:adblock', group: 'Pages', label: 'Ad blocker', keywords: 'ads shield', onSelect: () => setOverlay({ kind: 'adblock' }) },
+    { id: 'page:about', group: 'Pages', label: 'About Kryoto Desktop', keywords: 'version credits', onSelect: () => setOverlay({ kind: 'about' }) },
+  ]
+
   const tabs: NavTabSpec[] = [
     {
       id: 'store',
@@ -1256,7 +1332,12 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
 
   const newSettings = useNewSettings(guest)
   // The window's one row folds on a narrow window; what left it is here instead.
-  const { row, fold } = useRowFold([account.displayName, account.username, account.kryos, news?.version, online, view.kind === 'web' ? view.url : ''].join('|'))
+  // The search grows into the row, so an open one is as good a reason to fold
+  // as a long name: the tabs give room instead of running under the address.
+  const { row, fold } = useRowFold(
+    [account.displayName, account.username, account.kryos, news?.version, online, searchOpen, view.kind === 'web' ? view.url : ''].join('|'),
+    rowFoldRev,
+  )
   const folded: MenuEntry[] = [
     ...(fold >= FOLD.fullscreen ? [{ label: 'Full screen', hint: 'F11', onSelect: () => void toggleFullscreen() }] : []),
   ]
@@ -1361,6 +1442,9 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   const addFromPage = pageSlug
     ? () => (pageGame ? go({ kind: 'game', id: pageGame.id }) : setOverlay({ kind: 'add', slug: pageSlug }))
     : null
+  // The address lives in the row on every page. Off the Store it is the page
+  // the Store would open, and an address typed there goes to it.
+  const onStorePage = view.kind === 'web' || (view.kind === 'settings' && isWebSection(view.section))
 
   // Downloads that start while the client is open (not the resumable leftovers
   // it starts with) are news.
@@ -1609,10 +1693,25 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
             onBack={back}
             onForward={forward}
             fold={fold}
+            search={
+              <RowSearch
+                games={searchGames}
+                actions={searchActions}
+                onOpenSlug={(slug) => openWeb(`/game/${slug}`)}
+                onOpenChange={setSearchOpen}
+                onSettle={settleRowFold}
+              />
+            }
             right={
-              view.kind === 'web' ? (
-                <UrlPill page={page} actions={web} onLibrary={addFromPage} inLibrary={!!pageGame} onAdblock={() => setOverlay({ kind: 'adblock' })} compact={fold >= FOLD.addIcon} narrow={fold >= FOLD.address} />
-              ) : null
+              <UrlPill
+                page={page}
+                actions={onStorePage ? web : { navigate: (url: string) => openWeb(url), reload: web.reload, stop: web.stop }}
+                onLibrary={view.kind === 'web' ? addFromPage : null}
+                inLibrary={!!pageGame}
+                onAdblock={() => setOverlay({ kind: 'adblock' })}
+                compact={fold >= FOLD.addIcon}
+                narrow={fold >= FOLD.address}
+              />
             }
           />
         }

@@ -1,5 +1,5 @@
-/** How long the target stays lit. Matches `kryo-deep-link-flash` in styles.css. */
-const FLASH_MS = 2000
+/** How long the target stays lit. Matches `kryo-deep-link-breathe` in styles.css. */
+const FLASH_MS = 2200
 
 /** The id a chat message's row carries, for a reply's line to jump to. */
 export const messageAnchor = (id: string) => `chat-message-${id}`

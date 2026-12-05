@@ -193,6 +193,43 @@ try {
     assert(await nav.evaluate(() => window.navFixture.calls.includes('menu_close')))
     await nav.close()
   })
+  await check('row search finds a game through a misspelling and opens it', async () => {
+    // Short window: the panel has more rows than room and must stay its own.
+    const nav = await browser.newPage({ viewport: { width: 1240, height: 240 } })
+    nav.on('pageerror', e => failures.push(e.message))
+    // No catalogue to ask: the games already on this PC answer by themselves.
+    await nav.route('**/api/games/search**', route => route.fulfill({ json: { results: [] } }))
+    await nav.goto(`${base}/test/nav.html`)
+    await nav.getByRole('button', { name: 'Search', exact: true }).click()
+    const field = nav.getByRole('combobox', { name: 'Search games, settings and pages' })
+    await field.waitFor()
+    assert.equal(await nav.getByRole('listbox').isVisible(), true)
+    const fit = await nav.evaluate(() => {
+      const panel = document.querySelector('[data-kryo-float]')
+      const list = document.getElementById('row-search-results')
+      const box = panel.getBoundingClientRect()
+      const foot = panel.lastElementChild.getBoundingClientRect()
+      return {
+        rows: list.querySelectorAll('[role=option]').length,
+        inside: box.bottom <= window.innerHeight && foot.bottom <= box.bottom + 1,
+        scrolls: list.scrollHeight > list.clientHeight,
+      }
+    })
+    assert(fit.rows >= 5)
+    assert.equal(fit.inside, true)
+    assert.equal(fit.scrolls, true)
+    await field.fill('enzme')
+    await nav.getByRole('option', { name: /Enzyme/ }).waitFor()
+    await nav.keyboard.press('Enter')
+    assert.equal(await nav.evaluate(() => window.navFixture.searched()), 'enzyme')
+    assert.equal(await nav.getByRole('listbox').count(), 0)
+    // `/` opens it from anywhere, and Escape closes it.
+    await nav.keyboard.press('/')
+    await field.waitFor()
+    await nav.keyboard.press('Escape')
+    await nav.waitForFunction(() => !document.querySelector('#row-search-results'))
+    await nav.close()
+  })
   await check('the sign-in box shows its page again when sent back to a sign-in page', async () => {
     const signin = await browser.newPage({ viewport: { width: 1280, height: 1000 } })
     signin.on('pageerror', e => failures.push(e.message))

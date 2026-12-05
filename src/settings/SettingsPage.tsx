@@ -258,12 +258,14 @@ function WebPane({ fragment, page }: { fragment: string; page: BrowserPageState 
 function DesktopPane({ section, account, reveal }: { section: SettingsSection; account: Account; reveal: { anchor: string; at: number } | null }) {
   const stored = useSettings()
   const ready = !!stored
-  useEffect(() => {
-    if (reveal && ready) return revealSetting(reveal.anchor)
-  }, [reveal, section, ready])
   const [s, setS] = useState<Settings | null>(stored)
   // A section's parts each ask for their own data: shown together, so none pushes the next.
   const settled = useSettled(section, !s)
+  // Light the asked-for row once the page it is on is actually shown, not while
+  // its panes still fade in: the pulse should be seen, as a phone's search does.
+  useEffect(() => {
+    if (reveal && ready && settled) return revealSetting(reveal.anchor)
+  }, [reveal, section, ready, settled])
   const [state, setState] = useState<'idle' | 'saving' | 'saved' | string>('idle')
   const [endpointDraft, setEndpointDraft] = useState(stored?.catalogEndpoint ?? '')
   const timer = useRef<number | undefined>(undefined)
@@ -420,13 +422,19 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
                 onChange={(v) => set('speedInBits', v === 'bits')}
               />
             </Section>
-            <Check checked={s.deleteArchives} onChange={(v) => set('deleteArchives', v)} label="Delete the archive once a game is installed" />
-            <Check
-              checked={s.autoShortcut !== false}
-              onChange={(v) => set('autoShortcut', v)}
-              label={isWindowsHost() ? 'Put a shortcut on the desktop when a game is installed' : 'Add a desktop and menu shortcut when a game is installed'}
-            />
-            <Check checked={s.notifyDownloads} onChange={(v) => set('notifyDownloads', v)} label="Tell me when a game is ready to play" />
+            <div id={anchorId('delete-archives')}>
+              <Check checked={s.deleteArchives} onChange={(v) => set('deleteArchives', v)} label="Delete the archive once a game is installed" />
+            </div>
+            <div id={anchorId('auto-shortcut')}>
+              <Check
+                checked={s.autoShortcut !== false}
+                onChange={(v) => set('autoShortcut', v)}
+                label={isWindowsHost() ? 'Put a shortcut on the desktop when a game is installed' : 'Add a desktop and menu shortcut when a game is installed'}
+              />
+            </div>
+            <div id={anchorId('install-ready')}>
+              <Check checked={s.notifyDownloads} onChange={(v) => set('notifyDownloads', v)} label="Tell me when a game is ready to play" />
+            </div>
             <GameUpdatesSection settings={s} set={set} />
             <DebridSection s={s} onSaved={synced} />
           </>

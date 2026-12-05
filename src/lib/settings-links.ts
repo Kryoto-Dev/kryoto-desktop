@@ -113,8 +113,8 @@ export function parseSettingsAddress(raw: string): SettingsTarget | null {
   return anchor && /^[a-z0-9-]{1,64}$/.test(anchor) ? { section, anchor } : { section }
 }
 
-/** How long the target stays lit. Matches `kryo-deep-link-flash` in styles.css. */
-const FLASH_MS = 2000
+/** How long the target stays lit. Matches `kryo-deep-link-breathe` in styles.css. */
+const FLASH_MS = 2200
 
 /**
  * Wait for the anchor to be drawn (a pane loads its settings first), then
