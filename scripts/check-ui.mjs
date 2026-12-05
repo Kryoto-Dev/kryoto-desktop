@@ -1192,6 +1192,22 @@ try {
       assert.equal(await epic.getByRole('button', { name: 'Bring in' }).isDisabled(), false)
     } finally { await shell.close() }
   })
+  await check("a Preview round's What to test shows staff's words, and an /app/ link closes the welcome and goes to that setting", async () => {
+    const ui = await browser.newPage()
+    ui.on('pageerror', e => failures.push(e.message))
+    try {
+      await ui.goto(`${base}/test/ui.html`)
+      await ui.locator('#preview').click()
+      const dialog = ui.getByRole('dialog', { name: "You're in the Kryoto Preview", exact: true })
+      await dialog.getByText('a search bar in the top row.').waitFor()
+      assert.equal(await dialog.locator('strong', { hasText: 'New:' }).count(), 1)
+      await dialog.getByRole('link', { name: 'Text size', exact: true }).click()
+      await dialog.waitFor({ state: 'detached' })
+      assert.deepEqual(await ui.evaluate(() => window.appLink), { action: 'settings', slug: 'display/text-size' })
+    } finally {
+      await ui.close()
+    }
+  })
   await check('a Preview report keeps its text when closed, for that account only, and starts empty once sent', async () => {
     const ui = await browser.newPage()
     ui.on('pageerror', e => failures.push(e.message))

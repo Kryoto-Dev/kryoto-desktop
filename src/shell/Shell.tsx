@@ -107,6 +107,7 @@ import { holdPrompts, useDialogCount } from '@/lib/prompts'
 import { settingsApi, useSettings } from '@/lib/settings'
 import { anchorOf, parseSettingsAddress, revealSetting, settingsHome } from '@/lib/settings-links'
 import { SETTING_INDEX, SETTING_PAGE } from '@/settings/settings-index'
+import { OPEN_APP_LINK_EVENT, type AppLink } from '@/lib/app-links'
 import * as nav from '@/lib/history'
 import type { View } from '@/lib/history'
 import { call, errorText, on } from '@/lib/bridge'
@@ -891,6 +892,42 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   )
   const openLinkRef = useRef(openLink)
   openLinkRef.current = openLink
+  // `/app/...` links in words staff wrote (a Preview round's What to test,
+  // lib/app-links.ts): places only, never Play. A game goes to its page here
+  // when it is installed, else to kryo.to's.
+  const appPlaceRef = useRef<(link: AppLink) => void>(() => {})
+  appPlaceRef.current = (link) => {
+    if (link.action === 'settings' || link.action === 'chat') return openLink(link)
+    if (link.action === 'game') {
+      const own = lib.games.find((g) => g.slug === link.slug)
+      return own ? go({ kind: 'game', id: own.id }) : openWeb(`/game/${encodeURIComponent(link.slug)}`)
+    }
+    switch (link.slug) {
+      case 'library':
+        return go({ kind: 'home' })
+      case 'downloads':
+        return go({ kind: 'downloads' })
+      case 'screenshots':
+        return go({ kind: 'screenshots' })
+      case 'friends':
+        return account.friends && !guest ? go({ kind: 'friends' }) : undefined
+      case 'store':
+        return openWeb('/')
+      case 'bridge':
+        return setOverlay({ kind: 'bridge' })
+      case 'setup':
+        return setOverlay({ kind: 'setup' })
+      case 'whats-new':
+        return setOverlay({ kind: 'news' })
+      case 'big-picture':
+        return setBigPicture(true)
+    }
+  }
+  useEffect(() => {
+    const take = (e: Event) => appPlaceRef.current((e as CustomEvent<AppLink>).detail)
+    window.addEventListener(OPEN_APP_LINK_EVENT, take)
+    return () => window.removeEventListener(OPEN_APP_LINK_EVENT, take)
+  }, [])
   // Links are held natively until taken (links.rs), so one that arrived before
   // sign-in, or started the app, is still there. Taken once the library has
   // loaded - "play" needs to know what is installed - and again on each
@@ -1911,7 +1948,8 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
           round={previewWelcome.round}
           onClose={() => {
             previewWelcome.dismiss()
-            if (overlay?.kind === 'preview') setOverlay(null)
+            // Not over a place a What to test link opened a moment ago (Bridge, the setup).
+            setOverlay((o) => (o?.kind === 'preview' ? null : o))
           }}
           onWhatToTest={() => {
             previewWelcome.dismiss()

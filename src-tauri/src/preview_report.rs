@@ -219,8 +219,9 @@ mod tests {
 }
 
 /// The Kryoto Preview round this account is in now (`/api/preview/me`), for
-/// the Preview welcome (src/shell/PreviewWelcome.tsx): its id, title, page and
-/// the Kryos an accepted report earns. `null` when there is none, or nobody
+/// the Preview welcome (src/shell/PreviewWelcome.tsx): its id, title, page,
+/// what to test (staff's rich text from Admin > Preview) and the Kryos an
+/// accepted report earns. `null` when there is none, or nobody
 /// is signed in (the welcome then goes by the app's version, without a number).
 #[tauri::command(async)]
 pub async fn preview_round(app: AppHandle) -> Result<serde_json::Value, String> {
@@ -228,7 +229,7 @@ pub async fn preview_round(app: AppHandle) -> Result<serde_json::Value, String> 
     let me = kryo.call(reqwest::Method::GET, "/api/preview/me", None).await?.unwrap_or(serde_json::Value::Null);
     let live = me["campaigns"].as_array().and_then(|list| list.iter().find(|c| c["live"].as_bool() == Some(true)).cloned());
     Ok(live
-        .map(|c| json!({ "id": c["id"], "slug": c["slug"], "title": c["title"], "rewardKryos": c["rewardKryos"], "endsAt": c["endsAt"] }))
+        .map(|c| json!({ "id": c["id"], "slug": c["slug"], "title": c["title"], "body": c["body"], "rewardKryos": c["rewardKryos"], "endsAt": c["endsAt"] }))
         .unwrap_or(serde_json::Value::Null))
 }
 

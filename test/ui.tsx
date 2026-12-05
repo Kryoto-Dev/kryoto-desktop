@@ -9,6 +9,8 @@ import { DownloadsPage } from '@/downloads/DownloadsPage'
 import { LibraryHome } from '@/library/LibraryHome'
 import { AddGameDialog } from '@/library/AddGameDialog'
 import { ReportDialog } from '@/shell/PreviewReport'
+import { PreviewAbout } from '@/shell/PreviewWelcome'
+import { OPEN_APP_LINK_EVENT } from '@/lib/app-links'
 import { NetworkBlocked } from '@/shell/NetworkBlocked'
 import { holdPrompts, usePromptTurn } from '@/lib/prompts'
 import type { LibraryGame } from '@/lib/library'
@@ -66,6 +68,7 @@ function Harness() {
   const [blocked, setBlocked] = useState(false)
   const [unsure, setUnsure] = useState(false)
   const [value, setValue] = useState('a')
+  const [preview, setPreview] = useState(false)
   const dl = useDownloads()
   const lib = useLibrary()
   return <main className="min-h-screen bg-background p-4 text-foreground">
@@ -74,6 +77,11 @@ function Harness() {
     <button id="search" onClick={() => setSearch(true)}>Add fixture game</button>
     <button id="report" onClick={() => setReport('tess')}>Report</button>
     <button id="report-other" onClick={() => setReport('sam')}>Report as another account</button>
+    <button id="preview" onClick={() => {
+      // Where an `/app/...` link asked to go, as Shell.tsx would take it.
+      window.addEventListener(OPEN_APP_LINK_EVENT, (e) => { (window as unknown as { appLink?: unknown }).appLink = (e as CustomEvent).detail }, { once: true })
+      setPreview(true)
+    }}>Preview welcome</button>
     <button id="blocked" onClick={() => setBlocked(true)}>Blocked network</button>
     <button id="blocked-unsure" onClick={() => setUnsure(true)}>Blocked network, status page gone too</button>
     <Prompt id="update" /><Prompt id="intro" /><Prompt id="found" /><Prompt id="notice" />
@@ -85,6 +93,10 @@ function Harness() {
     {search ? <AddGameDialog onClose={() => setSearch(false)} onAdded={() => {}} onRequest={(title: string) => { (window as unknown as { requested?: string }).requested = title }} /> : null}
     {blocked ? <NetworkBlocked health={{ state: 'unreachable', parts: [], answering: false, statusUp: true, statusUrl: '', blocked: true }} /> : null}
     {unsure ? <NetworkBlocked health={{ state: 'unreachable', parts: [], answering: false, statusUp: false, statusUrl: '', blocked: true }} /> : null}
+    {preview ? <PreviewAbout
+      round={{ id: 'r1', slug: 'december', title: 'December', rewardKryos: 50, endsAt: null, body: '**New:** a search bar in the top row.\nTry [Text size](/app/settings/display/text-size) and tell us what breaks.' }}
+      onClose={() => setPreview(false)} onWhatToTest={() => setPreview(false)} onWhatsNew={() => setPreview(false)}
+    /> : null}
     {report ? <ReportDialog key={report} page="fixture" username={report} shot={null} dropShot={() => {}} onClose={() => setReport(null)} /> : null}
     {dialog ? <Modal title="Fixture controls" onClose={() => setDialog(false)} footer={<button id="last">Last control</button>}>
       <Segmented label="Fixture choice" value={value} options={[{ value: 'a', label: 'Alpha' }, { value: 'b', label: 'Beta' }]} onChange={setValue} />

@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { call } from '@/lib/bridge'
 import { openExternal, openStorePage } from '@/lib/window'
+import { followAppLink } from '@/lib/app-links'
 import { cn } from '@/lib/utils'
 import { gameMentionHref, gameMentionLabel, mentionHref, mentionLabel, type GameMention, type MentionIdentity } from './mentions'
 import { canUseRank, emojiFor, emojiPath, isMascotEmoji, rankOfName, stickerFor, stickerPath, type RankId } from './rich-catalog'
@@ -121,8 +122,12 @@ function inlines(nodes: RichInline[], ctx: Ctx): ReactNode {
   return nodes.map((n, i) => <Fragment key={i}>{inline(n, ctx)}</Fragment>)
 }
 
-/** kryo.to's own pages open in the Store; anywhere else in the browser. */
+/**
+ * kryo.to's own pages open in the Store; anywhere else in the browser. An
+ * `/app/...` link is a place in the app itself (lib/app-links.ts).
+ */
 function follow(href: string) {
+  if (followAppLink(href)) return
   try {
     const url = new URL(href, 'https://kryo.to')
     const host = url.hostname.toLowerCase()
