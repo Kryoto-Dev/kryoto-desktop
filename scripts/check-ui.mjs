@@ -193,6 +193,43 @@ try {
     assert(await nav.evaluate(() => window.navFixture.calls.includes('menu_close')))
     await nav.close()
   })
+  await check('row search finds a game through a misspelling and opens it', async () => {
+    // Short window: the panel has more rows than room and must stay its own.
+    const nav = await browser.newPage({ viewport: { width: 1240, height: 240 } })
+    nav.on('pageerror', e => failures.push(e.message))
+    // No catalogue to ask: the games already on this PC answer by themselves.
+    await nav.route('**/api/games/search**', route => route.fulfill({ json: { results: [] } }))
+    await nav.goto(`${base}/test/nav.html`)
+    await nav.getByRole('button', { name: 'Search', exact: true }).click()
+    const field = nav.getByRole('combobox', { name: 'Search games, settings and pages' })
+    await field.waitFor()
+    assert.equal(await nav.getByRole('listbox').isVisible(), true)
+    const fit = await nav.evaluate(() => {
+      const panel = document.querySelector('[data-kryo-float]')
+      const list = document.getElementById('row-search-results')
+      const box = panel.getBoundingClientRect()
+      const foot = panel.lastElementChild.getBoundingClientRect()
+      return {
+        rows: list.querySelectorAll('[role=option]').length,
+        inside: box.bottom <= window.innerHeight && foot.bottom <= box.bottom + 1,
+        scrolls: list.scrollHeight > list.clientHeight,
+      }
+    })
+    assert(fit.rows >= 5)
+    assert.equal(fit.inside, true)
+    assert.equal(fit.scrolls, true)
+    await field.fill('enzme')
+    await nav.getByRole('option', { name: /Enzyme/ }).waitFor()
+    await nav.keyboard.press('Enter')
+    assert.equal(await nav.evaluate(() => window.navFixture.searched()), 'enzyme')
+    assert.equal(await nav.getByRole('listbox').count(), 0)
+    // `/` opens it from anywhere, and Escape closes it.
+    await nav.keyboard.press('/')
+    await field.waitFor()
+    await nav.keyboard.press('Escape')
+    await nav.waitForFunction(() => !document.querySelector('#row-search-results'))
+    await nav.close()
+  })
   await check('the sign-in box shows its page again when sent back to a sign-in page', async () => {
     const signin = await browser.newPage({ viewport: { width: 1280, height: 1000 } })
     signin.on('pageerror', e => failures.push(e.message))
@@ -311,6 +348,9 @@ try {
     failed = false
     await page.getByRole('dialog').getByRole('button', { name: 'Retry', exact: true }).click()
     await expectText('[role="dialog"]', 'Nothing on kryo.to by that name')
+    // Nothing found: Request a game, with what was typed (F8).
+    await page.getByRole('dialog').getByRole('button', { name: 'Request a game', exact: true }).click()
+    assert.equal(await page.evaluate(() => window.requested), 'Fixture title')
     await page.keyboard.press('Escape')
   })
   await check("What's new counts as seen when it opens, and stays until it is closed (KB-0259)", async () => {
@@ -324,12 +364,15 @@ try {
       const dialog = news.getByRole('dialog', { name: /^What's new in Kryoto Desktop/ })
       await dialog.waitFor()
       const seen = () => news.evaluate(async () => (await (await import('/src/lib/bridge.ts')).call('settings_get')).seenNotices)
+      // This version's id (lib/whats-new.ts), never the old fixed one.
+      const id = await news.evaluate(async () => (await import('/src/setup/FirstStart.tsx')).SETUP_ID)
+      assert.notEqual(id, 'setup-0-3-0')
       let saved = []
-      for (let i = 0; i < 20 && !saved.includes('setup-0-3-0'); i++) {
+      for (let i = 0; i < 20 && !saved.includes(id); i++) {
         await news.waitForTimeout(100)
         saved = await seen()
       }
-      assert.ok(saved.includes('setup-0-3-0'), `saved as seen while open: ${JSON.stringify(saved)}`)
+      assert.ok(saved.includes(id), `saved as seen while open: ${JSON.stringify(saved)}`)
       assert.equal(await dialog.count(), 1)
     } finally {
       await news.close()
@@ -461,7 +504,19 @@ try {
     try {
       await game.goto(base)
       await game.getByRole('complementary', { name: 'Your games' }).waitFor()
-      await game.getByRole('button', { name: 'View', exact: true }).click()
+      // No menu bar (F5): what it held that has no tab is in the account menu.
+      assert.equal(await game.getByRole('group', { name: 'Menus' }).count(), 0)
+      for (const name of ['View', 'Games', 'Help']) assert.equal(await game.getByRole('button', { name, exact: true }).count(), 0, name)
+      // The K// mark: a button with the quick menu (owner, 2026-12-04), from the keyboard too.
+      const mark = game.getByRole('button', { name: 'Kryoto menu', exact: true })
+      await mark.focus()
+      await game.keyboard.press('Enter')
+      for (const name of ['Store home', 'Search your games', 'Downloads', 'Add a game', 'Settings', "What's new", 'Exit Kryoto']) await game.getByRole('menuitem', { name: new RegExp(`^${name}`) }).first().waitFor()
+      await game.keyboard.press('Escape')
+      assert.equal(await game.getByRole('menuitem', { name: /^Store home/ }).count(), 0)
+      await game.getByRole('button', { name: 'Account menu' }).click()
+      for (const name of ['Support', "What's new", 'About Kryoto Desktop', 'Exit Kryoto']) await game.getByRole('menuitem', { name, exact: true }).waitFor()
+      await game.getByRole('menuitem', { name: /^Settings/ }).waitFor()
       await game.getByRole('menuitem', { name: 'Big Picture' }).click()
       const couch = game.getByRole('dialog', { name: 'Big Picture', exact: true })
       await couch.waitFor()
@@ -634,7 +689,8 @@ try {
         const loaded = n => performance.getEntriesByType('resource').map(r => r.name).find(url => url.includes(n))
         const { settingsApi } = await import(loaded('/src/lib/settings.ts'))
         const latest = await settingsApi.get()
-        await settingsApi.save({ ...latest, ...fields })
+        // A notice marked seen joins the ones already seen (What's new among them, which would open again).
+        await settingsApi.save({ ...latest, ...fields, ...(fields.seenNotices ? { seenNotices: [...latest.seenNotices, ...fields.seenNotices] } : {}) })
         return latest[read]
       }, [fields, read])
       // Saves kept with the account, as the app's own settings always say.
@@ -705,7 +761,7 @@ try {
       await order.getByRole('button', { name: 'Library', exact: true }).click()
       await rail.getByRole('button', { name: 'Celeste', exact: true }).click()
       const region = order.getByRole('region', { name: 'Celeste', exact: true })
-      await region.getByRole('button', { name: 'Manage', exact: true }).click()
+      await region.locator('button[aria-label="Manage"]').click()
       await order.getByRole('menuitem', { name: 'Properties', exact: true }).click()
       await order.getByRole('button', { name: 'Builds', exact: true }).click()
       const build = order.getByRole('dialog').getByRole('listitem').filter({ hasText: 'Current' })
@@ -1092,6 +1148,98 @@ try {
       await shell.waitForFunction(() => [...document.querySelectorAll('button[aria-current="page"]')].some(b => b.textContent === 'Community'))
     } finally { await shell.close() }
   })
+  await check('Screenshots open from the Library menu, a game page shows its own, and the viewer steps through them', async () => {
+    const shell = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+    shell.on('pageerror', e => failures.push(e.message))
+    await shell.addInitScript(() => localStorage.setItem('kryo:runtimes-ask', 'never'))
+    try {
+      await shell.goto(base)
+      await shell.getByRole('complementary', { name: 'Your games' }).waitFor()
+      await shell.getByRole('button', { name: 'Library', exact: true }).hover()
+      await shell.getByRole('menuitem', { name: 'Screenshots', exact: true }).click()
+      const page = shell.getByRole('region', { name: 'Screenshots', exact: true })
+      await page.getByText('9 in 2 games').waitFor()
+      // A game no longer in the Library keeps its folder, listed by name and not a link.
+      await page.getByText('An old game', { exact: true }).waitFor()
+      await page.getByRole('button', { name: /Screenshot from/ }).first().click()
+      const viewer = shell.getByRole('dialog')
+      await viewer.getByText('1 of 8').waitFor()
+      await shell.keyboard.press('ArrowRight')
+      await viewer.getByText('2 of 8').waitFor()
+      await viewer.getByRole('button', { name: 'Delete', exact: true }).click()
+      await viewer.getByText('Moved to the').waitFor()
+      await viewer.getByRole('button', { name: 'Close', exact: true }).click()
+      await page.getByText('8 in 2 games').waitFor()
+      // The game's own page: its card with the count, and the key that takes them.
+      await page.getByRole('button', { name: 'Captain Hardcore', exact: true }).click()
+      const card = shell.locator('section').filter({ hasText: 'while you play to take one' }).last()
+      await card.getByText('7', { exact: true }).waitFor()
+      await card.getByRole('button', { name: 'Show all 7' }).waitFor()
+    } finally { await shell.close() }
+  })
+  await check('a game page shows Playing now, Looking to play and Played, and Find players asks before posting (#133)', async () => {
+    const shell = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+    shell.on('pageerror', e => failures.push(e.message))
+    await shell.addInitScript(() => localStorage.setItem('kryo:runtimes-ask', 'never'))
+    try {
+      await shell.goto(base)
+      await shell.getByRole('complementary', { name: 'Your games' }).getByRole('button', { name: 'Captain Hardcore', exact: true }).first().click()
+      const card = shell.locator('div').filter({ has: shell.getByText('Looking to play', { exact: true }) }).filter({ hasText: 'Playing now' }).last()
+      await card.getByText('Playing now · 1').waitFor()
+      // Names and pictures go through ProfileLink (a link to the profile in the
+      // app; fixture names stay plain text here); the buttons sit beside it.
+      await card.getByText('Bo', { exact: true }).waitFor()
+      await card.getByRole('button', { name: 'Message Bo' }).waitFor()
+      // A post's note is drawn by the rich-text renderer.
+      await card.locator('strong', { hasText: 'two more' }).waitFor()
+      await card.getByText('Discord: sol_').waitFor()
+      await card.getByRole('button', { name: 'Show more' }).click()
+      await card.getByText('Kit', { exact: true }).waitFor()
+      // Find players says what it posts, and where, before anything goes up.
+      await card.getByRole('button', { name: 'Find players' }).click()
+      await card.getByText('This posts your name and this game on kryo.to and in our Discord.', { exact: false }).waitFor()
+      await card.getByRole('textbox', { name: 'Note' }).fill('Two more for a run')
+      await card.getByRole('button', { name: 'Post it' }).click()
+      await card.getByText('Your post is up for two hours.').waitFor()
+      await card.getByRole('button', { name: 'Take it down' }).click()
+      await card.getByText('Taken down.').waitFor()
+      // Someone else's post can be reported; it becomes a ticket.
+      await card.getByRole('button', { name: 'Report this post' }).click()
+      await shell.getByRole('dialog').getByRole('button', { name: 'Send report' }).click()
+      await card.getByText('Report sent. Staff will look at it.').waitFor()
+    } finally { await shell.close() }
+  })
+  await check('Bridge lists Epic Games and GOG beside the other launchers', async () => {
+    const shell = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+    shell.on('pageerror', e => failures.push(e.message))
+    await shell.addInitScript(() => localStorage.setItem('kryo:runtimes-ask', 'never'))
+    try {
+      await shell.goto(base)
+      await shell.getByRole('complementary', { name: 'Your games' }).waitFor()
+      await shell.getByRole('button', { name: 'Library', exact: true }).hover()
+      await shell.getByRole('menuitem', { name: 'Bridge', exact: true }).click()
+      for (const name of ['Epic Games', 'GOG', 'Steam', 'Hydra']) await shell.getByText(name, { exact: true }).first().waitFor()
+      // Open, Epic can still be read: its Bring in is not held back.
+      const epic = shell.locator('li', { hasText: 'Epic Games' })
+      assert.equal(await epic.getByRole('button', { name: 'Bring in' }).isDisabled(), false)
+    } finally { await shell.close() }
+  })
+  await check("a Preview round's What to test shows staff's words, and an /app/ link closes the welcome and goes to that setting", async () => {
+    const ui = await browser.newPage()
+    ui.on('pageerror', e => failures.push(e.message))
+    try {
+      await ui.goto(`${base}/test/ui.html`)
+      await ui.locator('#preview').click()
+      const dialog = ui.getByRole('dialog', { name: "You're in the Kryoto Preview", exact: true })
+      await dialog.getByText('a search bar in the top row.').waitFor()
+      assert.equal(await dialog.locator('strong', { hasText: 'New:' }).count(), 1)
+      await dialog.getByRole('link', { name: 'Text size', exact: true }).click()
+      await dialog.waitFor({ state: 'detached' })
+      assert.deepEqual(await ui.evaluate(() => window.appLink), { action: 'settings', slug: 'display/text-size' })
+    } finally {
+      await ui.close()
+    }
+  })
   await check('a Preview report keeps its text when closed, for that account only, and starts empty once sent', async () => {
     const ui = await browser.newPage()
     ui.on('pageerror', e => failures.push(e.message))
@@ -1287,8 +1435,8 @@ try {
       await page.getByRole('complementary', { name: 'Your games' }).waitFor()
       await page.getByRole('button', { name: 'Account menu' }).click()
       await page.getByRole('menuitem', { name: /Settings/ }).click()
-      await page.getByRole('button', { name: 'General', exact: true }).click()
-      await page.getByText('Built-in browser', { exact: true }).waitFor()
+      await page.getByRole('button', { name: 'Display & sound', exact: true }).click()
+      await page.getByText('Desktop theme', { exact: true }).waitFor()
     }
     try {
       const software = await context.newPage()
@@ -1340,7 +1488,7 @@ try {
       await page.getByRole('complementary', { name: 'Your games' }).waitFor()
       await page.getByRole('button', { name: 'Account menu' }).click()
       await page.getByRole('menuitem', { name: /Settings/ }).click()
-      await page.getByRole('button', { name: 'General', exact: true }).click()
+      await page.getByRole('button', { name: 'Display & sound', exact: true }).click()
       return page.getByRole('checkbox', { name: 'Still backgrounds' })
     }
     try {
@@ -1379,7 +1527,7 @@ try {
       await page.getByRole('complementary', { name: 'Your games' }).waitFor()
       await page.getByRole('button', { name: 'Account menu' }).click()
       await page.getByRole('menuitem', { name: /Settings/ }).click()
-      await page.getByRole('button', { name: 'General', exact: true }).click()
+      await page.getByRole('button', { name: 'Display & sound', exact: true }).click()
       await page.getByText(/^Now: Automatic/).waitFor()
       return page.locator('p', { hasText: 'Window black or flickering?' })
     }

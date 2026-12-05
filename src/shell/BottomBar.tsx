@@ -1,9 +1,10 @@
-import { Bell, Download, FileArchive, Play, Plus, Users } from '@/ui/pixel-icons'
+import { Bell, Download, FileArchive, MessageCircle, Play, Plus } from '@/ui/pixel-icons'
 import { asciiTrack } from '@/ui'
 import { formatSpeed, isWorking, phaseOf, progressOf, type Download as Dl } from '@/lib/downloads'
 import { useSettings } from '@/lib/settings'
 import { ToastActionButton, type Toast } from '@/shell/Toasts'
 import { useSocialBadge } from '@/hooks/useSocialBadge'
+import { useI18n } from '@/i18n'
 
 const chip =
   'kryo-pill flex h-7 items-center gap-2 px-3 text-[10px] uppercase tracking-wider text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground'
@@ -36,6 +37,7 @@ export function BottomBar({
   onFriends?: () => void
   friendsActive?: boolean
 }) {
+  const { t } = useI18n()
   const waitingSocial = useSocialBadge().total
   const bits = !!useSettings()?.speedInBits
   const active = downloads.find(isWorking)
@@ -43,21 +45,27 @@ export function BottomBar({
   // A row stopped only for a sign-in carries on by itself once there is one
   // (src-tauri downloads.rs `signed_out`): waiting, not failed.
   const forSignIn = downloads.filter((d) => d.status === 'failed' && /once you are signed in|Sign in and it carries on/i.test(d.error ?? '')).length
-  const waiting = [`${count('failed') - forSignIn} failed`, `${forSignIn} waiting for a sign-in`, `${count('paused')} paused`, `${count('queued')} queued`].filter((s) => !s.startsWith('0 '))
+  const failed = count('failed') - forSignIn
+  const waiting = [
+    failed ? t('shell.footer.failed', { count: failed }) : '',
+    forSignIn ? t('shell.footer.waitingSignIn', { count: forSignIn }) : '',
+    count('paused') ? t('shell.footer.paused', { count: count('paused') }) : '',
+    count('queued') ? t('shell.footer.queued', { count: count('queued') }) : '',
+  ].filter(Boolean)
   return (
     <footer className="grid h-10 shrink-0 grid-cols-[1fr_auto_1fr] items-center border-t border-border bg-background px-2">
       <div className="flex">
         <button type="button" className={chip} onClick={onAddGame}>
           <Plus className="size-3" />
-          Add a game
+          {t('shell.footer.addGame')}
         </button>
-        <button type="button" className={chip} onClick={onInstallFile} title="A game's .7z you already downloaded, from kryo.to or a mirror">
+        <button type="button" className={chip} onClick={onInstallFile} title={t('shell.footer.installFileHint')}>
           <FileArchive className="size-3" />
-          Install from a file
+          {t('shell.footer.installFile')}
         </button>
       </div>
 
-      <button type="button" onClick={onDownloads} className={`${chip} min-w-72 justify-center`} aria-label="Downloads">
+      <button type="button" onClick={onDownloads} className={`${chip} min-w-72 justify-center`} aria-label={t('shell.footer.downloads')}>
         {active ? (
           <>
             <span className="max-w-40 truncate text-foreground">
@@ -75,7 +83,7 @@ export function BottomBar({
         ) : (
           <>
             <Download className="size-3" />
-            {['Downloads', ...waiting].join(' · ')}
+            {[t('shell.footer.downloads'), ...waiting].join(' · ')}
           </>
         )}
       </button>
@@ -97,16 +105,16 @@ export function BottomBar({
           type="button"
           className={`${chip} ${friendsActive ? 'bg-secondary text-foreground' : ''}`}
           aria-current={friendsActive ? 'page' : undefined}
-          aria-label={waitingSocial ? `Friends & chat, ${waitingSocial} new` : 'Friends & chat'}
+          aria-label={waitingSocial ? t('shell.footer.friendsNew', { count: waitingSocial }) : t('shell.footer.friends')}
           onClick={onFriends}
         >
-          Friends &amp; chat
+          {t('shell.footer.friends')}
           {waitingSocial ? (
             <span className="kryo-pill bg-primary px-1.5 text-[10px] font-bold tabular-nums tracking-normal text-primary-foreground" aria-hidden>
               {waitingSocial > 99 ? '99+' : waitingSocial}
             </span>
           ) : (
-            <Users className="size-3" />
+            <MessageCircle className="size-3" />
           )}
         </button> : null}
       </div>

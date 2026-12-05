@@ -106,6 +106,11 @@ pub fn init<R: Runtime>(app: &AppHandle<R>) {
 
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
+        // A panic `quietly` catches is not a crash: logged, never reported as one.
+        if QUIET.with(|q| q.get()) {
+            write_line("warn", "panic", &format!("caught: {info}"));
+            return;
+        }
         let location = info.location().map(|l| format!(" at {}:{}", l.file(), l.line())).unwrap_or_default();
         let payload = info
             .payload()
@@ -147,6 +152,20 @@ pub fn init<R: Runtime>(app: &AppHandle<R>) {
             tauri::webview_version().unwrap_or_else(|e| format!("unknown ({e})")),
         ),
     );
+}
+
+thread_local! {
+    static QUIET: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Run `f`, and a panic inside it is `None` instead of the app going down.
+/// For Tauri calls that panic rather than fail when the event loop is gone
+/// (`cookies_for_url` unwraps its answer: KB-0419's RecvError while closing).
+pub fn quietly<T>(f: impl FnOnce() -> T) -> Option<T> {
+    QUIET.with(|q| q.set(true));
+    let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).ok();
+    QUIET.with(|q| q.set(false));
+    out
 }
 
 fn write_line(level: &str, scope: &str, message: &str) {
@@ -300,6 +319,20 @@ pub fn network_block(message: &str) -> bool {
         || has(&["dns error", "no such host", "failed to lookup", "name or service not known", "os error 11001", "temporary failure in name resolution"])
 }
 
+/// Where error reports go: kryo.to, also from Kryoto Desktop Preview, whose
+/// preview.kryo.to lets no request in without a member's sign-in (its
+/// reports were refused with 403 and lost). The same database either way.
+pub const REPORTS_ORIGIN: &str = "https://kryo.to";
+
+fn reports_endpoint(settings: &crate::settings::Settings) -> String {
+    let endpoint = crate::settings::catalog_endpoint(settings);
+    if crate::channel::PREVIEW && endpoint == crate::settings::DEFAULT_CATALOG_ENDPOINT {
+        REPORTS_ORIGIN.to_string()
+    } else {
+        endpoint
+    }
+}
+
 /// Written to the log, and queued for kryo.to.
 pub fn error(scope: &str, message: &str) {
     if benign(message) || network_block(message) {
@@ -332,7 +365,7 @@ async fn flush<R: Runtime>(app: &AppHandle<R>) {
         "account": l.account.lock().ok().and_then(|a| a.clone()),
         "entries": batch,
     });
-    let endpoint = crate::settings::catalog_endpoint(&settings);
+    let endpoint = reports_endpoint(&settings);
     // kryo.to's name encrypted where that works (net.rs `kryoto_tls`, KB-0347):
     // a network that cuts the app's own requests would cut its reports too.
     let Ok(client) = crate::net::kryoto_tls(&endpoint, crate::net::builder())
@@ -432,6 +465,17 @@ pub async fn logs_send(app: AppHandle) -> Result<usize, String> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    /// KB-0419: a Tauri call that panics while the app closes is caught, and
+    /// the thread carries on reporting real panics afterwards.
+    #[test]
+    fn a_caught_panic_is_no_crash() {
+        assert_eq!(quietly(|| 7), Some(7));
+        assert_eq!(quietly(|| -> u32 { panic!("RecvError") }), None);
+        assert!(!QUIET.with(|q| q.get()));
+    }
+
     /// A network failure says its whole cause and what it usually means (2026-11-15:
     /// a player's log showed only "error sending request" while their network blocked kryo.to).
     #[test]

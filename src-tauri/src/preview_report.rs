@@ -10,7 +10,7 @@
 use std::time::Duration;
 
 use base64::Engine;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tauri::AppHandle;
 #[cfg(windows)]
@@ -37,7 +37,7 @@ pub fn preview_report_screenshot(app: AppHandle) -> Result<Option<String>, Strin
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReportFile {
     name: String,
@@ -46,7 +46,7 @@ pub struct ReportFile {
     data: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NewReport {
     kind: String,
@@ -61,7 +61,11 @@ pub struct NewReport {
 /// as for a comment's attachments), then the report naming them.
 #[tauri::command(async)]
 pub async fn preview_report_send(app: AppHandle, report: NewReport) -> Result<serde_json::Value, String> {
-    let kryo = Kryo::new(&app)?;
+    send(&app, report).await
+}
+
+async fn send(app: &AppHandle, report: NewReport) -> Result<serde_json::Value, String> {
+    let kryo = Kryo::new(app)?;
     let put = crate::net::builder().timeout(Duration::from_secs(120)).build().map_err(|e| e.to_string())?;
     let mut ids = Vec::new();
     for f in report.files.iter().take(5) {
@@ -102,6 +106,131 @@ pub async fn preview_report_send(app: AppHandle, report: NewReport) -> Result<se
     )
     .await?
     .ok_or_else(|| "Reports are not open on this site.".to_string())
+}
+
+/* ── Signed out ──────────────────────────────────────────── */
+
+/// Where reports made while signed out wait for a sign-in.
+fn queue_dir(app: &AppHandle) -> Result<std::path::PathBuf, String> {
+    use tauri::Manager as _;
+    Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("preview-reports"))
+}
+
+/// The one line kryo.to's error reports keep of a report made signed out.
+pub fn signed_out_line(report: &NewReport, contact: Option<&str>) -> String {
+    let clip = |s: &str, n: usize| s.chars().take(n).collect::<String>();
+    let mut line = format!("Preview {} while signed out: {}", if report.kind == "idea" { "idea" } else { "bug" }, clip(report.what.trim(), 1200));
+    if let Some(steps) = report.steps.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        line.push_str(&format!(" | steps: {}", clip(steps, 800)));
+    }
+    if let Some(page) = report.page.as_deref().filter(|s| !s.is_empty()) {
+        line.push_str(&format!(" | page: {}", clip(page, 120)));
+    }
+    if let Some(contact) = contact.map(str::trim).filter(|s| !s.is_empty()) {
+        line.push_str(&format!(" | contact: {}", clip(contact, 120)));
+    }
+    if !report.files.is_empty() {
+        line.push_str(&format!(" | {} file(s) kept on the PC, sent with the account once signed in", report.files.len()));
+    }
+    line
+}
+
+/// A report from someone who is not signed in (sign-in itself may be what is
+/// broken). The Preview's report queue takes only accounts, so: the words go
+/// at once to kryo.to's error reports (Admin > Desktop reports, scope
+/// `preview-report`) with this PC's diagnostic id and the contact line given,
+/// and the whole report, pictures included, waits on this PC and goes to
+/// Admin > Preview by itself after the next sign-in (`preview_report_flush`).
+/// Answers the diagnostic id, which the form shows.
+#[tauri::command(async)]
+pub async fn preview_report_signed_out(app: AppHandle, report: NewReport, contact: Option<String>) -> Result<serde_json::Value, String> {
+    let dir = queue_dir(&app)?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+    let line = signed_out_line(&report, contact.as_deref());
+    std::fs::write(dir.join(format!("{at}.json")), serde_json::to_vec(&report).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    let id = crate::logging::install_id(&app);
+    // kryo.to itself: preview.kryo.to lets nothing in without a member's
+    // sign-in. The same database either way.
+    let body = json!({
+        "installId": id,
+        "version": env!("CARGO_PKG_VERSION"),
+        "os": format!("{} {}", std::env::consts::OS, std::env::consts::ARCH),
+        "account": null,
+        "entries": [{ "at": (at / 1000) as u64, "level": "error", "scope": "preview-report", "message": line }],
+    });
+    let sent = async {
+        let client = crate::net::builder()
+            .user_agent(concat!("KryotoDesktop/", env!("CARGO_PKG_VERSION")))
+            .timeout(Duration::from_secs(20))
+            .build()
+            .map_err(|e| e.to_string())?;
+        let res = client.post(format!("{}/api/desktop/reports", crate::logging::REPORTS_ORIGIN)).json(&body).send().await.map_err(|e| e.to_string())?;
+        if res.status().is_success() { Ok(()) } else { Err(format!("kryo.to answered {}", res.status().as_u16())) }
+    }
+    .await;
+    if let Err(e) = &sent {
+        crate::logging::warn("preview", &format!("a signed-out report could not be sent yet ({e}); it waits for the next sign-in"));
+    }
+    Ok(json!({ "id": id, "sent": sent.is_ok() }))
+}
+
+/// After a sign-in: the reports made while signed out go to Admin > Preview
+/// as this account, pictures included. Answers how many went.
+#[tauri::command(async)]
+pub async fn preview_report_flush(app: AppHandle) -> Result<u32, String> {
+    let Ok(dir) = queue_dir(&app) else { return Ok(0) };
+    let Ok(list) = std::fs::read_dir(&dir) else { return Ok(0) };
+    let mut files: Vec<_> = list.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
+    files.sort();
+    let mut sent = 0;
+    for file in files {
+        let Some(report) = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice::<NewReport>(&b).ok()) else {
+            let _ = std::fs::remove_file(&file);
+            continue;
+        };
+        match send(&app, report).await {
+            Ok(_) => {
+                let _ = std::fs::remove_file(&file);
+                sent += 1;
+            }
+            // Not signed in after all, or kryo.to busy: the next sign-in tries again.
+            Err(e) => {
+                crate::logging::warn("preview", &format!("a report made while signed out is still waiting: {e}"));
+                break;
+            }
+        }
+    }
+    Ok(sent)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_signed_out_report_says_what_and_how_to_reach_them() {
+        let r = NewReport { kind: "bug".into(), what: "Sign in shows nothing".into(), steps: Some("Open the app".into()), page: Some("sign-in".into()), files: vec![ReportFile { name: "screenshot.png".into(), mime: "image/png".into(), data: String::new() }] };
+        let line = signed_out_line(&r, Some("discord: tester"));
+        assert_eq!(line, "Preview bug while signed out: Sign in shows nothing | steps: Open the app | page: sign-in | contact: discord: tester | 1 file(s) kept on the PC, sent with the account once signed in");
+        let idea = NewReport { kind: "idea".into(), what: "x".repeat(5000), steps: None, page: None, files: vec![] };
+        assert!(signed_out_line(&idea, None).chars().count() < 1300);
+    }
+}
+
+/// The Kryoto Preview round this account is in now (`/api/preview/me`), for
+/// the Preview welcome (src/shell/PreviewWelcome.tsx): its id, title, page,
+/// what to test (staff's rich text from Admin > Preview) and the Kryos an
+/// accepted report earns. `null` when there is none, or nobody
+/// is signed in (the welcome then goes by the app's version, without a number).
+#[tauri::command(async)]
+pub async fn preview_round(app: AppHandle) -> Result<serde_json::Value, String> {
+    let Ok(kryo) = Kryo::new(&app) else { return Ok(serde_json::Value::Null) };
+    let me = kryo.call(reqwest::Method::GET, "/api/preview/me", None).await?.unwrap_or(serde_json::Value::Null);
+    let live = me["campaigns"].as_array().and_then(|list| list.iter().find(|c| c["live"].as_bool() == Some(true)).cloned());
+    Ok(live
+        .map(|c| json!({ "id": c["id"], "slug": c["slug"], "title": c["title"], "body": c["body"], "rewardKryos": c["rewardKryos"], "endsAt": c["endsAt"] }))
+        .unwrap_or(serde_json::Value::Null))
 }
 
 /// What this account sent and what staff decided, for the Yours tab.

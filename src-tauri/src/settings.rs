@@ -57,6 +57,11 @@ pub struct Settings {
     pub close_to_tray: bool,
     /// Start (to the tray) when you sign in to Windows.
     pub start_with_system: bool,
+    /// A desktop shortcut for each game once it is installed (Suggestion #129).
+    pub auto_shortcut: bool,
+    /// The companion panel (Suggestion #134): Ctrl+Shift+Tab over a running
+    /// game shows Kryoto's friends and chat beside it (companion.rs). Off by default.
+    pub companion: bool,
     /// Buttons press in under the pointer, as on kryo.to.
     pub press_effect: bool,
     /// Add play time to the account on kryo.to (community statistics).
@@ -127,6 +132,8 @@ pub struct Settings {
     pub pet_pos: Option<[i32; 2]>,
     /// What Discord shows while a game runs (discord_rpc/).
     pub discord: DiscordPresence,
+    /// Screenshots of running games: the key, the format, the folder (screenshots/).
+    pub screenshots: crate::screenshots::ShotSettings,
     /// Patchbay (patchbay/): a server of the player's own for cloud saves,
     /// instead of kryo.to. Empty is kryo.to.
     pub saves_endpoint: String,
@@ -277,6 +284,8 @@ impl Default for Settings {
             send_reports: true,
             close_to_tray: true,
             start_with_system: false,
+            auto_shortcut: true,
+            companion: false,
             press_effect: true,
             share_playtime: true,
             connections: 16,
@@ -304,6 +313,7 @@ impl Default for Settings {
             pet_size: "normal".into(),
             pet_pos: None,
             discord: DiscordPresence::default(),
+            screenshots: crate::screenshots::ShotSettings::default(),
             saves_endpoint: String::new(),
             saves_mode: String::new(),
             saves_local_dir: String::new(),
@@ -622,6 +632,18 @@ pub fn settings_save(app: AppHandle, mut settings: Settings) -> Result<Settings,
     }
     settings.saves_local_keep = settings.saves_local_keep.clamp(1, 100);
     settings.discord.clean();
+    settings.screenshots.clean(&before.screenshots);
+    // The screenshots folder is `screenshots_set_dir`'s, which moves the
+    // pictures there: a page's older copy must not point it elsewhere.
+    settings.screenshots.dir = before.screenshots.dir.clone();
+    // The screenshots folder follows the library folder only until there are
+    // screenshots in it: then it stays where they are.
+    if settings.library_dir != before.library_dir && settings.screenshots.dir.is_empty() {
+        let old = crate::screenshots::root(&before);
+        if std::fs::read_dir(&old).is_ok_and(|mut d| d.next().is_some()) {
+            settings.screenshots.dir = old.to_string_lossy().into_owned();
+        }
+    }
     if !crate::pet::is_mascot(&settings.pet_mascot) {
         settings.pet_mascot = "telly".into();
     }
@@ -649,6 +671,9 @@ pub fn settings_save(app: AppHandle, mut settings: Settings) -> Result<Settings,
     write(&app, &settings)?;
     if before.discord != settings.discord {
         crate::discord_rpc::refresh(&app);
+    }
+    if before.screenshots.key != settings.screenshots.key || before.companion != settings.companion {
+        crate::screenshots::sync(&app);
     }
     if before.pet != settings.pet || before.pet_mascot != settings.pet_mascot {
         crate::pet::sync(&app);

@@ -68,12 +68,15 @@ mod resolvers;
 mod runtimes;
 mod safe_delete;
 mod saves;
+mod screenshots;
 mod settings;
 mod shortcuts;
 mod storage;
 mod system;
 mod text_size;
 mod vr;
+mod window_place;
+mod companion;
 
 use serde::{Deserialize, Serialize};
 use tauri::plugin::Builder as PluginBuilder;
@@ -143,6 +146,12 @@ struct Account {
     /// Cloud saves are rolled out to this account (flag `cloud_saves`).
     #[serde(default)]
     cloud_saves: bool,
+    /// Kryoto in other languages is rolled out to this account (flag `languages`).
+    #[serde(default)]
+    languages: bool,
+    /// Playing now, Played and Find players are on for this account (flag `looking_to_play`).
+    #[serde(default)]
+    looking: bool,
     /// Remote is on for this account (kryo.to lib/remote-consent.ts, remote.rs).
     /// Missing (an older kryo.to) is off.
     #[serde(default)]
@@ -728,7 +737,9 @@ const BROWSER_STATE_SCRIPT: &str = r#"
       font: root.dataset.font || 'teletext',
       motion: root.dataset.motion || 'full',
       icons: root.dataset.icons === 'classic' ? 'classic' : 'pixel',
-      season: root.dataset.season || null
+      season: root.dataset.season || null,
+      // Kryoto's language on the site (the account's choice): the app follows it (src/i18n).
+      language: root.lang || null
     } });
   };
   const who = (full) => {
@@ -762,6 +773,8 @@ const BROWSER_STATE_SCRIPT: &str = r#"
           voice: !!(u.features && u.features.voice),
           controller: !!(u.features && u.features.controller),
           cloudSaves: !!(u.features && u.features.cloud_saves),
+          languages: !!(u.features && u.features.languages),
+          looking: !!(u.features && u.features.looking_to_play),
           remote: !!(u.remote && u.remote.enabled === true),
           remoteDecided: !!(u.remote && u.remote.decided === true),
           kryos: coins,
@@ -830,7 +843,7 @@ const BROWSER_STATE_SCRIPT: &str = r#"
   const soon = () => { clearTimeout(whoTimer); whoTimer = setTimeout(() => who(false), 800); };
   window.__kryoDesktopRefresh = () => who(true);
   if (KRYO) new MutationObserver(reportAppearance).observe(document.documentElement, {
-    attributes: true, attributeFilter: ['class', 'data-palette', 'data-radius', 'data-font', 'data-motion', 'data-season', 'data-icons']
+    attributes: true, attributeFilter: ['class', 'lang', 'data-palette', 'data-radius', 'data-font', 'data-motion', 'data-season', 'data-icons']
   });
   // Kryoto Desktop from the website (kryo.to lib/desktop-remote.ts, remote.rs):
   // take what was queued there, hand it to the downloader, and report the
@@ -1975,6 +1988,20 @@ fn friend_route_allowed(method: &str, path: &str) -> bool {
         ("DELETE", ["", "api", "account", "collections", n, rest]) => {
             id(n) && rest.strip_prefix("items?slug=").is_some_and(collections::plain_slug)
         }
+        // Playing now, Played and Find players on a game's Library page
+        // (library/PlayersHere.tsx): one game's lists, Played a page at a
+        // time, the account's own post, reporting someone else's, and the
+        // "Show me to others playing the same game" setting.
+        ("GET", ["", "api", "games", slug, rest]) => {
+            collections::plain_slug(slug)
+                && (*rest == "players"
+                    || rest
+                        .strip_prefix("players?list=played&cursor=")
+                        .is_some_and(|c| !c.is_empty() && c.len() <= 4 && c.bytes().all(|b| b.is_ascii_digit())))
+        }
+        ("POST" | "DELETE", ["", "api", "games", slug, "looking"]) => collections::plain_slug(slug),
+        ("POST", ["", "api", "looking", n, "report"]) => id(n),
+        ("GET" | "PUT", ["", "api", "privacy", "social"]) => true,
         _ => false,
     }
 }
@@ -2045,7 +2072,9 @@ fn store_friend_fetch(
 #[tauri::command]
 fn store_friend_done(app: tauri::AppHandle, webview: tauri::Webview, result: serde_json::Value) -> Result<(), String> {
     from_kryoto_store(&app, &webview)?;
-    if result.to_string().len() > 16 * 1024 || !result.get("id").is_some_and(|v| v.is_string()) {
+    // A game's Players answer (12 playing, 10 played, its Find players posts)
+    // passes 16 KB on a busy game; past the cap the shell would only time out.
+    if result.to_string().len() > 64 * 1024 || !result.get("id").is_some_and(|v| v.is_string()) {
         return Err("Not an answer.".into());
     }
     app.emit_to("main", "store-friend-done", result).map_err(|e| e.to_string())
@@ -2090,8 +2119,23 @@ pub fn run() {
         // not leave the "did it draw?" marker behind (KB-0311).
         return;
     }
+    let context = tauri::generate_context!();
+    channel::set_identifier(&context.config().identifier);
     let args: Vec<String> = std::env::args().collect();
-    let to_tray = display_env::to_tray(&args, display_env::relaunched());
+    // `--tray` (a start at sign-in) keeps the window hidden, except for the
+    // start an update makes from the open window (window_place.rs).
+    let relaunch = channel::data_dir().and_then(|d| window_place::take_relaunch(&d));
+    let version = context.package_info().version.to_string();
+    let version_changed = channel::data_dir()
+        .and_then(|d| window_place::swap_version(&d, &version))
+        .is_some_and(|before| before != version);
+    // Debug builds only: start in the tray, for a test the owner never sees
+    // (2026-12-04: no window may appear on the visible desktop during tests).
+    let dev_hidden = cfg!(debug_assertions) && std::env::var_os("KRYOTO_DEV_START_HIDDEN").is_some();
+    let to_tray = dev_hidden || window_place::stays_in_tray(display_env::to_tray(&args, display_env::relaunched()), relaunch.as_ref(), version_changed);
+    if let Some(note) = &relaunch {
+        window_place::remember_view(note.view.clone());
+    }
     // Still before GTK starts (the Builder below), which reads these variables.
     display_env::apply(display_env::arms_probe(true, to_tray));
     appimage_tls::apply();
@@ -2125,7 +2169,7 @@ pub fn run() {
             // the switch off, that entry is left over (settings reset or
             // restored, an old install): take it away and don't start.
             let start_with_system = settings::load(app.handle()).start_with_system;
-            if to_tray && !start_with_system {
+            if to_tray && !start_with_system && !dev_hidden {
                 logging::info("system", "started at sign-in with Start with Windows off; removing the entry and quitting");
                 if let Err(e) = system::set_autostart(false) {
                     logging::error("system", &format!("start with Windows: {e}"));
@@ -2217,10 +2261,15 @@ pub fn run() {
             });
             if window.label() == "main" {
                 system::on_main_window_event(window, event);
+                window_place::on_main_window_event(window, event);
             } else if window.label() == pet::LABEL {
                 pet::on_window_event(window, event);
             } else if window.label() == system::TRAY_PANEL_LABEL && matches!(event, WindowEvent::Focused(false)) {
-                let _ = window.hide();
+                // After the focus event, not inside it (system.rs `later`, KB-0370).
+                let w = window.clone();
+                system::later(window.app_handle(), move || {
+                    let _ = w.hide();
+                });
             }
         })
         // Updates: checked against latest.json on the newest GitHub release,
@@ -2387,7 +2436,19 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             community_offer::community_offer_state,
             preview_report::preview_report_screenshot,
+            screenshots::screenshots_list,
+            screenshots::screenshots_all,
+            screenshots::screenshot_delete,
+            screenshots::screenshot_open,
+            screenshots::screenshot_reveal,
+            screenshots::screenshots_forget_game,
+            screenshots::screenshots_set_dir,
             preview_report::preview_report_send,
+            preview_report::preview_report_signed_out,
+            preview_report::preview_report_flush,
+            phone::catalog_downloads,
+            preview_report::preview_round,
+            art::game_images_folder,
             preview_report::preview_reports_mine,
             community_offer::community_offer_add_shot,
             community_offer::community_offer_send,
@@ -2674,6 +2735,13 @@ pub fn run() {
             system::window_became_client,
             system::pet_desktop_note,
             system::window_state_get,
+            window_place::window_saved_get,
+            window_place::window_saving,
+            companion::companion_back,
+            companion::companion_up,
+            companion::companion_test_press,
+            window_place::update_restart_prepare,
+            window_place::relaunch_view,
             pet::pet_menu,
             pet::pet_drag,
             pet::pet_hit,
@@ -2701,7 +2769,7 @@ pub fn run() {
             store_library_changed,
             menus::menu_hover
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running Kryoto Desktop");
 }
 
@@ -2822,6 +2890,43 @@ mod tests {
             ("DELETE", too_long.as_str()),
             ("DELETE", "/api/account/collections/12"),
             ("POST", "/api/account/collections/12/items/x"),
+        ] {
+            assert!(!friend_route_allowed(m, p), "{m} {p}");
+        }
+    }
+
+    /// Players on a game's page reach one game's lists, the account's own
+    /// post, a report and the one privacy setting, nothing wider.
+    #[test]
+    fn players_stay_on_their_routes() {
+        for (m, p) in [
+            ("GET", "/api/games/deep-rock-galactic/players"),
+            ("GET", "/api/games/deep-rock-galactic/players?list=played&cursor=10"),
+            ("POST", "/api/games/deep-rock-galactic/looking"),
+            ("DELETE", "/api/games/deep-rock-galactic/looking"),
+            ("POST", "/api/looking/123/report"),
+            ("GET", "/api/privacy/social"),
+            ("PUT", "/api/privacy/social"),
+        ] {
+            assert!(friend_route_allowed(m, p), "{m} {p}");
+        }
+        for (m, p) in [
+            ("GET", "/api/games/../players"),
+            ("GET", "/api/games/Deep/players"),
+            ("GET", "/api/games/drg/players?list=played"),
+            ("GET", "/api/games/drg/players?list=played&cursor=10&x=1"),
+            ("GET", "/api/games/drg/players?list=played&cursor=99999"),
+            ("GET", "/api/games/drg/players?x=1"),
+            ("POST", "/api/games/drg/players"),
+            ("GET", "/api/games/drg/looking"),
+            ("PUT", "/api/games/drg/looking"),
+            ("GET", "/api/games/drg/downloads"),
+            ("GET", "/api/looking"),
+            ("DELETE", "/api/looking/123"),
+            ("POST", "/api/looking/abc/report"),
+            ("POST", "/api/admin/looking/mutes"),
+            ("DELETE", "/api/privacy/social"),
+            ("PUT", "/api/privacy"),
         ] {
             assert!(!friend_route_allowed(m, p), "{m} {p}");
         }

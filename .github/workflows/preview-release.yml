@@ -10,8 +10,9 @@ name: Preview release
 #     KRYOTO_CHANNEL=preview and src-tauri/tauri.preview.conf.json, so it
 #     installs beside Kryoto Desktop with its own data and talks to
 #     preview.kryo.to (src-tauri/src/channel.rs);
-#   - its version is the branch's version plus `-preview.<run>`, so each build
-#     is newer than the last and an installed preview app updates itself from
+#   - its version is the release after the branch's version plus
+#     `-preview.<run>` (0.4.3-preview.N on a 0.4.2 branch), so each build is
+#     newer than the last and never older than the release it follows and an installed preview app updates itself from
 #     this release's latest.json (the overlay's updater endpoint);
 #   - a pre-release is never `releases/latest`, so Kryoto Desktop and the main
 #     site never see it. kryo.to/preview offers the files to members only
@@ -41,9 +42,13 @@ jobs:
       - uses: actions/checkout@v4
       - id: v
         shell: bash
+        # The release after the branch's version: the preview of 0.4.3 when the
+        # branch says 0.4.2, so a Preview build never sorts below the release it
+        # comes after (0.4.2-preview.N would read as older than 0.4.2).
         run: |
           base=$(node -p "require('./src-tauri/tauri.conf.json').version")
-          echo "version=${base}-preview.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+          next=$(node -p "const [a,b,c]=process.argv[1].split('-')[0].split('.').map(Number); [a,b,c+1].join('.')" "$base")
+          echo "version=${next}-preview.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
 
   build:
     needs: version

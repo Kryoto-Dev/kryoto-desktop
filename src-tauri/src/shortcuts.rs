@@ -24,7 +24,7 @@ fn link_to(game: &LibraryGame) -> String {
 }
 
 /// A title as a file name on every system this runs on.
-fn file_stem(title: &str) -> String {
+pub(crate) fn file_stem(title: &str) -> String {
     let s: String = title
         .chars()
         .map(|c| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { ' ' } else { c })
@@ -176,6 +176,38 @@ pub async fn game_shortcut(app: AppHandle, id: String) -> Result<String, String>
     let place = create(&app, &game).await?;
     crate::logging::info("shortcuts", &format!("{}: shortcut made ({place})", game.title));
     Ok(place.to_string())
+}
+
+/// Whether this game already has a shortcut of ours, on the desktop or (Linux)
+/// in the applications menu: one made by hand, or an earlier install's.
+pub fn exists<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame) -> bool {
+    let link = link_to(game);
+    let stem = file_stem(&game.title);
+    let mut files = Vec::new();
+    if let Some(dir) = desktop_dir(app) {
+        for extension in ["url", "desktop"] {
+            files.push(dir.join(format!("{stem}.{extension}")));
+            files.push(dir.join(format!("{stem} ({}).{extension}", game.id)));
+        }
+    }
+    #[cfg(not(windows))]
+    files.extend(menu_entry(game));
+    files.iter().any(|f| is_ours(f, &link))
+}
+
+/// A game was installed for the first time (Suggestion #129): its shortcut,
+/// when Settings > Downloads says so and it has none yet. Never a second one.
+pub fn after_install<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame) {
+    if !crate::settings::load(app).auto_shortcut || exists(app, game) || crate::links::parse(&link_to(game)).is_none_or(|l| l.slug != game.id) {
+        return;
+    }
+    let (app, game) = (app.clone(), game.clone());
+    tauri::async_runtime::spawn(async move {
+        match create(&app, &game).await {
+            Ok(place) => crate::logging::info("shortcuts", &format!("{}: shortcut made after the install ({place})", game.title)),
+            Err(e) => crate::logging::warn("shortcuts", &format!("{}: no shortcut after the install: {e}", game.title)),
+        }
+    });
 }
 
 /// The game left the library: its shortcuts would only say so.

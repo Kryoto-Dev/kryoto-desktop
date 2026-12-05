@@ -258,19 +258,42 @@ html[data-os='linux'] .kryo-shimmer {
 
 /* A setting a link was sent to (lib/settings-links.ts): a ring in the accent
    for a moment, then nothing, as on kryo.to. */
+/* A search finding, arrived at: the row floods white for a moment, its words
+   turn black in the same breath, then the white drains away and the words come
+   back as they were. The veil is a white layer blended by difference, so text,
+   icons and controls invert together and return in exact proportion to the
+   white leaving; it sits a little away from the words, never cutting a box
+   around them. */
 .kryo-deep-link-target {
-  animation: kryo-deep-link-flash 2000ms ease-out;
-  border-radius: var(--kryo-radius);
+  position: relative;
+  z-index: 0;
+}
+.kryo-deep-link-target::after {
+  content: '';
+  position: absolute;
+  inset: -12px -16px;
+  z-index: 1;
+  pointer-events: none;
+  border-radius: calc(var(--kryo-radius) + 8px);
+  background: #fff;
+  mix-blend-mode: difference;
+  opacity: 0;
+  animation: kryo-deep-link-flash 2200ms cubic-bezier(0.32, 0.72, 0, 1) both;
 }
 @keyframes kryo-deep-link-flash {
-  0%, 70% {
-    box-shadow: 0 0 0 4px color-mix(in oklch, var(--primary) 70%, transparent), 0 0 0 10px color-mix(in oklch, var(--primary) 20%, transparent);
-    background-color: color-mix(in oklch, var(--primary) 8%, transparent);
-  }
-  100% { box-shadow: 0 0 0 4px transparent, 0 0 0 10px transparent; background-color: transparent; }
+  0% { opacity: 0; }
+  9% { opacity: 1; }
+  42% { opacity: 1; }
+  100% { opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .kryo-deep-link-target { animation: none; box-shadow: 0 0 0 4px var(--primary); }
+  .kryo-deep-link-target::after {
+    animation: none;
+    mix-blend-mode: normal;
+    opacity: 1;
+    background: color-mix(in oklch, var(--foreground) 10%, transparent);
+    box-shadow: 0 0 0 1px color-mix(in oklch, var(--foreground) 18%, transparent);
+  }
 }
 
 html[data-window='tray'],
@@ -404,7 +427,8 @@ html[data-window='tray'] #root {
 .tray-game img { transition: transform 140ms ease, filter 140ms ease; }
 .tray-game:hover img { filter: brightness(1.12); transform: translateY(-2px); }
 .tray-game-empty { color: var(--muted-foreground); }
-.tray-game-empty svg { width: 22px; }
+/* 24 px: the icons' large tier (pixel-icons.tsx `tierCells`); under 24 draws the 12 px picture. */
+.tray-game-empty svg { width: 24px; }
 .tray-game > span:last-child {
   overflow: hidden;
   font-size: 10px;
@@ -545,13 +569,6 @@ html[data-motion='reduced'] .kryo-matrix > i { animation: none !important; }
 [data-touch] .drag {
   -webkit-app-region: no-drag;
   app-region: no-drag;
-}
-
-/* The window buttons: Windows 11's own glyphs and sizes. */
-.kryo-caption {
-  font-family: 'Segoe Fluent Icons', 'Segoe MDL2 Assets', sans-serif;
-  font-size: 10px;
-  line-height: 1;
 }
 
 /* Game art over the page: a fade into the background, in whatever palette. */

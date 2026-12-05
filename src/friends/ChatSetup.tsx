@@ -149,6 +149,7 @@ export function ChatSetup({ available, onScan }: { available: boolean; onScan?: 
   if (!available && status.state === 'off') return null
   const on = status.state !== 'off'
   const canEnable = ['off', 'signInNeeded', 'unavailable', 'disabled', 'anonymousMode'].includes(status.state)
+  const signBackIn = status.state === 'signInNeeded' && status.why !== 'storeSignedOut' && status.why !== 'otherAccount'
 
   const run = async (work: () => Promise<unknown>) => {
     setAsking(null)
@@ -258,7 +259,13 @@ export function ChatSetup({ available, onScan }: { available: boolean; onScan?: 
       ) : null}
 
       <div className="flex flex-wrap gap-2">
-        {canEnable ? (
+        {signBackIn ? (
+          // The sign-in ran out: one press, no questions (the keys and messages stay).
+          <Button variant="primary" size="sm" disabled={busy} onClick={() => void run(() => chatEnable())}>
+            <Power className="size-3" aria-hidden />
+            Sign back in
+          </Button>
+        ) : canEnable ? (
           <Button variant="primary" size="sm" disabled={busy} onClick={() => setAsking('enable')}>
             <Power className="size-3" aria-hidden />
             Turn on chat
@@ -318,7 +325,7 @@ export function ChatSetup({ available, onScan }: { available: boolean; onScan?: 
           </p>
           <ol className="grid list-decimal gap-2 pl-5 text-sm text-foreground marker:text-muted-foreground">
             <li>
-              Open Kryoto Desktop and choose <b className="font-semibold">Friends &amp; chat</b> in the sidebar.
+              Open Kryoto Desktop and open <b className="font-semibold">Friends</b>, at the bottom of the window.
             </li>
             <li>
               In the <b className="font-semibold">Chat on this PC</b> card, click{' '}

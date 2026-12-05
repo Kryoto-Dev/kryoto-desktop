@@ -526,9 +526,9 @@ pub fn bin_for(plan: &Plan) -> Bin {
 }
 
 #[cfg(windows)]
-const BIN_NAME: &str = "Recycle Bin";
+pub(crate) const BIN_NAME: &str = "Recycle Bin";
 #[cfg(not(windows))]
-const BIN_NAME: &str = "Trash";
+pub(crate) const BIN_NAME: &str = "Trash";
 
 #[cfg(windows)]
 fn bin_on(folder: &Path, bytes: u64) -> Bin {
@@ -665,7 +665,12 @@ pub fn run(plan: &Plan, permanent: bool, report: &mut dyn FnMut(u64, u64)) -> Re
     let mut done = Done { to_bin: !permanent, left: 0 };
     if !permanent {
         let what: Vec<PathBuf> = if plan.whole { vec![plan.folder.clone()] } else { plan.files.clone() };
-        trash(&what).map_err(|e| format!("Could not move it to the {BIN_NAME} ({e}). Nothing more was deleted."))?;
+        // The system's own words (gio repeats every path) go to the log; the
+        // player reads one short line and is offered Delete for good.
+        trash(&what).map_err(|e| {
+            crate::logging::warn("library", &format!("the {BIN_NAME} refused {}: {e}", plan.folder.display()));
+            format!("Could not move it to the {BIN_NAME}. Nothing more was deleted.")
+        })?;
     } else {
         let mut removed = 0u64;
         let mut last = std::time::Instant::now();
@@ -733,12 +738,12 @@ pub(crate) fn prune(plan: &Plan) {
 }
 
 #[cfg(windows)]
-fn trash(paths: &[PathBuf]) -> Result<(), String> {
+pub(crate) fn trash(paths: &[PathBuf]) -> Result<(), String> {
     windows_bin::recycle(paths)
 }
 
 #[cfg(target_os = "linux")]
-fn trash(paths: &[PathBuf]) -> Result<(), String> {
+pub(crate) fn trash(paths: &[PathBuf]) -> Result<(), String> {
     gio_runs()?;
     for chunk in paths.chunks(200) {
         let mut cmd = gio_command().ok_or("no gio")?;
@@ -753,7 +758,7 @@ fn trash(paths: &[PathBuf]) -> Result<(), String> {
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]
-fn trash(_paths: &[PathBuf]) -> Result<(), String> {
+pub(crate) fn trash(_paths: &[PathBuf]) -> Result<(), String> {
     Err("no Trash".into())
 }
 

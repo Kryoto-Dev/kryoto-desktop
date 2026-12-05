@@ -4,7 +4,7 @@ import { textSizeKey, WheelSteps, type TextSizeStep } from '@/lib/text-size-keys
 
 /**
  * Text size: everything Kryoto draws, larger or smaller (src-tauri
- * text_size.rs zooms every view). Settings > General picks one; Ctrl + and
+ * text_size.rs zooms every view). Settings > Display & sound picks one; Ctrl + and
  * Ctrl - step through them anywhere, Ctrl 0 goes back to 100%, and so does
  * Ctrl with the mouse wheel.
  */

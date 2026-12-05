@@ -1,0 +1,12 @@
+{
+  "friends.inviteFriend.invited": "Invited",
+  "friends.inviteFriend.loading": "Loading your friends...",
+  "friends.inviteFriend.noFriends": "No friends yet. Add some in Friends.",
+  "friends.inviteFriend.noMatch": "No friend by that name.",
+  "friends.inviteFriend.searchPlaceholder": "Find a friend",
+  "friends.inviteFriend.sending": "Sending...",
+  "friends.inviteFriend.steamLobbyHint": "Your Steam lobby goes with it: Join puts them straight into your game.",
+  "friends.inviteFriend.title": "Invite to play {title}",
+  "friends.status.online": "Online",
+  "friends.status.playing": "Playing {title}"
+}

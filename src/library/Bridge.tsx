@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Download, FolderOpen, Undo2, Upload } from '@/ui/pixel-icons'
+import { Download, FolderOpen, Library, Store, Undo2, Upload } from '@/ui/pixel-icons'
 import { Button, Check, Dropdown, IconButton, inputCls, Matrix, Modal } from '@/ui'
 import { PixelSplash } from '@/ui/pixel-icons-motion'
 import { SceneMotion } from '@/ui/ascii/SceneMotion'
@@ -278,11 +278,16 @@ export function Bridge({ onClose }: { onClose: () => void }) {
   )
 }
 
+/** Stores sell the games they keep; the rest are launchers for games from anywhere. No brand marks. */
+const STORES = ['steam', 'epic', 'gog']
+
 /** A launcher: how it stands, and what can be done with it. */
 function LauncherRow({ launcher: l, onGo, onChoose }: { launcher: Launcher; onGo: (way: Way) => void; onChoose: () => void }) {
   const closeFirst = l.running && !l.openOk
+  const Icon = STORES.includes(l.id) ? Store : Library
   return (
     <li className="kryo-radius flex flex-wrap items-center gap-3 border border-border p-3">
+      <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
       <span className="grid min-w-0 grow basis-40 gap-0.5">
         <span className="text-sm font-bold text-foreground">{l.name}</span>
         <span className={cn('text-[11px] text-muted-foreground', l.dir && 'truncate')} title={l.dir ?? undefined}>

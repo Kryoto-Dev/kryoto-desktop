@@ -8,7 +8,7 @@ import { useDiscord } from '@/lib/discord'
 import { DiscordChip } from '@/library/DiscordChip'
 
 /**
- * Settings > General > Discord: what shows beside the player's name while a
+ * Settings > Running games > Discord: what shows beside the player's name while a
  * game runs (src-tauri discord_rpc/). One switch and a preview on the surface;
  * the words, picture and buttons fold away under it.
  */

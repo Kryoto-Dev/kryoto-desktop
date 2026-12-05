@@ -1,0 +1,629 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { adultBlur, useHideAdult, useShowAdult, withoutAdult } from '@/lib/adult'
+import { artSrc } from '@/lib/art'
+import { searchCatalog, type CatalogHit } from '@/lib/catalog-search'
+import { cn } from '@/lib/utils'
+import { Floating, useDismiss } from '@/ui'
+import { ArrowDown, ArrowUp, CornerDownRight, Search, X } from '@/ui/pixel-icons'
+import { useI18n } from '@/i18n'
+
+/** A game already on this PC (or in the account's kryo.to library). */
+export type SearchGame = { id: string; title: string; cover: string | null; nsfw?: boolean; onOpen: () => void }
+
+/** A place the search can take you: a Settings section, a page, a dialog. */
+export type SearchAction = {
+  id: string
+  label: string
+  /** 'Settings', 'Pages': the heading it sits under. */
+  group: string
+  /** Words that also find it: "theme" for Appearance. */
+  keywords?: string
+  hint?: string
+  onSelect: () => void
+}
+
+type Row = {
+  key: string
+  label: string
+  group: string
+  hint?: string
+  cover?: string | null
+  coverClass?: string
+  /** A result you opened: what the history remembers, instead of the typing. */
+  pick?: Recent
+  run: () => void
+}
+
+/**
+ * One result opened from the search, kept so the history can open it again.
+ * `id` is the game's id, the catalogue slug, or the action's id.
+ */
+type Recent = { label: string; group: string; kind: 'game' | 'hit' | 'action'; id: string }
+
+const RECENT_KEY = 'kryoto.search.recent'
+const RECENT_MAX = 6
+/** Rows one group may show. Settings hold every setting, so more fit there. */
+const GROUP_MAX = 5
+const SETTINGS_MAX = 8
+
+const KINDS = new Set<Recent['kind']>(['game', 'hit', 'action'])
+
+function loadRecent(): Recent[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]') as unknown
+    if (!Array.isArray(raw)) return []
+    // Typed queries from before this were strings: they are not picks.
+    return raw
+      .filter((v): v is Recent => {
+        if (!v || typeof v !== 'object') return false
+        const r = v as Partial<Recent>
+        return (
+          typeof r.label === 'string' &&
+          typeof r.group === 'string' &&
+          typeof r.id === 'string' &&
+          KINDS.has(r.kind as Recent['kind'])
+        )
+      })
+      .slice(0, RECENT_MAX)
+  } catch {
+    return []
+  }
+}
+
+function writeRecent(next: Recent[]) {
+  try {
+    localStorage.setItem(RECENT_KEY, JSON.stringify(next.slice(0, RECENT_MAX)))
+  } catch {
+    /* not important */
+  }
+}
+
+const samePick = (a: Recent, b: Recent) => a.kind === b.kind && a.id === b.id
+
+function saveRecent(pick: Recent) {
+  writeRecent([pick, ...loadRecent().filter((v) => !samePick(v, pick))])
+}
+
+function forgetRecent(pick: Recent) {
+  writeRecent(loadRecent().filter((v) => !samePick(v, pick)))
+}
+
+/** "themes" is "theme"; "Saves" is "save". Both sides of a match get this. */
+function singular(word: string): string {
+  return word.length > 3 && word.endsWith('s') && !word.endsWith('ss') ? word.slice(0, -1) : word
+}
+
+/** Words too common to mean a place: "a", "the", "for". */
+const STOP = new Set(['a', 'an', 'the', 'of', 'for', 'and', 'to', 'in', 'on', 'at', 'my', 'your'])
+
+function words(text: string): string[] {
+  return text
+    .toLowerCase()
+    .split(/[\s&:/.(),-]+/)
+    .map(singular)
+    .filter((w) => w.length > 1 && !STOP.has(w))
+}
+
+/** How many letters apart two words are, given up early past `max`. */
+function apart(a: string, b: string, max: number): number {
+  if (Math.abs(a.length - b.length) > max) return max + 1
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j)
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i]
+    let rowMin = i
+    for (let j = 1; j <= b.length; j++) {
+      const step = a[i - 1] === b[j - 1] ? 0 : 1
+      cur[j] = Math.min(prev[j]! + 1, cur[j - 1]! + 1, prev[j - 1]! + step)
+      rowMin = Math.min(rowMin, cur[j]!)
+    }
+    if (rowMin > max) return max + 1
+    prev = cur
+  }
+  return prev[b.length]!
+}
+
+/** Letters that may be mistyped in a word this long. */
+const allowance = (word: string) => (word.length >= 8 ? 3 : word.length >= 6 ? 2 : word.length >= 4 ? 1 : 0)
+
+/** 0 exact, 1 a start, 2+ a miss - the closer the spelling, the lower. */
+function fit(typed: string, word: string): number | undefined {
+  if (typed === word) return 0
+  if (typed.length < 2 || word.length < 2) return undefined
+  if (word.startsWith(typed) || typed.startsWith(word)) return 1
+  const slack = allowance(typed)
+  if (!slack) return undefined
+  const missed = apart(typed, word, slack)
+  return missed <= slack ? 2 + missed : undefined
+}
+
+/** Lower is closer; undefined is no match. A typed name beats its keywords. */
+function score(label: string, keywords: string | undefined, q: string): number | undefined {
+  const name = label.toLowerCase()
+  if (name === q) return 0
+  if (name.startsWith(q)) return 1
+  if (name.includes(q)) return 2
+  const typed = q.split(/\s+/).filter(Boolean).map(singular)
+  let best: number | undefined
+  const consider = (text: string | undefined, penalty: number) => {
+    if (!text) return
+    for (const word of words(text)) {
+      for (const t of typed) {
+        const at = fit(t, word)
+        if (at === undefined) continue
+        const scored = at + penalty
+        if (best === undefined || scored < best) best = scored
+      }
+    }
+  }
+  // Its own words first, then the keywords, so a typed name still wins.
+  consider(label, 0)
+  consider(keywords, 2)
+  return best
+}
+
+/** The typed letters, bold, wherever they are in a name. */
+function lit(label: string, q: string): ReactNode {
+  if (!q) return label
+  const at = label.toLowerCase().indexOf(q)
+  if (at < 0) return label
+  return (
+    <>
+      {label.slice(0, at)}
+      <span className="font-bold">{label.slice(at, at + q.length)}</span>
+      {label.slice(at + q.length)}
+    </>
+  )
+}
+
+/**
+ * The row's search: games, Settings and pages, grouped and ranked, openable
+ * from anywhere with `/` or Ctrl+K. It adds one icon to the row and, opened,
+ * grows that icon into a field in place, so the row keeps its tabs and the
+ * Store's address and nothing jumps: the findings drop down under the field.
+ */
+export function RowSearch({
+  games,
+  actions,
+  onOpenSlug,
+  onOpenChange,
+  onSettle,
+}: {
+  games: SearchGame[]
+  actions: SearchAction[]
+  onOpenSlug: (slug: string) => void
+  /** The shell moves the Store out from under the findings. */
+  onOpenChange?: (open: boolean) => void
+  /** The bar has finished growing or shrinking: the row can fold or unfold. */
+  onSettle?: () => void
+}) {
+  const { t } = useI18n()
+  /** A group's heading: the groups are kept (and remembered) in English. */
+  const groupName = useCallback(
+    (group: string) =>
+      group === 'Recent'
+        ? t('shell.search.recent')
+        : group === 'Games'
+          ? t('shell.search.games')
+          : group === 'Settings'
+            ? t('shell.search.settings')
+            : group === 'Pages'
+              ? t('shell.search.pages')
+              : group,
+    [t],
+  )
+  const showAdult = useShowAdult()
+  const hideAdult = useHideAdult()
+  const [open, setOpen] = useState(false)
+  // The pill grows a frame after it opens, into room the row has already
+  // given it: the row's own width (and fold) is settled before it moves.
+  const [grown, setGrown] = useState(false)
+  const [query, setQuery] = useState('')
+  const [hits, setHits] = useState<CatalogHit[]>([])
+  const [busy, setBusy] = useState(false)
+  const [active, setActive] = useState(0)
+  const [recent, setRecent] = useState<Recent[]>(loadRecent)
+  const field = useRef<HTMLInputElement | null>(null)
+  const trigger = useRef<HTMLButtonElement | null>(null)
+  const wrap = useRef<HTMLDivElement | null>(null)
+  const panel = useRef<HTMLDivElement | null>(null)
+  const asked = useRef(0)
+
+  const show = useCallback(() => {
+    setOpen(true)
+    setActive(0)
+    onOpenChange?.(true)
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        setGrown(true)
+        field.current?.focus()
+      }),
+    )
+  }, [onOpenChange])
+
+  const hide = useCallback(
+    (refocus = true) => {
+      setGrown(false)
+      setOpen(false)
+      setQuery('')
+      setHits([])
+      setActive(0)
+      setRecent(loadRecent())
+      onOpenChange?.(false)
+      if (refocus) trigger.current?.focus()
+    },
+    [onOpenChange],
+  )
+
+  // `/` or Ctrl+K, from anywhere in the client's pages.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null
+      const typing = !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)
+      const slash = e.key === '/' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey
+      const chord = (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k'
+      if (!slash && !chord) return
+      e.preventDefault()
+      show()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [show])
+
+  // A press outside closes it, and so does Escape from anywhere: right after
+  // opening, the field has not taken focus yet.
+  useDismiss(open, wrap, () => hide())
+
+  // The row measured its width before the bar had moved; once it has settled,
+  // it measures again, so a closed search gives its room back.
+  useEffect(() => {
+    if (!onSettle) return
+    const timer = window.setTimeout(onSettle, 360)
+    return () => window.clearTimeout(timer)
+  }, [open, onSettle])
+
+  // kryo.to's answers, asked once the typing stops.
+  const q = query.trim().toLowerCase()
+  useEffect(() => {
+    if (!open || q.length < 2) {
+      setHits([])
+      setBusy(false)
+      return
+    }
+    const mine = ++asked.current
+    setBusy(true)
+    const timer = window.setTimeout(() => {
+      void searchCatalog(q)
+        .then((found) => {
+          if (asked.current === mine) setHits(withoutAdult(found, hideAdult))
+        })
+        .catch(() => {
+          if (asked.current === mine) setHits([])
+        })
+        .finally(() => {
+          if (asked.current === mine) setBusy(false)
+        })
+    }, 200)
+    return () => window.clearTimeout(timer)
+  }, [open, q, hideAdult])
+
+  // Opening a remembered result re-finds it by id, so a game that has since
+  // gone, or a setting that moved, is forgotten rather than opened stale.
+  const openRecent = useCallback(
+    (pick: Recent) => {
+      if (pick.kind === 'action') {
+        const action = actions.find((a) => a.id === pick.id)
+        action?.onSelect()
+        return !!action
+      }
+      if (pick.kind === 'game') {
+        const game = games.find((g) => g.id === pick.id)
+        game?.onOpen()
+        return !!game
+      }
+      onOpenSlug(pick.id)
+      return true
+    },
+    [actions, games, onOpenSlug],
+  )
+
+  const rows = useMemo<Row[]>(() => {
+    if (!open) return []
+
+    if (!q) {
+      const remembered = recent.map<Row>((pick) => ({
+        key: `recent:${pick.kind}:${pick.id}`,
+        label: pick.label,
+        group: 'Recent',
+        hint: groupName(pick.group),
+        pick,
+        run: () => {
+          if (!openRecent(pick)) {
+            forgetRecent(pick)
+            setRecent(loadRecent())
+          }
+        },
+      }))
+      const playable = games.slice(0, 4).map<Row>((g) => ({
+        key: `game:${g.id}`,
+        label: g.title,
+        group: 'Games',
+        hint: t('shell.search.onThisPc'),
+        cover: g.cover,
+        coverClass: adultBlur(g.nsfw, showAdult),
+        pick: { label: g.title, group: 'Games', kind: 'game', id: g.id },
+        run: g.onOpen,
+      }))
+      const known = actions
+        .filter((a) => a.group === 'Settings')
+        .slice(0, 3)
+        .map<Row>((a) => ({
+          key: a.id,
+          label: a.label,
+          group: 'Settings',
+          hint: a.hint,
+          pick: { label: a.label, group: a.group, kind: 'action', id: a.id },
+          run: a.onSelect,
+        }))
+      return [...remembered, ...playable, ...known]
+    }
+
+    const mine = games
+      .map((g) => ({ g, at: score(g.title, undefined, q) }))
+      .filter((x): x is { g: SearchGame; at: number } => x.at !== undefined)
+      .sort((a, b) => a.at - b.at || a.g.title.localeCompare(b.g.title))
+      .slice(0, GROUP_MAX)
+      .map<Row>(({ g }) => ({
+        key: `game:${g.id}`,
+        label: g.title,
+        group: 'Games',
+        hint: t('shell.search.onThisPc'),
+        cover: g.cover,
+        coverClass: adultBlur(g.nsfw, showAdult),
+        pick: { label: g.title, group: 'Games', kind: 'game', id: g.id },
+        run: g.onOpen,
+      }))
+
+    const here = new Set(mine.map((r) => r.label.toLowerCase()))
+    const catalog = hits
+      .filter((h) => !here.has(h.title.toLowerCase()))
+      .slice(0, GROUP_MAX)
+      .map<Row>((h) => ({
+        key: `hit:${h.slug}`,
+        label: h.title,
+        group: 'kryo.to',
+        hint: [h.developer, h.year ? String(h.year) : null].filter(Boolean).join(' · ') || t('shell.search.catalogue'),
+        cover: h.cover_vertical || h.cover,
+        // An adult game's art is blurred, exactly as Add a game draws it.
+        coverClass: adultBlur(h.nsfw, showAdult),
+        pick: { label: h.title, group: 'kryo.to', kind: 'hit', id: h.slug },
+        run: () => onOpenSlug(h.slug),
+      }))
+
+    const scored = actions
+      .map((a) => ({ a, at: score(a.label, a.keywords, q) }))
+      .filter((x): x is { a: SearchAction; at: number } => x.at !== undefined)
+      .sort((x, y) => x.at - y.at)
+    // A loose spelling is a guess: show it only when nothing fits better.
+    const found = scored.length && scored[0]!.at <= 2 ? scored.filter((x) => x.at <= 3) : scored
+
+    const group = (name: string) =>
+      found
+        .filter(({ a }) => a.group === name)
+        .slice(0, name === 'Settings' ? SETTINGS_MAX : GROUP_MAX)
+        .map<Row>(({ a }) => ({
+          key: a.id,
+          label: a.label,
+          group: a.group,
+          hint: a.hint,
+          pick: { label: a.label, group: a.group, kind: 'action', id: a.id },
+          run: a.onSelect,
+        }))
+
+    // Settings before the catalogue: it answers late, so it cannot move rows
+    // under the pointer.
+    return [...mine, ...group('Settings'), ...group('Pages'), ...catalog]
+  }, [open, q, recent, games, hits, actions, onOpenSlug, showAdult, openRecent, t, groupName])
+
+  // `Floating` caps the panel at the height it last measured, and the rows
+  // change under it as you type. Give it the room under the trigger again, so
+  // it grows with them (and scrolls) instead of spilling out of its own box.
+  useLayoutEffect(() => {
+    if (!open) return
+    const fit = () => {
+      const el = panel.current
+      const t = trigger.current
+      if (!el || !t) return
+      // The gap and edge `Floating` places it with.
+      const room = window.innerHeight - t.getBoundingClientRect().bottom - 16
+      el.style.maxHeight = `${Math.max(140, room)}px`
+    }
+    fit()
+    window.addEventListener('resize', fit)
+    return () => window.removeEventListener('resize', fit)
+  }, [open, rows])
+
+  // Keep the lit row in view.
+  useEffect(() => {
+    if (!open) return
+    const el = rows[active] ? document.getElementById(`row-search-${rows[active].key}`) : null
+    el?.scrollIntoView({ block: 'nearest' })
+  }, [active, open, rows])
+
+  const take = (row: Row) => {
+    // History is the result you opened, not the letters you found it with.
+    if (row.pick) saveRecent(row.pick)
+    // Picking a result goes to what was picked: the field unmounts and focus
+    // falls to the page, so the trigger does not come back wearing its focus
+    // ring long after the search is closed.
+    hide(false)
+    row.run()
+  }
+
+  const activeRow = rows[active]
+
+  return (
+    // Closed, this is the icon's own 9. Opened, it takes the field's width at
+    // once, so the row gives that room up before the pill unrolls into it.
+    <div
+      ref={wrap}
+      className={cn(
+        'relative flex h-9 shrink-0 items-center',
+        open ? 'w-60' : 'w-9 transition-[width] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]',
+      )}
+    >
+      <div
+        className={cn(
+          'kryo-pill flex h-9 items-center overflow-hidden border bg-card transition-[width,border-color,background-color] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]',
+          grown ? 'w-60 border-foreground/60 bg-background' : 'w-9 border-border hover:border-foreground',
+        )}
+      >
+        <button
+          ref={trigger}
+          type="button"
+          aria-label={t('shell.search.label')}
+          title={open ? undefined : t('shell.search.title')}
+          aria-expanded={open}
+          onClick={() => (open ? field.current?.focus() : show())}
+          className={cn(
+            'grid size-9 shrink-0 place-items-center transition-colors',
+            open ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
+          )}
+        >
+          <Search className="size-3.5" />
+        </button>
+
+        {open ? (
+          <input
+            ref={field}
+            role="combobox"
+            aria-expanded={rows.length > 0}
+            aria-controls="row-search-results"
+            aria-activedescendant={activeRow ? `row-search-${activeRow.key}` : undefined}
+            aria-autocomplete="list"
+            aria-label={t('shell.search.fieldLabel')}
+            spellCheck={false}
+            placeholder={t('shell.search.placeholder')}
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value)
+              setActive(0)
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault()
+                if (!rows.length) return
+                const step = e.key === 'ArrowDown' ? 1 : -1
+                setActive((i) => (i + step + rows.length) % rows.length)
+              } else if (e.key === 'Enter') {
+                const row = rows[active]
+                if (row) {
+                  e.preventDefault()
+                  take(row)
+                }
+              }
+            }}
+            className="kryo-fade kryo-square min-w-0 grow bg-transparent pr-0.5 text-[11px] text-foreground outline-none placeholder:text-muted-foreground"
+          />
+        ) : null}
+
+        {open ? (
+          <button
+            type="button"
+            aria-label={query ? t('shell.search.clear') : t('shell.search.close')}
+            onClick={() => {
+              if (query) {
+                setQuery('')
+                field.current?.focus()
+              } else hide()
+            }}
+            className="kryo-fade grid size-8 shrink-0 place-items-center text-muted-foreground transition-colors hover:text-foreground"
+          >
+            <X className="size-3.5" />
+          </button>
+        ) : null}
+      </div>
+
+      {open ? (
+        <Floating
+          anchor={() => wrap.current?.getBoundingClientRect()}
+          panelRef={panel}
+          gap={8}
+          className="kryo-radius flex w-[23rem] flex-col overflow-hidden border border-border bg-popover p-1 shadow-2xl shadow-black/40"
+        >
+          <div id="row-search-results" role="listbox" aria-label={t('shell.search.results')} className="min-h-0 max-h-[19rem] flex-1 overflow-y-auto">
+            {rows.length ? (
+              rows.map((row, i) => {
+                const heading = i === 0 || rows[i - 1]?.group !== row.group
+                return (
+                  <div key={row.key}>
+                    {heading ? (
+                      <p className="px-2 pb-1 pt-2 text-[9px] uppercase tracking-[0.18em] text-muted-foreground">
+                        {groupName(row.group)}
+                        {row.group === 'kryo.to' && busy ? <span className="ml-2 normal-case tracking-normal">{t('shell.search.searching')}</span> : null}
+                      </p>
+                    ) : null}
+                    <button
+                      id={`row-search-${row.key}`}
+                      type="button"
+                      role="option"
+                      aria-selected={i === active}
+                      onPointerEnter={() => setActive(i)}
+                      // Before blur, or closing the field swallows the press.
+                      onMouseDown={(e) => {
+                        e.preventDefault()
+                        take(row)
+                      }}
+                      className={cn(
+                        'kryo-radius flex w-full items-center gap-2.5 px-2 py-1.5 text-left text-xs transition-colors',
+                        i === active ? 'bg-primary text-primary-foreground' : 'text-foreground hover:bg-secondary',
+                      )}
+                    >
+                      {row.cover ? (
+                        <img
+                          src={artSrc(row.cover) ?? undefined}
+                          alt=""
+                          className={cn('kryo-radius h-8 w-6 shrink-0 object-cover', row.coverClass)}
+                          decoding="async"
+                        />
+                      ) : null}
+                      <span className="min-w-0 grow truncate">{lit(row.label, q)}</span>
+                      {row.hint ? (
+                        <span
+                          className={cn(
+                            'shrink-0 text-[9px] uppercase tracking-wider',
+                            i === active ? 'text-primary-foreground/70' : 'text-muted-foreground',
+                          )}
+                        >
+                          {row.hint}
+                        </span>
+                      ) : null}
+                    </button>
+                  </div>
+                )
+              })
+            ) : (
+              <p className="px-2 py-3 text-[11px] text-muted-foreground">
+                {q === '' ? t('shell.search.empty') : busy ? t('shell.search.looking') : t('shell.search.nothing', { query: q })}
+              </p>
+            )}
+          </div>
+          <p className="mt-1 flex shrink-0 items-center gap-3 border-t border-border px-2 pb-0.5 pt-1.5 text-[9px] uppercase tracking-wider text-muted-foreground">
+            <span className="flex items-center gap-1">
+              <ArrowUp className="size-2.5" />
+              <ArrowDown className="size-2.5" />
+              {t('shell.search.move')}
+            </span>
+            <span className="flex items-center gap-1">
+              <CornerDownRight className="size-2.5" />
+              {t('shell.search.open')}
+            </span>
+            <span className="flex items-center gap-1">
+              <X className="size-2.5" />
+              {t('shell.search.closeKey')}
+            </span>
+          </p>
+        </Floating>
+      ) : null}
+    </div>
+  )
+}

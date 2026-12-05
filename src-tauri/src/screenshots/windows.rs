@@ -1,0 +1,404 @@
+//! The Windows half of screenshots: the key, listened for with a low-level
+//! keyboard hook only while a Kryoto-started game runs, and the picture of
+//! the game's window.
+//!
+//! The hook decides on the spot, in a few milliseconds: the key (with exactly
+//! its Ctrl, Alt and Shift) while the window in front belongs to a running
+//! game's process tree. Then, and only then, the key does not reach the game
+//! (nor its release, nor its repeats while held), and the capture thread
+//! takes the picture. Every other key, and this key anywhere else, passes on
+//! untouched. A game run as administrator is out of a normal program's reach
+//! (Windows keeps its keys from lower programs), so there the key does nothing.
+
+use super::{crop, mostly_black, parse_key, Hotkey, Stamp, Taken};
+use crate::downloads::Notice;
+use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{channel, Sender};
+use std::sync::{Mutex, OnceLock};
+use tauri::{AppHandle, Emitter, Manager};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, SYSTEMTIME, WPARAM};
+use windows_sys::Win32::Graphics::Gdi::{
+    BitBlt, ClientToScreen, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits, GetMonitorInfoW, MonitorFromWindow, ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, CAPTUREBLT, DIB_RGB_COLORS, MONITORINFO,
+    MONITOR_DEFAULTTONEAREST, SRCCOPY,
+};
+use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_MENU, VK_SHIFT};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    CallNextHookEx, DispatchMessageW, GetAncestor, GetClientRect, GetForegroundWindow, GetMessageW, GetWindowRect, GetWindowThreadProcessId, IsIconic, PeekMessageW, PostThreadMessageW, SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, GA_ROOT, HC_ACTION,
+    KBDLLHOOKSTRUCT, MSG, PM_NOREMOVE, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP, WM_QUIT, WM_SYSKEYDOWN, WM_SYSKEYUP,
+};
+
+/// A press that becomes a picture: the game and the window in front.
+struct Request {
+    id: String,
+    hwnd: usize,
+}
+
+/// How the hook reaches the running games (the `Running` state).
+type Games = Box<dyn Fn() -> Vec<(String, u32)> + Send + Sync>;
+
+static GAMES: OnceLock<Games> = OnceLock::new();
+/// The key the hook listens for, packed (`pack`); 0 is none.
+static KEY: AtomicU64 = AtomicU64::new(0);
+/// The key is down and was taken: its repeats and release are taken too.
+static HELD: AtomicBool = AtomicBool::new(false);
+/// Where a press goes, while armed.
+static WORK: Mutex<Option<Sender<Request>>> = Mutex::new(None);
+/// The hook's thread, while armed.
+static THREAD: Mutex<Option<u32>> = Mutex::new(None);
+/// The companion panel's key is listened for too (Settings > Running games).
+static COMPANION: AtomicBool = AtomicBool::new(false);
+/// The companion key is down and was taken.
+static COMPANION_HELD: AtomicBool = AtomicBool::new(false);
+/// Ctrl+Shift+Tab: clashes with neither Steam's Shift+Tab nor the screenshot key.
+pub const COMPANION_KEY: Hotkey = Hotkey { vk: 0x09, ctrl: true, alt: false, shift: true };
+/// Where a companion press goes (companion.rs), off the hook's thread.
+static COMPANION_TO: OnceLock<Box<dyn Fn(Option<usize>) + Send + Sync>> = OnceLock::new();
+/// Games already told their picture came out black, this time round.
+static TOLD: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+
+fn pack(k: Hotkey) -> u64 {
+    u64::from(k.vk) | u64::from(k.ctrl) << 32 | u64::from(k.alt) << 33 | u64::from(k.shift) << 34
+}
+
+fn unpack(v: u64) -> Hotkey {
+    Hotkey { vk: (v & 0xFFFF_FFFF) as u32, ctrl: v >> 32 & 1 == 1, alt: v >> 33 & 1 == 1, shift: v >> 34 & 1 == 1 }
+}
+
+/// Listen for the key exactly while a Kryoto-started game runs.
+pub fn sync(app: &AppHandle) {
+    let handle = app.clone();
+    let _ = GAMES.set(Box::new(move || {
+        let Some(running) = handle.try_state::<crate::library::Running>() else { return Vec::new() };
+        let Ok(map) = running.0.lock() else { return Vec::new() };
+        map.iter().filter_map(|(id, s)| s.pid().map(|pid| (id.clone(), pid))).collect()
+    }));
+    let toggle = app.clone();
+    let _ = COMPANION_TO.set(Box::new(move |game| crate::companion::pressed(&toggle, game)));
+    let any = GAMES.get().is_some_and(|g| !g().is_empty());
+    let settings = crate::settings::load(app);
+    let key = parse_key(&settings.screenshots.key).ok();
+    let companion = settings.companion && any;
+    COMPANION.store(companion, Ordering::SeqCst);
+    if !any {
+        // The game ended: the panel gives the window back.
+        crate::companion::game_ended(app);
+    }
+    let mut thread = THREAD.lock().unwrap_or_else(|e| e.into_inner());
+    match (any, key) {
+        (true, key) if key.is_some() || companion => {
+            KEY.store(key.map(pack).unwrap_or(0), Ordering::SeqCst);
+            if thread.is_none() {
+                *thread = arm(app);
+            }
+        }
+        _ => {
+            KEY.store(0, Ordering::SeqCst);
+            if let Some(id) = thread.take() {
+                // SAFETY: a thread id this module started; WM_QUIT ends its loop.
+                unsafe { PostThreadMessageW(id, WM_QUIT, 0, 0) };
+                *WORK.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                crate::logging::info("screenshots", "the key is free again: no game is running");
+            }
+        }
+    }
+}
+
+/// Start the capture thread and the hook's thread; the hook thread's id.
+fn arm(app: &AppHandle) -> Option<u32> {
+    let (tx, rx) = channel::<Request>();
+    *WORK.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx);
+    *TOLD.lock().unwrap_or_else(|e| e.into_inner()) = Some(HashSet::new());
+    let worker = app.clone();
+    std::thread::Builder::new()
+        .name("screenshots".into())
+        .spawn(move || {
+            while let Ok(r) = rx.recv() {
+                take(&worker, r);
+            }
+        })
+        .ok()?;
+    let (ready_tx, ready_rx) = channel::<Option<u32>>();
+    std::thread::Builder::new()
+        .name("screenshot-key".into())
+        .spawn(move || {
+            // SAFETY: plain Win32 calls on this thread's own message queue.
+            unsafe {
+                let mut msg: MSG = std::mem::zeroed();
+                // The queue exists before anyone posts WM_QUIT to it.
+                PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_NOREMOVE);
+                let hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(on_key), std::ptr::null_mut(), 0);
+                if hook.is_null() {
+                    let _ = ready_tx.send(None);
+                    return;
+                }
+                let _ = ready_tx.send(Some(GetCurrentThreadId()));
+                while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
+                    TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+                UnhookWindowsHookEx(hook);
+                HELD.store(false, Ordering::SeqCst);
+            }
+        })
+        .ok()?;
+    let id = ready_rx.recv().ok().flatten();
+    match id {
+        Some(_) => crate::logging::info("screenshots", "listening for the screenshot key while the game runs"),
+        None => crate::logging::warn("screenshots", "the screenshot key could not be listened for"),
+    }
+    id
+}
+
+fn pressed(vk: u16) -> bool {
+    // SAFETY: a plain query of the keyboard's state.
+    unsafe { GetAsyncKeyState(i32::from(vk)) as u16 & 0x8000 != 0 }
+}
+
+/// The running game whose window is in front, with that window.
+fn game_in_front() -> Option<Request> {
+    // SAFETY: plain queries about the window in front.
+    let (root, pid) = unsafe {
+        let fg = GetForegroundWindow();
+        if fg.is_null() {
+            return None;
+        }
+        let root = GetAncestor(fg, GA_ROOT);
+        let root = if root.is_null() { fg } else { root };
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(root, &mut pid);
+        (root, pid)
+    };
+    let games = GAMES.get()?();
+    let roots: Vec<u32> = games.iter().map(|(_, p)| *p).collect();
+    let trees = kryoto_repair::window_capture::process_trees(&roots);
+    let id = games.into_iter().zip(trees).find(|(_, tree)| tree.contains(&pid)).map(|((id, _), _)| id)?;
+    Some(Request { id, hwnd: root as usize })
+}
+
+unsafe extern "system" fn on_key(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if code == HC_ACTION as i32 && lparam != 0 {
+        // SAFETY: for HC_ACTION, Windows passes a KBDLLHOOKSTRUCT.
+        let kb = &*(lparam as *const KBDLLHOOKSTRUCT);
+        if COMPANION.load(Ordering::SeqCst) && kb.vkCode == COMPANION_KEY.vk {
+            let message = wparam as u32;
+            if message == WM_KEYDOWN || message == WM_SYSKEYDOWN {
+                if COMPANION_HELD.load(Ordering::SeqCst) {
+                    return 1;
+                }
+                let k = COMPANION_KEY;
+                if pressed(VK_CONTROL) == k.ctrl && pressed(VK_MENU) == k.alt && pressed(VK_SHIFT) == k.shift {
+                    // Over the game, or with the panel up (it is Kryoto's own window then).
+                    let game = game_in_front().map(|r| r.hwnd);
+                    if game.is_some() || crate::companion::is_up() {
+                        if let Some(to) = COMPANION_TO.get() {
+                            to(game);
+                        }
+                        COMPANION_HELD.store(true, Ordering::SeqCst);
+                        return 1;
+                    }
+                }
+            } else if (message == WM_KEYUP || message == WM_SYSKEYUP) && COMPANION_HELD.swap(false, Ordering::SeqCst) {
+                return 1;
+            }
+        }
+        let key = KEY.load(Ordering::SeqCst);
+        if key != 0 && kb.vkCode == unpack(key).vk {
+            let k = unpack(key);
+            let message = wparam as u32;
+            if message == WM_KEYDOWN || message == WM_SYSKEYDOWN {
+                if HELD.load(Ordering::SeqCst) {
+                    return 1;
+                }
+                if pressed(VK_CONTROL) == k.ctrl && pressed(VK_MENU) == k.alt && pressed(VK_SHIFT) == k.shift {
+                    if let Some(request) = game_in_front() {
+                        let sent = WORK.lock().ok().and_then(|w| w.as_ref().map(|tx| tx.send(request).is_ok())).unwrap_or(false);
+                        if sent {
+                            HELD.store(true, Ordering::SeqCst);
+                            return 1;
+                        }
+                    }
+                }
+            } else if (message == WM_KEYUP || message == WM_SYSKEYUP) && HELD.swap(false, Ordering::SeqCst) {
+                return 1;
+            }
+        }
+    }
+    CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam)
+}
+
+/* ── the picture ───────────────────────────────────────────────────── */
+
+/// The window's client area inside its whole rectangle: (x, y, w, h).
+fn client_area(hwnd: HWND) -> Option<(u32, u32, u32, u32)> {
+    // SAFETY: plain queries about one window.
+    unsafe {
+        let (mut whole, mut client) = (RECT { left: 0, top: 0, right: 0, bottom: 0 }, RECT { left: 0, top: 0, right: 0, bottom: 0 });
+        if GetWindowRect(hwnd, &mut whole) == 0 || GetClientRect(hwnd, &mut client) == 0 {
+            return None;
+        }
+        let mut origin = POINT { x: 0, y: 0 };
+        if ClientToScreen(hwnd, &mut origin) == 0 {
+            return None;
+        }
+        let (x, y) = (origin.x - whole.left, origin.y - whole.top);
+        (x >= 0 && y >= 0).then_some((x as u32, y as u32, client.right.max(0) as u32, client.bottom.max(0) as u32))
+    }
+}
+
+/// What the screen shows on the monitor the window is on, while that window
+/// is still the one in front. RGBA with its size.
+fn monitor(hwnd: HWND) -> Option<(u32, u32, Vec<u8>)> {
+    // SAFETY: GDI objects made here are freed here.
+    unsafe {
+        let front = |hwnd: HWND| {
+            let fg = GetForegroundWindow();
+            !fg.is_null() && GetAncestor(fg, GA_ROOT) == hwnd
+        };
+        if !front(hwnd) {
+            return None;
+        }
+        let mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        let mut info: MONITORINFO = std::mem::zeroed();
+        info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        if mon.is_null() || GetMonitorInfoW(mon, &mut info) == 0 {
+            return None;
+        }
+        let r = info.rcMonitor;
+        let (w, h) = (r.right - r.left, r.bottom - r.top);
+        if !(64..=16384).contains(&w) || !(64..=16384).contains(&h) {
+            return None;
+        }
+        let screen = GetDC(std::ptr::null_mut());
+        if screen.is_null() {
+            return None;
+        }
+        let mem = CreateCompatibleDC(screen);
+        let bmp = CreateCompatibleBitmap(screen, w, h);
+        let mut out = None;
+        if !mem.is_null() && !bmp.is_null() {
+            let old = SelectObject(mem, bmp);
+            let copied = BitBlt(mem, 0, 0, w, h, screen, r.left, r.top, SRCCOPY | CAPTUREBLT) != 0;
+            SelectObject(mem, old);
+            if copied && front(hwnd) {
+                let mut bmi: BITMAPINFO = std::mem::zeroed();
+                bmi.bmiHeader = BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, ..std::mem::zeroed() };
+                let mut buf = vec![0u8; (w * h * 4) as usize];
+                if GetDIBits(screen, bmp, 0, h as u32, buf.as_mut_ptr().cast(), &mut bmi, DIB_RGB_COLORS) == h {
+                    for px in buf.chunks_exact_mut(4) {
+                        px.swap(0, 2);
+                        px[3] = 255;
+                    }
+                    out = Some((w as u32, h as u32, buf));
+                }
+            }
+        }
+        if !bmp.is_null() {
+            DeleteObject(bmp);
+        }
+        if !mem.is_null() {
+            DeleteDC(mem);
+        }
+        ReleaseDC(std::ptr::null_mut(), screen);
+        out
+    }
+}
+
+/// The game's window, its client area only; else its monitor; never black.
+fn picture(hwnd: usize) -> Option<(u32, u32, Vec<u8>)> {
+    let h = hwnd as HWND;
+    // SAFETY: a plain query about one window.
+    if unsafe { IsIconic(h) } != 0 {
+        return None;
+    }
+    let window = kryoto_repair::window_capture::capture_rgba(hwnd).and_then(|(w, ht, px)| match client_area(h) {
+        Some((x, y, cw, ch)) if cw >= 64 && ch >= 64 => crop(w, ht, &px, x, y, cw, ch).or(Some((w, ht, px))),
+        _ => Some((w, ht, px)),
+    });
+    window.filter(|(_, _, px)| !mostly_black(px)).or_else(|| monitor(h).filter(|(_, _, px)| !mostly_black(px)))
+}
+
+/// One press: the picture, saved, and the player told.
+fn take(app: &AppHandle, r: Request) {
+    let title = crate::library::load(app).ok().and_then(|g| g.into_iter().find(|g| g.id == r.id)).map(|g| g.title).unwrap_or_else(|| "Game".into());
+    let Some((w, h, px)) = picture(r.hwnd) else {
+        let first = TOLD.lock().ok().and_then(|mut t| t.as_mut().map(|t| t.insert(r.id.clone()))).unwrap_or(true);
+        crate::logging::warn("screenshots", &format!("{}: nothing but black to save", r.id));
+        let why = format!("{title} draws where Kryoto cannot take a picture, as games in exclusive full screen do. Switch it to borderless or windowed in its own settings, then press the key again.");
+        let _ = app.emit_to("main", "screenshot-failed", serde_json::json!({ "id": r.id, "message": why }));
+        if first {
+            let _ = app.emit_to("main", "notify", Notice::new("No screenshot", &why, Some(r.id.clone())).sound("error"));
+        }
+        return;
+    };
+    match super::save(app, &r.id, &title, w, h, &px) {
+        Ok(taken) => {
+            crate::logging::info("screenshots", &format!("{}: saved {}x{}", r.id, w, h));
+            told(app, &taken);
+        }
+        Err(why) => {
+            crate::logging::warn("screenshots", &why);
+            let _ = app.emit_to("main", "screenshot-failed", serde_json::json!({ "id": r.id, "message": why }));
+            let _ = app.emit_to("main", "notify", Notice::new("Screenshot not saved", &why, Some(r.id.clone())).sound("error"));
+        }
+    }
+}
+
+/// A quiet word that it worked, the way every notice of the app's goes
+/// (shell/Toasts.tsx): the system's corner notification while the game is in
+/// front (Windows keeps it to itself during a full-screen game when the
+/// player asked it to), else the window's toast and its sound when sounds are
+/// on. The toast opens the game's page, where the picture is.
+fn told(app: &AppHandle, taken: &Taken) {
+    let _ = app.emit_to("main", "screenshot-taken", taken);
+    let _ = app.emit_to("main", "notify", Notice::new("Screenshot saved", &taken.title, Some(taken.id.clone())).sound("screenshot"));
+}
+
+/// Now in this PC's time zone.
+pub fn local_now() -> Option<Stamp> {
+    use windows_sys::Win32::System::Time::SystemTimeToTzSpecificLocalTime;
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
+    let utc = super::civil(secs);
+    let st = SYSTEMTIME { wYear: utc.year as u16, wMonth: utc.month as u16, wDayOfWeek: 0, wDay: utc.day as u16, wHour: utc.hour as u16, wMinute: utc.minute as u16, wSecond: utc.second as u16, wMilliseconds: 0 };
+    // SAFETY: two SYSTEMTIMEs; a null zone means this PC's current one.
+    let mut local: SYSTEMTIME = unsafe { std::mem::zeroed() };
+    (unsafe { SystemTimeToTzSpecificLocalTime(std::ptr::null(), &st, &mut local) } != 0).then_some(Stamp {
+        year: u32::from(local.wYear),
+        month: u32::from(local.wMonth),
+        day: u32::from(local.wDay),
+        hour: u32::from(local.wHour),
+        minute: u32::from(local.wMinute),
+        second: u32::from(local.wSecond),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_key_survives_packing() {
+        for k in ["F12", "Ctrl+Shift+S", "Alt+PrintScreen", "Ctrl+Alt+Shift+F1"] {
+            let key = parse_key(k).unwrap();
+            assert_eq!(unpack(pack(key)), key);
+        }
+    }
+
+    #[test]
+    fn local_time_is_a_real_date() {
+        let now = local_now().unwrap();
+        assert!(now.year >= 2026 && (1..=12).contains(&now.month) && (1..=31).contains(&now.day) && now.hour < 24);
+    }
+
+    /// A real window of this test's own, captured as the key would: client
+    /// area only, not black. Opt in: it puts a window on the screen.
+    #[test]
+    #[ignore]
+    fn a_window_in_front_is_captured() {
+        // Run by hand with a stand-in game in front; see the screenshots note.
+        let fg = unsafe { GetForegroundWindow() } as usize;
+        let (w, h, px) = picture(fg).expect("a picture");
+        assert!(w >= 64 && h >= 64 && !mostly_black(&px));
+    }
+}

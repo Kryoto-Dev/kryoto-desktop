@@ -141,7 +141,10 @@ export function RoomPane({
   }
 
   return (
-    <section className="grid h-full min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden">
+    // One column that may be narrower than its content (`minmax(0,1fr)`): an
+    // automatic one grew to the full width of a long quoted line, and a reply
+    // pushed the room past the right edge of a phone (KB-0397).
+    <section className="grid h-full min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden">
       <header className={cn('flex items-center gap-3 border-b border-border py-3', onBack ? 'px-3' : 'px-5')}>
         {onBack ? (
           <IconButton label="Back to the list" onClick={onBack}>
@@ -156,7 +159,7 @@ export function RoomPane({
           </span>
         </div>
       </header>
-      <div className="grid min-h-0 content-start gap-2 overflow-auto px-5 py-4" aria-live="polite">
+      <div className="grid min-h-0 grid-cols-[minmax(0,1fr)] content-start gap-2 overflow-auto px-5 py-4" aria-live="polite">
         {messages.length === 0 ? <p className="py-10 text-center text-xs text-muted-foreground">Quiet in here. Say hi.</p> : null}
         {messages.map((m) => {
           const name = m.user.displayName || m.user.username
@@ -164,7 +167,7 @@ export function RoomPane({
           const reactions = m.reactions ?? []
           const actions = 'size-5 opacity-0 group-hover:opacity-100 focus:opacity-100 pointer-coarse:opacity-100'
           return (
-            <div key={m.id} id={messageAnchor(m.id)} className="group flex items-start gap-2.5">
+            <div key={m.id} id={messageAnchor(m.id)} className="group flex min-w-0 items-start gap-2.5">
               <button type="button" onClick={() => onProfile(m.user.username)} className="shrink-0" aria-label={`${name}'s profile`}>
                 {m.user.avatarUrl ? (
                   <img decoding="async" src={artSrc(m.user.avatarUrl) ?? undefined} alt="" className="kryo-pill size-7 object-cover" />
@@ -273,16 +276,20 @@ export function RoomPane({
         })}
         <div ref={bottom} />
       </div>
-      <footer className="grid gap-2 border-t border-border px-5 py-3">
+      <footer className="grid grid-cols-[minmax(0,1fr)] gap-2 border-t border-border px-5 py-3">
         {error ? <p className="text-xs text-destructive">{error}</p> : null}
         {replyTo || editing ? (
-          <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+          <div className="flex min-w-0 items-center justify-between gap-2 text-[11px] text-muted-foreground">
             <span className="min-w-0 truncate">
               {editing ? (
                 'Editing your message'
               ) : (
                 <>
-                  Replying to <b className="text-foreground">{replyTo?.user.displayName || replyTo?.user.username}</b>: {plainRich(replyTo?.body ?? '').slice(0, 80)}
+                  Replying to{' '}
+                  <button type="button" onClick={() => replyTo && onProfile(replyTo.user.username)} className="font-bold text-foreground hover:underline">
+                    {replyTo?.user.displayName || replyTo?.user.username}
+                  </button>
+                  : {plainRich(replyTo?.body ?? '').slice(0, 80)}
                 </>
               )}
             </span>

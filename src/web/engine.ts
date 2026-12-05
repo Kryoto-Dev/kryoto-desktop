@@ -38,7 +38,8 @@ export type ChatStatus =
   | { state: 'connecting' }
   | { state: 'online'; userId: string; deviceId: string }
   | { state: 'offline'; retryInSecs: number }
-  | { state: 'signInNeeded' }
+  /** `why` as in src/lib/chat.ts (0.4.2); older copies send none. */
+  | { state: 'signInNeeded'; why?: 'expired' | 'signedOut' | 'storeSignedOut' | 'otherAccount' | null }
   | { state: 'anonymousMode' }
   | { state: 'disabled' }
   | { state: 'needsLink' }
@@ -199,7 +200,8 @@ export class WebChat {
   private refusal(code: string, message: string): { stop: ChatStatus } | { retry: string } {
     switch (code) {
       case 'unauthorized':
-        return { stop: { state: 'signInNeeded' } }
+        // The gateway says which (kryoto-gateway policy.rs); an older one says nothing.
+        return { stop: { state: 'signInNeeded', why: /signed out|revoked/i.test(message) ? 'signedOut' : 'expired' } }
       case 'device_unknown':
         return { stop: { state: 'deviceRemoved' } }
       case 'anonymous_mode':

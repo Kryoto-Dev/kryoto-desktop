@@ -13,6 +13,7 @@ import { installTextSizeKeys } from './lib/text-size'
 import { webglRenderer } from './lib/settings'
 import './styles.css'
 import { PixelIconMotion } from '@/ui/pixel-icons-motion'
+import { I18nProvider } from '@/i18n'
 
 /** The menu view (menus.rs) loads this same page; its label says which it is. */
 function windowLabel(): string {
@@ -46,12 +47,12 @@ createRoot(document.getElementById('root')!).render(
     ) : label === 'tray' ? (
       <TrayApp />
     ) : (
-      <>
+      <I18nProvider>
         <PixelIconMotion />
         <App />
         {/* Every `title` as Kryoto's own tooltip. */}
         <GlobalTooltip />
-      </>
+      </I18nProvider>
     )}
   </StrictMode>,
 )

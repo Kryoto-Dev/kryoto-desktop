@@ -566,7 +566,17 @@ async function catalogGone(slug: string, gone?: boolean): Promise<boolean> {
  */
 export async function fetchGameApi(slug: string, rest: '' | '/downloads' | '/compatibility' | '/writeups' = ''): Promise<Response | null> {
   if (await catalogGone(slug)) return null
-  const res = await fetch(await catalogApiUrl(`/api/games/${encodeURIComponent(slug)}${rest}`))
+  // `/downloads` through the app (src-tauri phone.rs `catalog_downloads`):
+  // signed in, it goes with the account's session, which kryo.to's API gate
+  // counts against the account; the page never holds that session.
+  // An app without the command (Kryoto Mobile shares this file) fetches as before.
+  const viaApp =
+    rest === '/downloads' && isTauri()
+      ? await call<[number, string]>('catalog_downloads', { slug })
+          .then(([status, body]) => new Response(status === 204 || status === 304 ? null : body, { status, headers: { 'content-type': 'application/json' } }))
+          .catch(() => null)
+      : null
+  const res = viaApp ?? (await fetch(await catalogApiUrl(`/api/games/${encodeURIComponent(slug)}${rest}`)))
   if ((rest === '' || rest === '/downloads') && (res.status === 404 || res.status === 410)) {
     void catalogGone(slug, true)
     return null

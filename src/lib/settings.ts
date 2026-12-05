@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { call, on } from '@/lib/bridge'
 import { clearCatalogEndpointCache } from '@/lib/endpoint'
+import type { ShotSettings } from '@/lib/screenshots'
 
 export type Palette = 'monochrome' | 'oled' | 'amber' | 'emerald' | 'nord' | 'sepia' | 'blossom'
 export type Radius = 'sharp' | 'soft' | 'rounded' | 'round' | 'pill'
@@ -51,6 +52,10 @@ export type Settings = {
   sendReports: boolean
   closeToTray: boolean
   startWithSystem: boolean
+  /** A desktop shortcut for each game once it is first installed (Suggestion #129). */
+  autoShortcut?: boolean
+  /** The companion panel over a running game (companion.rs, Suggestion #134); off unless turned on. */
+  companion?: boolean
   /** Buttons press in under the pointer. */
   pressEffect: boolean
   /** Add play time to the kryo.to account. */
@@ -104,6 +109,8 @@ export type Settings = {
   /** Where it stands, in physical pixels; pet.rs keeps it. */
   petPos?: [number, number] | null
   discord: DiscordPresence
+  /** Screenshots of running games: the key, the format, the folder (src-tauri screenshots/). */
+  screenshots?: ShotSettings
   /** Patchbay: a cloud saves server of your own instead of kryo.to. Blank is kryo.to. */
   savesEndpoint: string
   /**
@@ -220,6 +227,8 @@ export type CatalogAppearance = {
   season?: string | null
   /** kryo.to's Icons choice (Settings > Appearance): Kryoto's pixel icons or the classic line ones. */
   icons?: string | null
+  /** The language kryo.to is drawn in (the account's choice): Kryoto's language follows it (src/i18n). */
+  language?: string | null
 }
 const SEASON_IDS = new Set(['halloween', 'christmas', 'new-year', 'valentine', 'easter', 'winter'])
 

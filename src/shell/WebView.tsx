@@ -11,6 +11,7 @@ import { BLOCKED_HELP_URL, blockedTitle, blockedWhy, WAYS_AROUND } from '@/shell
 import { resolveUserInputToUrl } from '@/lib/browser'
 import { cn } from '@/lib/utils'
 import type { BrowserPageState } from '@/hooks/useBrowserPage'
+import { useI18n } from '@/i18n'
 
 /**
  * The slot the Store's native web view is laid over.
@@ -36,6 +37,7 @@ export function WebSlot({
   outage?: ServiceHealth | null
   onLibrary?: () => void
 }) {
+  const { t } = useI18n()
   const slot = useRef<HTMLDivElement | null>(null)
   const [mountError, setMountError] = useState<string | null>(null)
 
@@ -89,14 +91,11 @@ export function WebSlot({
       {offline ? (
         <>
           <Matrix state="connect" className="size-6 text-muted-foreground" />
-          <p className="text-xs uppercase tracking-[0.25em] text-primary">The Store could not load</p>
-          <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">
-            This PC is offline. Your library, installed games and settings all still work, and the Store comes back by itself
-            when the connection does.
-          </p>
+          <p className="text-xs uppercase tracking-[0.25em] text-primary">{t('shell.webView.couldNotLoad')}</p>
+          <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">{t('shell.webView.offline')}</p>
           {onLibrary ? (
             <Button variant="primary" onClick={onLibrary}>
-              Go to your library
+              {t('shell.webView.goToLibrary')}
             </Button>
           ) : null}
         </>
@@ -104,88 +103,81 @@ export function WebSlot({
         <>
           <Matrix state="connect" className="size-6 text-muted-foreground" />
           <p className="text-xs uppercase tracking-[0.25em] text-primary">
-            {outage.blocked ? blockedTitle(outage) : outage.state === 'down' ? 'Kryoto is down' : 'Kryoto is not answering'}
+            {outage.blocked ? blockedTitle(outage, t) : outage.state === 'down' ? t('shell.webView.down') : t('shell.webView.notAnswering')}
           </p>
           {outage.blocked ? (
             <div className="grid max-w-sm gap-2 text-left text-xs leading-relaxed text-muted-foreground">
-              <p>{blockedWhy(outage)}</p>
+              <p>{blockedWhy(outage, t)}</p>
               <ul className="grid list-disc gap-0.5 pl-5">
                 {WAYS_AROUND.map((w) => (
-                  <li key={w}>{w}</li>
+                  <li key={w}>{t(w)}</li>
                 ))}
               </ul>
-              <p>Your library and installed games still work, and the Store comes back by itself once kryo.to answers.</p>
+              <p>{t('shell.webView.blockedStillWorks')}</p>
             </div>
           ) : (
-            <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">
-              Your library, installed games and settings all still work, and the Store comes back by itself, on the page you were on.
-            </p>
+            <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">{t('shell.webView.outageStillWorks')}</p>
           )}
           <div className="flex flex-wrap justify-center gap-2">
             {onLibrary ? (
               <Button variant="primary" onClick={onLibrary}>
-                Go to your library
+                {t('shell.webView.goToLibrary')}
               </Button>
             ) : null}
-            {outage.statusUp ? <Button onClick={() => openExternal(outage.statusUrl)}>Status page</Button> : null}
+            {outage.statusUp ? <Button onClick={() => openExternal(outage.statusUrl)}>{t('shell.webView.statusPage')}</Button> : null}
             {outage.blocked ? <HelpButton /> : null}
           </div>
         </>
       ) : page.error?.kind === 'blocked' ? (
         <>
           <Matrix state="connect" className="size-6 text-muted-foreground" />
-          <p className="text-xs uppercase tracking-[0.25em] text-primary">kryo.to did not load here</p>
+          <p className="text-xs uppercase tracking-[0.25em] text-primary">{t('shell.webView.didNotLoad')}</p>
           <div className="grid max-w-sm gap-2 text-left text-xs leading-relaxed text-muted-foreground">
-            <p>
-              Something on your network answered in its place: an internet provider&apos;s block, a DNS filter or a web filter (in a VPN app,
-              a router, a school or work network). Kryoto itself is up.
-            </p>
+            <p>{t('shell.webView.answeredInPlace')}</p>
             <ul className="grid list-disc gap-0.5 pl-5">
               {WAYS_AROUND.map((w) => (
-                <li key={w}>{w}</li>
+                <li key={w}>{t(w)}</li>
               ))}
             </ul>
-            <p>Your library, installed games and downloads already on this PC still work.</p>
+            <p>{t('shell.webView.filteredStillWorks')}</p>
           </div>
           <div className="flex flex-wrap justify-center gap-2">
             {onLibrary ? (
               <Button variant="primary" onClick={onLibrary}>
-                Go to your library
+                {t('shell.webView.goToLibrary')}
               </Button>
             ) : null}
             <Button onClick={onRetry}>
               <RotateCw className="size-3" />
-              Try again
+              {t('shell.webView.tryAgain')}
             </Button>
             <HelpButton />
           </div>
         </>
       ) : problem ? (
         <>
-          <p className="text-xs uppercase tracking-[0.25em] text-primary">The store did not open</p>
+          <p className="text-xs uppercase tracking-[0.25em] text-primary">{t('shell.webView.didNotOpen')}</p>
           <p className="max-w-md text-xs text-muted-foreground">{problem}</p>
           <Button variant="primary" onClick={onRetry}>
-            Try again
+            {t('shell.webView.tryAgain')}
           </Button>
         </>
       ) : page.retrying ? (
         <>
           <Matrix state="busy" className="size-6 text-muted-foreground" />
           <p role="status" className="text-[10px] uppercase tracking-[0.25em] text-muted-foreground">
-            Trying again
+            {t('shell.webView.tryingAgain')}
           </p>
         </>
       ) : shown ? null : isTauri() ? (
         <>
           <AsciiBar fraction={null} cells={24} />
-          <p className="text-[10px] uppercase tracking-[0.25em] text-muted-foreground">Opening kryo.to</p>
+          <p className="text-[10px] uppercase tracking-[0.25em] text-muted-foreground">{t('shell.webView.opening')}</p>
         </>
       ) : (
         <>
-          <p className="text-xs uppercase tracking-[0.25em] text-primary">kryo.to opens here in the app</p>
-          <p className="max-w-md text-xs text-muted-foreground">
-            The browser preview cannot show it: the site refuses to be framed. Everything else works on sample data.
-          </p>
+          <p className="text-xs uppercase tracking-[0.25em] text-primary">{t('shell.webView.opensInApp')}</p>
+          <p className="max-w-md text-xs text-muted-foreground">{t('shell.webView.browserPreview')}</p>
         </>
       )}
     </div>
@@ -194,9 +186,10 @@ export function WebSlot({
 
 /** kryo.to's page on getting past a block, in the browser (which may get through where this app does not); the steps that matter are on the screen already. */
 export function HelpButton() {
+  const { t } = useI18n()
   return (
     <Button onClick={() => void openExternal(BLOCKED_HELP_URL).catch(() => {})}>
-      More on kryo.to <ArrowUpRight className="size-3" aria-hidden />
+      {t('shell.webView.moreOnKryoto')} <ArrowUpRight className="size-3" aria-hidden />
     </Button>
   )
 }
@@ -253,16 +246,23 @@ export function UrlPill({
   /** Short of room: the address may be narrower than it likes. */
   narrow?: boolean
 }) {
+  const { t } = useI18n()
   const [draft, setDraft] = useState<string | null>(null)
   const blocking = useSettings()?.blockAds ?? true
   const secure = page.url.startsWith('https://')
   const shown = draft ?? page.url.replace(/^https:\/\//, '')
   return (
     <>
-      <div className={cn('kryo-pill relative flex h-9 grow items-center gap-2 overflow-hidden border border-border bg-card pl-3 pr-1', narrow ? 'min-w-40' : 'min-w-56')}>
+      <div
+        className={cn(
+          'kryo-pill relative flex h-9 grow items-center gap-2 overflow-hidden border bg-card pl-3 pr-1 transition-colors focus-within:border-foreground/60',
+          narrow ? 'min-w-40' : 'min-w-56',
+          draft !== null ? 'border-foreground/60' : 'border-border',
+        )}
+      >
         {secure ? <Lock className="size-3 shrink-0 text-muted-foreground" /> : <LockOpen className="size-3 shrink-0 text-warning" />}
         <input
-          aria-label="Address"
+          aria-label={t('shell.webView.address')}
           spellCheck={false}
           value={shown}
           onFocus={(e) => {
@@ -281,8 +281,8 @@ export function UrlPill({
         />
         <button
           type="button"
-          aria-label={blocking ? 'Ad blocker: on' : 'Ad blocker: off'}
-          title={blocking ? 'Ad blocker: on' : 'Ad blocker: off'}
+          aria-label={blocking ? t('shell.webView.adblockOn') : t('shell.webView.adblockOff')}
+          title={blocking ? t('shell.webView.adblockOn') : t('shell.webView.adblockOff')}
           onClick={onAdblock}
           className={`kryo-pill grid size-7 shrink-0 place-items-center transition-colors hover:bg-secondary hover:text-foreground ${blocking ? 'text-primary' : 'text-muted-foreground'}`}
         >
@@ -290,7 +290,7 @@ export function UrlPill({
         </button>
         <button
           type="button"
-          aria-label={page.loading ? 'Stop' : 'Reload'}
+          aria-label={page.loading ? t('shell.webView.stop') : t('shell.webView.reload')}
           onClick={page.loading ? actions.stop : actions.reload}
           className="kryo-pill grid size-7 shrink-0 place-items-center text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
         >
@@ -299,9 +299,9 @@ export function UrlPill({
         <LoadLine loading={page.loading} />
       </div>
       {onLibrary ? (
-        <Button variant={inLibrary ? 'outline' : 'primary'} className="shrink-0" onClick={onLibrary} title={compact ? (inLibrary ? 'In your library' : 'Add to library') : undefined}>
+        <Button variant={inLibrary ? 'outline' : 'primary'} className="shrink-0" onClick={onLibrary} title={compact ? (inLibrary ? t('shell.webView.inLibrary') : t('shell.webView.addToLibrary')) : undefined}>
           {inLibrary ? <Library className="size-3.5" /> : <Plus className="size-3.5" />}
-          {compact ? null : inLibrary ? 'In your library' : 'Add to library'}
+          {compact ? null : inLibrary ? t('shell.webView.inLibrary') : t('shell.webView.addToLibrary')}
         </Button>
       ) : null}
     </>
@@ -315,6 +315,7 @@ export function UrlPill({
  * player's browser.
  */
 export function AdblockDialog({ onClose, onLearnMore }: { onClose: () => void; onLearnMore: () => void }) {
+  const { t } = useI18n()
   const on = useSettings()?.blockAds ?? true
   const [saving, setSaving] = useState(false)
   const flip = () => {
@@ -327,27 +328,25 @@ export function AdblockDialog({ onClose, onLearnMore }: { onClose: () => void; o
   }
   return (
     <Modal
-      title="Ad blocker"
+      title={t('shell.webView.adblockTitle')}
       onClose={onClose}
       footer={
         <>
           <Button variant="ghost" onClick={onLearnMore}>
             <BookOpen className="size-3" />
-            Learn more
+            {t('shell.webView.learnMore')}
           </Button>
           <Button variant={on ? 'outline' : 'primary'} disabled={saving} onClick={flip}>
-            {on ? 'Turn it off' : 'Turn it on'}
+            {on ? t('shell.webView.turnOff') : t('shell.webView.turnOn')}
           </Button>
         </>
       }
     >
       <div className="grid gap-4">
-        <SceneMotion scene={ADSWEEP} className="h-[72px] text-foreground" label="Ads swept off a web page" />
-        <p className="text-xs leading-relaxed text-foreground">
-          Kryoto Desktop has a built-in adblocker, so you can browse the web ad-free. Want to turn it off for some reason?
-        </p>
+        <SceneMotion scene={ADSWEEP} className="h-[72px] text-foreground" label={t('shell.webView.adsSwept')} />
+        <p className="text-xs leading-relaxed text-foreground">{t('shell.webView.adblockIntro')}</p>
         <p className="text-[11px] leading-relaxed text-muted-foreground">
-          It is {on ? 'on' : 'off'}. kryo.to itself is never filtered: Kryoto&apos;s own ads keep it free, and they open in your own browser.
+          {on ? t('shell.webView.adblockIsOn') : t('shell.webView.adblockIsOff')}
         </p>
       </div>
     </Modal>

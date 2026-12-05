@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { SplashScene } from '@/boot/SplashScene'
 import { reducedMotion } from '@/lib/motion'
 import { play } from '@/lib/sound'
+import { useT } from '@/i18n'
 
 /**
  * Big Picture's opening: Kryoto Desktop's own start screen (SplashScene, the
@@ -20,6 +21,7 @@ const LIGHTS_AT_MS = 1745
 const CHORD_AT_MS = 900
 
 export function BigPictureIntro({ onDone }: { onDone: () => void }) {
+  const t = useT()
   const [lit, setLit] = useState(false)
   const [leaving, setLeaving] = useState(false)
   const done = useRef(false)
@@ -79,7 +81,7 @@ export function BigPictureIntro({ onDone }: { onDone: () => void }) {
           className="kryo-in pointer-events-none absolute inset-x-0 pl-[0.6em] text-center text-sm font-bold uppercase tracking-[0.6em] text-foreground"
           style={{ top: label }}
         >
-          Big Picture
+          {t('bigpicture.title')}
         </p>
       ) : null}
     </div>

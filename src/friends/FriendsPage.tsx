@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import {
   Ban,
   BellOff,
+  Gamepad2,
   Bell,
   Check,
   Ellipsis,
@@ -34,6 +35,8 @@ import { ChatPane } from './ChatPane'
 import { AddFriendDialog, AddFriendForm } from './AddFriendDialog'
 import { ChatSettingsDialog } from './ChatSettings'
 import {
+  chatAccountDevices,
+  chatSend,
   chatConversations,
   chatGroups,
   chatHistoryAnswer,
@@ -56,6 +59,8 @@ import {
   type ChatStatus,
   type Conversation,
   type GroupView,
+  type AccountDevice,
+  type HistoryOutgoing,
   type HistoryState,
   type Invite,
 } from '@/lib/chat'
@@ -367,6 +372,20 @@ export function FriendsPage({
     const name = friendName(f)
     return [
       ...(chatOn ? [{ label: 'Message', icon: <MessageSquare />, onSelect: () => setSelected(f.id) }] : []),
+      // Suggestion #134: like Steam's Ask to join. A chat message they can answer
+      // with an invite (Invite to play), which carries Kryoto Online's lobby.
+      ...(chatOn && f.playing
+        ? [
+            {
+              label: `Ask to join ${f.playing.title}`,
+              icon: <Gamepad2 />,
+              onSelect: () =>
+                void chatSend(f.id, `Can I join you in ${f.playing!.title}? Send me an invite from the chat when you can.`)
+                  .then(() => setFlash({ ok: true, text: `Asked ${name} to let you join.` }))
+                  .catch((e) => setFlash({ ok: false, text: errorText(e) })),
+            },
+          ]
+        : []),
       ...(chatOn && account.voice
         ? [{ label: 'Call', icon: <Phone />, onSelect: () => void startCall(f.id).catch((e) => setFlash({ ok: false, text: errorText(e) })) }]
         : []),
@@ -480,7 +499,7 @@ export function FriendsPage({
                 <p className="text-[11px] text-muted-foreground">Not a friend? They get a message request, if they accept messages from everyone.</p>
               </form>
             ) : null}
-            {chatOn ? <HistoryNotice history={history} /> : null}
+            {chatOn ? <HistoryNotice history={history} selfId={chat?.state === 'online' ? chat.deviceId : null} /> : null}
             {narrow && live && !chatReady && account.chat ? (
               <div className="border-b border-border p-3">
                 <ChatSetup available onScan={onScanCode} />
@@ -649,6 +668,12 @@ export function FriendsPage({
                   })}
                 </div>
               ) : null}
+              {/* Everyone's Find players posts, for every online game (each game's own are on its Library page). */}
+              {account.looking ? (
+                <button type="button" className="justify-self-start text-[11px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline" onClick={() => onWeb('/looking-to-play')}>
+                  Looking to play
+                </button>
+              ) : null}
               <button type="button" className="justify-self-start text-[11px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline" onClick={() => onWeb('/friends')}>
                 Privacy and blocked people
               </button>
@@ -730,13 +755,13 @@ export function FriendsPage({
           <AsciiArt lines={CHAT} mode="reveal" revealMs={800} className="h-24 text-muted-foreground" />
           {!account.friends ? (
             <div className="grid max-w-sm gap-2">
-              <Label>Friends &amp; chat</Label>
+              <Label>Friends</Label>
               <p className="text-sm text-muted-foreground">Friends and chat are not on for your account yet.</p>
             </div>
           ) : noFriendsYet ? (
             <div className="grid w-full max-w-md gap-5 text-left">
               <div className="grid gap-2 text-center">
-                <Label>Friends &amp; chat</Label>
+                <Label>Friends</Label>
                 <p className="text-2xl font-bold text-foreground">Add your first friend</p>
                 <p className="text-sm text-muted-foreground">See what they are playing, chat end-to-end encrypted, call, and invite them to your games.</p>
               </div>
@@ -747,7 +772,7 @@ export function FriendsPage({
             </div>
           ) : (
             <div className="grid gap-2">
-              <Label>Friends &amp; chat</Label>
+              <Label>Friends</Label>
               <p className="text-2xl font-bold text-foreground">{chatOn ? 'Pick someone to talk to' : 'Your friends, in one place'}</p>
             </div>
           )}
@@ -806,12 +831,19 @@ function setUpWhen(ms: number): string {
 }
 
 /**
- * Past messages between this account's devices (KB-0254): on a new device,
- * that they are on their way; on an older one, the question whether to send
- * them, then how far it got. One line each, in the list's own space.
+ * Past messages between this account's devices (KB-0254), on both ends, in
+ * words that say what is happening and what to do: which device it waits
+ * for and whether that one is online, how far it got and how long is left,
+ * that it pauses and carries on by itself when a device goes offline or to
+ * sleep, and that closing Kryoto loses nothing. One block each, in the list's
+ * own space.
  */
-function HistoryNotice({ history }: { history: HistoryState }) {
+function HistoryNotice({ history, selfId }: { history: HistoryState; selfId: string | null }) {
   const { incoming, outgoing } = history
+  const waitingIn = incoming && incoming.state !== 'done'
+  const waitingOut = outgoing.some((o) => o.state === 'waiting')
+  const others = useOtherDevices(!!waitingIn || waitingOut, selfId)
+  const inRate = useRate(incoming && incoming.state === 'receiving' && !incoming.quiet ? incoming.received : null, incoming?.transferId ?? '')
   if (!incoming && outgoing.length === 0) return null
   const row = 'grid gap-2 border-b border-border p-3 text-[11px] text-muted-foreground'
   const head = (text: string, done?: string) => (
@@ -825,78 +857,175 @@ function HistoryNotice({ history }: { history: HistoryState }) {
       ) : null}
     </div>
   )
+  const online = others?.filter((d) => d.online) ?? []
+  const names = (list: AccountDevice[]) => joinNames(list.map(deviceLabel))
+  const from = incoming?.from ? cleanName(incoming.from) : 'your other device'
   return (
     <>
       {incoming ? (
         <div className={row} data-history="incoming">
-          {incoming.state === 'waiting' && !incoming.quiet ? (
+          {incoming.state === 'waiting' && incoming.expired ? (
             <>
-              {head('Your past messages are on your other devices.')}
-              <p>They arrive here as soon as one of them is online with chat, after you say yes there. You can chat meanwhile.</p>
-            </>
-          ) : incoming.state === 'waiting' ? (
-            <>
-              {head(
-                incoming.expired ? 'None of your other devices sent your past messages.' : 'No device has sent your past messages yet.',
-                incoming.expired ? incoming.transferId : undefined,
-              )}
-              <p>
-                {incoming.expired
-                  ? "They are only on your own devices, never on Kryoto's servers. Open Kryoto chat on one that has them, then ask again."
-                  : "They are only on your own devices, never on Kryoto's servers. Open Kryoto chat on one that has them and choose Send there. Chose Not now there? Ask again."}
-              </p>
+              {head('None of your other devices sent your past messages.', incoming.transferId)}
+              <p>They are only on your own devices, never on Kryoto&apos;s servers. Open Kryoto chat on one that has them, then ask again.</p>
               <div className="flex flex-wrap gap-2">
                 <Button size="sm" variant="outline" onClick={() => void chatHistoryAskAgain()}>
                   Ask again
                 </Button>
               </div>
             </>
+          ) : incoming.state === 'waiting' ? (
+            <>
+              {online.length > 0
+                ? head(`${names(online)} ${online.length === 1 ? 'is' : 'are'} online. Press Send there to move your past messages here.`)
+                : head(others && others.length > 0 ? `Waiting for ${names(others)}. Open Kryoto with chat on ${others.length === 1 ? 'it' : 'one of them'}.` : 'Waiting for your other device. Open Kryoto with chat on it.')}
+              <p>
+                {online.length > 0
+                  ? 'It asks there whether to send them. They come end-to-end encrypted, to this device only. You can chat meanwhile.'
+                  : "Your past messages are only on your own devices, never on Kryoto's servers. When one is online it asks there whether to send them; you can chat meanwhile, and closing Kryoto here loses nothing."}
+              </p>
+              {incoming.quiet ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button size="sm" variant="outline" onClick={() => void chatHistoryAskAgain()}>
+                    Ask again
+                  </Button>
+                  <span>Chose Not now there? This asks once more.</span>
+                </div>
+              ) : null}
+            </>
           ) : incoming.state === 'receiving' ? (
             <>
-              {head(`Restoring your history from ${incoming.from ?? 'your other device'}`)}
+              {head(
+                incoming.quiet
+                  ? `Paused: ${from} went offline or to sleep.`
+                  : `Moving your past messages from ${from}: part ${Math.min(incoming.received, incoming.total)} of ${incoming.total || '?'}${incoming.total ? ` (${pct(incoming.received, incoming.total)})` : ''}`,
+              )}
               <AsciiBar fraction={incoming.total ? incoming.received / incoming.total : null} cells={22} className="text-foreground/80" />
-              {incoming.quiet ? <p>{incoming.from ?? 'Your other device'} stopped sending. The rest comes when it, or another of your devices, is online with chat.</p> : null}
+              <p>
+                {incoming.quiet
+                  ? `It carries on by itself from part ${incoming.received} when ${from} is online with Kryoto open again (or another of your devices sends the rest).`
+                  : `${timeLeft(inRate, incoming.total - incoming.received) ?? 'Working out how long it takes.'} Closing Kryoto here or there pauses it; it carries on from where it stopped.`}
+              </p>
             </>
           ) : (
-            head(`History restored from ${incoming.from ?? 'your other device'}.`, incoming.transferId)
+            head(`Your past messages are here, from ${from} (${incoming.total} ${incoming.total === 1 ? 'part' : 'parts'}).`, incoming.transferId)
           )}
         </div>
       ) : null}
       {outgoing.map((o) => (
-        <div key={o.transferId} className={row} data-history="outgoing">
-          {o.state === 'asking' ? (
-            <>
-              {head(`Send your chat history to ${o.deviceName}?`)}
-              <p>
-                {setUpWhen(o.createdAtMs)} on your account. It goes end-to-end encrypted, from this device to that one only.
-                {o.fresh ? '' : ' Only say yes if you set it up.'}
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <Button size="sm" variant={o.fresh ? 'primary' : 'outline'} onClick={() => chatHistoryAnswer(o.transferId, true)}>
-                  Send
-                </Button>
-                <Button size="sm" variant={o.fresh ? 'outline' : 'primary'} onClick={() => chatHistoryAnswer(o.transferId, false)}>
-                  Not now
-                </Button>
-              </div>
-            </>
-          ) : o.state === 'sending' ? (
-            <>
-              {head(`Sending your history to ${o.deviceName}`)}
-              <AsciiBar fraction={o.total ? o.sent / o.total : null} cells={22} className="text-foreground/80" />
-            </>
-          ) : o.state === 'waiting' ? (
-            <>
-              {head(`${o.deviceName} went offline.`)}
-              <p>The rest of your history goes when it is back. Keep chat open here.</p>
-            </>
-          ) : (
-            head(`History sent to ${o.deviceName}.`, o.transferId)
-          )}
-        </div>
+        <OutgoingNotice key={o.transferId} o={o} row={row} head={head} online={others?.find((d) => d.id === o.deviceId)?.online ?? null} />
       ))}
     </>
   )
+}
+
+function OutgoingNotice({ o, row, head, online }: { o: HistoryOutgoing; row: string; head: (text: string, done?: string) => React.ReactNode; online: boolean | null }) {
+  const rate = useRate(o.state === 'sending' ? o.sent : null, o.transferId)
+  const to = cleanName(o.deviceName)
+  return (
+    <div className={row} data-history="outgoing">
+      {o.state === 'asking' ? (
+        <>
+          {head(`Send your chat history to ${to}?`)}
+          <p>
+            {setUpWhen(o.createdAtMs)} on your account. It goes end-to-end encrypted, from this device to that one only.
+            {o.fresh ? '' : ' Only say yes if you set it up.'}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant={o.fresh ? 'primary' : 'outline'} onClick={() => chatHistoryAnswer(o.transferId, true)}>
+              Send
+            </Button>
+            <Button size="sm" variant={o.fresh ? 'outline' : 'primary'} onClick={() => chatHistoryAnswer(o.transferId, false)}>
+              Not now
+            </Button>
+          </div>
+        </>
+      ) : o.state === 'sending' ? (
+        <>
+          {head(`Sending your history to ${to}: part ${Math.min(o.sent, o.total)} of ${o.total || '?'}${o.total ? ` (${pct(o.sent, o.total)})` : ''}`)}
+          <AsciiBar fraction={o.total ? o.sent / o.total : null} cells={22} className="text-foreground/80" />
+          <p>{timeLeft(rate, o.total - o.sent) ?? 'Working out how long it takes.'} Keep Kryoto open here until it is done; if it closes, it carries on from where it stopped.</p>
+        </>
+      ) : o.state === 'waiting' ? (
+        <>
+          {head(online ? `${to} is back online. Carrying on...` : `Paused at part ${o.sent} of ${o.total}: ${to} went offline or to sleep.`)}
+          <p>It carries on by itself when {to} is online with Kryoto open. Keep chat on here; closing Kryoto pauses it until then.</p>
+        </>
+      ) : (
+        head(`History sent to ${to} (${o.total} ${o.total === 1 ? 'part' : 'parts'}).`, o.transferId)
+      )}
+    </div>
+  )
+}
+
+/** "Chat on DESKTOP-1" as the person named the device: the name, without the prefix chat gives it. */
+function cleanName(name: string) {
+  return name.replace(/^chat on\s+/i, '').trim() || 'your other device'
+}
+
+function deviceLabel(d: AccountDevice) {
+  const name = cleanName(d.name)
+  return d.kind === 'web' ? `${name} (browser)` : name
+}
+
+function joinNames(list: string[]) {
+  if (list.length <= 1) return list[0] ?? 'your other device'
+  if (list.length === 2) return `${list[0]} or ${list[1]}`
+  return `${list.slice(0, -1).join(', ')} or ${list[list.length - 1]}`
+}
+
+function pct(n: number, total: number) {
+  return `${Math.min(100, Math.floor((n / Math.max(1, total)) * 100))}%`
+}
+
+/** Parts per second, from when the count was first seen moving; null until it has moved. */
+function useRate(count: number | null, key: string): number | null {
+  const first = useRef<{ key: string; at: number; count: number } | null>(null)
+  const [rate, setRate] = useState<number | null>(null)
+  useEffect(() => {
+    if (count === null) {
+      first.current = null
+      setRate(null)
+      return
+    }
+    const f = first.current
+    if (!f || f.key !== key || count < f.count) {
+      first.current = { key, at: Date.now(), count }
+      setRate(null)
+      return
+    }
+    const secs = (Date.now() - f.at) / 1000
+    if (count > f.count && secs >= 2) setRate((count - f.count) / secs)
+  }, [count, key])
+  return rate
+}
+
+function timeLeft(rate: number | null, left: number): string | null {
+  if (!rate || rate <= 0 || left <= 0) return null
+  const secs = Math.ceil(left / rate)
+  if (secs < 60) return 'Less than a minute left.'
+  const mins = Math.round(secs / 60)
+  return mins < 60 ? `About ${mins} min left.` : `About ${Math.round(mins / 60)} h left.`
+}
+
+/** The account's other chat devices, online or not, asked every 20 s while a transfer waits on one. */
+function useOtherDevices(active: boolean, selfId: string | null): AccountDevice[] | null {
+  const [list, setList] = useState<AccountDevice[] | null>(null)
+  useEffect(() => {
+    if (!active) return
+    let alive = true
+    const ask = () =>
+      void chatAccountDevices()
+        .then((d) => alive && setList(d.devices.filter((x) => x.id !== selfId)))
+        .catch(() => {})
+    ask()
+    const t = window.setInterval(ask, 20_000)
+    return () => {
+      alive = false
+      window.clearInterval(t)
+    }
+  }, [active, selfId])
+  return active ? list : null
 }
 
 /** You: picture, name, and whether chat is connected on this device. */
@@ -931,7 +1060,8 @@ function SelfCard({ account, chat, onProfile }: { account: Account; chat: ChatSt
   )
 }
 
-function Face({ url, name, className }: { url: string | null; name: string; className?: string }) {
+/** A person's picture, or their initial when they have none. */
+export function Face({ url, name, className }: { url: string | null; name: string; className?: string }) {
   return url ? (
     <img decoding="async" src={artSrc(url) ?? undefined} alt="" className={cn('kryo-pill shrink-0 object-cover', className)} />
   ) : (

@@ -4,6 +4,8 @@ import { errorText } from '@/lib/bridge'
 import { isWindowsHost } from '@/lib/library'
 import { askLater, busy, mayAskAtStartup, runtimesApi, setAskAtStartup, useRuntimesProgress, type Runtime } from '@/lib/runtimes'
 import { RuntimesProgressView } from '@/settings/RuntimesPane'
+import { useT } from '@/i18n'
+import type { Translator } from '@/i18n/core'
 
 /**
  * The missing game runtimes the start screen should offer, or none: Windows
@@ -34,9 +36,11 @@ export function useStartupRuntimes(): Runtime[] | null {
 }
 
 /** The groups a list names, the way the prompt says them: "Visual C++, DirectX and XNA". */
-function namesOf(list: Runtime[]): string {
+function namesOf(list: Runtime[], t: Translator['t']): string {
   const groups = [...new Set(list.map((r) => r.group))]
-  return groups.length > 1 ? `${groups.slice(0, -1).join(', ')} and ${groups.at(-1)}` : (groups[0] ?? '')
+  return groups.length > 1
+    ? t('boot.runtimes.listAnd', { items: groups.slice(0, -1).join(', '), last: groups.at(-1) ?? '' })
+    : (groups[0] ?? '')
 }
 
 /**
@@ -46,6 +50,7 @@ function namesOf(list: Runtime[]): string {
  * Cancel stops it and Continue goes on into the app with it still running.
  */
 export function RuntimesPrompt({ missing, onDone }: { missing: Runtime[]; onDone: () => void }) {
+  const t = useT()
   const progress = useRuntimesProgress()
   const [started, setStarted] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -63,11 +68,11 @@ export function RuntimesPrompt({ missing, onDone }: { missing: Runtime[]; onDone
       <RuntimesProgressView compact progress={progress} onCancel={() => void runtimesApi.cancel()}>
         {busy(progress) ? (
           <Button size="sm" variant="ghost" onClick={onDone}>
-            Continue
+            {t('boot.continue')}
           </Button>
         ) : progress.phase !== 'done' ? (
           <Button size="sm" onClick={onDone}>
-            Continue
+            {t('boot.continue')}
           </Button>
         ) : null}
       </RuntimesProgressView>
@@ -76,7 +81,7 @@ export function RuntimesPrompt({ missing, onDone }: { missing: Runtime[]; onDone
 
   return (
     <div className="grid justify-items-center gap-3 text-center">
-      <p className="text-[10px] font-bold uppercase tracking-[0.3em] text-muted-foreground">Game runtimes</p>
+      <p className="text-[10px] font-bold uppercase tracking-[0.3em] text-muted-foreground">{t('boot.runtimes.heading')}</p>
       {/* In the sentence's place: the box has no room for both under the mark. */}
       {error ? (
         <p role="alert" title={error} className="line-clamp-3 max-w-[17rem] text-[11px] leading-relaxed text-destructive">
@@ -84,8 +89,13 @@ export function RuntimesPrompt({ missing, onDone }: { missing: Runtime[]; onDone
         </p>
       ) : (
         <p className="max-w-[17rem] text-[11px] leading-relaxed text-foreground/85">
-          {missing.length === 1 ? `${missing[0]!.name} is` : `${namesOf(missing)} runtimes are`} missing. Most Windows games need {missing.length === 1 ? 'it' : 'them'} to start.
-          {mb ? ` About ${mb} MB from Microsoft.` : ''}
+          {missing.length === 1
+            ? mb
+              ? t('boot.runtimes.missingOneWithSize', { name: missing[0]!.name, mb: String(mb) })
+              : t('boot.runtimes.missingOne', { name: missing[0]!.name })
+            : mb
+              ? t('boot.runtimes.missingManyWithSize', { names: namesOf(missing, t), mb: String(mb) })
+              : t('boot.runtimes.missingMany', { names: namesOf(missing, t) })}
         </p>
       )}
       <div className="flex gap-2">
@@ -100,7 +110,7 @@ export function RuntimesPrompt({ missing, onDone }: { missing: Runtime[]; onDone
               .catch((e: unknown) => setError(errorText(e)))
           }}
         >
-          Install
+          {t('boot.runtimes.install')}
         </Button>
         <Button
           size="sm"
@@ -109,7 +119,7 @@ export function RuntimesPrompt({ missing, onDone }: { missing: Runtime[]; onDone
             onDone()
           }}
         >
-          Later
+          {t('boot.runtimes.later')}
         </Button>
       </div>
       <button
@@ -120,7 +130,7 @@ export function RuntimesPrompt({ missing, onDone }: { missing: Runtime[]; onDone
         }}
         className="text-[10px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
       >
-        Don&apos;t ask again
+        {t('boot.runtimes.dontAskAgain')}
       </button>
     </div>
   )
