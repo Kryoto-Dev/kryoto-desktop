@@ -21,7 +21,23 @@ export type SearchAction = {
   onSelect: () => void
 }
 
-type Row = { key: string; label: string; group: string; hint?: string; cover?: string | null; coverClass?: string; run: () => void }
+type Row = {
+  key: string
+  label: string
+  group: string
+  hint?: string
+  cover?: string | null
+  coverClass?: string
+  /** A result you opened: what the history remembers, instead of the typing. */
+  pick?: Recent
+  run: () => void
+}
+
+/**
+ * One result opened from the search, kept so the history can open it again.
+ * `id` is the game's id, the catalogue slug, or the action's id.
+ */
+type Recent = { label: string; group: string; kind: 'game' | 'hit' | 'action'; id: string }
 
 const RECENT_KEY = 'kryoto.search.recent'
 const RECENT_MAX = 6
@@ -29,24 +45,46 @@ const RECENT_MAX = 6
 const GROUP_MAX = 5
 const SETTINGS_MAX = 8
 
-function loadRecent(): string[] {
+const KINDS = new Set<Recent['kind']>(['game', 'hit', 'action'])
+
+function loadRecent(): Recent[] {
   try {
     const raw = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]') as unknown
-    return Array.isArray(raw) ? raw.filter((v): v is string => typeof v === 'string').slice(0, RECENT_MAX) : []
+    if (!Array.isArray(raw)) return []
+    // Typed queries from before this were strings: they are not picks.
+    return raw
+      .filter((v): v is Recent => {
+        if (!v || typeof v !== 'object') return false
+        const r = v as Partial<Recent>
+        return (
+          typeof r.label === 'string' &&
+          typeof r.group === 'string' &&
+          typeof r.id === 'string' &&
+          KINDS.has(r.kind as Recent['kind'])
+        )
+      })
+      .slice(0, RECENT_MAX)
   } catch {
     return []
   }
 }
 
-function saveRecent(query: string) {
-  const q = query.trim()
-  if (q.length < 2) return
-  const next = [q, ...loadRecent().filter((v) => v.toLowerCase() !== q.toLowerCase())].slice(0, RECENT_MAX)
+function writeRecent(next: Recent[]) {
   try {
-    localStorage.setItem(RECENT_KEY, JSON.stringify(next))
+    localStorage.setItem(RECENT_KEY, JSON.stringify(next.slice(0, RECENT_MAX)))
   } catch {
     /* not important */
   }
+}
+
+const samePick = (a: Recent, b: Recent) => a.kind === b.kind && a.id === b.id
+
+function saveRecent(pick: Recent) {
+  writeRecent([pick, ...loadRecent().filter((v) => !samePick(v, pick))])
+}
+
+function forgetRecent(pick: Recent) {
+  writeRecent(loadRecent().filter((v) => !samePick(v, pick)))
 }
 
 /** "themes" is "theme"; "Saves" is "save". Both sides of a match get this. */
@@ -167,7 +205,7 @@ export function RowSearch({
   const [hits, setHits] = useState<CatalogHit[]>([])
   const [busy, setBusy] = useState(false)
   const [active, setActive] = useState(0)
-  const [recent, setRecent] = useState<string[]>(loadRecent)
+  const [recent, setRecent] = useState<Recent[]>(loadRecent)
   const field = useRef<HTMLInputElement | null>(null)
   const trigger = useRef<HTMLButtonElement | null>(null)
   const wrap = useRef<HTMLDivElement | null>(null)
@@ -252,18 +290,41 @@ export function RowSearch({
     return () => window.clearTimeout(timer)
   }, [open, q, hideAdult])
 
+  // Opening a remembered result re-finds it by id, so a game that has since
+  // gone, or a setting that moved, is forgotten rather than opened stale.
+  const openRecent = useCallback(
+    (pick: Recent) => {
+      if (pick.kind === 'action') {
+        const action = actions.find((a) => a.id === pick.id)
+        action?.onSelect()
+        return !!action
+      }
+      if (pick.kind === 'game') {
+        const game = games.find((g) => g.id === pick.id)
+        game?.onOpen()
+        return !!game
+      }
+      onOpenSlug(pick.id)
+      return true
+    },
+    [actions, games, onOpenSlug],
+  )
+
   const rows = useMemo<Row[]>(() => {
     if (!open) return []
 
     if (!q) {
-      const remembered = recent.map<Row>((text) => ({
-        key: `recent:${text}`,
-        label: text,
+      const remembered = recent.map<Row>((pick) => ({
+        key: `recent:${pick.kind}:${pick.id}`,
+        label: pick.label,
         group: 'Recent',
-        hint: 'again',
+        hint: pick.group,
+        pick,
         run: () => {
-          setQuery(text)
-          requestAnimationFrame(() => field.current?.focus())
+          if (!openRecent(pick)) {
+            forgetRecent(pick)
+            setRecent(loadRecent())
+          }
         },
       }))
       const playable = games.slice(0, 4).map<Row>((g) => ({
@@ -273,12 +334,20 @@ export function RowSearch({
         hint: 'On this PC',
         cover: g.cover,
         coverClass: adultBlur(g.nsfw, showAdult),
+        pick: { label: g.title, group: 'Games', kind: 'game', id: g.id },
         run: g.onOpen,
       }))
       const known = actions
         .filter((a) => a.group === 'Settings')
         .slice(0, 3)
-        .map<Row>((a) => ({ key: a.id, label: a.label, group: 'Settings', hint: a.hint, run: a.onSelect }))
+        .map<Row>((a) => ({
+          key: a.id,
+          label: a.label,
+          group: 'Settings',
+          hint: a.hint,
+          pick: { label: a.label, group: a.group, kind: 'action', id: a.id },
+          run: a.onSelect,
+        }))
       return [...remembered, ...playable, ...known]
     }
 
@@ -287,7 +356,16 @@ export function RowSearch({
       .filter((x): x is { g: SearchGame; at: number } => x.at !== undefined)
       .sort((a, b) => a.at - b.at || a.g.title.localeCompare(b.g.title))
       .slice(0, GROUP_MAX)
-      .map<Row>(({ g }) => ({ key: `game:${g.id}`, label: g.title, group: 'Games', hint: 'On this PC', cover: g.cover, coverClass: adultBlur(g.nsfw, showAdult), run: g.onOpen }))
+      .map<Row>(({ g }) => ({
+        key: `game:${g.id}`,
+        label: g.title,
+        group: 'Games',
+        hint: 'On this PC',
+        cover: g.cover,
+        coverClass: adultBlur(g.nsfw, showAdult),
+        pick: { label: g.title, group: 'Games', kind: 'game', id: g.id },
+        run: g.onOpen,
+      }))
 
     const here = new Set(mine.map((r) => r.label.toLowerCase()))
     const catalog = hits
@@ -301,6 +379,7 @@ export function RowSearch({
         cover: h.cover_vertical || h.cover,
         // An adult game's art is blurred, exactly as Add a game draws it.
         coverClass: adultBlur(h.nsfw, showAdult),
+        pick: { label: h.title, group: 'kryo.to', kind: 'hit', id: h.slug },
         run: () => onOpenSlug(h.slug),
       }))
 
@@ -315,12 +394,19 @@ export function RowSearch({
       found
         .filter(({ a }) => a.group === name)
         .slice(0, name === 'Settings' ? SETTINGS_MAX : GROUP_MAX)
-        .map<Row>(({ a }) => ({ key: a.id, label: a.label, group: a.group, hint: a.hint, run: a.onSelect }))
+        .map<Row>(({ a }) => ({
+          key: a.id,
+          label: a.label,
+          group: a.group,
+          hint: a.hint,
+          pick: { label: a.label, group: a.group, kind: 'action', id: a.id },
+          run: a.onSelect,
+        }))
 
     // Settings before the catalogue: it answers late, so it cannot move rows
     // under the pointer.
     return [...mine, ...group('Settings'), ...group('Pages'), ...catalog]
-  }, [open, q, recent, games, hits, actions, onOpenSlug, showAdult])
+  }, [open, q, recent, games, hits, actions, onOpenSlug, showAdult, openRecent])
 
   // `Floating` caps the panel at the height it last measured, and the rows
   // change under it as you type. Give it the room under the trigger again, so
@@ -348,7 +434,8 @@ export function RowSearch({
   }, [active, open, rows])
 
   const take = (row: Row) => {
-    if (row.group !== 'Recent') saveRecent(q || row.label)
+    // History is the result you opened, not the letters you found it with.
+    if (row.pick) saveRecent(row.pick)
     // Picking a result goes to what was picked: the field unmounts and focus
     // falls to the page, so the trigger does not come back wearing its focus
     // ring long after the search is closed.
