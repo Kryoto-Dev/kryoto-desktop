@@ -113,6 +113,7 @@ import type { View } from '@/lib/history'
 import { call, errorText, on } from '@/lib/bridge'
 import { startActiveBeacon } from '@/lib/chat'
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import { useI18n } from '@/i18n'
 import { logError, logWarn } from '@/lib/log'
 import { flushPlays, isExpectedReportError, reportPlay } from '@/lib/play-reports'
 import { syncPlaytime } from '@/lib/playtime-sync'
@@ -212,6 +213,7 @@ function slugOnPage(url: string, catalogEndpoint?: string): string | null {
 }
 
 export function Shell({ startPage, account, browser, inbox: inboxState }: { startPage: 'store' | 'library'; account: Account; browser: Browser; inbox: ReturnType<typeof useInbox> }) {
+  const { t } = useI18n()
   const lib = useLibrary()
   const shownGames = useMemo(() => lib.games.filter((g) => !g.hidden), [lib.games])
   const { inbox, news, markAllRead, markRead } = inboxState
@@ -225,7 +227,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   const { state: page, actions: web } = browser
   const { toasts, push, dismiss } = useToasts()
   const guest = !!account.guest
-  const leaveAccount = () => void signOut().catch((e: unknown) => push({ title: 'Could not sign out', body: errorText(e), gameId: null }))
+  const leaveAccount = () => void signOut().catch((e: unknown) => push({ title: t('shell.toast.signOutFailed'), body: errorText(e), gameId: null }))
 
   const settings = useSettings()
   const catalogBase = (settings?.catalogEndpoint?.trim() || SITE_ORIGIN).replace(/\/+$/, '')
@@ -505,10 +507,10 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
 
   // A pressed button's work failed and nothing else caught it.
   useEffect(() => {
-    const failed = (e: Event) => push({ title: 'That did not work', body: errorText((e as CustomEvent<unknown>).detail), gameId: null })
+    const failed = (e: Event) => push({ title: t('shell.toast.didNotWork'), body: errorText((e as CustomEvent<unknown>).detail), gameId: null })
     window.addEventListener(ACTION_FAILED_EVENT, failed)
     return () => window.removeEventListener(ACTION_FAILED_EVENT, failed)
-  }, [push])
+  }, [push, t])
 
   // A page that failed may be the first sign of something: look now.
   useEffect(() => {
@@ -578,18 +580,18 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
     void on<{ pet: boolean }>('pet-settings', (p) => {
       if (p.pet) return
       push({
-        title: 'Pet hidden',
-        body: 'Bring it back in Settings, under Display & sound.',
+        title: t('shell.toast.petHidden'),
+        body: t('shell.toast.petHiddenBody'),
         gameId: null,
         settings: { section: 'display', anchor: 'desktop-pet' },
-        action: { label: 'Undo', run: () => settingsApi.get().then((s) => settingsApi.save({ ...s, pet: true })) },
+        action: { label: t('common.undo'), run: () => settingsApi.get().then((s) => settingsApi.save({ ...s, pet: true })) },
       })
     }).then((fn) => (cancelled ? fn() : (stop = fn)))
     return () => {
       cancelled = true
       stop?.()
     }
-  }, [push])
+  }, [push, t])
 
   // The tray menu's shortcuts.
   useEffect(() => {
@@ -698,18 +700,18 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
           for (const o of list.filter((o) => !offered.current.has(o.id)).slice(0, 3)) {
             offered.current.add(o.id)
             push({
-              title: `Kryoto now has ${o.kryoTitle}`,
-              body: `Link your ${o.title} to it? It gets Kryoto's art and details and keeps its play time.`,
+              title: t('shell.toast.kryotoHas', { title: o.kryoTitle }),
+              body: t('shell.toast.linkAsk', { title: o.title }),
               gameId: null,
               action: {
-                label: 'Yes',
+                label: t('shell.toast.yes'),
                 run: () =>
                   merges
                     .answer(o.id, o.slug, true)
-                    .then((g) => push({ title: `${g.title} is linked`, body: 'Its play time came along.', gameId: g.id }))
-                    .catch((err) => push({ title: 'Could not link it', body: errorText(err), gameId: null })),
+                    .then((g) => push({ title: t('shell.toast.linked', { title: g.title }), body: t('shell.toast.linkedBody'), gameId: g.id }))
+                    .catch((err) => push({ title: t('shell.toast.linkFailed'), body: errorText(err), gameId: null })),
               },
-              decline: { label: 'No', run: () => merges.answer(o.id, o.slug, false) },
+              decline: { label: t('shell.toast.no'), run: () => merges.answer(o.id, o.slug, false) },
             })
           }
         })
@@ -720,7 +722,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
       window.clearTimeout(first)
       window.clearInterval(every)
     }
-  }, [push])
+  }, [push, t])
 
   // What the library reports as an error goes in the log too.
   useEffect(() => {
@@ -737,7 +739,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
     if (!lib.error || !lib.games.length) return
     if (!bigPicture && view.kind === 'game' && view.id === lib.errorGame) return
     const game = lib.errorGame ? gameById(lib.errorGame) : null
-    push({ title: game?.title ?? 'That did not work', body: lib.error, gameId: game?.id ?? null })
+    push({ title: game?.title ?? t('shell.toast.didNotWork'), body: lib.error, gameId: game?.id ?? null })
     // Only when the error changes: moving around must not say it again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lib.error, lib.errorGame])
@@ -875,7 +877,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
       // it may be one of the player's own.
       if (link.action === 'library') {
         const own = lib.games.find((g) => g.id === link.slug)
-        if (!own) return lib.setError('That game is no longer in your library.', true)
+        if (!own) return lib.setError(t('shell.gone'), true)
         go({ kind: 'game', id: own.id })
         if (!lib.running.has(own.id)) play(own)
         return
@@ -888,7 +890,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
         openWeb(`/game/${encodeURIComponent(link.slug)}`)
       }
     },
-    [lib.games, lib.running, go, play, openWeb, openSettings],
+    [lib.games, lib.running, go, play, openWeb, openSettings, t],
   )
   const openLinkRef = useRef(openLink)
   openLinkRef.current = openLink
@@ -945,15 +947,15 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   const discordItem = (g: LibraryGame): MenuEntry[] => {
     const d = discord?.games.find((x) => x.id === g.id)
     if (!d || d.why === 'off') return []
-    return [{ label: d.why ? 'Show on Discord' : 'Hide from Discord', icon: <MessageCircle />, onSelect: () => void discordGames.set(g.id, !!d.why) }]
+    return [{ label: d.why ? t('game.menu.showOnDiscord') : t('game.menu.hideFromDiscord'), icon: <MessageCircle />, onSelect: () => void discordGames.set(g.id, !!d.why) }]
   }
   const makeShortcut = (g: LibraryGame) =>
     void library
       .shortcut(g.id)
       .then((place) =>
         push({
-          title: place === 'menu' ? 'Added to your applications menu' : 'Shortcut on your desktop',
-          body: `${g.title} starts through Kryoto Desktop from there, so play time and cloud saves keep working.`,
+          title: place === 'menu' ? t('shell.toast.shortcutMenu') : t('shell.toast.shortcutDesktop'),
+          body: t('shell.toast.shortcutBody', { title: g.title }),
           gameId: null,
         }),
       )
@@ -964,7 +966,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
       .plainFolder(g.id)
       .then((next) => {
         lib.upsert(next)
-        push({ title: 'Folder renamed', body: `${g.title} is in ${folderName(next.installDir)} now. Its play time, settings and saves came along.`, gameId: null })
+        push({ title: t('shell.toast.folderRenamed'), body: t('shell.toast.folderRenamedBody', { title: g.title, folder: folderName(next.installDir) }), gameId: null })
       })
       .catch((e: unknown) => lib.setError(errorText(e), false, g.id))
   /** Says what happened, with Undo: the game has just gone from where the player was looking. */
@@ -975,44 +977,46 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
       .setHidden(list.map((g) => g.id), hidden, { adult })
       .then(() => {
         if (!hidden) return
-        const name = adult ? 'Adult games' : list[0]?.title
-        push({ title: adult ? 'Adult games hidden' : `${name} hidden`, body: `${adult ? 'They are' : 'It is'} under Hidden in your Library now.${guest ? '' : ` Nobody else can see ${adult ? 'them' : 'it'}.`}`, gameId: null, action: { label: 'Undo', run: undo } })
+        const body = adult
+          ? guest ? t('shell.toast.hiddenAdultGuest') : t('shell.toast.hiddenAdult')
+          : guest ? t('shell.toast.hiddenOneGuest') : t('shell.toast.hiddenOne')
+        push({ title: adult ? t('shell.toast.adultHidden') : t('shell.toast.gameHidden', { title: list[0]?.title }), body, gameId: null, action: { label: t('common.undo'), run: undo } })
       })
       .catch((e) => lib.setError(errorText(e)))
   }
   const hideItems = (g: LibraryGame): MenuEntry[] => {
     const adult = lib.games.filter((x) => x.nsfw && !x.hidden)
     return [
-      { label: g.hidden ? 'Show game' : 'Hide game', icon: g.hidden ? <Eye /> : <EyeOff />, onSelect: () => hideGames([g], !g.hidden) },
-      ...(g.nsfw && !g.hidden && adult.length > 1 ? [{ label: 'Hide all adult games', icon: <EyeOff />, hint: String(adult.length), onSelect: () => hideGames(adult, true, !guest) }] : []),
+      { label: g.hidden ? t('game.menu.show') : t('game.menu.hide'), icon: g.hidden ? <Eye /> : <EyeOff />, onSelect: () => hideGames([g], !g.hidden) },
+      ...(g.nsfw && !g.hidden && adult.length > 1 ? [{ label: t('game.menu.hideAllAdult'), icon: <EyeOff />, hint: String(adult.length), onSelect: () => hideGames(adult, true, !guest) }] : []),
     ]
   }
   const manageMenu = (g: LibraryGame, onBar = false): MenuEntry[] => g.launcher ? [
     // Its files, settings and saves are that launcher's.
-    ...(onBar ? [] : [{ label: 'Open folder', icon: <FolderOpen />, onSelect: () => void library.openFolder(g.installDir) }]),
+    ...(onBar ? [] : [{ label: t('game.menu.openFolder'), icon: <FolderOpen />, onSelect: () => void library.openFolder(g.installDir) }]),
     // Suggestion #130: the game's pictures (cover, banner, logo, icon) by name, in a folder of their own.
-    ...(onBar ? [] : [{ label: 'Open images folder', icon: <Images />, onSelect: () => void call('game_images_folder', { id: g.id }).catch((e: unknown) => lib.setError(errorText(e))) }]),
+    ...(onBar ? [] : [{ label: t('game.menu.openImagesFolder'), icon: <Images />, onSelect: () => void call('game_images_folder', { id: g.id }).catch((e: unknown) => lib.setError(errorText(e))) }]),
     ...hideItems(g),
-    { label: 'Remove from Library', icon: <Trash2 />, danger: true, onSelect: () => setOverlay({ kind: 'uninstall', id: g.id }) },
+    { label: t('game.menu.removeFromLibrary'), icon: <Trash2 />, danger: true, onSelect: () => setOverlay({ kind: 'uninstall', id: g.id }) },
   ] : [
-    { label: 'Emulator & fixes', icon: <Wrench />, disabled: lib.running.has(g.id), onSelect: () => setOverlay({ kind: 'props', id: g.id, tab: 'repair' }) },
-    { label: 'Properties', icon: <SettingsIcon />, onSelect: () => setOverlay({ kind: 'props', id: g.id }) },
+    { label: t('game.menu.emulatorFixes'), icon: <Wrench />, disabled: lib.running.has(g.id), onSelect: () => setOverlay({ kind: 'props', id: g.id, tab: 'repair' }) },
+    { label: t('game.menu.properties'), icon: <SettingsIcon />, onSelect: () => setOverlay({ kind: 'props', id: g.id }) },
     ...hideItems(g),
     ...discordItem(g),
-    ...(g.slug ? [{ label: 'Builds', icon: <Layers />, onSelect: () => setOverlay({ kind: 'props', id: g.id, tab: 'versions' }) }] : []),
-    ...(padStore.on ? [{ label: 'Controller', icon: <Gamepad2 />, onSelect: () => setOverlay({ kind: 'props', id: g.id, tab: 'controller' }) }] : []),
-    ...(padStore.on && padSetups.includes(g.id) ? [{ label: 'Remove controller setup', icon: <Gamepad2 />, onSelect: () => removePadSetup(g) }] : []),
-    ...(onBar ? [] : [{ label: 'Open folder', icon: <FolderOpen />, onSelect: () => void library.openFolder(g.installDir) }]),
+    ...(g.slug ? [{ label: t('game.menu.builds'), icon: <Layers />, onSelect: () => setOverlay({ kind: 'props', id: g.id, tab: 'versions' }) }] : []),
+    ...(padStore.on ? [{ label: t('game.menu.controller'), icon: <Gamepad2 />, onSelect: () => setOverlay({ kind: 'props', id: g.id, tab: 'controller' }) }] : []),
+    ...(padStore.on && padSetups.includes(g.id) ? [{ label: t('game.menu.removeControllerSetup'), icon: <Gamepad2 />, onSelect: () => removePadSetup(g) }] : []),
+    ...(onBar ? [] : [{ label: t('game.menu.openFolder'), icon: <FolderOpen />, onSelect: () => void library.openFolder(g.installDir) }]),
     // Suggestion #130: the game's pictures (cover, banner, logo, icon) by name, in a folder of their own.
-    ...(onBar ? [] : [{ label: 'Open images folder', icon: <Images />, onSelect: () => void call('game_images_folder', { id: g.id }).catch((e: unknown) => lib.setError(errorText(e))) }]),
-    ...(!plainPath(g.installDir) ? [{ label: 'Rename folder', hint: 'Plain letters', icon: <PenLine />, disabled: lib.running.has(g.id), onSelect: () => plainFolder(g) }] : []),
-    ...(onBar ? [] : [{ label: 'Create desktop shortcut', icon: <Monitor />, onSelect: () => makeShortcut(g) }]),
+    ...(onBar ? [] : [{ label: t('game.menu.openImagesFolder'), icon: <Images />, onSelect: () => void call('game_images_folder', { id: g.id }).catch((e: unknown) => lib.setError(errorText(e))) }]),
+    ...(!plainPath(g.installDir) ? [{ label: t('game.menu.renameFolder'), hint: t('game.menu.renameFolderHint'), icon: <PenLine />, disabled: lib.running.has(g.id), onSelect: () => plainFolder(g) }] : []),
+    ...(onBar ? [] : [{ label: t('game.menu.createShortcut'), icon: <Monitor />, onSelect: () => makeShortcut(g) }]),
     // Where Wine or Proton keeps this game's Windows: saves, settings, crash
     // dumps. Linux only; Windows runs the game itself.
     ...(!isWindowsHost()
       ? [
           {
-            label: 'Open Wine prefix',
+            label: t('game.menu.openWinePrefix'),
             icon: <Wine />,
             onSelect: () =>
               void gameLogs
@@ -1020,7 +1024,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
                 .then((dir) =>
                   dir
                     ? library.openFolder(dir)
-                    : lib.setError('This game has no Wine prefix yet. It is made the first time the game starts.', true),
+                    : lib.setError(t('game.menu.noWinePrefix'), true),
                 )
                 .catch((e) => lib.setError(errorText(e))),
           },
@@ -1028,14 +1032,14 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
       : []),
     // One log per Play press, with everything the game (and Wine) printed
     // when it crashed: here, not three clicks down in Properties.
-    { label: 'Logs', icon: <ScrollText />, onSelect: () => setOverlay({ kind: 'props', id: g.id, tab: 'logs' }) },
-    ...(g.slug && !onBar ? [{ label: 'Store page', icon: <Globe />, onSelect: () => openWeb(`/game/${g.slug}`) }] : []),
+    { label: t('game.menu.logs'), icon: <ScrollText />, onSelect: () => setOverlay({ kind: 'props', id: g.id, tab: 'logs' }) },
+    ...(g.slug && !onBar ? [{ label: t('game.menu.storePage'), icon: <Globe />, onSelect: () => openWeb(`/game/${g.slug}`) }] : []),
     // kryo.to's help with the game filled in (lib/game-help.ts).
     ...(g.slug ? [{ label: PROBLEM_LABEL, icon: <CircleHelp />, onSelect: () => openWeb(problemPath(g.slug!)) }] : []),
     // A game of the player's own (or from Hydra) that kryo.to does not list: only sent when they press this.
-    ...(!g.slug ? [{ label: 'Request a game', icon: <MessageSquarePlus />, onSelect: () => openWeb(requestPath(g.title)) }] : []),
+    ...(!g.slug ? [{ label: t('game.menu.requestGame'), icon: <MessageSquarePlus />, onSelect: () => openWeb(requestPath(g.title)) }] : []),
     { separator: true },
-    { label: 'Uninstall', icon: <Trash2 />, danger: true, onSelect: () => setOverlay({ kind: 'uninstall', id: g.id }) },
+    { label: t('game.menu.uninstall'), icon: <Trash2 />, danger: true, onSelect: () => setOverlay({ kind: 'uninstall', id: g.id }) },
   ]
   const gameMenu = (g: LibraryGame): MenuEntry[] => [
     // A beta branch or a second copy says which one this menu is for.
@@ -1043,21 +1047,21 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
       ? [{ heading: [branchLabel(g.steamBranch, g.title) ? titleWithBranch(g.title, g.steamBranch) : g.title, copyLabel(g, lib.games)].filter(Boolean).join(' · ') } as MenuEntry]
       : []),
     lib.running.has(g.id)
-      ? { label: 'Stop', icon: <Square />, onSelect: () => void lib.stop(g.id) }
-      : { label: 'Play', icon: <Play />, onSelect: () => play(g) },
+      ? { label: t('game.menu.stop'), icon: <Square />, onSelect: () => void lib.stop(g.id) }
+      : { label: t('game.menu.play'), icon: <Play />, onSelect: () => play(g) },
     // Suggestion #134: like Steam's, from the game you are in (or any game kryo.to lists).
-    ...(g.slug && account.friends && !guest ? [{ label: 'Invite to play', icon: <MessageCircle />, onSelect: () => setOverlay({ kind: 'invite', id: g.id }) }] : []),
+    ...(g.slug && account.friends && !guest ? [{ label: t('game.menu.inviteToPlay'), icon: <MessageCircle />, onSelect: () => setOverlay({ kind: 'invite', id: g.id }) }] : []),
     ...(g.entries.length > 1 && !lib.running.has(g.id)
       ? [
-          { heading: 'Play as' } as MenuEntry,
+          { heading: t('game.menu.playAs') } as MenuEntry,
           ...g.entries.map((e, i) => ({
-            label: `${entryLabel(e)}${entryIsVr(e) ? ' (VR)' : ''}`,
+            label: entryIsVr(e) ? t('game.menu.entryVr', { name: entryLabel(e) }) : entryLabel(e),
             onSelect: () => playEntry(g, i),
           })),
         ]
       : []),
     ...(g.slug && updateFor(g) && !lib.running.has(g.id)
-      ? [{ label: `Update to ${updateFor(g)}`, icon: <DownloadIcon />, onSelect: () => openOurs(g.slug!, null, true) }]
+      ? [{ label: t('game.menu.updateTo', { version: updateFor(g) }), icon: <DownloadIcon />, onSelect: () => openOurs(g.slug!, null, true) }]
       : []),
     { separator: true },
     ...(g.slug && !guest ? shelfMenu(g.slug) : []),
@@ -1072,10 +1076,10 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
     void setSavedStatus(slug, null)
       .then(() =>
         push({
-          title: `${art.title} removed`,
-          body: `Taken off your saved games on kryo.to. It was ${STATUS_LABEL[entry.status]}.`,
+          title: t('shell.toast.removed', { title: art.title }),
+          body: t('shell.toast.unsavedBody', { status: STATUS_LABEL[entry.status] }),
           gameId: null,
-          action: { label: 'Undo', run: () => setSavedStatus(slug, entry.status, art).catch((e) => lib.setError(errorText(e))) },
+          action: { label: t('common.undo'), run: () => setSavedStatus(slug, entry.status, art).catch((e) => lib.setError(errorText(e))) },
         }),
       )
       .catch((e) => lib.setError(errorText(e)))
@@ -1087,29 +1091,29 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   const shelfMenu = (slug: string): MenuEntry[] => {
     const now = saved.find(e => e.slug === slug)?.status
     return [
-      { label: 'Add to library', icon: <Bookmark />, hint: now ? STATUS_LABEL[now] : undefined, onSelect: () => setCtx(ctx && { ...ctx, track: true }) },
+      { label: t('game.menu.addToLibrary'), icon: <Bookmark />, hint: now ? STATUS_LABEL[now] : undefined, onSelect: () => setCtx(ctx && { ...ctx, track: true }) },
       // Steam-style categories are kryo.to collections; they show as groups in the Library (suggestion #71).
-      { label: 'Add to collection', icon: <FolderPlus />, hint: ownLists.filter((c) => inList(c, slug)).length ? String(ownLists.filter((c) => inList(c, slug)).length) : undefined, onSelect: () => setCtx(ctx && { ...ctx, collect: true }) },
+      { label: t('game.menu.addToCollection'), icon: <FolderPlus />, hint: ownLists.filter((c) => inList(c, slug)).length ? String(ownLists.filter((c) => inList(c, slug)).length) : undefined, onSelect: () => setCtx(ctx && { ...ctx, collect: true }) },
       { separator: true },
     ]
   }
   const trackMenu = (slug: string, game?: Pick<LibraryGame, 'title' | 'cover'>): MenuEntry[] => [
-    { heading: 'Library on kryo.to' },
+    { heading: t('shell.menu.libraryOnSite') },
     ...STATUSES.map(status => ({
       label: STATUS_LABEL[status],
       checked: saved.some(e => e.slug === slug && e.status === status),
       onSelect: () => void setSavedStatus(slug, status, game).catch(e => lib.setError(errorText(e))),
     })),
-    ...(saved.some(e => e.slug === slug) ? [{ separator: true } as MenuEntry, { label: 'Remove from library', onSelect: () => removeSaved(slug, game) }] : []),
+    ...(saved.some(e => e.slug === slug) ? [{ separator: true } as MenuEntry, { label: t('game.menu.removeFromSaved'), onSelect: () => removeSaved(slug, game) }] : []),
   ]
   const collectMenu = (slug: string): MenuEntry[] => [
-    { heading: 'Your collections' },
+    { heading: t('game.menu.yourCollections') },
     ...ownLists.map((c) => {
       const has = inList(c, slug)
       return { label: c.name, checked: has, onSelect: () => void collectionsApi.setItem(c.id, slug, !has).catch((e) => lib.setError(errorText(e))) }
     }),
     ...(ownLists.length ? [{ separator: true } as MenuEntry] : []),
-    { label: 'New collection', icon: <FolderPlus />, onSelect: () => openWeb('/library?tab=collections&new=1') },
+    { label: t('game.menu.newCollection'), icon: <FolderPlus />, onSelect: () => openWeb('/library?tab=collections&new=1') },
   ]
   const contextItems = (): MenuEntry[] => {
     if (!ctx) return []
@@ -1129,21 +1133,21 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
     if ('saved' in ctx) {
       const g = ctx.saved
       return [
-        { label: 'Install', icon: <DownloadIcon />, onSelect: () => openOurs(g.slug) },
-        { label: 'Game details', onSelect: () => go({ kind: 'catalog', slug: g.slug }) },
-        { label: 'Store page', icon: <Globe />, onSelect: () => openWeb(`/game/${g.slug}`) },
+        { label: t('game.menu.install'), icon: <DownloadIcon />, onSelect: () => openOurs(g.slug) },
+        { label: t('game.menu.details'), onSelect: () => go({ kind: 'catalog', slug: g.slug }) },
+        { label: t('game.menu.storePage'), icon: <Globe />, onSelect: () => openWeb(`/game/${g.slug}`) },
         hiddenSlugs.includes(g.slug)
-          ? { label: 'Show game', icon: <Eye />, onSelect: () => void library.setHidden([], false, { slugs: [g.slug] }).catch(e => lib.setError(errorText(e))) }
-          : { label: 'Hide game', icon: <EyeOff />, onSelect: () => void library.setHidden([], true, { slugs: [g.slug] }).catch(e => lib.setError(errorText(e))) },
+          ? { label: t('game.menu.show'), icon: <Eye />, onSelect: () => void library.setHidden([], false, { slugs: [g.slug] }).catch(e => lib.setError(errorText(e))) }
+          : { label: t('game.menu.hide'), icon: <EyeOff />, onSelect: () => void library.setHidden([], true, { slugs: [g.slug] }).catch(e => lib.setError(errorText(e))) },
         { separator: true },
         ...(!guest ? shelfMenu(g.slug) : []),
       ]
     }
     const d = ctx.download
     return [
-      { label: d.status === 'paused' ? 'Resume download' : 'Pause download', onSelect: () => void (d.status === 'paused' ? downloads.resume(d.id) : downloads.pause(d.id)).catch(e => lib.setError(errorText(e))) },
-      { label: 'View downloads', onSelect: () => go({ kind: 'downloads' }) },
-      ...(d.slug ? [{ label: 'Store page', onSelect: () => openWeb(`/game/${d.slug}`) }] : []),
+      { label: d.status === 'paused' ? t('shell.download.resume') : t('shell.download.pause'), onSelect: () => void (d.status === 'paused' ? downloads.resume(d.id) : downloads.pause(d.id)).catch(e => lib.setError(errorText(e))) },
+      { label: t('shell.download.view'), onSelect: () => go({ kind: 'downloads' }) },
+      ...(d.slug ? [{ label: t('game.menu.storePage'), onSelect: () => openWeb(`/game/${d.slug}`) }] : []),
     ]
   }
 
@@ -1171,18 +1175,18 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   // `keywords` are the other words people use for them ("theme", "saves").
   // Picking a setting opens its page and lights the row it lives in.
   const searchActions: SearchAction[] = [
-    { id: 'settings:general', group: 'Settings', label: 'General', hint: 'Section', keywords: 'start page startup tray browser play time setup', onSelect: () => openSettings('general') },
-    { id: 'settings:display', group: 'Settings', label: 'Display & sound', hint: 'Section', keywords: 'theme pet mascot sounds volume motion animations text size graphics', onSelect: () => openSettings('display') },
-    { id: 'settings:downloads', group: 'Settings', label: 'Downloads', hint: 'Section', keywords: 'speed limit bandwidth folder install queue location', onSelect: () => openSettings('downloads') },
-    { id: 'settings:storage', group: 'Settings', label: 'Storage', hint: 'Section', keywords: 'disk space leftovers cache clean uninstall', onSelect: () => openSettings('storage') },
-    { id: 'settings:cloud', group: 'Settings', label: 'Cloud', hint: 'Section', keywords: 'save saves achievements backup sync', onSelect: () => openSettings('cloud') },
-    { id: 'settings:devices', group: 'Settings', label: 'Devices', hint: 'Section', keywords: 'phone controller qr pad mobile link', onSelect: () => openSettings('devices') },
-    { id: 'settings:logs', group: 'Settings', label: 'Troubleshooting', hint: 'Section', keywords: 'log logs errors debug report crash', onSelect: () => openSettings('logs') },
+    { id: 'settings:general', group: 'Settings', label: t('shell.settings.general'), hint: t('shell.search.section'), keywords: 'start page startup tray browser play time setup', onSelect: () => openSettings('general') },
+    { id: 'settings:display', group: 'Settings', label: t('shell.settings.display'), hint: t('shell.search.section'), keywords: 'theme pet mascot sounds volume motion animations text size graphics', onSelect: () => openSettings('display') },
+    { id: 'settings:downloads', group: 'Settings', label: t('shell.settings.downloads'), hint: t('shell.search.section'), keywords: 'speed limit bandwidth folder install queue location', onSelect: () => openSettings('downloads') },
+    { id: 'settings:storage', group: 'Settings', label: t('shell.settings.storage'), hint: t('shell.search.section'), keywords: 'disk space leftovers cache clean uninstall', onSelect: () => openSettings('storage') },
+    { id: 'settings:cloud', group: 'Settings', label: t('shell.settings.cloud'), hint: t('shell.search.section'), keywords: 'save saves achievements backup sync', onSelect: () => openSettings('cloud') },
+    { id: 'settings:devices', group: 'Settings', label: t('shell.settings.devices'), hint: t('shell.search.section'), keywords: 'phone controller qr pad mobile link', onSelect: () => openSettings('devices') },
+    { id: 'settings:logs', group: 'Settings', label: t('shell.settings.troubleshooting'), hint: t('shell.search.section'), keywords: 'log logs errors debug report crash', onSelect: () => openSettings('logs') },
     ...(isWindowsHost()
-      ? [{ id: 'settings:runtimes', group: 'Settings', label: 'Running games', hint: 'Section', keywords: 'wine proton runtime prefix dll compatibility', onSelect: () => openSettings('runtimes') }]
-      : [{ id: 'settings:compat', group: 'Settings', label: 'Running games', hint: 'Section', keywords: 'wine proton runtime prefix dll compatibility', onSelect: () => openSettings('compat') }]),
+      ? [{ id: 'settings:runtimes', group: 'Settings', label: t('shell.settings.runningGames'), hint: t('shell.search.section'), keywords: 'wine proton runtime prefix dll compatibility', onSelect: () => openSettings('runtimes') }]
+      : [{ id: 'settings:compat', group: 'Settings', label: t('shell.settings.runningGames'), hint: t('shell.search.section'), keywords: 'wine proton runtime prefix dll compatibility', onSelect: () => openSettings('compat') }]),
     ...(account.chat && !guest
-      ? [{ id: 'settings:chat', group: 'Settings', label: 'Chat & calls', hint: 'Section', keywords: 'friends voice mic call messages', onSelect: () => openSettings('chat') }]
+      ? [{ id: 'settings:chat', group: 'Settings', label: t('shell.settings.chat'), hint: t('shell.search.section'), keywords: 'friends voice mic call messages', onSelect: () => openSettings('chat') }]
       : []),
     // A guest has no kryo.to settings, and chat is behind its flag.
     ...SETTING_INDEX.filter((e) => (e.section !== 'chat' || (account.chat && !guest)) && !(guest && isWebSection(e.section))).map<SearchAction>((e) => {
@@ -1197,65 +1201,65 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
       }
     }),
     // Places: the client's own pages, then kryo.to's, then the dialogs.
-    { id: 'page:apply', group: 'Pages', label: 'Apply for a role', keywords: 'job staff moderator testers application', onSelect: () => openWeb('/apply') },
-    { id: 'page:store', group: 'Pages', label: 'Store home', keywords: 'front page discover', onSelect: () => openWeb('/') },
-    { id: 'page:browse', group: 'Pages', label: 'Browse the catalogue', keywords: 'store search games', onSelect: () => openWeb('/browse') },
-    { id: 'page:requests', group: 'Pages', label: 'Request a game', keywords: 'game requests ask for a game', onSelect: () => openWeb('/requests') },
-    { id: 'page:library', group: 'Pages', label: 'Library', keywords: 'your library games installed home', onSelect: () => go({ kind: 'home' }) },
-    { id: 'page:downloads', group: 'Pages', label: 'Downloads', keywords: 'queue progress', onSelect: () => go({ kind: 'downloads' }) },
-    { id: 'page:screenshots', group: 'Pages', label: 'Screenshots', keywords: 'pictures captures gallery', onSelect: () => go({ kind: 'screenshots' }) },
+    { id: 'page:apply', group: 'Pages', label: t('shell.menu.apply'), keywords: 'job staff moderator testers application', onSelect: () => openWeb('/apply') },
+    { id: 'page:store', group: 'Pages', label: t('shell.menu.storeHome'), keywords: 'front page discover', onSelect: () => openWeb('/') },
+    { id: 'page:browse', group: 'Pages', label: t('shell.menu.browseCatalogue'), keywords: 'store search games', onSelect: () => openWeb('/browse') },
+    { id: 'page:requests', group: 'Pages', label: t('shell.menu.requestGame'), keywords: 'game requests ask for a game', onSelect: () => openWeb('/requests') },
+    { id: 'page:library', group: 'Pages', label: t('shell.tab.library'), keywords: 'your library games installed home', onSelect: () => go({ kind: 'home' }) },
+    { id: 'page:downloads', group: 'Pages', label: t('shell.menu.downloads'), keywords: 'queue progress', onSelect: () => go({ kind: 'downloads' }) },
+    { id: 'page:screenshots', group: 'Pages', label: t('shell.menu.screenshots'), keywords: 'pictures captures gallery', onSelect: () => go({ kind: 'screenshots' }) },
     ...(account.friends && !guest
-      ? [{ id: 'page:friends', group: 'Pages', label: 'Friends', keywords: 'chat messages dm social', onSelect: () => go({ kind: 'friends' }) }]
+      ? [{ id: 'page:friends', group: 'Pages', label: t('shell.menu.friends'), keywords: 'chat messages dm social', onSelect: () => go({ kind: 'friends' }) }]
       : []),
-    { id: 'page:blog', group: 'Pages', label: 'Blog', keywords: 'news posts', onSelect: () => openWeb('/blog') },
-    { id: 'page:collections', group: 'Pages', label: 'Collections', keywords: 'lists curated', onSelect: () => openWeb('/collections/discover') },
-    { id: 'page:playtest', group: 'Pages', label: 'Game testers', keywords: 'playtest testers builds', onSelect: () => openWeb('/testers') },
-    { id: 'page:stats', group: 'Pages', label: 'Statistics', keywords: 'top games charts', onSelect: () => openWeb('/community?tab=stats') },
-    { id: 'page:art', group: 'Pages', label: 'Art', keywords: 'fan art drawings gallery', onSelect: () => openWeb('/art') },
-    { id: 'page:contribute', group: 'Pages', label: 'Contribute', keywords: 'help out volunteer upload', onSelect: () => openWeb('/contribute') },
-    { id: 'page:support', group: 'Pages', label: 'Support', keywords: 'help contact', onSelect: () => openWeb('/support') },
-    { id: 'page:perks', group: 'Pages', label: 'Kryos and perks', keywords: 'coins wallet shop', onSelect: () => openWeb('/perks') },
-    { id: 'page:add', group: 'Pages', label: 'Add a game', keywords: 'import exe link install', onSelect: () => setOverlay({ kind: 'add', slug: null }) },
-    { id: 'page:bridge', group: 'Pages', label: 'Bridge', keywords: 'bring games from another launcher steam epic gog hydra import', onSelect: () => setOverlay({ kind: 'bridge' }) },
-    { id: 'page:news', group: 'Pages', label: "What's new", keywords: 'changelog update version', onSelect: () => setOverlay({ kind: 'news' }) },
-    { id: 'page:adblock', group: 'Pages', label: 'Ad blocker', keywords: 'ads shield', onSelect: () => setOverlay({ kind: 'adblock' }) },
-    { id: 'page:about', group: 'Pages', label: 'About Kryoto Desktop', keywords: 'version credits', onSelect: () => setOverlay({ kind: 'about' }) },
+    { id: 'page:blog', group: 'Pages', label: t('shell.menu.blog'), keywords: 'news posts', onSelect: () => openWeb('/blog') },
+    { id: 'page:collections', group: 'Pages', label: t('shell.menu.collections'), keywords: 'lists curated', onSelect: () => openWeb('/collections/discover') },
+    { id: 'page:playtest', group: 'Pages', label: t('shell.menu.gameTesters'), keywords: 'playtest testers builds', onSelect: () => openWeb('/testers') },
+    { id: 'page:stats', group: 'Pages', label: t('shell.menu.statistics'), keywords: 'top games charts', onSelect: () => openWeb('/community?tab=stats') },
+    { id: 'page:art', group: 'Pages', label: t('shell.menu.art'), keywords: 'fan art drawings gallery', onSelect: () => openWeb('/art') },
+    { id: 'page:contribute', group: 'Pages', label: t('shell.menu.contribute'), keywords: 'help out volunteer upload', onSelect: () => openWeb('/contribute') },
+    { id: 'page:support', group: 'Pages', label: t('shell.menu.support'), keywords: 'help contact', onSelect: () => openWeb('/support') },
+    { id: 'page:perks', group: 'Pages', label: t('shell.menu.perks'), keywords: 'coins wallet shop', onSelect: () => openWeb('/perks') },
+    { id: 'page:add', group: 'Pages', label: t('shell.menu.addGame'), keywords: 'import exe link install', onSelect: () => setOverlay({ kind: 'add', slug: null }) },
+    { id: 'page:bridge', group: 'Pages', label: t('shell.menu.bridge'), keywords: 'bring games from another launcher steam epic gog hydra import', onSelect: () => setOverlay({ kind: 'bridge' }) },
+    { id: 'page:news', group: 'Pages', label: t('shell.menu.whatsNew'), keywords: 'changelog update version', onSelect: () => setOverlay({ kind: 'news' }) },
+    { id: 'page:adblock', group: 'Pages', label: t('shell.menu.adBlocker'), keywords: 'ads shield', onSelect: () => setOverlay({ kind: 'adblock' }) },
+    { id: 'page:about', group: 'Pages', label: t('shell.menu.about'), keywords: 'version credits', onSelect: () => setOverlay({ kind: 'about' }) },
   ]
 
   const tabs: NavTabSpec[] = [
     {
       id: 'store',
-      label: 'Store',
+      label: t('shell.tab.store'),
       onOpen: openStore,
       items: [
-        { label: 'Home', icon: <House />, onSelect: () => openWeb('/') },
-        { label: 'Browse', icon: <LayoutGrid />, onSelect: () => openWeb('/browse') },
-        { label: 'Request a game', icon: <MessageSquarePlus />, onSelect: () => openWeb('/requests') },
+        { label: t('shell.menu.home'), icon: <House />, onSelect: () => openWeb('/') },
+        { label: t('shell.menu.browse'), icon: <LayoutGrid />, onSelect: () => openWeb('/browse') },
+        { label: t('shell.menu.requestGame'), icon: <MessageSquarePlus />, onSelect: () => openWeb('/requests') },
       ],
     },
     {
       id: 'library',
-      label: 'Library',
+      label: t('shell.tab.library'),
       onOpen: () => go({ kind: 'home' }),
       items: [
-        { label: 'Home', icon: <House />, onSelect: () => go({ kind: 'home' }) },
-        { label: 'Downloads', icon: <DownloadIcon />, onSelect: () => go({ kind: 'downloads' }) },
-        { label: 'Screenshots', icon: <Images />, onSelect: () => go({ kind: 'screenshots' }) },
-        { label: 'Bridge', icon: <FolderInput />, onSelect: () => setOverlay({ kind: 'bridge' }) },
+        { label: t('shell.menu.home'), icon: <House />, onSelect: () => go({ kind: 'home' }) },
+        { label: t('shell.menu.downloads'), icon: <DownloadIcon />, onSelect: () => go({ kind: 'downloads' }) },
+        { label: t('shell.menu.screenshots'), icon: <Images />, onSelect: () => go({ kind: 'screenshots' }) },
+        { label: t('shell.menu.bridge'), icon: <FolderInput />, onSelect: () => setOverlay({ kind: 'bridge' }) },
       ],
     },
     {
       id: 'community',
-      label: 'Community',
+      label: t('shell.tab.community'),
       onOpen: () => openWeb('/community'),
       items: [
-        ...(account.friends && !guest ? [{ label: 'Friends', icon: <MessageCircle />, onSelect: () => go({ kind: 'friends' }) }, { separator: true as const }] : []),
-        { label: 'Statistics', icon: <ChartColumn />, onSelect: () => openWeb('/community?tab=stats') },
-        { label: 'Blog', icon: <Newspaper />, onSelect: () => openWeb('/blog') },
-        { label: 'Collections', icon: <Layers />, onSelect: () => openWeb('/collections/discover') },
-        { label: 'Game testers', icon: <FlaskConical />, onSelect: () => openWeb('/testers') },
-        { label: 'Art', icon: <Palette />, onSelect: () => openWeb('/art') },
-        { label: 'Contribute', icon: <HeartHandshake />, onSelect: () => openWeb('/contribute') },
+        ...(account.friends && !guest ? [{ label: t('shell.menu.friends'), icon: <MessageCircle />, onSelect: () => go({ kind: 'friends' }) }, { separator: true as const }] : []),
+        { label: t('shell.menu.statistics'), icon: <ChartColumn />, onSelect: () => openWeb('/community?tab=stats') },
+        { label: t('shell.menu.blog'), icon: <Newspaper />, onSelect: () => openWeb('/blog') },
+        { label: t('shell.menu.collections'), icon: <Layers />, onSelect: () => openWeb('/collections/discover') },
+        { label: t('shell.menu.gameTesters'), icon: <FlaskConical />, onSelect: () => openWeb('/testers') },
+        { label: t('shell.menu.art'), icon: <Palette />, onSelect: () => openWeb('/art') },
+        { label: t('shell.menu.contribute'), icon: <HeartHandshake />, onSelect: () => openWeb('/contribute') },
         { separator: true },
         { label: 'Discord', icon: <ArrowUpRight />, onSelect: () => void openExternal(DISCORD_URL) },
         { label: 'Reddit', icon: <ArrowUpRight />, onSelect: () => void openExternal(REDDIT_URL) },
@@ -1263,17 +1267,17 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
       ],
     },
     guest
-      ? { id: 'profile', label: 'Sign in', onOpen: signIn, items: [] }
+      ? { id: 'profile', label: t('shell.tab.signIn'), onOpen: signIn, items: [] }
       : {
           id: 'profile',
           label: account.displayName || account.username,
           onOpen: () => openWeb(`/user/${username}`),
           items: [
-            { label: 'Profile', icon: <User />, onSelect: () => openWeb(`/user/${username}`) },
-            { label: 'Library on kryo.to', icon: <Bookmark />, onSelect: () => openWeb('/library') },
-            { label: 'My collections', icon: <FolderHeart />, onSelect: () => openWeb('/library?tab=collections') },
-            ...(account.friends ? [{ label: 'Friends', icon: <MessageCircle />, onSelect: () => go({ kind: 'friends' }) }] : []),
-            { label: 'Notifications', icon: <BellIcon />, onSelect: () => openWeb('/notifications') },
+            { label: t('shell.menu.profile'), icon: <User />, onSelect: () => openWeb(`/user/${username}`) },
+            { label: t('shell.menu.libraryOnSite'), icon: <Bookmark />, onSelect: () => openWeb('/library') },
+            { label: t('shell.menu.myCollections'), icon: <FolderHeart />, onSelect: () => openWeb('/library?tab=collections') },
+            ...(account.friends ? [{ label: t('shell.menu.friends'), icon: <MessageCircle />, onSelect: () => go({ kind: 'friends' }) }] : []),
+            { label: t('shell.menu.notifications'), icon: <BellIcon />, onSelect: () => openWeb('/notifications') },
           ],
         },
   ]
@@ -1302,10 +1306,10 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
       .then(({ profile }) =>
         padGames.set(g.id, null).then(() =>
           push({
-            title: 'Controller setup removed',
-            body: `${g.title} follows the shared default again.`,
+            title: t('shell.toast.padRemoved'),
+            body: t('shell.toast.padRemovedBody', { title: g.title }),
             gameId: null,
-            action: { label: 'Undo', run: () => padGames.set(g.id, profile).catch((e) => lib.setError(errorText(e))) },
+            action: { label: t('common.undo'), run: () => padGames.set(g.id, profile).catch((e) => lib.setError(errorText(e))) },
           }),
         ),
       )
@@ -1317,14 +1321,14 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
     if (!padStore.config) return
     if (padStore.config.notify) for (const pad of padStore.pads) {
       if (!announcedPads.current.has(pad.id)) push({
-        title: `${pad.name} connected`,
-        body: pad.mapped ? 'Ready to use. Click to test buttons or change your setup.' : 'Click to set up your buttons. It takes about a minute.',
+        title: t('shell.toast.padConnected', { name: pad.name }),
+        body: pad.mapped ? t('shell.toast.padReady') : t('shell.toast.padSetUp'),
         gameId: null,
         controllerGuid: pad.guid,
       })
     }
     announcedPads.current = new Set(padStore.pads.map(p => p.id))
-  }, [padStore.on, padStore.pads, padStore.config, push])
+  }, [padStore.on, padStore.pads, padStore.config, push, t])
   const firstPad = padStore.pads[0] ?? null
   usePadNavigation({
     enabled: padStore.on && !!padStore.config?.navigate,
@@ -1363,15 +1367,15 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
     rowFoldRev,
   )
   const folded: MenuEntry[] = [
-    ...(fold >= FOLD.fullscreen ? [{ label: 'Full screen', hint: 'F11', onSelect: () => void toggleFullscreen() }] : []),
+    ...(fold >= FOLD.fullscreen ? [{ label: t('shell.fullScreen'), hint: 'F11', onSelect: () => void toggleFullscreen() }] : []),
   ]
   const foldedProfile: MenuEntry[] =
     fold >= FOLD.profile
       ? [
-          { label: 'Library on kryo.to', icon: <Bookmark />, onSelect: () => openWeb('/library') },
-          { label: 'My collections', icon: <FolderHeart />, onSelect: () => openWeb('/library?tab=collections') },
-          ...(account.friends ? [{ label: 'Friends', icon: <MessageCircle />, onSelect: () => go({ kind: 'friends' }) }] : []),
-          { label: 'Notifications', icon: <BellIcon />, onSelect: () => openWeb('/notifications') },
+          { label: t('shell.menu.libraryOnSite'), icon: <Bookmark />, onSelect: () => openWeb('/library') },
+          { label: t('shell.menu.myCollections'), icon: <FolderHeart />, onSelect: () => openWeb('/library?tab=collections') },
+          ...(account.friends ? [{ label: t('shell.menu.friends'), icon: <MessageCircle />, onSelect: () => go({ kind: 'friends' }) }] : []),
+          { label: t('shell.menu.notifications'), icon: <BellIcon />, onSelect: () => openWeb('/notifications') },
         ]
       : []
   // There is no menu bar (owner, 2026-11-06): its pages are the tabs' own
@@ -1379,33 +1383,33 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   // and YouTube), the Library's bottom bar adds a game or installs one from a
   // file, and the rest, help and leaving, is here.
   const common: MenuEntry[] = [
-    ...(account.controller ? [{ label: 'Big Picture', onSelect: () => setBigPicture(true) }] : []),
+    ...(account.controller ? [{ label: t('shell.menu.bigPicture'), onSelect: () => setBigPicture(true) }] : []),
     { separator: true },
-    { label: 'Support', icon: <LifeBuoy />, onSelect: () => openWeb('/support') },
-    { label: "What's new", onSelect: () => setOverlay({ kind: 'news' }) },
-    { label: 'About Kryoto Desktop', onSelect: () => setOverlay({ kind: 'about' }) },
+    { label: t('shell.menu.support'), icon: <LifeBuoy />, onSelect: () => openWeb('/support') },
+    { label: t('shell.menu.whatsNew'), onSelect: () => setOverlay({ kind: 'news' }) },
+    { label: t('shell.menu.about'), onSelect: () => setOverlay({ kind: 'about' }) },
     { separator: true },
   ]
   // Settings always opens on General, from here, Ctrl+, the tray or a link;
   // a section with something new carries its own dot in the rail.
   const accountMenu: MenuEntry[] = guest
     ? [
-        { label: 'Sign in to kryo.to', icon: <User />, onSelect: signIn },
-        { label: 'Settings', icon: <SettingsIcon />, hint: 'Ctrl ,', onSelect: () => openSettings() },
+        { label: t('shell.menu.signInSite'), icon: <User />, onSelect: signIn },
+        { label: t('shell.menu.settings'), icon: <SettingsIcon />, hint: 'Ctrl ,', onSelect: () => openSettings() },
         ...folded,
         ...common,
-        { label: 'Exit Kryoto', onSelect: () => void exitApp() },
+        { label: t('shell.menu.exit'), onSelect: () => void exitApp() },
       ]
     : [
-        { label: 'View profile', icon: <User />, onSelect: () => openWeb(`/user/${username}`) },
+        { label: t('shell.menu.viewProfile'), icon: <User />, onSelect: () => openWeb(`/user/${username}`) },
         ...foldedProfile,
-        { label: 'Kryos and perks', icon: <Sparkles />, hint: fold >= FOLD.kryos && typeof account.kryos === 'number' ? compactKryos(account.kryos) : undefined, onSelect: () => openWeb('/perks') },
-        { label: 'Saves & achievements', icon: <Cloud />, onSelect: () => openSettings('cloud') },
-        { label: 'Settings', icon: <SettingsIcon />, hint: newSettings.length ? 'New' : 'Ctrl ,', onSelect: () => openSettings() },
+        { label: t('shell.menu.perks'), icon: <Sparkles />, hint: fold >= FOLD.kryos && typeof account.kryos === 'number' ? compactKryos(account.kryos) : undefined, onSelect: () => openWeb('/perks') },
+        { label: t('shell.menu.saves'), icon: <Cloud />, onSelect: () => openSettings('cloud') },
+        { label: t('shell.menu.settings'), icon: <SettingsIcon />, hint: newSettings.length ? t('shell.menu.new') : 'Ctrl ,', onSelect: () => openSettings() },
         ...folded,
         ...common,
-        { label: 'Sign out', icon: <LogOut />, onSelect: leaveAccount },
-        { label: 'Exit Kryoto', onSelect: () => void exitApp() },
+        { label: t('shell.menu.signOut'), icon: <LogOut />, onSelect: leaveAccount },
+        { label: t('shell.menu.exit'), onSelect: () => void exitApp() },
       ]
 
   // The K// mark's quick menu (owner, 2026-12-04): the few things wanted
@@ -1416,27 +1420,27 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
     .sort((a, b) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0))
     .slice(0, 3)
   const markMenu: MenuEntry[] = [
-    { label: 'Store home', icon: <House />, onSelect: () => openWeb('/') },
-    { label: 'Search your games', icon: <SearchIcon />, hint: 'Ctrl F', onSelect: searchLibrary },
-    { label: 'Downloads', icon: <DownloadIcon />, onSelect: () => go({ kind: 'downloads' }) },
-    { label: 'Add a game', icon: <Plus />, onSelect: () => setOverlay({ kind: 'add', slug: null }) },
+    { label: t('shell.menu.storeHome'), icon: <House />, onSelect: () => openWeb('/') },
+    { label: t('shell.menu.searchGames'), icon: <SearchIcon />, hint: 'Ctrl F', onSelect: searchLibrary },
+    { label: t('shell.menu.downloads'), icon: <DownloadIcon />, onSelect: () => go({ kind: 'downloads' }) },
+    { label: t('shell.menu.addGame'), icon: <Plus />, onSelect: () => setOverlay({ kind: 'add', slug: null }) },
     ...(recent.length
       ? [
           { separator: true as const },
           ...recent.map((g) => ({
             label: g.title,
             icon: <Play />,
-            hint: lib.running.has(g.id) ? 'Running' : undefined,
+            hint: lib.running.has(g.id) ? t('shell.menu.running') : undefined,
             disabled: lib.running.has(g.id),
             onSelect: () => play(g),
           })),
         ]
       : []),
     { separator: true },
-    { label: 'Settings', icon: <SettingsIcon />, hint: 'Ctrl ,', onSelect: () => openSettings() },
-    { label: "What's new", icon: <Sparkles />, onSelect: () => setOverlay({ kind: 'news' }) },
-    ...(IS_PREVIEW_BUILD ? [{ label: 'About the Preview', icon: <FlaskConical />, onSelect: () => setOverlay({ kind: 'preview' }) }] : []),
-    { label: 'Exit Kryoto', icon: <Power />, onSelect: () => void exitApp() },
+    { label: t('shell.menu.settings'), icon: <SettingsIcon />, hint: 'Ctrl ,', onSelect: () => openSettings() },
+    { label: t('shell.menu.whatsNew'), icon: <Sparkles />, onSelect: () => setOverlay({ kind: 'news' }) },
+    ...(IS_PREVIEW_BUILD ? [{ label: t('shell.menu.aboutPreview'), icon: <FlaskConical />, onSelect: () => setOverlay({ kind: 'preview' }) }] : []),
+    { label: t('shell.menu.exit'), icon: <Power />, onSelect: () => void exitApp() },
   ]
 
   /** A row of What's new, pressed: the place it names. */
@@ -1458,7 +1462,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   const installFromFile = (slug: string | null) => {
     void pickArchive()
       .then((path) => path && setOverlay({ kind: 'file', path, slug }))
-      .catch((e: unknown) => push({ title: 'The file picker did not open', body: errorText(e), gameId: null }))
+      .catch((e: unknown) => push({ title: t('shell.toast.pickerFailed'), body: errorText(e), gameId: null }))
   }
 
   /* ── Store helpers ── */
@@ -1488,15 +1492,15 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
       const named = title !== '' && title.toLowerCase() !== 'download' && title !== d.slug
       push(
         d.fromFile
-          ? { title: named ? `Installing ${title}` : 'Installing from your file', body: "From your file, checked against kryo.to's copy first. Open Downloads to watch it.", gameId: null }
+          ? { title: named ? t('shell.toast.installing', { title }) : t('shell.toast.installingFile'), body: t('shell.toast.installingBody'), gameId: null }
           : {
-              title: named ? `Downloading ${title}` : 'Download started',
-              body: 'It installs itself when done. Open Downloads to watch it.',
+              title: named ? t('shell.toast.downloading', { title }) : t('shell.toast.downloadStarted'),
+              body: t('shell.toast.downloadingBody'),
               gameId: null,
             },
       )
     }
-  }, [dl, push])
+  }, [dl, push, t])
 
   const openToast = (t: Toast) => {
     setBigPicture(false)
@@ -1654,8 +1658,8 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
             }
           />
         ) : !lib.loaded || (lib.error && lib.games.length === 0) ? (
-          <EmptyState art={SHELF} title={lib.error ? 'Your library did not load' : 'Loading your games'} body={lib.error ?? undefined}>
-            {lib.error ? <Button onClick={() => lib.reload()}>Retry</Button> : null}
+          <EmptyState art={SHELF} title={lib.error ? t('shell.library.failed') : t('shell.library.loading')} body={lib.error ?? undefined}>
+            {lib.error ? <Button onClick={() => lib.reload()}>{t('shell.library.retry')}</Button> : null}
           </EmptyState>
         ) : lib.games.length === 0 ? (
           <EmptyLibrary onStore={() => openWeb('/')} onAdd={() => setOverlay({ kind: 'add', slug: null })} />
@@ -1685,7 +1689,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   const callerOf = (id: string) => friendsState?.friends.find((x) => x.id === id) ?? friendsState?.messageRequests.accepted.find((x) => x.id === id)
   const callerName = (id: string) => {
     const f = callerOf(id)
-    return f ? friendName(f) : 'Someone'
+    return f ? friendName(f) : t('shell.someone')
   }
   const callerAvatar = (id: string) => callerOf(id)?.avatarUrl ?? null
 
@@ -1816,20 +1820,20 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
                   void setSavedStatus(game.slug, 'plan', art)
                     .then(() =>
                       push({
-                        title: `${game.title} saved`,
-                        body: 'It is in your library under All on Kryoto, as Plan to Play.',
+                        title: t('shell.toast.saved', { title: game.title }),
+                        body: t('shell.toast.savedBody'),
                         gameId: null,
-                        action: { label: 'Undo', run: () => setSavedStatus(game.slug, was, art).catch((e) => lib.setError(errorText(e))) },
+                        action: { label: t('common.undo'), run: () => setSavedStatus(game.slug, was, art).catch((e) => lib.setError(errorText(e))) },
                       }),
                     )
-                    .catch(() => push({ title: 'Could not save it', body: 'kryo.to did not answer. Try again in a moment.', gameId: null }))
+                    .catch(() => push({ title: t('shell.toast.saveFailed'), body: t('shell.toast.saveFailedBody'), gameId: null }))
                 }
           }
           onAdded={(game) => {
             lib.upsert(game)
             setOverlay(null)
             go({ kind: 'game', id: game.id })
-            push({ title: `${game.title} added`, body: 'It is in your library, ready to play.', gameId: game.id })
+            push({ title: t('shell.toast.added', { title: game.title }), body: t('shell.toast.addedBody'), gameId: game.id })
           }}
         />
       ) : null}
@@ -1890,8 +1894,8 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
             setOverlay(null)
             go({ kind: 'home' })
             push({
-              title: `${overlayGame.title} ${deleted ? 'uninstalled' : 'removed'}`,
-              body: deleted ? 'Its files were deleted.' : 'Taken off your library. Its files are where they were.',
+              title: deleted ? t('shell.toast.uninstalled', { title: overlayGame.title }) : t('shell.toast.removed', { title: overlayGame.title }),
+              body: deleted ? t('shell.toast.uninstalledBody') : t('shell.toast.removedBody'),
               gameId: null,
             })
           }}
@@ -1907,10 +1911,10 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
             setOverlay(null)
             if (view.kind === 'game' && ids.includes(view.id)) go({ kind: 'home' })
             push({
-              title: `${launcherName(overlay.launcher)} games removed`,
-              body: `They are still in ${launcherName(overlay.launcher)}. Bridge brings them back.`,
+              title: t('shell.toast.launcherRemoved', { launcher: launcherName(overlay.launcher) }),
+              body: t('shell.toast.launcherRemovedBody', { launcher: launcherName(overlay.launcher) }),
               gameId: null,
-              action: { label: 'Open Bridge', run: () => setOverlay({ kind: 'bridge' }) },
+              action: { label: t('shell.toast.openBridge'), run: () => setOverlay({ kind: 'bridge' }) },
             })
           }}
         />
@@ -1930,7 +1934,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
         }}
       />
       {overlay?.kind === 'bridge' ? <Bridge onClose={() => setOverlay(null)} /> : null}
-      {overlay?.kind === 'setup' ? <SetupDialog steps={SETUP_AGAIN} title="Set up Kryoto Desktop" onClose={() => setOverlay(null)} /> : null}
+      {overlay?.kind === 'setup' ? <SetupDialog steps={SETUP_AGAIN} title={t('shell.setupTitle')} onClose={() => setOverlay(null)} /> : null}
       {overlay?.kind === 'preview' || (previewWelcome.due && !overlay) ? (
         <PreviewAbout
           round={previewWelcome.round}
@@ -1957,7 +1961,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
       {overlay?.kind === 'news' ? (
         <SetupDialog
           steps={SETUP_NEWS}
-          title={`What's new in Kryoto Desktop ${__APP_VERSION__}`}
+          title={t('shell.whatsNewTitle', { version: __APP_VERSION__ })}
           onClose={() => setOverlay(null)}
           onPlace={openPlace}
         />
@@ -1972,25 +1976,25 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
         />
       ) : null}
       {overlay?.kind === 'about' ? (
-        <Modal title="About" onClose={() => setOverlay(null)}>
+        <Modal title={t('shell.about.title')} onClose={() => setOverlay(null)}>
           <div className="grid justify-items-center gap-5 py-4 text-center">
             <KryoAscii animate className="text-[11px]" />
             <p className="text-[10px] uppercase tracking-[0.3em] text-muted-foreground">Kryoto Desktop {__APP_VERSION__}</p>
             <div className="flex gap-2">
               <Button size="sm" onClick={() => { setOverlay(null); openWeb('/changelog') }}>
-                Changelog
+                {t('shell.about.changelog')}
               </Button>
               <Button size="sm" onClick={() => { setOverlay(null); openWeb('/support') }}>
-                Support
+                {t('shell.menu.support')}
               </Button>
               <Button size="sm" onClick={() => openExternal(SOURCE_URL)}>
-                Source
+                {t('shell.about.source')}
                 <ArrowUpRight className="size-3" />
               </Button>
             </div>
             <UpdateCheck onInstall={() => setOverlay(null)} />
             <p className="max-w-xs text-[11px] leading-relaxed text-muted-foreground">
-              Kryoto Desktop is open source. Read the code, report a bug or send a fix on GitHub, and star it if you like it.
+              {t('shell.about.openSource')}
             </p>
           </div>
         </Modal>
@@ -2004,7 +2008,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
           onStop={(g) => void lib.stop(g.id)}
           onContext={(game, x, y) => setCtx({ game, x, y })}
           onExit={() => setBigPicture(false)}
-          playerName={account.displayName || account.username || 'Guest'}
+          playerName={account.displayName || account.username || t('shell.guest')}
           playerUsername={!guest && account.username ? account.username : undefined}
           onProfile={() => { setBigPicture(false); openWeb(`/user/${encodeURIComponent(account.username)}`) }}
         />
@@ -2014,14 +2018,15 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
 }
 
 function EmptyLibrary({ onStore, onAdd }: { onStore: () => void; onAdd: () => void }) {
+  const { t } = useI18n()
   return (
-    <EmptyState art={SHELF} title="No games yet" body="Games you download from the store appear here. You can also add games already on this PC.">
+    <EmptyState art={SHELF} title={t('shell.library.empty')} body={t('shell.library.emptyBody')}>
       <Button variant="primary" onClick={onStore}>
-        Browse the store
+        {t('shell.library.browseStore')}
       </Button>
       <Button onClick={onAdd}>
         <Plus className="size-3.5" />
-        Add a game
+        {t('shell.menu.addGame')}
       </Button>
     </EmptyState>
   )
@@ -2029,6 +2034,7 @@ function EmptyLibrary({ onStore, onAdd }: { onStore: () => void; onAdd: () => vo
 
 /** Off the Library, every one: nothing in the launcher changes, and Bridge can bring them back. */
 function UnlistDialog({ launcher, games, onClose, onRemoved }: { launcher: string; games: LibraryGame[]; onClose: () => void; onRemoved: (ids: string[]) => void }) {
+  const { t } = useI18n()
   const name = launcherName(launcher) ?? launcher
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -2048,21 +2054,21 @@ function UnlistDialog({ launcher, games, onClose, onRemoved }: { launcher: strin
   }
   return (
     <Modal
-      title={`Remove ${games.length} ${name} game${games.length === 1 ? '' : 's'}`}
+      title={t('shell.unlist.title', { count: games.length, launcher: name })}
       onClose={onClose}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
-            Cancel
+            {t('common.cancel')}
           </Button>
           <Button variant="danger" disabled={busy} onClick={() => remove()}>
             <Trash2 className="size-3.5" />
-            {busy ? 'Removing' : 'Remove from Kryoto'}
+            {busy ? t('shell.unlist.removing') : t('shell.unlist.remove')}
           </Button>
         </>
       }
     >
-      <p className="text-xs leading-relaxed text-muted-foreground">They leave your Kryoto Library only. Nothing changes in {name}: the games stay installed and start from there as before. Bridge can bring them back.</p>
+      <p className="text-xs leading-relaxed text-muted-foreground">{t('shell.unlist.body', { launcher: name })}</p>
       {error ? <p className="text-xs text-destructive">{error}</p> : null}
     </Modal>
   )

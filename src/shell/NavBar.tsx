@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft, ArrowRight, Library, Store, User, Users, type LucideIcon } from '@/ui/pixel-icons'
 import { Floating, IconButton, MENU_PANEL, MenuList, useDismiss, useNativeOpen, type MenuEntry } from '@/ui'
+import { useI18n } from '@/i18n'
 import { isTauri } from '@/lib/bridge'
 import { closeMenu, onPopupHover, openMenu, popupOpen } from '@/lib/popup'
 import { cn } from '@/lib/utils'
@@ -56,6 +57,7 @@ export function NavBar({
   /** How much of the row has folded away (`useRowFold`). */
   fold?: number
 }) {
+  const { t } = useI18n()
   // The pill follows a press at once and stays on it while the page loads, so
   // the selection never lags behind the click; it lets go when the page has
   // caught up (or after a few seconds, if the press went nowhere).
@@ -95,12 +97,12 @@ export function NavBar({
   const shownTabs = fold >= FOLD.profile ? tabs.filter((t) => t.id !== 'profile') : tabs
 
   return (
-    <nav aria-label="Main" className="no-drag flex min-w-0 flex-1 items-center gap-2">
+    <nav aria-label={t('shell.main')} className="no-drag flex min-w-0 flex-1 items-center gap-2">
       <div className="flex shrink-0 gap-1">
-        <IconButton label="Back (Alt+Left)" disabled={!canBack} onClick={onBack}>
+        <IconButton label={t('shell.back')} disabled={!canBack} onClick={onBack}>
           <ArrowLeft className="size-4" />
         </IconButton>
-        <IconButton label="Forward (Alt+Right)" disabled={!canForward} onClick={onForward}>
+        <IconButton label={t('shell.forward')} disabled={!canForward} onClick={onForward}>
           <ArrowRight className="size-4" />
         </IconButton>
       </div>

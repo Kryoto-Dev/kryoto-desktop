@@ -17,6 +17,7 @@ import { logInfo } from '@/lib/log'
 import { useOnline } from '@/lib/online'
 import { useRequiredUpdate } from '@/lib/required'
 import { RequiredUpdate } from '@/shell/RequiredUpdate'
+import { useI18n } from '@/i18n'
 
 /** The look last sent to the desktop pet, for when it opens later. */
 let petLook: { palette: string; dark: boolean; reducedMotion: boolean } | null = null
@@ -78,6 +79,7 @@ function shellColor(): [number, number, number] | null {
 const NOT_BUSY = { games: 0, downloads: 0 }
 
 export default function App() {
+  const { t } = useI18n()
   const [recoveryFailure, setRecoveryFailure] = useState<string | null>(null)
   const [phase, setPhase] = useState<Phase>('splash')
   const settings = useSettings()
@@ -240,12 +242,12 @@ export default function App() {
   if (required?.blocked) return <RequiredUpdate required={required} />
   if (settings?.recoveryError) return <main className="grid h-screen place-items-center bg-background p-6 text-foreground">
     <section role="alert" className="kryo-radius grid max-w-lg gap-4 border border-border bg-card p-6 text-sm">
-      <h1 className="text-lg font-bold">Recover your settings</h1>
-      <p>Your settings could not be read. The original file has been kept. Error reporting and playtime sharing are off.</p>
-      <p>Use defaults to save a backup of the original and choose fresh settings. To restore your own copy instead, close Kryoto and restore settings.json in its app data folder.</p>
+      <h1 className="text-lg font-bold">{t('shell.recover.title')}</h1>
+      <p>{t('shell.recover.unreadable')}</p>
+      <p>{t('shell.recover.how')}</p>
       {recoveryFailure ? <p className="text-destructive">{recoveryFailure}</p> : null}
-      <Button className="w-fit" onClick={() => { void settingsApi.recover().catch(e => setRecoveryFailure(errorText(e))) }}>Use defaults</Button>
-      <Button variant="outline" className="w-fit" onClick={() => exitApp()}>Quit Kryoto</Button>
+      <Button className="w-fit" onClick={() => { void settingsApi.recover().catch(e => setRecoveryFailure(errorText(e))) }}>{t('shell.recover.useDefaults')}</Button>
+      <Button variant="outline" className="w-fit" onClick={() => exitApp()}>{t('shell.recover.quit')}</Button>
     </section>
   </main>
   if (phase === 'welcome' || (!account && !guest)) {

@@ -14,6 +14,7 @@ import { KryosCoin, compactKryos } from '@/ui/KryosCoin'
 import { closeWindow, isTauri, minimizeWindow, toggleFullscreen, toggleMaximize, useWindowState } from '@/lib/window'
 import { openInbox } from '@/lib/popup'
 import { cn } from '@/lib/utils'
+import { useI18n } from '@/i18n'
 import type { Account } from '@/hooks/useAccount'
 import type { Inbox, News } from '@/hooks/useInbox'
 
@@ -114,6 +115,7 @@ export function TitleBar({
   where?: string
 }) {
   const { fullscreen } = useWindowState()
+  const { t } = useI18n()
 
   const initial = (account.displayName || account.username || '?').slice(0, 1).toUpperCase()
 
@@ -141,11 +143,11 @@ export function TitleBar({
       <div className="no-drag flex shrink-0 items-center gap-2 pr-1.5">
         {offline ? (
           <span
-            title="No connection. The library, your games and settings work as usual; the Store and downloads wait for it."
+            title={t('shell.offlineHint')}
             className="kryo-pill flex h-6 items-center gap-1.5 border border-border px-2 text-[10px] uppercase tracking-wider text-muted-foreground"
           >
             <Matrix state="connect" className="size-3" />
-            Offline
+            {t('shell.offline')}
           </span>
         ) : null}
         <DevEndpointNotice compact />
@@ -157,7 +159,7 @@ export function TitleBar({
           <button
             type="button"
             onClick={onNews}
-            title={`kryo.to changelog - ${news.version}`}
+            title={t('shell.changelog', { version: news.version })}
             className="kryo-pill flex h-7 items-center gap-1.5 px-2.5 text-[10px] uppercase tracking-wider text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
           >
             <Megaphone className="size-3.5" />
@@ -168,7 +170,7 @@ export function TitleBar({
         {account.guest ? null : (
           <MenuButton
             native="bell"
-            label={`Notifications${inbox.unreadCount ? `, ${inbox.unreadCount} unread` : ''}`}
+            label={inbox.unreadCount ? t('shell.notificationsUnread', { count: inbox.unreadCount }) : t('shell.menu.notifications')}
             align="right"
             nativeOpen={(anchor) =>
               void openInbox('bell', anchor, inbox, { open: onOpenNotification, markRead: onMarkRead, all: onAllNotifications })
@@ -189,11 +191,11 @@ export function TitleBar({
                 <MenuList
                   onDone={close}
                   items={[
-                    { heading: 'Notifications' },
+                    { heading: t('shell.menu.notifications') },
                     ...inbox.notifications.map((n) => ({ label: n.title, onSelect: () => onOpenNotification(n.url, n.id) })),
                     { separator: true },
-                    ...(inbox.unreadCount ? [{ label: 'Mark all read', onSelect: onMarkRead }] : []),
-                    { label: 'See all', onSelect: onAllNotifications },
+                    ...(inbox.unreadCount ? [{ label: t('shell.markAllRead'), onSelect: onMarkRead }] : []),
+                    { label: t('shell.seeAll'), onSelect: onAllNotifications },
                   ]}
                 />
               </div>
@@ -207,8 +209,8 @@ export function TitleBar({
           <button
             type="button"
             onClick={onKryos}
-            title={`${account.kryos.toLocaleString('en-GB')} Kryos · claim and spend them`}
-            aria-label={`You have ${account.kryos.toLocaleString('en-GB')} Kryos. Open your wallet`}
+            title={t('shell.kryosTitle', { amount: account.kryos.toLocaleString('en-GB') })}
+            aria-label={t('shell.kryosLabel', { amount: account.kryos.toLocaleString('en-GB') })}
             className="kryo-pill flex h-7 items-center gap-1.5 border border-border px-2.5 text-[11px] tabular-nums text-foreground transition-colors hover:border-foreground"
           >
             <KryosCoin size={14} className="shrink-0" />
@@ -225,14 +227,14 @@ export function TitleBar({
               )}
               <span className="max-w-40 truncate"><TeamName username={account.guest ? null : account.username}>{account.displayName || account.username}</TeamName></span>
           </ProfileLink>
-          <MenuButton native="account" label="Account menu" align="right" items={accountMenu} className="kryo-pill p-1 text-muted-foreground hover:text-foreground" trigger={<span className="relative inline-flex"><ChevronDown className="size-3" aria-hidden />{newSettings ? <NewDot className="absolute -right-1 -top-1" /> : null}</span>} />
+          <MenuButton native="account" label={t('shell.accountMenu')} align="right" items={accountMenu} className="kryo-pill p-1 text-muted-foreground hover:text-foreground" trigger={<span className="relative inline-flex"><ChevronDown className="size-3" aria-hidden />{newSettings ? <NewDot className="absolute -right-1 -top-1" /> : null}</span>} />
         </div>
 
         {isTauri() && fold < FOLD.fullscreen ? (
           <button
             type="button"
-            aria-label={fullscreen ? 'Leave full screen' : 'Full screen'}
-            title={fullscreen ? 'Leave full screen (F11)' : 'Full screen (F11)'}
+            aria-label={fullscreen ? t('shell.leaveFullScreen') : t('shell.fullScreen')}
+            title={fullscreen ? t('shell.leaveFullScreenKey') : t('shell.fullScreenKey')}
             onClick={() => void toggleFullscreen()}
             className="kryo-pill grid size-7 place-items-center text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
           >
@@ -258,17 +260,18 @@ export function TitleBar({
 export function WindowControls() {
   const { maximized, fullscreen } = useWindowState()
   const active = useWindowFocus()
+  const { t } = useI18n()
   return (
     <div className={cn('no-drag flex items-stretch', !active && 'opacity-60')}>
-      <WindowButton label="Minimize" onClick={() => void minimizeWindow()}>
+      <WindowButton label={t('shell.window.minimize')} onClick={() => void minimizeWindow()}>
         <Minus className="size-3" aria-hidden />
       </WindowButton>
       {fullscreen ? null : (
-        <WindowButton label={maximized ? 'Restore down' : 'Maximize'} onClick={() => void toggleMaximize()}>
+        <WindowButton label={maximized ? t('shell.window.restore') : t('shell.window.maximize')} onClick={() => void toggleMaximize()}>
           {maximized ? <Copy className="size-3" aria-hidden /> : <Square className="size-3" aria-hidden />}
         </WindowButton>
       )}
-      <WindowButton label="Close" onClick={() => void closeWindow()} danger>
+      <WindowButton label={t('shell.window.close')} onClick={() => void closeWindow()} danger>
         <X className="size-3" aria-hidden />
       </WindowButton>
     </div>
@@ -334,11 +337,12 @@ function WindowButton({
  */
 function MarkButton({ items }: { items: MenuEntry[] }) {
   const [presses, setPresses] = useState(0)
+  const { t } = useI18n()
   return (
     <div onPointerDown={() => setPresses((n) => n + 1)} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ' ? setPresses((n) => n + 1) : undefined)}>
       <MenuButton
         native="mark"
-        label="Kryoto menu"
+        label={t('shell.kryotoMenu')}
         items={items}
         className="kryo-pill grid h-8 place-items-center px-2 text-foreground transition-colors hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary aria-expanded:bg-secondary"
         trigger={<KryoMark key={presses} mode={presses ? 'reveal' : 'still'} stepMs={22} className="pointer-events-none h-3.5" label="Kryoto" />}

@@ -5,6 +5,7 @@ import { searchCatalog, type CatalogHit } from '@/lib/catalog-search'
 import { cn } from '@/lib/utils'
 import { Floating, useDismiss } from '@/ui'
 import { ArrowDown, ArrowUp, CornerDownRight, Search, X } from '@/ui/pixel-icons'
+import { useI18n } from '@/i18n'
 
 /** A game already on this PC (or in the account's kryo.to library). */
 export type SearchGame = { id: string; title: string; cover: string | null; nsfw?: boolean; onOpen: () => void }
@@ -195,6 +196,21 @@ export function RowSearch({
   /** The bar has finished growing or shrinking: the row can fold or unfold. */
   onSettle?: () => void
 }) {
+  const { t } = useI18n()
+  /** A group's heading: the groups are kept (and remembered) in English. */
+  const groupName = useCallback(
+    (group: string) =>
+      group === 'Recent'
+        ? t('shell.search.recent')
+        : group === 'Games'
+          ? t('shell.search.games')
+          : group === 'Settings'
+            ? t('shell.search.settings')
+            : group === 'Pages'
+              ? t('shell.search.pages')
+              : group,
+    [t],
+  )
   const showAdult = useShowAdult()
   const hideAdult = useHideAdult()
   const [open, setOpen] = useState(false)
@@ -318,7 +334,7 @@ export function RowSearch({
         key: `recent:${pick.kind}:${pick.id}`,
         label: pick.label,
         group: 'Recent',
-        hint: pick.group,
+        hint: groupName(pick.group),
         pick,
         run: () => {
           if (!openRecent(pick)) {
@@ -331,7 +347,7 @@ export function RowSearch({
         key: `game:${g.id}`,
         label: g.title,
         group: 'Games',
-        hint: 'On this PC',
+        hint: t('shell.search.onThisPc'),
         cover: g.cover,
         coverClass: adultBlur(g.nsfw, showAdult),
         pick: { label: g.title, group: 'Games', kind: 'game', id: g.id },
@@ -360,7 +376,7 @@ export function RowSearch({
         key: `game:${g.id}`,
         label: g.title,
         group: 'Games',
-        hint: 'On this PC',
+        hint: t('shell.search.onThisPc'),
         cover: g.cover,
         coverClass: adultBlur(g.nsfw, showAdult),
         pick: { label: g.title, group: 'Games', kind: 'game', id: g.id },
@@ -375,7 +391,7 @@ export function RowSearch({
         key: `hit:${h.slug}`,
         label: h.title,
         group: 'kryo.to',
-        hint: [h.developer, h.year ? String(h.year) : null].filter(Boolean).join(' · ') || 'catalogue',
+        hint: [h.developer, h.year ? String(h.year) : null].filter(Boolean).join(' · ') || t('shell.search.catalogue'),
         cover: h.cover_vertical || h.cover,
         // An adult game's art is blurred, exactly as Add a game draws it.
         coverClass: adultBlur(h.nsfw, showAdult),
@@ -406,7 +422,7 @@ export function RowSearch({
     // Settings before the catalogue: it answers late, so it cannot move rows
     // under the pointer.
     return [...mine, ...group('Settings'), ...group('Pages'), ...catalog]
-  }, [open, q, recent, games, hits, actions, onOpenSlug, showAdult, openRecent])
+  }, [open, q, recent, games, hits, actions, onOpenSlug, showAdult, openRecent, t, groupName])
 
   // `Floating` caps the panel at the height it last measured, and the rows
   // change under it as you type. Give it the room under the trigger again, so
@@ -464,8 +480,8 @@ export function RowSearch({
         <button
           ref={trigger}
           type="button"
-          aria-label="Search"
-          title={open ? undefined : 'Search everything (Ctrl K or /)'}
+          aria-label={t('shell.search.label')}
+          title={open ? undefined : t('shell.search.title')}
           aria-expanded={open}
           onClick={() => (open ? field.current?.focus() : show())}
           className={cn(
@@ -484,9 +500,9 @@ export function RowSearch({
             aria-controls="row-search-results"
             aria-activedescendant={activeRow ? `row-search-${activeRow.key}` : undefined}
             aria-autocomplete="list"
-            aria-label="Search games, settings and pages"
+            aria-label={t('shell.search.fieldLabel')}
             spellCheck={false}
-            placeholder="Games, settings, pages"
+            placeholder={t('shell.search.placeholder')}
             value={query}
             onChange={(e) => {
               setQuery(e.target.value)
@@ -513,7 +529,7 @@ export function RowSearch({
         {open ? (
           <button
             type="button"
-            aria-label={query ? 'Clear search' : 'Close search'}
+            aria-label={query ? t('shell.search.clear') : t('shell.search.close')}
             onClick={() => {
               if (query) {
                 setQuery('')
@@ -534,7 +550,7 @@ export function RowSearch({
           gap={8}
           className="kryo-radius flex w-[23rem] flex-col overflow-hidden border border-border bg-popover p-1 shadow-2xl shadow-black/40"
         >
-          <div id="row-search-results" role="listbox" aria-label="Search results" className="min-h-0 max-h-[19rem] flex-1 overflow-y-auto">
+          <div id="row-search-results" role="listbox" aria-label={t('shell.search.results')} className="min-h-0 max-h-[19rem] flex-1 overflow-y-auto">
             {rows.length ? (
               rows.map((row, i) => {
                 const heading = i === 0 || rows[i - 1]?.group !== row.group
@@ -542,8 +558,8 @@ export function RowSearch({
                   <div key={row.key}>
                     {heading ? (
                       <p className="px-2 pb-1 pt-2 text-[9px] uppercase tracking-[0.18em] text-muted-foreground">
-                        {row.group}
-                        {row.group === 'kryo.to' && busy ? <span className="ml-2 normal-case tracking-normal">searching…</span> : null}
+                        {groupName(row.group)}
+                        {row.group === 'kryo.to' && busy ? <span className="ml-2 normal-case tracking-normal">{t('shell.search.searching')}</span> : null}
                       </p>
                     ) : null}
                     <button
@@ -587,7 +603,7 @@ export function RowSearch({
               })
             ) : (
               <p className="px-2 py-3 text-[11px] text-muted-foreground">
-                {q === '' ? 'Type to search games, settings and pages.' : busy ? 'Looking through kryo.to…' : `Nothing for “${q}”.`}
+                {q === '' ? t('shell.search.empty') : busy ? t('shell.search.looking') : t('shell.search.nothing', { query: q })}
               </p>
             )}
           </div>
@@ -595,15 +611,15 @@ export function RowSearch({
             <span className="flex items-center gap-1">
               <ArrowUp className="size-2.5" />
               <ArrowDown className="size-2.5" />
-              Move
+              {t('shell.search.move')}
             </span>
             <span className="flex items-center gap-1">
               <CornerDownRight className="size-2.5" />
-              Open
+              {t('shell.search.open')}
             </span>
             <span className="flex items-center gap-1">
               <X className="size-2.5" />
-              Close
+              {t('shell.search.closeKey')}
             </span>
           </p>
         </Floating>

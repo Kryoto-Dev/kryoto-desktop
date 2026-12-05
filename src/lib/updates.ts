@@ -5,6 +5,7 @@ import { relaunch } from '@tauri-apps/plugin-process'
 import { check as tauriCheck, Update } from '@tauri-apps/plugin-updater'
 import { call, errorText, isTauri } from '@/lib/bridge'
 import { IS_PREVIEW_BUILD } from '@/lib/endpoint'
+import type { useT } from '@/i18n'
 
 /**
  * The in-app updater, the same way Kryoto Forge does it (kryoto-forge
@@ -227,39 +228,38 @@ export function updateFraction(s: UpdateState): number | null {
  * signature from a key this build does not trust is a publishing mistake
  * that retrying cannot fix, not a network problem.
  */
-export function explainUpdateError(error: string | null): { headline: string; retryable: boolean; manual?: boolean } | null {
+export function explainUpdateError(error: string | null, t: ReturnType<typeof useT>): { headline: string; retryable: boolean; manual?: boolean } | null {
   if (!error) return null
   const e = error.toLowerCase()
   // Windows refused to run the downloaded installer: Smart App Control, or a
   // policy set on the PC (application control). Nothing here gets past it.
   if (e.includes('os error 4551') || e.includes('application control')) {
     return {
-      headline:
-        'Windows blocked the installer (Smart App Control, or a policy on this PC). Download the new version yourself and run it. If Windows blocks that too, whoever manages this PC can allow it.',
+      headline: t('update.error.blocked'),
       retryable: false,
       manual: true,
     }
   }
   if (e.includes('different key') || e.includes('signature verification failed') || e.includes('unexpected signature algorithm') || e.includes('invalid encoding in minisign')) {
     return {
-      headline: 'This release was signed with a key this app does not trust, so the installer was refused. Get the new version from kryo.to/desktop instead.',
+      headline: t('update.error.untrustedKey'),
       retryable: false,
     }
   }
   if (e.includes('was not found in the response') || e.includes('platforms` object')) {
-    return { headline: 'The new version has no build for this system yet. Nothing is wrong here.', retryable: false }
+    return { headline: t('update.error.noBuild'), retryable: false }
   }
   if (e.includes('could not fetch a valid release json')) {
-    return { headline: 'The update server answered with something that is not a release. Try again in a few minutes.', retryable: true }
+    return { headline: t('update.error.notARelease'), retryable: true }
   }
   if (unreachableError(error)) {
     return {
-      headline: 'Neither GitHub nor kryo.to could be reached from this network, so the update could not download. Download the new version yourself.',
+      headline: t('update.error.unreachable'),
       retryable: true,
       manual: true,
     }
   }
   // Anything else, Windows' own error numbers among them ("The resource id ...
   // is invalid"): said plainly, with the way that always works.
-  return { headline: 'The update could not be installed. Download the new version yourself and run it.', retryable: true, manual: true }
+  return { headline: t('update.error.failed'), retryable: true, manual: true }
 }

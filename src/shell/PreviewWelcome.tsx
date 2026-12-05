@@ -5,6 +5,8 @@ import { cn } from '@/lib/utils'
 import { call, isTauri } from '@/lib/bridge'
 import { IS_PREVIEW_BUILD } from '@/lib/endpoint'
 import { RichText } from '@/rich/RichText'
+import { useI18n } from '@/i18n'
+import type { Translator } from '@/i18n/core'
 
 /**
  * Kryoto Desktop Preview says what it is (owner, 2026-12-04): a "Preview" pill
@@ -99,22 +101,23 @@ export function usePreviewRound(signedIn: boolean) {
 
 /** The Report button as it looks in the top right, drawn, not pressable. */
 function ReportLook() {
+  const { t } = useI18n()
   return (
     <span aria-hidden className="kryo-pill inline-flex h-7 items-center gap-1.5 border border-border px-2.5 text-[10px] uppercase tracking-wider text-foreground">
       <MessageSquarePlus className="size-3.5" />
-      Report
+      {t('shell.previewReport.report')}
     </span>
   )
 }
 
 /** "Friday 12 December at 18:00 UTC", as preview.kryo.to says when a round ends. */
-export function roundEnds(iso: string | null | undefined): string | null {
+export function roundEnds(iso: string | null | undefined, t: Translator['t']): string | null {
   if (!iso) return null
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return null
   const day = d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })
   const time = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'UTC' })
-  return `${day} at ${time} UTC`
+  return t('shell.previewWelcome.endsAt', { day, time })
 }
 
 /**
@@ -123,14 +126,15 @@ export function roundEnds(iso: string | null | undefined): string | null {
  * with the lines only the app needs.
  */
 export function PreviewAbout({ round, onClose, onWhatToTest, onWhatsNew }: { round: PreviewRound | null; onClose: () => void; onWhatToTest: () => void; onWhatsNew: () => void }) {
+  const { t } = useI18n()
   const reward = typeof round?.rewardKryos === 'number' && round.rewardKryos > 0 ? round.rewardKryos : null
   const words = round?.body?.trim() || null
-  const ends = roundEnds(round?.endsAt)
+  const ends = roundEnds(round?.endsAt, t)
   // What to test comes first when staff wrote it: it is why the welcome is
   // shown again, and the rest is the same as last time.
   const toTest = (
     <div className={cn('grid gap-1.5', words ? 'border-b border-border pb-3' : 'border-t border-border pt-3')}>
-      <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">What to test this round</p>
+      <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">{t('shell.previewWelcome.whatToTest')}</p>
       {words ? (
         // A link in it goes somewhere (a setting, a page, kryo.to), and this
         // closes once the link has been followed. Not before: closing in the
@@ -140,41 +144,41 @@ export function PreviewAbout({ round, onClose, onWhatToTest, onWhatsNew }: { rou
         </div>
       ) : null}
       <button type="button" onClick={onWhatToTest} className="justify-self-start text-xs text-foreground underline underline-offset-2 hover:text-primary">
-        {words ? "The round's page" : 'Everything to test'}
+        {words ? t('shell.previewWelcome.roundPage') : t('shell.previewWelcome.everythingToTest')}
       </button>
     </div>
   )
   return (
     <Modal
-      title="You're in the Kryoto Preview"
+      title={t('shell.previewWelcome.title')}
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onWhatsNew}>What&apos;s new in this preview</Button>
+          <Button onClick={onWhatsNew}>{t('shell.previewWelcome.whatsNew')}</Button>
           <Button variant="primary" onClick={onClose}>
-            Got it
+            {t('shell.previewWelcome.gotIt')}
           </Button>
         </>
       }
     >
       <div className="grid gap-3 text-xs leading-relaxed text-foreground">
         {words ? toTest : null}
-        <p>This is the next Kryoto update, before everyone else gets it.</p>
-        <p>Some things may be broken. Finding them is the point.</p>
-        <p>What you do here is real: your account, your library and your comments are the same as on kryo.to.</p>
-        <p>Kryoto Desktop Preview installs beside your normal Kryoto Desktop, with its own settings and library.</p>
+        <p>{t('shell.previewWelcome.nextUpdate')}</p>
+        <p>{t('shell.previewWelcome.mayBeBroken')}</p>
+        <p>{t('shell.previewWelcome.isReal')}</p>
+        <p>{t('shell.previewWelcome.installsBeside')}</p>
         <div className="grid justify-items-start gap-2">
-          <p>To tell us about something, press Report in the top right. It takes a picture of the window and opens a short form.</p>
+          <p>{t('shell.previewWelcome.howToReport')}</p>
           <ReportLook />
-          <p className="text-muted-foreground">Report works even when you cannot sign in.</p>
+          <p className="text-muted-foreground">{t('shell.previewWelcome.reportSignedOut')}</p>
         </div>
         <p>
           {reward !== null
-            ? `Every report we accept earns ${reward} Kryos, and your first accepted report earns the Preview tester badge.`
-            : 'Your first accepted report earns the Preview tester badge.'}
+            ? t('shell.previewWelcome.rewardKryos', { kryos: String(reward) })
+            : t('shell.previewWelcome.rewardBadge')}
         </p>
-        {ends ? <p>This round ends on {ends}.</p> : null}
-        <p className="text-muted-foreground">The app updates itself to newer Preview builds.</p>
+        {ends ? <p>{t('shell.previewWelcome.roundEnds', { ends })}</p> : null}
+        <p className="text-muted-foreground">{t('shell.previewWelcome.updatesItself')}</p>
         {words ? null : toTest}
       </div>
     </Modal>
@@ -183,17 +187,18 @@ export function PreviewAbout({ round, onClose, onWhatToTest, onWhatsNew }: { rou
 
 /** "Preview" beside Report, as preview.kryo.to has it (a flask alone when the row is short): opens what the Preview is. */
 export function PreviewPill({ onOpen, compact = false }: { onOpen: () => void; compact?: boolean }) {
+  const { t } = useI18n()
   if (!IS_PREVIEW_BUILD) return null
   return (
     <button
       type="button"
       onClick={onOpen}
-      title="About Kryoto Desktop Preview"
-      aria-label="Preview"
+      title={t('shell.previewWelcome.pillTitle')}
+      aria-label={t('shell.previewWelcome.pill')}
       className="kryo-pill flex h-7 items-center gap-1.5 border border-primary px-2.5 text-[10px] font-bold uppercase tracking-wider text-primary transition-colors hover:bg-primary hover:text-primary-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
     >
       <FlaskConical className="size-3.5" aria-hidden />
-      {compact ? null : <span>Preview</span>}
+      {compact ? null : <span>{t('shell.previewWelcome.pill')}</span>}
     </button>
   )
 }

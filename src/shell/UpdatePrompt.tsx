@@ -5,6 +5,7 @@ import { DIRECT_DOWNLOAD, explainUpdateError, updateFraction, updates, useUpdate
 import { openExternal } from '@/lib/window'
 import { errorText } from '@/lib/bridge'
 import { usePromptTurn } from '@/lib/prompts'
+import { T, useI18n } from '@/i18n'
 
 /**
  * Offer a new version; never take the decision. Installing means restarting,
@@ -15,6 +16,7 @@ import { usePromptTurn } from '@/lib/prompts'
  * build newer than the one put off.
  */
 export function UpdatePrompt({ busy }: { busy: { games: number; downloads: number } }) {
+  const { t } = useI18n()
   const state = useUpdates()
   // "Later" is for this version: a newer one (the Preview gets one per push) asks again.
   const [dismissedFor, setDismissedFor] = useState<string | null>(null)
@@ -25,7 +27,7 @@ export function UpdatePrompt({ busy }: { busy: { games: number; downloads: numbe
     try {
       await openExternal('https://kryo.to/changelog')
     } catch (error) {
-      setChangelogError(`Could not open your browser: ${errorText(error)}`)
+      setChangelogError(t('update.browserError', { error: errorText(error) }))
     }
   }
 
@@ -51,11 +53,11 @@ export function UpdatePrompt({ busy }: { busy: { games: number; downloads: numbe
     }
     return (
       <Modal
-        title="Could not check for updates"
+        title={t('update.unreachableTitle')}
         onClose={close}
         footer={
           <>
-            <Button onClick={close}>Later</Button>
+            <Button onClick={close}>{t('update.later')}</Button>
             <Button
               variant="primary"
               onClick={() => {
@@ -63,59 +65,56 @@ export function UpdatePrompt({ busy }: { busy: { games: number; downloads: numbe
                 void openExternal(DIRECT_DOWNLOAD).catch(() => {})
               }}
             >
-              Download page <ArrowUpRight className="size-3" aria-hidden />
+              {t('update.downloadPage')} <ArrowUpRight className="size-3" aria-hidden />
             </Button>
           </>
         }
       >
-        <p className="text-xs leading-relaxed text-foreground">
-          This network lets Kryoto Desktop reach neither GitHub nor kryo.to, so it cannot tell whether a new version is out. Your library and
-          games still work. The newest version is always on its download page.
-        </p>
+        <p className="text-xs leading-relaxed text-foreground">{t('update.unreachableBody')}</p>
       </Modal>
     )
   }
   if (!update) return null
-  const problem = state.status === 'failed' ? explainUpdateError(state.error) : null
+  const problem = state.status === 'failed' ? explainUpdateError(state.error, t) : null
 
   return (
     <Modal
-      title="Update available"
+      title={t('update.available')}
       onClose={() => !working && setDismissed(true)}
       footer={
         <>
           <Button onClick={() => setDismissed(true)} disabled={working}>
-            Later
+            {t('update.later')}
           </Button>
           <Button variant="primary" onClick={() => updates.install()} disabled={working}>
-            {state.status === 'failed' ? 'Try again' : 'Update now'}
+            {state.status === 'failed' ? t('update.tryAgain') : t('update.updateNow')}
           </Button>
         </>
       }
     >
       <div className="grid gap-4">
         <p className="text-xs leading-relaxed text-foreground">
-          Kryoto Desktop <b>{update.version}</b> is out. It downloads, installs and restarts the app in a moment.
+          <T k="update.isOut" vars={{ version: update.version }} tags={{ b: (c) => <b>{c}</b> }} />
         </p>
         <dl className="grid gap-1 text-[10px] uppercase tracking-wider">
-          <Row k="You have" v={state.current || '-'} />
-          <Row k="New version" v={update.version} strong />
-          {update.date && Number.isFinite(Date.parse(update.date)) ? <Row k="Released" v={new Date(update.date).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })} /> : null}
+          <Row k={t('update.youHave')} v={state.current || '-'} />
+          <Row k={t('update.newVersion')} v={update.version} strong />
+          {update.date && Number.isFinite(Date.parse(update.date)) ? <Row k={t('update.released')} v={new Date(update.date).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })} /> : null}
         </dl>
         <Button size="sm" className="justify-self-start" onClick={() => openChangelog()}>
-          View changelog <ArrowUpRight className="size-3" aria-hidden />
+          {t('update.viewChangelog')} <ArrowUpRight className="size-3" aria-hidden />
         </Button>
         {changelogError ? <p role="alert" className="text-[11px] text-destructive">{changelogError}</p> : null}
         {busy.games > 0 || busy.downloads > 0 ? (
           <p className="text-[11px] leading-relaxed text-muted-foreground">
-            {busy.games > 0 ? `${busy.games === 1 ? 'A game is' : `${busy.games} games are`} running: close it first, or the last minute of play time is not counted. ` : ''}
-            {busy.downloads > 0 ? 'Downloads pause for the restart; press Resume in Downloads afterwards and they carry on from where they were.' : ''}
+            {busy.games > 0 ? `${t('update.gamesRunning', { count: busy.games })} ` : ''}
+            {busy.downloads > 0 ? t('update.downloadsPause') : ''}
           </p>
         ) : null}
         {working ? (
           <div className="grid gap-1.5">
             <AsciiBar fraction={updateFraction(state)} cells={24} />
-            <Caption>{state.status === 'ready' ? 'Restarting' : 'Downloading'}</Caption>
+            <Caption>{state.status === 'ready' ? t('update.restarting') : t('update.downloading')}</Caption>
           </div>
         ) : null}
         {state.status === 'failed' ? (
@@ -133,27 +132,28 @@ export function UpdatePrompt({ busy }: { busy: { games: number; downloads: numbe
 
 /** "Check for updates" with its answer, for About. `onInstall` closes About: the prompt shows the progress. */
 export function UpdateCheck({ onInstall }: { onInstall: () => void }) {
+  const { t } = useI18n()
   const state = useUpdates()
   useEffect(() => void updates.loadVersion(), [])
-  const problem = state.status === 'failed' ? explainUpdateError(state.error) : null
+  const problem = state.status === 'failed' ? explainUpdateError(state.error, t) : null
   const line =
     state.status === 'checking'
-      ? 'Checking'
+      ? t('update.checking')
       : state.status === 'current'
-        ? 'You have the newest version.'
+        ? t('update.newest')
         : state.status === 'available' && state.update
-          ? `Version ${state.update.version} is available.`
+          ? t('update.versionAvailable', { version: state.update.version })
           : state.status === 'downloading' || state.status === 'ready'
-            ? 'Updating'
+            ? t('update.updating')
             : state.status === 'failed'
-              ? (problem?.headline ?? state.error ?? 'The check failed.')
+              ? (problem?.headline ?? state.error ?? t('update.checkFailed'))
               : null
   return (
     <div className="grid justify-items-center gap-2">
       <div className="flex gap-2">
         <Button size="sm" onClick={() => updates.check()} disabled={state.status === 'checking' || state.status === 'downloading'}>
           {state.status === 'checking' ? <Busy className="size-3" /> : <RotateCw className="size-3" />}
-          Check for updates
+          {t('update.check')}
         </Button>
         {state.status === 'available' ? (
           <Button
@@ -164,7 +164,7 @@ export function UpdateCheck({ onInstall }: { onInstall: () => void }) {
               onInstall()
             }}
           >
-            Update now
+            {t('update.updateNow')}
           </Button>
         ) : null}
       </div>
@@ -176,9 +176,10 @@ export function UpdateCheck({ onInstall }: { onInstall: () => void }) {
 
 /** The newest version's download page, for when the app cannot update itself. */
 function ManualDownload() {
+  const { t } = useI18n()
   return (
     <Button size="sm" className="justify-self-start" onClick={() => void openExternal(DIRECT_DOWNLOAD).catch(() => {})}>
-      Download it yourself <ArrowUpRight className="size-3" aria-hidden />
+      {t('update.downloadYourself')} <ArrowUpRight className="size-3" aria-hidden />
     </Button>
   )
 }
