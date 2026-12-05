@@ -111,6 +111,7 @@ import { OPEN_APP_LINK_EVENT, type AppLink } from '@/lib/app-links'
 import * as nav from '@/lib/history'
 import type { View } from '@/lib/history'
 import { call, errorText, on } from '@/lib/bridge'
+import { CompanionBar } from '@/shell/Companion'
 import { startActiveBeacon } from '@/lib/chat'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { logError, logWarn } from '@/lib/log'
@@ -239,6 +240,34 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
     (path?: string) => go({ kind: 'web', url: !path ? page.url : /^https?:/.test(path) ? path : `${catalogBase}${path}` }),
     [go, page.url, catalogBase],
   )
+  // The companion panel (companion.rs, Suggestion #134): while it holds the
+  // window, the page is Friends and chat with the notices, under a small bar;
+  // afterwards it is back on the page it was on.
+  const [companion, setCompanion] = useState(false)
+  const viewRef = useRef(view)
+  viewRef.current = view
+  const beforeCompanion = useRef<View | null>(null)
+  useEffect(() => {
+    const turn = (up: boolean) => {
+      setCompanion(up)
+      if (up) {
+        beforeCompanion.current = viewRef.current
+        if (viewRef.current.kind !== 'friends') go({ kind: 'friends' })
+      } else if (beforeCompanion.current) {
+        const was = beforeCompanion.current
+        beforeCompanion.current = null
+        if (was.kind !== 'friends') go(was)
+      }
+    }
+    let stop: (() => void) | undefined
+    let gone = false
+    void on<boolean>('companion', turn).then((fn) => (gone ? fn() : (stop = fn)))
+    void call<boolean>('companion_up').then((up) => up && turn(true)).catch(() => {})
+    return () => {
+      gone = true
+      stop?.()
+    }
+  }, [go])
   const back = useCallback(() => setHistory((h) => nav.step(h, -1)), [])
   const forward = useCallback(() => setHistory((h) => nav.step(h, 1)), [])
   const canBack = history.index > 0
@@ -1697,7 +1726,8 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
 
   return (
     <div className="flex h-full flex-col bg-background">
-      <TitleBar
+      {companion ? <CompanionBar /> : null}
+      {companion ? null : <TitleBar
         offline={!online}
         account={account}
         inbox={inbox}
@@ -1746,7 +1776,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
             }
           />
         }
-      />
+      />}
       <main className="relative min-h-0 grow">
         {/* Always mounted: the Store loads (and says who is signed in) even
             when the client opens on the Library. */}
@@ -1775,7 +1805,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
       ) : null}
       <ServiceNotice health={health} store={storeOpen} />
       <NetworkBlocked health={health} />
-      <BottomBar
+      {companion ? null : <BottomBar
         downloads={dl}
         notice={view.kind === 'web' ? (toasts[toasts.length - 1] ?? null) : null}
         onNotice={(t) => {
@@ -1788,7 +1818,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
         onDownloads={() => go({ kind: 'downloads' })}
         onFriends={account.friends ? () => go({ kind: 'friends' }) : undefined}
         friendsActive={view.kind === 'friends'}
-      />
+      />}
       {view.kind !== 'web' || bigPicture ? (
         <Toasts toasts={toasts} onOpen={openToast} onDismiss={dismiss}>
           <FeatureNotice onWeb={openWeb} />

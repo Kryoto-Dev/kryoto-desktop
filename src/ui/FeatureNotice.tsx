@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowUpRight, BookOpen, Camera, CircleHelp, Download, FileArchive, FileWarning, FolderInput, Layers, LayoutGrid, Maximize2, Monitor, Search, Settings, Trash2, X } from '@/ui/pixel-icons'
+import { ArrowUpRight, BookOpen, Camera, MessageCircle, CircleHelp, Download, FileArchive, FileWarning, FolderInput, Layers, LayoutGrid, Maximize2, Monitor, Search, Settings, Trash2, X } from '@/ui/pixel-icons'
 import { Button, Caption, IconButton } from '@/ui'
 import { SceneMotion, type AnyScene } from '@/ui/ascii/SceneMotion'
 import { HATCH } from '@/ui/ascii/motion'
@@ -90,6 +90,13 @@ export const WHATS_NEW: { title: string; body: string; where: string; icon: Reac
     where: 'The window',
     icon: <Maximize2 />,
     place: { kind: 'library' },
+  },
+  {
+    title: 'Friends and chat over your game',
+    body: 'On Windows, turn on the companion panel in Settings, Running games, then press Ctrl+Shift+Tab in a game you started from Kryoto: your friends and chats open beside it. It works over borderless and windowed games, not exclusive fullscreen.',
+    where: 'Settings, Running games',
+    icon: <MessageCircle />,
+    place: { kind: 'settings', section: typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent) ? 'runtimes' : 'compat' },
   },
   {
     title: 'A desktop shortcut by itself',

@@ -26,6 +26,7 @@ import { BACKUP, TRAY, type CellScene } from '@/ui/ascii/motion'
 import { HatchZipExplainer, NEW_IN_SETTINGS, NewDot, NewHere, markSeen, useNewSettings } from '@/ui/FeatureNotice'
 import { FindGamesButton } from '@/library/FoundGames'
 import { SameGameSetting } from '@/library/PlayersHere'
+import { COMPANION_WHERE } from '@/shell/Companion'
 import { VrPane } from '@/settings/VrPane'
 import { Bridge } from '@/library/Bridge'
 import { DiscordPane } from '@/settings/DiscordPane'
@@ -496,6 +497,13 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
           <>
             <Section title="While a game runs">
               <Check checked={s.minimizeOnPlay} onChange={(v) => set('minimizeOnPlay', v)} label="Minimize Kryoto while a game runs" />
+            </Section>
+            <Section title="Companion panel" hint={isWindowsHost() ? COMPANION_WHERE : undefined}>
+              {isWindowsHost() ? (
+                <Check checked={!!s.companion} onChange={(v) => set('companion', v)} label="Show friends and chat over a running game with Ctrl+Shift+Tab" />
+              ) : (
+                <p className="text-xs text-muted-foreground">The companion panel is on Windows for now: on Linux, whether a window may stay above a game is up to each desktop.</p>
+              )}
             </Section>
             <ScreenshotsSection s={s} patch={patch} onSaved={synced} />
             <PlayerNameSection s={s} patch={patch} />

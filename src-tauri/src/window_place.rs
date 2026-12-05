@@ -195,8 +195,16 @@ fn current<R: Runtime>(window: &tauri::Window<R>) -> Option<Placement> {
 }
 
 /// From the main window's events (lib.rs): a move or a resize of the client.
+/// While the companion panel holds the main window (companion.rs), its size
+/// and place are the panel's, not the player's: nothing is saved.
+static HELD: AtomicBool = AtomicBool::new(false);
+
+pub fn hold(on: bool) {
+    HELD.store(on, Ordering::SeqCst);
+}
+
 pub fn on_main_window_event<R: Runtime>(window: &tauri::Window<R>, event: &WindowEvent) {
-    if !SAVING.load(Ordering::SeqCst) || !matches!(event, WindowEvent::Moved(_) | WindowEvent::Resized(_)) {
+    if !SAVING.load(Ordering::SeqCst) || HELD.load(Ordering::SeqCst) || !matches!(event, WindowEvent::Moved(_) | WindowEvent::Resized(_)) {
         return;
     }
     let Some(p) = current(window) else { return };
