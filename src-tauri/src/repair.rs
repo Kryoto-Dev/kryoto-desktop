@@ -7,7 +7,7 @@ use kryoto_repair::{
     crack::EmuIdentity, detection::GameIdentity, journal, release, repair, settings::Emulator,
 };
 use serde::{Deserialize, Serialize};
-use std::{collections::HashMap, path::PathBuf, sync::Mutex};
+use std::{collections::HashMap, path::{Path, PathBuf}, sync::Mutex};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -116,6 +116,20 @@ pub(crate) async fn apply<R: Runtime>(
 ) -> Result<repair::RepairReport, String> {
     // A version kryo.to no longer allows (required.rs) changes no game's files.
     crate::required::refuse()?;
+    let busy = crate::busy::enter(game_id, "being repaired")?;
+    apply_held(app, game_id, source, achievements, &busy).await
+}
+
+/// `apply` for a caller that already holds the game in the busy set
+/// (`repair_switch`), where entering it again would refuse.
+async fn apply_held<R: Runtime>(
+    app: &AppHandle<R>,
+    game_id: &str,
+    source: Emulator,
+    achievements: bool,
+    busy: &crate::busy::Busy,
+) -> Result<repair::RepairReport, String> {
+    debug_assert_eq!(busy.id(), game_id);
     let (app, game_id) = (app.clone(), game_id.to_string());
     let before = game(&app, &game_id)?;
     if app
@@ -344,9 +358,9 @@ pub fn game_emulators(app: AppHandle, game_id: String) -> Result<Emulators, Stri
         undo: record.as_ref().is_some_and(|j| j.state != "undone") || game.online.is_some() || swapped,
         interrupted: record.as_ref().is_some_and(|j| j.state == "pending"),
         blocked,
-        release: list.as_ref().and_then(crate::release_files::FileList::emulator_words),
+        release: list.as_deref().and_then(crate::release_files::FileList::emulator_words),
         release_off: list.as_ref().is_some_and(|l| l.emulator_off),
-        kept_own: list.map(|l| l.excluded).unwrap_or_default(),
+        kept_own: list.map(|l| l.excluded.clone()).unwrap_or_default(),
     })
 }
 
@@ -362,13 +376,16 @@ pub fn game_emulators(app: AppHandle, game_id: String) -> Result<Emulators, Stri
 #[tauri::command]
 pub async fn repair_switch(app: AppHandle, game_id: String, source: Emulator) -> Result<repair::RepairReport, String> {
     crate::required::refuse()?;
+    // One hold for the whole switch: between taking the old emulator out and
+    // putting the new one in, nothing else may change the folder.
+    let busy = crate::busy::enter(&game_id, "having its emulator changed")?;
     let before = game(&app, &game_id)?;
     if library::is_running(&app, &game_id) {
         return Err("Close the game before changing its emulator.".into());
     }
     let dir = root(&app, &before)?;
-    let cleaned = clear_for_switch(&app, &game_id, &before).await?;
-    match apply(&app, &game_id, source, false).await {
+    let cleaned = clear_for_switch(&app, &game_id, &before, &busy).await?;
+    match apply_held(&app, &game_id, source, false, &busy).await {
         Ok(report) => Ok(report),
         Err(error) if cleaned.is_some() => match crate::release_files::unclean(&dir) {
             Ok(_) => Err(error),
@@ -382,16 +399,16 @@ pub async fn repair_switch(app: AppHandle, game_id: String, source: Emulator) ->
 /// Kryoto put in before comes out (Undo, from its copies), then the release's
 /// own emulator by role when its file list is known. `Some` when the latter
 /// happened, for `release_files::unclean` if what follows fails.
-pub(crate) async fn clear_for_switch(app: &AppHandle, game_id: &str, before: &LibraryGame) -> Result<Option<(usize, usize)>, String> {
+pub(crate) async fn clear_for_switch(app: &AppHandle, game_id: &str, before: &LibraryGame, busy: &crate::busy::Busy) -> Result<Option<(usize, usize)>, String> {
     let dir = root(app, before)?;
     let applied = journal::load(&dir)?.is_some_and(|j| j.state != "undone");
     if applied || crate::release_files::has_swap(&dir) {
         progress(app, game_id, "Putting the game's own files back first", None);
-        repair_undo(app.clone(), game_id.to_string())?;
+        undo(app, game_id, busy)?;
     } else if before.online.is_some() {
         // Kryoto Online from before it went through Repair.
         progress(app, game_id, "Taking Kryoto Online out first", None);
-        crate::online::online_undo(app.clone(), game_id.to_string())?;
+        crate::online::undo(app, game_id, busy)?;
     }
     let cleaned = match crate::release_files::ensure_list(app, before, true).await {
         Some(list) => {
@@ -427,6 +444,17 @@ pub fn plain_warning(text: &str) -> String {
 
 #[tauri::command(async)]
 pub fn repair_undo(app: AppHandle, game_id: String) -> Result<(), String> {
+    // It writes the original files back into the folder: not while a Move
+    // copies it or an Uninstall recycles it.
+    let busy = crate::busy::enter(&game_id, "having its repair undone")?;
+    undo(&app, &game_id, &busy)
+}
+
+/// `repair_undo` for a caller that already holds the game in the busy set
+/// (an emulator switch, the online fix, taking Kryoto Online out).
+pub(crate) fn undo(app: &AppHandle, game_id: &str, busy: &crate::busy::Busy) -> Result<(), String> {
+    debug_assert_eq!(busy.id(), game_id);
+    let (app, game_id) = (app.clone(), game_id.to_string());
     let before = game(&app, &game_id)?;
     if app
         .state::<library::Running>()
@@ -441,11 +469,8 @@ pub fn repair_undo(app: AppHandle, game_id: String) -> Result<(), String> {
     // A switch also set the release's own emulator aside (release_files.rs):
     // Repair's files come out first, then those go back where they were.
     let swapped = crate::release_files::has_swap(&dir);
-    match journal::undo(&dir) {
-        Ok(()) => {}
-        Err(_) if swapped && journal::load(&dir)?.is_none() => {}
-        Err(error) => return Err(error),
-    }
+    let legacy = legacy_online(&before);
+    undo_journal(&dir, swapped || legacy)?;
     if swapped {
         crate::release_files::unclean(&dir)?;
     }
@@ -461,9 +486,29 @@ pub fn repair_undo(app: AppHandle, game_id: String) -> Result<(), String> {
             game.repair = None;
             Ok(())
         })?;
+    } else if legacy {
+        // Last, so Repair's files and the release's own emulator are back first.
+        crate::online::online_undo(app.clone(), game_id)?;
     }
     let _ = app.emit("library-changed", ());
     Ok(())
+}
+
+/// Kryoto Online set up before it went through Repair: it has no journal, so
+/// online.rs takes it out. Undo of a repair made over it brings it back too.
+fn legacy_online(game: &LibraryGame) -> bool {
+    game.online.is_some() && game.repair.is_none()
+}
+
+/// Repair's own files come out. No journal is fine when Undo still has
+/// something else to put back: the release's emulator a switch set aside,
+/// or Kryoto Online set up before it went through Repair.
+fn undo_journal(dir: &Path, more: bool) -> Result<(), String> {
+    match journal::undo(dir) {
+        Ok(()) => Ok(()),
+        Err(_) if more && journal::load(dir)?.is_none() => Ok(()),
+        Err(error) => Err(error),
+    }
 }
 
 #[tauri::command]
@@ -505,6 +550,22 @@ pub fn repair_support_url(app: AppHandle, game_id: String) -> Result<String, Str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn kryoto_online_from_before_repair_is_taken_out_by_its_own_undo() {
+        let online = LibraryGame { online: Some(LocalOnline::default()), ..Default::default() };
+        assert!(legacy_online(&online));
+        let repaired = LibraryGame { repair: Some(LocalRepair::default()), ..online.clone() };
+        assert!(!legacy_online(&repaired), "Repair's own undo takes it out");
+        assert!(!legacy_online(&LibraryGame::default()));
+        // It has no journal: Undo goes on to take it out instead of failing.
+        let dir = std::env::temp_dir().join(format!("kryoto-undo-online-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(undo_journal(&dir, false).is_err(), "nothing to undo");
+        assert!(undo_journal(&dir, legacy_online(&online)).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn the_emulator_in_use_is_not_offered_again_and_each_says_what_it_is_for() {

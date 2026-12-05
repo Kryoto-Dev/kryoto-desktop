@@ -45,6 +45,16 @@ export const SETTING_INDEX: SettingEntry[] = [
   { section: 'general', label: 'Play time and activity', keywords: 'playtime privacy telemetry share statistics stats online idle' },
   { section: 'general', label: 'Discord', keywords: 'rich presence activity status show what i play' },
   ...(windows ? [] : [{ section: 'general' as const, label: 'Graphics', keywords: 'renderer dma-buf compatible black window flicker blank safe graphics' }]),
+  ...(windows
+    ? []
+    : [
+        {
+          section: 'general' as const,
+          anchor: 'graphics',
+          label: 'Still backgrounds',
+          keywords: 'still backgrounds animations welcome wall store moving reduce motion cpu software',
+        },
+      ]),
   { section: 'general', label: 'Sounds', keywords: 'audio volume mute notification sound effects big picture' },
   { section: 'general', anchor: 'tray', label: 'Keep Kryoto in the tray', keywords: 'close window tray background minimize to tray run in background' },
   {
@@ -59,6 +69,12 @@ export const SETTING_INDEX: SettingEntry[] = [
   { section: 'downloads', anchor: 'ask-folder', label: 'Installing', keywords: 'ask where to install folder each time destination prompt' },
   { section: 'downloads', anchor: 'download-folder', label: 'Download folder', keywords: 'downloads archives location drive temp' },
   { section: 'downloads', label: 'Unpacking', keywords: 'extract hatchzip archive in place space disk' },
+  {
+    section: 'downloads',
+    anchor: 'download-order',
+    label: 'Download order',
+    keywords: 'mirrors hosts rank ranking priority order sources kryoto copy first last',
+  },
   { section: 'downloads', label: 'Connections', keywords: 'download connections threads parallel speed' },
   { section: 'downloads', label: 'Speed limit', keywords: 'bandwidth throttle limit slow mb/s network' },
   { section: 'downloads', label: 'Speed shown in', keywords: 'mbps bits bytes units speed display' },

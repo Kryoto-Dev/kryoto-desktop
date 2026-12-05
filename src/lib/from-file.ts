@@ -72,6 +72,29 @@ export function fileVerdict(look: ArchiveLook): FileVerdict {
   }
 }
 
+/**
+ * The build kryo.to offers a game installed from the player's own file that
+ * matched nothing it lists (src-tauri library.rs `unverified`), given its
+ * current `version`. The file's name can carry that same number, or none, and
+ * it is still not Kryoto's copy: then the number comes back marked
+ * `newUpload` (library.ts `NEW_UPLOAD`), which every place that offers
+ * updates reads as newer.
+ */
+export function ownFileLatest(installed: string | null | undefined, version: string | null, newUpload: string): string {
+  if (version && version !== (installed ?? '')) return version
+  return `${version || installed || 'This build'}${newUpload}`
+}
+
+/**
+ * Whether "Update my games automatically" may replace a game's files. One
+ * installed from the player's own file (`unverified`) is their copy, perhaps
+ * a repack of their own: kryo.to's build is still offered on its page
+ * ({@link ownFileLatest}), but only the player starts it.
+ */
+export function updatesByItself(game: { unverified?: boolean }): boolean {
+  return !game.unverified
+}
+
 /** The kinds of file a drop or the picker hands over: Kryoto's own downloads are .7z. */
 export const ARCHIVE_EXTENSIONS = ['7z']
 

@@ -10,6 +10,7 @@
 
 import { PREVIEW_FRIENDS, type FriendsState } from '@/hooks/useFriends'
 import type { WhenDone } from '@/lib/downloads'
+import { storeAnswer } from '@/lib/store-answer'
 
 type Handler = (p: unknown) => void
 const listeners = new Map<string, Set<Handler>>()
@@ -26,6 +27,8 @@ export const previewBus = {
     listeners.get(event)?.forEach((fn) => fn(payload))
   },
 }
+
+let displayMode = 'auto'
 
 const TEXT_SIZE_STEPS = [90, 100, 110, 125, 150]
 let textSize = 100
@@ -90,6 +93,8 @@ const games = [
     version: 'b20488383',
   }),
   game(367520, 'Hollow Knight', {
+    // Steam's square icon for the Library list; the other games draw their covers there.
+    icon: 'https://shared.akamai.steamstatic.com/community_assets/images/apps/367520/f6ab055c2366237200b1a31cccbd6cf81e436d72.jpg',
     playtimeSeconds: 162000,
     lastPlayed: now() - 3600 * 3,
     source: 'Steam (DRM-free)',
@@ -98,7 +103,8 @@ const games = [
   }),
   game(504230, 'Celeste', { playtimeSeconds: 30000, lastPlayed: now() - 86400 * 9 }),
   game(1145360, 'Hades', { playtimeSeconds: 72000, lastPlayed: now() - 86400 * 30, source: 'Steam + Kryoto Online', launcher: 'steam' }),
-  game(413150, 'Stardew Valley', { playtimeSeconds: 0 }),
+  // Installed from the player's own file, which matched nothing kryo.to lists.
+  game(413150, 'Stardew Valley', { playtimeSeconds: 0, version: '1.6', unverified: true }),
   // One Steam game, two listings: the public build and the gb27 beta.
   game(2027330, 'GoreBox', { steamBranch: 'public', playtimeSeconds: 7200, lastPlayed: now() - 86400 * 2 }),
   game(2027330, 'GoreBox27 (early access)', { steamBranch: 'gb27', playtimeSeconds: 3600, lastPlayed: now() - 86400 }),
@@ -153,6 +159,7 @@ const settings: Record<string, unknown> = {
   connections: 16,
   speedLimitMb: 0,
   speedInBits: false,
+  downloadOrder: [] as string[],
   catalogEndpoint: '',
   savesEndpoint: '',
   achievementsEndpoint: '',
@@ -176,6 +183,7 @@ const settings: Record<string, unknown> = {
   linuxMangohud: false,
   linuxGamemode: false,
   linuxFsr: false,
+  stillBackgrounds: null,
   gameLanguage: '',
   cloudSaves: true,
   cloudSavesOnExit: true,
@@ -327,6 +335,7 @@ const previewAddons: Record<string, Record<string, unknown>[]> = {
     addonFixture(9006, 'DLC: Silksong Preview Pack', '95 MB'),
     addonFixture(9007, 'DLC: Gods and Glory Costume Set', '60 MB'),
     addonFixture(9008, 'DLC: Voidheart Edition Extras', '150 MB'),
+    addonFixture(9009, 'Language: Polish', '30 MB', { source: 'Language', language: 'polish', links: [{ name: 'Hollow Knight - Language Polish - Kryoto.7z' }] }),
   ],
   terraria: [
     addonFixture(9101, 'Japanese language pack', '45 MB', { source: 'Language', note: 'Menus and dialogue in Japanese.' }),
@@ -369,7 +378,13 @@ export function startPreview() {
         if (owner) {
           // An add-on goes into its game (addons.rs `install`).
           const list = ((owner.addons as Record<string, unknown>[] | undefined) ?? []).filter((a) => a.file !== d.fileName)
-          if (!d.repair) owner.addons = [...list, { label: d.addon, file: d.fileName, files: [`DLC/${String(d.fileName)}.pak`], replaced: [], installedAt: now() }]
+          // The language pack Add asked for: the game takes its language now (addons.rs `language_on_landing`).
+          const asked = owner.askedPack as { label: string; language: string } | null | undefined
+          const mine = !!asked && asked.label.toLowerCase() === String(d.addon).toLowerCase()
+          const setLanguage = mine && owner.gameLanguage == null && settings.gameLanguage !== asked.language
+          if (mine) owner.askedPack = null
+          if (setLanguage) owner.gameLanguage = asked.language
+          if (!d.repair) owner.addons = [...list, { label: d.addon, file: d.fileName, files: [`DLC/${String(d.fileName)}.pak`], replaced: [], installedAt: now(), language: mine ? asked.language : null, setLanguage }]
           previewBus.emit('library-changed', null)
           previewBus.emit('notify', { title: `${String(d.addon).replace(/^DLC: /, '')} applied`, body: `Added to ${String(owner.title)}.`, gameId: owner.id })
         } else {
@@ -511,8 +526,26 @@ function previewFriendFetch(a: Record<string, unknown>): Record<string, unknown>
   return answer
 }
 
+/**
+ * Library right-click > Add to collection (lib/collections.ts `setItem`,
+ * suggestion #71). kryo.to once refused a game with "A game slug is
+ * required"; Hollow Knight stands in for it. The refusal is read the way the
+ * app reads the Store page's answer (`storeAnswer`), so its words reach the player.
+ */
+function previewCollectionItem(a: Record<string, unknown>): Record<string, unknown> {
+  const [, , , , id, rest] = String(a.path).split('/')
+  const add = a.method === 'POST'
+  const slug = add ? String((a.body as { slug?: unknown } | null)?.slug ?? '') : new URLSearchParams(rest?.split('?')[1]).get('slug') ?? ''
+  if (add && slug === 'hollow-knight') return storeAnswer({ ok: false, status: 400, data: { error: 'A game slug is required.' } })
+  const c = collectionsPreview.collections.find((x) => x.id === id)
+  if (!c) throw new Error('That collection is gone.')
+  c.games = add ? (c.games.some((g) => g.slug === slug) ? c.games : [...c.games, collectionGame(slug, slug, 1)]) : c.games.filter((g) => g.slug !== slug)
+  previewBus.emit('collections-state', clone(collectionsPreview))
+  return { ok: true }
+}
+
 const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
-  friends_fetch: (a) => previewFriendFetch(a),
+  friends_fetch: (a) => (String(a.path).startsWith('/api/account/collections/') ? previewCollectionItem(a) : previewFriendFetch(a)),
   store_refresh_account: () => null,
   // Community updates (src-tauri community_offer.rs): the first game has a newer build, half played.
   community_offer_state: (a) => (a.id === games[0]?.id
@@ -812,7 +845,7 @@ const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
   library_artwork: (a) => {
     const game = games.find((g) => g.id === a.id)
     if (!game) throw new Error('Game not found.')
-    for (const key of ['cover', 'hero', 'logo', 'header']) if (a[key]) game[key] = a[key]
+    for (const key of ['cover', 'hero', 'logo', 'header', 'icon']) if (a[key]) game[key] = a[key]
     return clone(game)
   },
   game_running: () => [...running],
@@ -821,7 +854,7 @@ const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
     const i = games.findIndex((g) => g.id === next.id)
     const old = games[i]
     if (!old) return clone(next)
-    games[i] = { ...next, playtimeSeconds: old.playtimeSeconds, lastPlayed: old.lastPlayed }
+    games[i] = { ...next, playtimeSeconds: old.playtimeSeconds, lastPlayed: old.lastPlayed, askedPack: old.askedPack }
     return clone(games[i])
   },
   library_add: (a) => {
@@ -893,6 +926,7 @@ const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
     const g = games.find((x) => x.id === a.gameId)
     if (!g) throw new Error('That game is no longer in the library.')
     if (running.has(String(g.id))) throw new Error(`Close ${String(g.title)} first: its files are in use.`)
+    if (a.pack) g.askedPack = a.pack
     const challenge = typeof location !== 'undefined' && location.search.includes('addonchallenge')
     const queued: string[] = []
     for (const want of a.ids as string[]) {
@@ -951,6 +985,33 @@ const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
     return clone(g)
   },
   settings_save: (a) => ({ ...Object.assign(settings, a.settings) }),
+  // Settings > Graphics (display_env.rs): only a Linux browser has it, as only
+  // the Linux build does. `?software` is a machine whose WebGL got Mesa's
+  // software renderer instead of the graphics driver (report-A), `?nowebgl`
+  // one where WebGL did not start at all (KB-0377). Both run Automatic on
+  // NVIDIA, so the window may stay black.
+  display_state: () => {
+    if (!/Linux/i.test(navigator.userAgent)) return null
+    const software = location.search.includes('software')
+    const noWebgl = location.search.includes('nowebgl')
+    return {
+      mode: displayMode,
+      reason: 'Automatic: NVIDIA driver, DMA-BUF rendering off',
+      healed: false,
+      appimage: true,
+      renderer: software ? 'llvmpipe (LLVM 19.1.7, 256 bits)' : noWebgl ? null : 'NVIDIA GeForce RTX 3070/PCIe/SSE2',
+      drawing: software ? 'cpu' : noWebgl ? 'noWebgl' : 'gpu',
+      onCpu: software,
+      mayStayBlack: software || noWebgl,
+    }
+  },
+  display_set_mode: (a) => {
+    displayMode = String(a.mode)
+    return null
+  },
+  display_rendered: () => null,
+  // Only the Linux build asks WebGL what draws it.
+  display_webgl_ask: () => false,
   // The app zooms every view (text_size.rs); here only the choice is kept.
   text_size_get: () => textSize,
   text_size_set: (a) => setTextSize(Number(a.percent)),
@@ -992,15 +1053,6 @@ const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
   ],
   library_restore_found: (a) => (a.dirs as string[]).length,
   collections_state: () => clone(collectionsPreview),
-  // Library right-click > Add to collection (lib.rs store_collection_item, suggestion #71).
-  store_collection_item: (a) => {
-    const c = collectionsPreview.collections.find((x) => x.id === a.id)
-    if (!c) return null
-    const slug = String(a.slug)
-    c.games = a.add ? (c.games.some((g) => g.slug === slug) ? c.games : [...c.games, collectionGame(slug, slug, 1)]) : c.games.filter((g) => g.slug !== slug)
-    previewBus.emit('collections-state', clone(collectionsPreview))
-    return null
-  },
   collection_install: (a) => {
     const c = collectionsPreview.collections.find((x) => x.id === a.id)
     if (!collectionsPreview.installed.includes(String(a.id))) collectionsPreview.installed.push(String(a.id))
@@ -1360,6 +1412,12 @@ Object.assign(HANDLERS, {
       if (host === 'filez.stream' && /#[A-Za-z0-9_-]{43}$/.test(u)) return { host: 'filez.stream', kind: 'api' }
       return null
     }),
+  // Every host `known_hosts` names, as a Windows build lists them (VikingFile
+  // is on Windows only), for the download order in Settings > Downloads.
+  download_hosts: () => [
+    'filez.stream', 'Pixeldrain', 'Gofile', 'Buzzheavier', 'MediaFire', 'FuckingFast', 'Mocha', 'catbox',
+    'VikingFile', 'DropDrive', 'FileDitch', '1fichier', 'AkiraBox', 'Qiwi', 'DataNodes', 'KrakenFiles', 'Send.cm',
+  ],
   // A mirror download: its page is solved in the background, then it comes down like ours.
   download_mirror: (a: Record<string, unknown>) => {
     const id = `dl-${Date.now()}`

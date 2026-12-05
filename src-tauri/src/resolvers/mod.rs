@@ -130,39 +130,59 @@ fn page_host(url: &str) -> Option<&'static str> {
     PAGE_HOSTS.iter().find(|(d, _)| domain_match(&host, d)).map(|(_, name)| *name)
 }
 
+/// Whether a link is one host's.
+type LinkTest = fn(&str) -> bool;
+
+/// The hosts a resolver answers for by their links, in the order `classify`
+/// checks them, before the page hosts. `known_hosts` reads the names from
+/// here too, so a host added or renamed here is one a player can rank.
+const RESOLVED_HOSTS: &[(LinkTest, Kind, &str)] = &[
+    // filez.stream: a file link with its key, fetched and decrypted here
+    // (filez.rs). Without the key nothing can open it (see `never_opened`).
+    (filez_link, Kind::Api, "filez.stream"),
+    (pixeldrain::matches, Kind::Api, "Pixeldrain"),
+    (gofile::matches, Kind::Api, "Gofile"),
+    (buzzheavier::matches, Kind::Api, "Buzzheavier"),
+    (mediafire::matches, Kind::Api, "MediaFire"),
+    (simple::fuckingfast_matches, Kind::Api, "FuckingFast"),
+    // Our own Mocha shares: dl.kryo.to signs a direct link (mocha.rs). Any
+    // other Mocha link is a page host below.
+    (mocha_share, Kind::Api, "Mocha"),
+    (direct_link, Kind::Direct, "catbox"),
+];
+
+fn filez_link(url: &str) -> bool {
+    filez::matches(url) && filez::parse(url).is_some()
+}
+
+fn mocha_share(url: &str) -> bool {
+    mocha::share_token(url).is_some()
+}
+
+fn direct_link(url: &str) -> bool {
+    host_matches(url, &DIRECT_RE) || dev_direct(url)
+}
+
+/// Every host name `classify` can give, once each, in the order it checks
+/// them: what a player can rank in Settings > Downloads (suggestion #110).
+pub fn known_hosts() -> Vec<&'static str> {
+    let mut names: Vec<&'static str> = Vec::new();
+    for name in RESOLVED_HOSTS.iter().map(|(_, _, n)| *n).chain(PAGE_HOSTS.iter().map(|(_, n)| *n)) {
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names
+}
+
 /// What kind of mirror `url` is, and the host's name. `None` for a link no
 /// resolver knows (MEGA's encrypted transfers, torrents, unknown sites).
 pub fn classify(url: &str) -> Option<(Kind, &'static str)> {
     if !url.starts_with("https://") && !url.starts_with("http://") {
         return None;
     }
-    // filez.stream: a file link with its key, fetched and decrypted here
-    // (filez.rs). Without the key nothing can open it (see `never_opened`).
-    if filez::matches(url) && filez::parse(url).is_some() {
-        return Some((Kind::Api, "filez.stream"));
-    }
-    if pixeldrain::matches(url) {
-        return Some((Kind::Api, "Pixeldrain"));
-    }
-    if gofile::matches(url) {
-        return Some((Kind::Api, "Gofile"));
-    }
-    if buzzheavier::matches(url) {
-        return Some((Kind::Api, "Buzzheavier"));
-    }
-    if mediafire::matches(url) {
-        return Some((Kind::Api, "MediaFire"));
-    }
-    if simple::fuckingfast_matches(url) {
-        return Some((Kind::Api, "FuckingFast"));
-    }
-    // Our own Mocha shares: dl.kryo.to signs a direct link (mocha.rs). Any
-    // other Mocha link is a page host below.
-    if mocha::share_token(url).is_some() {
-        return Some((Kind::Api, "Mocha"));
-    }
-    if host_matches(url, &DIRECT_RE) || dev_direct(url) {
-        return Some((Kind::Direct, "catbox"));
+    if let Some(&(_, kind, name)) = RESOLVED_HOSTS.iter().find(|(matches, _, _)| matches(url)) {
+        return Some((kind, name));
     }
     page_host(url).map(|name| (Kind::Page, name))
 }
@@ -212,7 +232,29 @@ pub fn classify_any(url: &str) -> Option<(Kind, String)> {
 /// person would get past whatever the API would not do (a Cloudflare check
 /// in front of Buzzheavier, say).
 pub async fn resolve<R: Runtime>(app: &AppHandle<R>, url: &str) -> Result<Resolved, String> {
+    resolve_with(app, url, true).await
+}
+
+/// A mirror that hands its file over without a page: an API host or a direct
+/// link. Any other opens its page for a check, which is shown and takes the
+/// focus when it wants a person.
+pub fn opens_no_page(url: &str) -> bool {
+    matches!(classify(url), Some((Kind::Api | Kind::Direct, name)) if name != "filez.stream")
+}
+
+/// `resolve`, never opening a page: only a mirror that `opens_no_page`, and an
+/// API that fails is a failure. For a mirror taking over a download already
+/// going (downloads.rs `take_over_from_mirror`), which nobody asked for: a
+/// page shown then took the focus from whatever was in front, a game too.
+pub async fn resolve_without_page<R: Runtime>(app: &AppHandle<R>, url: &str) -> Result<Resolved, String> {
+    resolve_with(app, url, false).await
+}
+
+async fn resolve_with<R: Runtime>(app: &AppHandle<R>, url: &str, pages: bool) -> Result<Resolved, String> {
     let (kind, name) = classify_any(url).ok_or_else(|| format!("Kryoto can't download from {}. Open it in your browser instead.", hostname(url)))?;
+    if !pages && !opens_no_page(url) {
+        return Err(format!("{name}: opens its page for a check"));
+    }
     let started = std::time::Instant::now();
     // filez.stream has a way of its own end to end (its key, its check, its
     // grants), and no page button to fall back to.
@@ -260,6 +302,7 @@ pub async fn resolve<R: Runtime>(app: &AppHandle<R>, url: &str) -> Result<Resolv
             };
             match api {
                 Ok(r) => Ok(r),
+                Err(e) if !pages => Err(e),
                 Err(e) => {
                     crate::logging::info("resolver", &format!("{name}: {e}; trying its page"));
                     browser::solve(app, url, &name, browser::Mode::Host).await.map_err(|b| format!("{e}; {b}"))
@@ -294,6 +337,39 @@ pub(crate) fn client(redirects: bool) -> reqwest::Client {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Suggestion #110: the hosts a player can rank are exactly the names
+    /// `classify` gives, once each. A link of every host's, by the name it
+    /// must come back as: a host renamed in `classify` and not here fails.
+    #[test]
+    fn every_host_classify_names_can_be_ranked_once() {
+        let mut seen: Vec<&str> = Vec::new();
+        for (url, want) in [
+            ("https://filez.stream/Ab12Cd34#AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "filez.stream"),
+            ("https://pixeldrain.com/u/abcd1234", "Pixeldrain"),
+            ("https://gofile.io/d/dc1V9W", "Gofile"),
+            ("https://buzzheavier.com/AbCd1234", "Buzzheavier"),
+            ("https://www.mediafire.com/file/abc/x.7z/file", "MediaFire"),
+            ("https://fuckingfast.co/abc123", "FuckingFast"),
+            ("https://mocha.my/share/pvpgaoYk-6So_SEvo", "Mocha"),
+            ("https://files.catbox.moe/x.7z", "catbox"),
+        ] {
+            assert_eq!(classify(url).map(|c| c.1), Some(want), "{url}");
+            seen.push(want);
+        }
+        for &(domain, want) in PAGE_HOSTS {
+            assert_eq!(classify(&format!("https://{domain}/f/abc")).map(|c| c.1), Some(want), "{domain}");
+            seen.push(want);
+        }
+        // Mocha is both an API host (our shares) and a page host.
+        let mut once: Vec<&str> = Vec::new();
+        for name in seen {
+            if !once.contains(&name) {
+                once.push(name);
+            }
+        }
+        assert_eq!(known_hosts(), once);
+    }
 
     #[test]
     fn classifies_the_hosts_kryo_mirrors_to() {
@@ -339,6 +415,25 @@ mod tests {
         assert_eq!(classify_any("https://0807.st/Ab3dEfG.7z"), None);
         assert_eq!(classify_any("magnet:?xt=urn:btih:abc"), None);
         assert_eq!(classify_any("file:///C:/Windows"), None);
+    }
+
+    /// A mirror taking over a download asks only these: a page host's check
+    /// window used to pop up over a fullscreen game mid-download.
+    #[test]
+    fn only_a_mirror_with_no_page_takes_over_quietly() {
+        for url in ["https://pixeldrain.com/u/abcd1234", "https://gofile.io/d/dc1V9W", "https://mocha.my/share/pvpgaoYk-6So_SEvo", "https://files.catbox.moe/x.7z"] {
+            assert!(opens_no_page(url), "{url}");
+        }
+        for url in [
+            "https://1fichier.com/?abc",
+            "https://mocha.my/share/tok",
+            "https://dropdrive.org/d/YIJaPhMI",
+            "https://filez.stream/Ab12Cd34#AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "https://www.example.org/get",
+            "https://mega.nz/file/abc",
+        ] {
+            assert!(!opens_no_page(url), "{url}");
+        }
     }
 
     #[test]

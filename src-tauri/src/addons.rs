@@ -30,6 +30,71 @@ pub struct InstalledAddon {
     /// The game's files it replaced, kept under `backup_dir` for Undo.
     pub replaced: Vec<String>,
     pub installed_at: u64,
+    /// A language pack's Steam code, as Add said it (kryo.to's own, which its
+    /// label may not spell). None when it landed without Add.
+    pub language: Option<String>,
+    /// Landing it set the game's Language: only then does Remove put the game
+    /// back on Settings, never over a language the player picked. None on
+    /// add-ons applied before Kryoto kept this.
+    pub set_language: Option<bool>,
+    /// Its files the game's last update wrote over, taken off the two lists
+    /// above: they are the new build's now. Go back to the previous build
+    /// puts this add-on's copies back, and these with them (`take_back`).
+    #[serde(skip_serializing_if = "WrittenOver::is_empty")]
+    pub updated: WrittenOver,
+}
+
+/// The paths a game update took off an add-on's `files` and `replaced`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WrittenOver {
+    pub files: Vec<String>,
+    pub replaced: Vec<String>,
+    /// The update that took them: its journal's folder (game_update.rs
+    /// `Journal::dir`). Only that update's rollback gives them back.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub journal: Option<String>,
+}
+
+impl WrittenOver {
+    fn is_empty(&self) -> bool {
+        self.files.is_empty() && self.replaced.is_empty()
+    }
+}
+
+/// A language pack Add was pressed on by itself, waiting for its download.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AskedPack {
+    /// Its label on kryo.to ("Language: Japanese"), which its download carries too.
+    pub label: String,
+    /// Its Steam code (`japanese`).
+    pub language: String,
+}
+
+/// The pack Add asked for has landed (`label`): the game now starts in its
+/// language, and its packs lead with it. Only while the game still follows
+/// Settings and Settings says another language; set at the Add press, a pack
+/// that failed or was canceled left the game in a language it had no files
+/// for. The pack's language and whether the game took it; None when this is
+/// not the pack Add asked for.
+fn language_on_landing(game: &mut LibraryGame, label: &str, settings_language: &str) -> Option<(String, bool)> {
+    let asked = game.asked_pack.take_if(|p| p.label.trim().eq_ignore_ascii_case(label.trim()))?;
+    let takes = game.game_language.is_none() && !asked.language.is_empty() && asked.language != settings_language;
+    if takes {
+        game.game_language = Some(asked.language.clone());
+    }
+    Some((asked.language, takes))
+}
+
+/// What a landing records as `set_language`. Applied again without setting
+/// it, a pack keeps what its first landing said, and one applied before Kryoto
+/// kept this stays None, which Remove counts as having set its language.
+fn set_language_on_landing(before: Option<&InstalledAddon>, set: bool) -> Option<bool> {
+    match before {
+        Some(b) if !set => b.set_language,
+        _ => Some(set),
+    }
 }
 
 fn now() -> u64 {
@@ -47,6 +112,134 @@ fn backup_dir(root: &Path, file: &str) -> PathBuf {
     backups_of(root).join(downloads::safe_name(file))
 }
 
+/// The game's folder `from` is now `to` (moved or renamed): its add-on
+/// backups go along, under the new name, or Undo would find none of the
+/// originals they keep. A rename when it can, else a copy and the old one gone.
+/// Once the copy is whole it is the one Undo reads, so an old file that will
+/// not go is only left behind, not a failure.
+pub(crate) fn carry_backups(from: &Path, to: &Path) -> Result<(), String> {
+    let (old, new) = (backups_of(from), backups_of(to));
+    if !old.is_dir() {
+        return Ok(());
+    }
+    if std::fs::rename(&old, &new).is_ok() {
+        return Ok(());
+    }
+    // A folder already there (left from an earlier move, or another game's
+    // of the same name) is not this call's: a copy that fails takes back only
+    // what it added, never the kept files that were there before.
+    let there = new.exists().then(|| entries(&new));
+    if let Err(e) = crate::storage::copy_tree(&old, &new, &mut |_| {}) {
+        match &there {
+            None => {
+                let _ = std::fs::remove_dir_all(&new);
+            }
+            Some(there) => {
+                let mut added: Vec<PathBuf> = entries(&new).into_iter().filter(|p| !there.contains(p)).collect();
+                // The deepest first, so each folder it made is empty when its turn comes.
+                added.sort_by_key(|p| std::cmp::Reverse(p.components().count()));
+                for p in added {
+                    let _ = if p.is_dir() { std::fs::remove_dir(&p) } else { std::fs::remove_file(&p) };
+                }
+            }
+        }
+        return Err(format!("Could not move its add-ons' kept files: {e}"));
+    }
+    if let Err(e) = std::fs::remove_dir_all(&old) {
+        crate::logging::warn("addons", &format!("Could not remove the old copy of its add-ons' kept files at {}: {e}", old.display()));
+    }
+    Ok(())
+}
+
+/// Every file and folder under `dir`, by its full path.
+fn entries(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut todo = vec![dir.to_path_buf()];
+    while let Some(d) = todo.pop() {
+        for entry in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if entry.file_type().is_ok_and(|t| t.is_dir()) {
+                todo.push(path.clone());
+            }
+            out.push(path);
+        }
+    }
+    out
+}
+
+/// The files of `addons` a game update is about to write over: `staging` is
+/// the unpacked update, merged into `dest`. Relative to `root`, as recorded.
+pub(crate) fn shipped(addons: &[InstalledAddon], root: &Path, staging: &Path, dest: &Path) -> Vec<String> {
+    let (root, dest) = (dunce::simplified(root), dunce::simplified(dest));
+    let in_update = |rel: &String| {
+        crate::launch::inside(root, rel).ok().and_then(|p| p.strip_prefix(dest).ok().map(|r| staging.join(r))).is_some_and(|p| p.is_file())
+    };
+    let mut out: Vec<String> = addons.iter().flat_map(|a| a.files.iter()).filter(|rel| in_update(rel)).cloned().collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// A game update wrote its own files over `paths` (from `shipped`): they are
+/// the new build's now. Each add-on lets go of them, so Undo neither deletes
+/// the new build's file nor puts the old build's back over it. What it let go
+/// is noted in `updated`, and the originals it kept stay (Undo clears them
+/// with the rest): Go back to the previous build makes them its own again.
+/// Run on every update, even one that writes over none, so `updated` is only
+/// ever the last update's; `journal` names it (its journal's folder, none
+/// when the update kept no backup and cannot be gone back on).
+pub(crate) fn let_go(addons: &mut [InstalledAddon], paths: &[String], journal: Option<&str>) {
+    for a in addons.iter_mut() {
+        a.updated = WrittenOver {
+            files: a.files.iter().filter(|r| paths.contains(r)).cloned().collect(),
+            replaced: a.replaced.iter().filter(|r| paths.contains(r)).cloned().collect(),
+            journal: journal.map(str::to_string),
+        };
+        a.files.retain(|r| !paths.contains(r));
+        a.replaced.retain(|r| !paths.contains(r));
+    }
+}
+
+/// The game's last update was undone, or rolled back after it was cut off:
+/// its backup put back the files it had replaced (`restored`, relative to
+/// `dest`), the add-ons' copies among them. Those are the add-ons' again, so
+/// Undo takes them out and puts the game's originals back.
+///
+/// Only what that update (`journal`, its folder) took: an update cut off
+/// after its merge but before the library was saved never let go of
+/// anything, and `updated` is still the update before it, whose files are
+/// that build's and stay the game's.
+pub(crate) fn take_back(addons: &mut [InstalledAddon], root: &Path, dest: &Path, restored: &[String], journal: &str) {
+    let (root, dest) = (dunce::simplified(root), dunce::simplified(dest));
+    let put_back = |rel: &String| {
+        crate::launch::inside(root, rel)
+            .ok()
+            .and_then(|p| p.strip_prefix(dest).ok().map(|r| r.to_string_lossy().replace('\\', "/")))
+            .is_some_and(|r| restored.contains(&r))
+    };
+    for a in addons.iter_mut().filter(|a| a.updated.journal.as_deref() == Some(journal)) {
+        let over = std::mem::take(&mut a.updated);
+        a.files.extend(over.files.into_iter().filter(|r| put_back(r)));
+        a.replaced.extend(over.replaced.into_iter().filter(|r| put_back(r)));
+        for list in [&mut a.files, &mut a.replaced] {
+            list.sort();
+            list.dedup();
+        }
+    }
+}
+
+/// `take_back` for the game a game update's journal belongs to.
+pub(crate) fn update_undone<R: Runtime>(app: &AppHandle<R>, journal: &crate::game_update::Journal) {
+    let dest = PathBuf::from(&journal.dest);
+    let _ = library::update(app, |games| {
+        if let Some(g) = games.iter_mut().find(|g| g.slug.as_deref() == Some(journal.slug.as_str())) {
+            let root = game_root(app, g);
+            take_back(&mut g.addons, &root, &dest, &journal.replaced, &journal.dir);
+        }
+        Ok(())
+    });
+}
+
 /// What applying records: the files written, and the game's files moved aside.
 #[derive(Default)]
 struct Applied {
@@ -57,16 +250,25 @@ struct Applied {
 /// Move `from` into `to`, overwriting, and note each file (relative to `root`).
 /// A file already there is moved into `backup` first, unless it is in `own`
 /// (this add-on's files from an earlier apply: its original is kept already).
-fn move_recording(from: &Path, to: &Path, root: &Path, backup: &Path, own: &[String], done: &mut Applied) -> std::io::Result<()> {
+/// A file in `under` goes to the path given with it instead (see `under`).
+fn move_recording(from: &Path, to: &Path, root: &Path, backup: &Path, own: &[String], under: &[(String, PathBuf)], done: &mut Applied) -> std::io::Result<()> {
     std::fs::create_dir_all(to)?;
     for entry in std::fs::read_dir(from)? {
         let entry = entry?;
         let target = to.join(entry.file_name());
         if entry.file_type()?.is_dir() {
-            move_recording(&entry.path(), &target, root, backup, own, done)?;
+            move_recording(&entry.path(), &target, root, backup, own, under, done)?;
             continue;
         }
         let rel = target.strip_prefix(root).map(|r| r.to_string_lossy().replace('\\', "/")).ok();
+        if let Some((rel, kept)) = under.iter().find(|(r, _)| Some(r) == rel.as_ref()) {
+            if let Some(parent) = kept.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            std::fs::rename(entry.path(), kept)?;
+            done.files.push(rel.clone());
+            continue;
+        }
         if target.exists() {
             match rel.as_ref().filter(|r| !own.contains(r)) {
                 Some(rel) => {
@@ -86,6 +288,19 @@ fn move_recording(from: &Path, to: &Path, root: &Path, backup: &Path, own: &[Str
         }
     }
     Ok(())
+}
+
+/// An add-on applied again: of its files (`own`), those an add-on applied
+/// after it (`later`, in order) wrote over, with where that one keeps what it
+/// replaced. The new copy goes there, under it, as when they first went on in
+/// that order: the later one stays in the game, and its Undo shows this one's.
+fn under(root: &Path, later: &[InstalledAddon], own: &[String]) -> Vec<(String, PathBuf)> {
+    own.iter()
+        .filter_map(|rel| {
+            let above = later.iter().find(|a| a.files.contains(rel))?;
+            Some((rel.clone(), crate::launch::inside(&backup_dir(root, &above.file), rel).ok()?))
+        })
+        .collect()
 }
 
 /// The game's own folder: the top folder in its library folder, or where it is.
@@ -116,6 +331,7 @@ pub async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate:
                 format!("{label} is an add-on. Install {game} first, then download it again.")
             }
         })?;
+    let _busy = crate::busy::enter(&game.id, "getting an add-on")?;
     // Its files are in use while it runs. The archive stays, so Retry is quick.
     if library::is_running(app, &game.id) {
         return Err(downloads::close_first(&game.title));
@@ -129,6 +345,9 @@ pub async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate:
     }
 
     let root = game_root(app, &game);
+    // A repair from another Kryoto, or Play, waits on this as on a repair.
+    // A repair fix above takes it itself, under the repair journal.
+    let _lock = crate::busy::lock(&root)?;
     let staging = root.with_file_name(format!(".{}.addon", downloads::safe_name(&game.title)));
     let archive = PathBuf::from(&item.archive_path);
     let (root_c, staging_c) = (root.clone(), staging.clone());
@@ -137,9 +356,12 @@ pub async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate:
     let pid = id.to_string();
     // Applied before (a DLC downloaded again): its files are its own, and the
     // originals they replaced are already kept.
-    let before = game.addons.iter().find(|a| a.file == item.file_name).cloned().unwrap_or_default();
+    let at = game.addons.iter().position(|a| a.file == item.file_name);
+    let applied_before = at.map(|i| game.addons[i].clone());
+    let before = applied_before.clone().unwrap_or_default();
     let backup = backup_dir(&root, &item.file_name);
     let own = before.files.clone();
+    let under = at.map(|i| under(&root, &game.addons[i + 1..], &own)).unwrap_or_default();
     let applied = tauri::async_runtime::spawn_blocking(move || -> Result<Applied, String> {
         let _ = std::fs::remove_dir_all(&staging_c);
         downloads::extract(&archive, &staging_c, &|done, total| downloads::extract_progress(&progress_app, &pid, done, total))?;
@@ -149,7 +371,7 @@ pub async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate:
             .filter(|d| d.file_name().is_some_and(|n| n.to_string_lossy().to_lowercase() == game_name))
             .unwrap_or_else(|| staging_c.clone());
         let mut done = Applied::default();
-        move_recording(&top, &root_c, &root_c, &backup, &own, &mut done).map_err(|e| format!("Applying the add-on failed: {}", crate::logging::why(&e)))?;
+        move_recording(&top, &root_c, &root_c, &backup, &own, &under, &mut done).map_err(|e| format!("Applying the add-on failed: {}", crate::logging::why(&e)))?;
         let _ = std::fs::remove_dir_all(&staging_c);
         Ok(done)
     })
@@ -168,12 +390,23 @@ pub async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate:
     files.dedup();
     library::update(app, |games| {
         if let Some(g) = games.iter_mut().find(|g| g.id == game.id) {
-            g.addons.retain(|a| a.file != file);
-            g.addons.push(InstalledAddon { label: label.clone(), file: file.clone(), files, replaced, installed_at: now() });
+            // Applied again, it keeps what the first landing said.
+            let (language, set) = match language_on_landing(g, &label, &settings.game_language) {
+                Some((language, set)) => (Some(language), set),
+                None => (before.language.clone(), false),
+            };
+            let set_language = set_language_on_landing(applied_before.as_ref(), set);
+            let addon = InstalledAddon { label: label.clone(), file: file.clone(), files, replaced, installed_at: now(), language, set_language, updated: before.updated.clone() };
+            // Applied again, it keeps its place: the list is the order the
+            // add-ons first went on, which is how their kept originals stack.
+            match g.addons.iter_mut().find(|a| a.file == file) {
+                Some(slot) => *slot = addon,
+                None => g.addons.push(addon),
+            }
         }
         Ok(())
     })?;
-    if let Some(path) = downloads::own_archive(&item).filter(|_| settings.delete_archives) {
+    if let Some(path) = downloads::unshared_archive(app, &item).filter(|_| settings.delete_archives) {
         let _ = std::fs::remove_file(path);
     }
     downloads::finish_as(app, id, &game);
@@ -302,9 +535,11 @@ fn requests_for(addons: &[serde_json::Value], ids: &[String]) -> (Vec<downloads:
 /// Add-ons pressed on an installed game's card (one, or "Add all DLC"): each
 /// is queued for this game and applies to its folder when it lands. Nothing
 /// opens; the card follows the rows. Signed out there is no link to mint, so
-/// the answer says to use the game's download window instead.
+/// the answer says to use the game's download window instead. `pack`: one
+/// language pack pressed by itself, whose language the game takes once it
+/// lands, however it is downloaded.
 #[tauri::command]
-pub async fn addons_get(app: AppHandle, game_id: String, ids: Vec<String>) -> Result<AddonsGot, String> {
+pub async fn addons_get(app: AppHandle, game_id: String, ids: Vec<String>, pack: Option<AskedPack>) -> Result<AddonsGot, String> {
     crate::required::refuse()?;
     let game = library::load(&app)?.into_iter().find(|g| g.id == game_id).ok_or("That game is no longer in the library.")?;
     let slug = game.slug.clone().ok_or("This game is not from kryo.to, so it has no add-ons there.")?;
@@ -313,6 +548,7 @@ pub async fn addons_get(app: AppHandle, game_id: String, ids: Vec<String>) -> Re
     }
     // Only a signed-in app can mint them (KB-0326): a guest gets the window.
     let Some(session) = crate::phone::session(&app).ok().filter(|s| s.signed_in()) else {
+        remember_pack(&app, &game.id, pack)?;
         return Ok(AddonsGot { queued: Vec::new(), store: true });
     };
     let listing = crate::phone::listing(&session, &slug).await?;
@@ -321,6 +557,7 @@ pub async fn addons_get(app: AppHandle, game_id: String, ids: Vec<String>) -> Re
     if requests.is_empty() && !store {
         return Err("kryo.to no longer has that add-on. Reopen the game's page to see what it has now.".into());
     }
+    remember_pack(&app, &game.id, pack)?;
     let mut queued = Vec::new();
     for req in requests {
         let label = req.label.clone();
@@ -328,6 +565,19 @@ pub async fn addons_get(app: AppHandle, game_id: String, ids: Vec<String>) -> Re
         crate::logging::info("addons", &format!("{label} queued for {} from its card", game.title));
     }
     Ok(AddonsGot { queued, store })
+}
+
+/// Note the language pack pressed on the game, for when it lands
+/// (`language_on_landing`). The last one pressed is the one that counts.
+fn remember_pack(app: &AppHandle, game_id: &str, pack: Option<AskedPack>) -> Result<(), String> {
+    let Some(pack) = pack else { return Ok(()) };
+    let Some(language) = crate::player_name::clean_language(&pack.language) else { return Ok(()) };
+    library::update(app, |games| {
+        if let Some(g) = games.iter_mut().find(|g| g.id == game_id) {
+            g.asked_pack = Some(AskedPack { label: pack.label, language });
+        }
+        Ok(())
+    })
 }
 
 /// A repair fix (kryo.to kind `repair`: Online-Fix's generic fix, packed by
@@ -372,7 +622,7 @@ async fn install_fix<R: Runtime>(
         crate::logging::error("addons", &format!("{label} on {}: {e}", game.title));
         e
     })?;
-    if let Some(path) = downloads::own_archive(item).filter(|_| settings.delete_archives) {
+    if let Some(path) = downloads::unshared_archive(app, item).filter(|_| settings.delete_archives) {
         let _ = std::fs::remove_file(path);
     }
     downloads::finish_as(app, id, game);
@@ -393,63 +643,166 @@ async fn install_fix<R: Runtime>(
 /// files it replaced, then remove any folders it left empty.
 #[tauri::command(async)]
 pub fn addon_undo(app: AppHandle, game_id: String, file: String) -> Result<LibraryGame, String> {
+    let _busy = crate::busy::enter(&game_id, "having an add-on taken out")?;
     let game = library::load(&app)?.into_iter().find(|g| g.id == game_id).ok_or("That game is no longer in the library.")?;
-    let addon = game.addons.iter().find(|a| a.file == file).cloned().ok_or("That add-on is not applied.")?;
+    let at = game.addons.iter().position(|a| a.file == file).ok_or("That add-on is not applied.")?;
+    let addon = game.addons[at].clone();
     // In use, some of its files would stay and others go.
     if library::is_running(&app, &game.id) {
         return Err("Close the game first.".into());
     }
     let root = game_root(&app, &game);
-    remove(&root, &addon)?;
-    crate::logging::info("addons", &format!("{} removed from {} ({} files put back)", addon.label, game.title, addon.replaced.len()));
+    let _lock = crate::busy::lock(&root)?;
+    let mut left = addon.clone();
+    let mut later = game.addons[at + 1..].to_vec();
+    let undone = remove(&root, &mut left, &mut later);
+    // Saved whether or not it got to the end: what it did is done, and the
+    // record says what is left, so Undo again carries on from there.
     let updated = library::update(&app, |games| {
         let g = games.iter_mut().find(|g| g.id == game_id).ok_or("That game is no longer in the library.")?;
-        g.addons.retain(|a| a.file != file);
+        for a in g.addons.iter_mut() {
+            if a.file == file {
+                (a.files, a.replaced) = (left.files.clone(), left.replaced.clone());
+            } else if let Some(after) = later.iter().find(|l| l.file == a.file) {
+                // The add-ons on top of it now keep what it kept.
+                a.replaced = after.replaced.clone();
+            }
+        }
+        if undone.is_ok() {
+            g.addons.retain(|a| a.file != file);
+        }
         Ok(g.clone())
     })?;
     let _ = app.emit("library-changed", ());
+    let Undone { put_back, missing } = undone?;
+    crate::logging::info("addons", &format!("{} removed from {} ({put_back} files put back)", addon.label, game.title));
+    // Said, not skipped quietly: the game is missing these files now.
+    if !missing.is_empty() {
+        crate::logging::warn("addons", &format!("{}: the game's own {} not found to put back", addon.label, missing.join(", ")));
+        let _ = app.emit(
+            "notify",
+            downloads::Notice::new(
+                &format!("{} removed, with files missing", addon.label),
+                &format!(
+                    "Kryoto could not find the game's own {} to put back. Get the files back under Properties > Emulator & fixes > Files.",
+                    missing.join(", ")
+                ),
+                Some(game.id.clone()),
+            ),
+        );
+    }
     Ok(updated)
 }
 
+/// What an Undo did with the game's files it had replaced.
+#[derive(Debug, Default)]
+struct Undone {
+    put_back: usize,
+    /// Originals it had no kept copy of (see `remove`).
+    missing: Vec<String>,
+}
+
 /// Undo on disk: the add-on's files out, the originals back, its empty folders gone.
-fn remove(root: &Path, addon: &InstalledAddon) -> Result<(), String> {
+///
+/// `later` are the add-ons applied after it, in order. One that wrote over a
+/// file of this one kept this one's copy as its original, so that file stays:
+/// the first such add-on is given this one's original instead (or none, when
+/// this one added the file), and its own Undo then puts the game's file back.
+///
+/// Each step is struck off `addon` as it is done. When one fails (a file in
+/// use), the caller saves what is left, and Undo again carries on from there
+/// instead of doing a step twice: handing over an original it already handed
+/// over, or deleting one it already put back.
+///
+/// Says which originals it should put back and found no copy of (their kept
+/// files were lost, as a Move or Rename folder used to leave them), so the
+/// player hears which of the game's files are missing.
+fn remove(root: &Path, addon: &mut InstalledAddon, later: &mut [InstalledAddon]) -> Result<Undone, String> {
     let backup = backup_dir(root, &addon.file);
     let mut dirs: Vec<PathBuf> = Vec::new();
-    for rel in &addon.files {
-        let path = crate::launch::inside(root, rel)?;
-        match std::fs::remove_file(&path) {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(format!("Could not delete {rel}: {e}")),
-        }
-        let mut parent = path.parent().map(Path::to_path_buf);
-        while let Some(p) = parent {
-            if p == root || !p.starts_with(root) {
-                break;
-            }
-            dirs.push(p.clone());
-            parent = p.parent().map(Path::to_path_buf);
-        }
-    }
+    let taken_out = take_out(root, &backup, addon, later, &mut dirs);
     // Deepest first; remove_dir only succeeds on an empty folder.
     dirs.sort_by_key(|d| std::cmp::Reverse(d.components().count()));
     dirs.dedup();
     for d in dirs {
         let _ = std::fs::remove_dir(d);
     }
-    for rel in &addon.replaced {
-        let kept = crate::launch::inside(&backup, rel)?;
-        let path = crate::launch::inside(root, rel)?;
+    taken_out?;
+    let mut undone = Undone::default();
+    for rel in addon.replaced.clone() {
+        let kept = crate::launch::inside(&backup, &rel)?;
+        let path = crate::launch::inside(root, &rel)?;
         if !kept.is_file() {
+            // Stays on the list: said again if this Undo has to be retried.
+            undone.missing.push(rel);
             continue;
         }
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| format!("Could not put back {rel}: {e}"))?;
         }
         std::fs::rename(&kept, &path).map_err(|e| format!("Could not put back {rel}: {e}"))?;
+        addon.replaced.retain(|r| r != &rel);
+        undone.put_back += 1;
     }
     let _ = std::fs::remove_dir_all(&backup);
     let _ = std::fs::remove_dir(backups_of(root));
+    Ok(undone)
+}
+
+/// The add-on's files out of the game, or handed over to the add-on above
+/// them; the folders they were in go into `dirs`, to remove when empty.
+fn take_out(root: &Path, backup: &Path, addon: &mut InstalledAddon, later: &mut [InstalledAddon], dirs: &mut Vec<PathBuf>) -> Result<(), String> {
+    for rel in addon.files.clone() {
+        if let Some(above) = later.iter_mut().find(|a| a.files.contains(&rel)) {
+            hand_over(root, backup, addon.replaced.contains(&rel), above, &rel)?;
+            addon.replaced.retain(|r| r != &rel);
+        } else {
+            let path = crate::launch::inside(root, &rel)?;
+            match std::fs::remove_file(&path) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(format!("Could not delete {rel}: {e}")),
+            }
+            let mut parent = path.parent().map(Path::to_path_buf);
+            while let Some(p) = parent {
+                if p == root || !p.starts_with(root) {
+                    break;
+                }
+                dirs.push(p.clone());
+                parent = p.parent().map(Path::to_path_buf);
+            }
+        }
+        addon.files.retain(|r| r != &rel);
+    }
+    Ok(())
+}
+
+/// `rel` stays as `above` wrote it. What `above` kept for it was this
+/// add-on's copy; it keeps the game's original instead, or nothing when this
+/// add-on added the file (`replaced` false), so its Undo deletes it. An
+/// original that was lost stays on `above`'s list with nothing kept, so its
+/// Undo says the game's file is missing rather than putting this one's back.
+fn hand_over(root: &Path, backup: &Path, replaced: bool, above: &mut InstalledAddon, rel: &String) -> Result<(), String> {
+    let theirs = crate::launch::inside(&backup_dir(root, &above.file), rel)?;
+    let kept = crate::launch::inside(backup, rel)?;
+    if replaced && kept.is_file() {
+        if let Some(parent) = theirs.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| format!("Could not keep {rel}: {e}"))?;
+        }
+        std::fs::rename(&kept, &theirs).map_err(|e| format!("Could not keep {rel}: {e}"))?;
+    } else {
+        match std::fs::remove_file(&theirs) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(format!("Could not let go of {rel}: {e}")),
+        }
+    }
+    if !replaced {
+        above.replaced.retain(|r| r != rel);
+    } else if !above.replaced.contains(rel) {
+        above.replaced.push(rel.clone());
+        above.replaced.sort();
+    }
     Ok(())
 }
 
@@ -494,7 +847,7 @@ mod tests {
 
         let backup = backup_dir(&game, "Game - DLC Japan - kryoto.7z");
         let mut done = Applied::default();
-        move_recording(&addon, &game, &game, &backup, &[], &mut done).unwrap();
+        move_recording(&addon, &game, &game, &backup, &[], &[], &mut done).unwrap();
         done.files.sort();
         assert_eq!(done.files, ["bin/steam_api64.dll", "lang/ja/text.pak"]);
         assert_eq!(done.replaced, ["bin/steam_api64.dll"]);
@@ -504,15 +857,415 @@ mod tests {
         std::fs::create_dir_all(addon.join("bin")).unwrap();
         std::fs::write(addon.join("bin/steam_api64.dll"), "online 2").unwrap();
         let mut again = Applied::default();
-        move_recording(&addon, &game, &game, &backup, &done.files, &mut again).unwrap();
+        move_recording(&addon, &game, &game, &backup, &done.files, &[], &mut again).unwrap();
         assert!(again.replaced.is_empty());
 
-        let record = InstalledAddon { label: "DLC: Japan".into(), file: "Game - DLC Japan - kryoto.7z".into(), files: done.files, replaced: done.replaced, installed_at: 0 };
-        remove(&game, &record).unwrap();
+        let mut record = InstalledAddon { label: "DLC: Japan".into(), file: "Game - DLC Japan - kryoto.7z".into(), files: done.files, replaced: done.replaced, ..Default::default() };
+        assert!(remove(&game, &mut record, &mut []).unwrap().missing.is_empty());
         assert_eq!(std::fs::read_to_string(game.join("bin/steam_api64.dll")).unwrap(), "original");
         assert!(!game.join("lang").exists());
         assert!(!backups_of(&game).exists());
         assert!(game.join("save.dat").exists());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_language_pack_sets_the_language_when_it_lands_not_when_it_is_asked_for() {
+        let asked = || AskedPack { label: "Language: Japanese".into(), language: "japanese".into() };
+        let mut game = LibraryGame { asked_pack: Some(asked()), ..Default::default() };
+
+        // Another add-on landing changes nothing: the pack may still fail or be canceled.
+        assert_eq!(language_on_landing(&mut game, "DLC: Soundtrack", "english"), None);
+        assert_eq!(game.game_language, None);
+        assert_eq!(game.asked_pack, Some(asked()));
+
+        // The pack itself, from the card or the download window.
+        assert_eq!(language_on_landing(&mut game, "language: japanese ", "english"), Some(("japanese".into(), true)));
+        assert_eq!(game.game_language.as_deref(), Some("japanese"));
+        assert_eq!(game.asked_pack, None);
+
+        // A language picked in Properties meanwhile, or Settings' own, stays.
+        let mut chosen = LibraryGame { asked_pack: Some(asked()), game_language: Some("german".into()), ..Default::default() };
+        assert_eq!(language_on_landing(&mut chosen, "Language: Japanese", "english"), Some(("japanese".into(), false)));
+        assert_eq!(chosen.game_language.as_deref(), Some("german"));
+        assert_eq!(chosen.asked_pack, None);
+        let mut same = LibraryGame { asked_pack: Some(asked()), ..Default::default() };
+        assert_eq!(language_on_landing(&mut same, "Language: Japanese", "japanese"), Some(("japanese".into(), false)));
+        assert_eq!(same.game_language, None);
+
+        // Not asked for (downloaded from the Store page alone): left as it was.
+        let mut plain = LibraryGame::default();
+        assert_eq!(language_on_landing(&mut plain, "Language: Japanese", "english"), None);
+        assert_eq!(plain.game_language, None);
+    }
+
+    #[test]
+    fn landing_again_keeps_what_the_first_landing_said() {
+        let applied = |set_language| InstalledAddon { label: "Language: Japanese".into(), set_language, ..Default::default() };
+        // A first landing says what it did.
+        assert_eq!(set_language_on_landing(None, true), Some(true));
+        assert_eq!(set_language_on_landing(None, false), Some(false));
+        // Downloaded again, it still set the language it set the first time.
+        assert_eq!(set_language_on_landing(Some(&applied(Some(true))), false), Some(true));
+        assert_eq!(set_language_on_landing(Some(&applied(Some(false))), false), Some(false));
+        assert_eq!(set_language_on_landing(Some(&applied(Some(false))), true), Some(true));
+        // Applied before Kryoto kept this: still unknown, so Remove still
+        // resets the Language older Kryoto set at Add.
+        assert_eq!(set_language_on_landing(Some(&applied(None)), false), None);
+        assert_eq!(set_language_on_landing(Some(&applied(None)), true), Some(true));
+    }
+
+    /// Every file under `dir` with its text, relative and with `/`.
+    fn tree(dir: &Path) -> std::collections::BTreeMap<String, String> {
+        let mut out = std::collections::BTreeMap::new();
+        let mut todo = vec![dir.to_path_buf()];
+        while let Some(d) = todo.pop() {
+            for entry in std::fs::read_dir(&d).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    todo.push(path);
+                } else {
+                    let rel = path.strip_prefix(dir).unwrap().to_string_lossy().replace('\\', "/");
+                    out.insert(rel, std::fs::read_to_string(&path).unwrap());
+                }
+            }
+        }
+        out
+    }
+
+    /// Apply an add-on of `files` to `game` as `install` does, and its record.
+    fn apply(game: &Path, label: &str, file: &str, files: &[(&str, &str)]) -> InstalledAddon {
+        let src = game.with_file_name(format!("{file}.src"));
+        for (rel, text) in files {
+            std::fs::create_dir_all(src.join(rel).parent().unwrap()).unwrap();
+            std::fs::write(src.join(rel), text).unwrap();
+        }
+        let mut done = Applied::default();
+        move_recording(&src, game, game, &backup_dir(game, file), &[], &[], &mut done).unwrap();
+        std::fs::remove_dir_all(&src).unwrap();
+        done.files.sort();
+        InstalledAddon { label: label.into(), file: file.into(), files: done.files, replaced: done.replaced, ..Default::default() }
+    }
+
+    /// The add-on `file` in `list` downloaded again with `files`, as `install` does.
+    fn apply_again(game: &Path, list: &mut [InstalledAddon], file: &str, files: &[(&str, &str)]) {
+        let at = list.iter().position(|a| a.file == file).unwrap();
+        let src = game.with_file_name(format!("{file}.src"));
+        for (rel, text) in files {
+            std::fs::create_dir_all(src.join(rel).parent().unwrap()).unwrap();
+            std::fs::write(src.join(rel), text).unwrap();
+        }
+        let own = list[at].files.clone();
+        let mut done = Applied::default();
+        move_recording(&src, game, game, &backup_dir(game, file), &own, &under(game, &list[at + 1..], &own), &mut done).unwrap();
+        std::fs::remove_dir_all(&src).unwrap();
+        list[at].files.extend(done.files);
+        list[at].replaced.extend(done.replaced);
+        for l in [&mut list[at].files, &mut list[at].replaced] {
+            l.sort();
+            l.dedup();
+        }
+    }
+
+    /// `addon_undo` on disk and in the list: what is left of it is kept when
+    /// it fails, and it is gone from the list when it is done.
+    fn try_undo(game: &Path, list: &mut Vec<InstalledAddon>, file: &str) -> Result<Undone, String> {
+        let at = list.iter().position(|a| a.file == file).unwrap();
+        let mut left = list[at].clone();
+        let undone = remove(game, &mut left, &mut list[at + 1..]);
+        list[at] = left;
+        if undone.is_ok() {
+            list.remove(at);
+        }
+        undone
+    }
+
+    fn undo(game: &Path, list: &mut Vec<InstalledAddon>, file: &str) {
+        assert!(try_undo(game, list, file).unwrap().missing.is_empty());
+    }
+
+    #[test]
+    fn two_addons_on_one_file_undo_to_the_original_in_either_order() {
+        let base = std::env::temp_dir().join("kryoto-addon-stack-test");
+        for order in ["a then b", "b then a", "a only", "language packs"] {
+            let _ = std::fs::remove_dir_all(&base);
+            let game = base.join("Game");
+            std::fs::create_dir_all(game.join("lang")).unwrap();
+            std::fs::write(game.join("lang/text.pak"), "game").unwrap();
+            std::fs::write(game.join("game.exe"), "exe").unwrap();
+            let vanilla = tree(&game);
+            let (a, b) = if order == "language packs" { ("Language: Japanese", "Language: French") } else { ("DLC: A", "DLC: B") };
+            // Both replace the game's text.pak, and both write a file the game does not have.
+            let mut list = vec![apply(&game, a, "a.7z", &[("lang/text.pak", "A"), ("lang/extra.pak", "A")])];
+            list.push(apply(&game, b, "b.7z", &[("lang/text.pak", "B"), ("lang/extra.pak", "B")]));
+            assert_eq!(tree(&game)["lang/text.pak"], "B");
+            match order {
+                "b then a" => {
+                    undo(&game, &mut list, "b.7z");
+                    assert_eq!(tree(&game)["lang/text.pak"], "A");
+                    undo(&game, &mut list, "a.7z");
+                }
+                "a only" => {
+                    undo(&game, &mut list, "a.7z");
+                    let now = tree(&game);
+                    assert_eq!((now["lang/text.pak"].as_str(), now["lang/extra.pak"].as_str()), ("B", "B"), "B's files stay");
+                    // B keeps the game's own text.pak now, and nothing for the file A added.
+                    assert_eq!(list[0].replaced, ["lang/text.pak"]);
+                    undo(&game, &mut list, "b.7z");
+                }
+                _ => {
+                    undo(&game, &mut list, "a.7z");
+                    undo(&game, &mut list, "b.7z");
+                }
+            }
+            assert_eq!(tree(&game), vanilla, "{order}: the game's files as they were");
+            assert!(!backups_of(&game).exists(), "{order}: no backups left");
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn an_undo_that_stops_halfway_carries_on_without_losing_the_original() {
+        let base = std::env::temp_dir().join("kryoto-addon-retry-test");
+        for then in ["the same again", "the other first"] {
+            let _ = std::fs::remove_dir_all(&base);
+            let game = base.join("Game");
+            std::fs::create_dir_all(game.join("lang")).unwrap();
+            std::fs::write(game.join("lang/text.pak"), "game").unwrap();
+            std::fs::write(game.join("game.exe"), "exe").unwrap();
+            let vanilla = tree(&game);
+            let mut list = vec![apply(&game, "Language: Japanese", "a.7z", &[("lang/text.pak", "A"), ("lang/z.pak", "A")])];
+            list.push(apply(&game, "Language: French", "b.7z", &[("lang/text.pak", "B")]));
+            // Something has z.pak open: here a folder in its place, which no file delete takes.
+            std::fs::remove_file(game.join("lang/z.pak")).unwrap();
+            std::fs::create_dir_all(game.join("lang/z.pak/open")).unwrap();
+            assert!(try_undo(&game, &mut list, "a.7z").is_err());
+            assert_eq!(list.len(), 2, "{then}: still applied");
+            assert_eq!(tree(&game)["lang/text.pak"], "B");
+            std::fs::remove_dir_all(game.join("lang/z.pak")).unwrap();
+            std::fs::write(game.join("lang/z.pak"), "A").unwrap();
+            if then == "the other first" {
+                undo(&game, &mut list, "b.7z");
+                assert_eq!(tree(&game)["lang/text.pak"], "game");
+                undo(&game, &mut list, "a.7z");
+            } else {
+                undo(&game, &mut list, "a.7z");
+                assert_eq!(tree(&game)["lang/text.pak"], "B");
+                undo(&game, &mut list, "b.7z");
+            }
+            assert_eq!(tree(&game), vanilla, "{then}: the game's files as they were");
+            assert!(!backups_of(&game).exists(), "{then}: no backups left");
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn one_downloaded_again_under_another_stays_under_it() {
+        let base = std::env::temp_dir().join("kryoto-addon-again-test");
+        for order in ["a then b", "b then a"] {
+            let _ = std::fs::remove_dir_all(&base);
+            let game = base.join("Game");
+            std::fs::create_dir_all(game.join("lang")).unwrap();
+            std::fs::write(game.join("lang/text.pak"), "game").unwrap();
+            let vanilla = tree(&game);
+            let mut list = vec![apply(&game, "Language: Japanese", "a.7z", &[("lang/text.pak", "A")])];
+            list.push(apply(&game, "Language: French", "b.7z", &[("lang/text.pak", "B")]));
+            apply_again(&game, &mut list, "a.7z", &[("lang/text.pak", "A2")]);
+            assert_eq!(tree(&game)["lang/text.pak"], "B", "the one applied last stays in the game");
+            if order == "a then b" {
+                undo(&game, &mut list, "a.7z");
+                assert_eq!(tree(&game)["lang/text.pak"], "B", "French stays when Japanese goes");
+                undo(&game, &mut list, "b.7z");
+            } else {
+                undo(&game, &mut list, "b.7z");
+                assert_eq!(tree(&game)["lang/text.pak"], "A2");
+                undo(&game, &mut list, "a.7z");
+            }
+            assert_eq!(tree(&game), vanilla, "{order}: the game's files as they were");
+            assert!(!backups_of(&game).exists(), "{order}: no backups left");
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Unpack a game update in `staging` over `game` as `downloads::install`
+    /// does, with its backup in `backups` for Go back: what it wrote over.
+    fn update(game: &Path, list: &mut [InstalledAddon], staging: &Path, backups: &Path) -> crate::game_update::Journal {
+        let journal = crate::game_update::prepare(crate::game_update::Prepare {
+            slug: "game",
+            title: "Game",
+            staging,
+            dest: game,
+            backup_root: backups,
+            from_version: None,
+            to_version: None,
+        })
+        .unwrap();
+        let written = shipped(list, game, staging, game);
+        for rel in journal.replaced.iter().chain(&journal.added) {
+            std::fs::rename(staging.join(rel), game.join(rel)).unwrap();
+        }
+        let_go(list, &written, Some(&journal.dir));
+        journal
+    }
+
+    /// An update cut off after its merge, before the library was saved: it
+    /// never let go of the add-on's files, and `updated` is still the update
+    /// before it. Its rollback at the next start must not hand that one's
+    /// files (the build's own now) to the add-on, whose Undo would delete them.
+    #[test]
+    fn an_update_cut_off_before_the_library_was_saved_gives_back_nothing() {
+        let base = std::env::temp_dir().join(format!("kryoto-addon-cut-update-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let game = base.join("Game");
+        std::fs::create_dir_all(game.join("bin")).unwrap();
+        std::fs::write(game.join("bin/text.pak"), "old build").unwrap();
+        let mut list = vec![apply(&game, "Language: Japanese", "ja.7z", &[("bin/text.pak", "ja"), ("bin/font.ttf", "ja")])];
+        let staging = base.join(".Game.installing");
+        std::fs::create_dir_all(staging.join("bin")).unwrap();
+        std::fs::write(staging.join("bin/text.pak"), "new build").unwrap();
+        let first = update(&game, &mut list, &staging, &base.join("Backups"));
+        assert_eq!(list[0].files, ["bin/font.ttf"]);
+        let after_first = list.clone();
+        // The second update merges, and the app stops before `let_go` is saved.
+        std::fs::create_dir_all(staging.join("bin")).unwrap();
+        std::fs::write(staging.join("bin/text.pak"), "newer build").unwrap();
+        let mut cut = crate::game_update::prepare(crate::game_update::Prepare {
+            slug: "game",
+            title: "Game",
+            staging: &staging,
+            dest: &game,
+            backup_root: &base.join("Backups 2"),
+            from_version: None,
+            to_version: None,
+        })
+        .unwrap();
+        for rel in cut.replaced.iter().chain(&cut.added) {
+            std::fs::rename(staging.join(rel), game.join(rel)).unwrap();
+        }
+        // The next start rolls it back (`recover_on_start`).
+        crate::game_update::restore(&mut cut).unwrap();
+        take_back(&mut list, &game, &game, &cut.replaced, &cut.dir);
+        let lists = |l: &[InstalledAddon]| l.iter().map(|a| (a.files.clone(), a.replaced.clone(), a.updated.clone())).collect::<Vec<_>>();
+        assert_eq!(lists(&list), lists(&after_first), "the first update's files stay the build's");
+        assert_eq!(list[0].updated.journal.as_deref(), Some(first.dir.as_str()));
+        undo(&game, &mut list, "ja.7z");
+        let now = tree(&game);
+        assert_eq!((now.len(), now["bin/text.pak"].as_str()), (1, "new build"), "{now:?}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn undo_after_an_update_keeps_the_new_builds_files() {
+        let base = std::env::temp_dir().join("kryoto-addon-update-test");
+        for then in ["kept", "gone back", "back one of two"] {
+            let _ = std::fs::remove_dir_all(&base);
+            let game = base.join("Game");
+            std::fs::create_dir_all(game.join("bin")).unwrap();
+            std::fs::write(game.join("bin/text.pak"), "old build").unwrap();
+            let vanilla = tree(&game);
+            let mut list = vec![apply(&game, "Language: Japanese", "ja.7z", &[("bin/text.pak", "ja"), ("bin/ja.pak", "ja"), ("bin/font.ttf", "ja")])];
+            let applied = list[0].clone();
+            // The update ships text.pak and, new in this build, ja.pak; not font.ttf.
+            let staging = base.join(".Game.installing");
+            std::fs::create_dir_all(staging.join("bin")).unwrap();
+            std::fs::write(staging.join("bin/text.pak"), "new build").unwrap();
+            std::fs::write(staging.join("bin/ja.pak"), "new build").unwrap();
+            assert_eq!(shipped(&list, &game, &staging, &game), ["bin/ja.pak", "bin/text.pak"]);
+            let mut journal = update(&game, &mut list, &staging, &base.join("Backups"));
+            assert_eq!(list[0].files, ["bin/font.ttf"]);
+            assert!(list[0].replaced.is_empty(), "the old build's text.pak is not put back over the new one");
+            match then {
+                "kept" => {
+                    undo(&game, &mut list, "ja.7z");
+                    let now = tree(&game);
+                    assert_eq!(now.len(), 2, "the add-on's own font is gone: {now:?}");
+                    assert_eq!((now["bin/text.pak"].as_str(), now["bin/ja.pak"].as_str()), ("new build", "new build"));
+                }
+                "gone back" => {
+                    // Go back to the previous build (or the rollback, at the next start, of an update cut off).
+                    crate::game_update::restore(&mut journal).unwrap();
+                    take_back(&mut list, &game, &game, &journal.replaced, &journal.dir);
+                    assert_eq!((&list[0].files, &list[0].replaced), (&applied.files, &applied.replaced));
+                    undo(&game, &mut list, "ja.7z");
+                    assert_eq!(tree(&game), vanilla, "the old build's own files, the add-on's gone");
+                }
+                _ => {
+                    // A second update, of none of the add-on's files, then Go back: one step only.
+                    std::fs::create_dir_all(staging.join("bin")).unwrap();
+                    std::fs::write(staging.join("bin/text.pak"), "newer build").unwrap();
+                    let mut second = update(&game, &mut list, &staging, &base.join("Backups 2"));
+                    crate::game_update::restore(&mut second).unwrap();
+                    take_back(&mut list, &game, &game, &second.replaced, &second.dir);
+                    assert_eq!(list[0].files, ["bin/font.ttf"], "the first update's files stay the game's");
+                    undo(&game, &mut list, "ja.7z");
+                    let now = tree(&game);
+                    assert_eq!((now.len(), now["bin/text.pak"].as_str()), (2, "new build"));
+                }
+            }
+            assert!(!backups_of(&game).exists(), "{then}: no backups left");
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// A Move whose copy of the kept files fails takes back what it copied,
+    /// and only that: a kept-files folder already at the new place keeps
+    /// everything it had (it used to be deleted whole).
+    #[test]
+    fn a_failed_carry_leaves_a_kept_files_folder_that_was_there() {
+        let base = std::env::temp_dir().join(format!("kryoto-carry-fail-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let (from, to) = (base.join("Game"), base.join("Moved"));
+        let (old, new) = (backups_of(&from), backups_of(&to));
+        std::fs::create_dir_all(old.join("ja.7z")).unwrap();
+        std::fs::write(old.join("ja.7z").join("a.txt"), "ja").unwrap();
+        std::fs::write(old.join("ja.7z").join("b.txt"), "ja").unwrap();
+        // There already: another add-on's kept file, and a folder where b.txt
+        // would go, so the rename and the copy both fail.
+        std::fs::create_dir_all(new.join("fr.7z")).unwrap();
+        std::fs::write(new.join("fr.7z").join("text.pak"), "fr").unwrap();
+        std::fs::create_dir_all(new.join("ja.7z").join("b.txt").join("inside")).unwrap();
+        let before = entries(&new).len();
+        assert!(carry_backups(&from, &to).is_err());
+        assert_eq!(std::fs::read_to_string(new.join("fr.7z").join("text.pak")).unwrap(), "fr");
+        assert!(new.join("ja.7z").join("b.txt").join("inside").is_dir());
+        assert!(!new.join("ja.7z").join("a.txt").exists(), "what the copy added is taken back");
+        assert_eq!(entries(&new).len(), before);
+        assert!(old.join("ja.7z").join("a.txt").is_file() && old.join("ja.7z").join("b.txt").is_file(), "the originals stay where they were");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn undo_after_a_move_or_rename_finds_the_originals() {
+        let base = std::env::temp_dir().join("kryoto-addon-move-test");
+        let _ = std::fs::remove_dir_all(&base);
+        let game = base.join("Game’s Folder");
+        std::fs::create_dir_all(&game).unwrap();
+        std::fs::write(game.join("text.pak"), "game").unwrap();
+        let mut record = apply(&game, "Language: Japanese", "ja.7z", &[("text.pak", "ja")]);
+        // Rename folder; a move to another library folder is the same, a level over.
+        let renamed = base.join("Library 2").join("Games Folder");
+        std::fs::create_dir_all(renamed.parent().unwrap()).unwrap();
+        std::fs::rename(&game, &renamed).unwrap();
+        carry_backups(&game, &renamed).unwrap();
+        assert!(!backups_of(&game).exists() && backups_of(&renamed).is_dir());
+        assert!(remove(&renamed, &mut record, &mut []).unwrap().missing.is_empty());
+        assert_eq!(std::fs::read_to_string(renamed.join("text.pak")).unwrap(), "game");
+        assert!(!backups_of(&renamed).exists());
+
+        // Kept files that are gone are said, not skipped quietly.
+        let mut record = apply(&renamed, "Language: Japanese", "ja.7z", &[("text.pak", "ja")]);
+        std::fs::remove_dir_all(backups_of(&renamed)).unwrap();
+        assert_eq!(remove(&renamed, &mut record, &mut []).unwrap().missing, ["text.pak"]);
+
+        // Two on the file: the one under it lets go, the last one says so.
+        std::fs::write(renamed.join("text.pak"), "game").unwrap();
+        let mut list = vec![apply(&renamed, "Language: Japanese", "ja.7z", &[("text.pak", "ja")])];
+        list.push(apply(&renamed, "Language: French", "fr.7z", &[("text.pak", "fr")]));
+        std::fs::remove_file(backup_dir(&renamed, "ja.7z").join("text.pak")).unwrap();
+        undo(&renamed, &mut list, "ja.7z");
+        assert_eq!(std::fs::read_to_string(renamed.join("text.pak")).unwrap(), "fr");
+        assert_eq!(try_undo(&renamed, &mut list, "fr.7z").unwrap().missing, ["text.pak"]);
+        assert!(!renamed.join("text.pak").exists(), "not the Japanese pack's copy put back");
         let _ = std::fs::remove_dir_all(&base);
     }
 }
