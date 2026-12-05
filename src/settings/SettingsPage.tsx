@@ -29,6 +29,7 @@ import { VrPane } from '@/settings/VrPane'
 import { Bridge } from '@/library/Bridge'
 import { DiscordPane } from '@/settings/DiscordPane'
 import { ScreenshotsSection } from '@/settings/ScreenshotsSection'
+import { LanguageSection } from '@/settings/LanguageSection'
 import { GameUpdatesSection } from '@/settings/GameUpdatesSection'
 import { DownloadOrderSection } from '@/settings/DownloadOrderSection'
 import { DefenderSection } from '@/settings/DefenderSection'
@@ -473,6 +474,7 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
               <Segmented label="Desktop theme" value={s.theme ?? 'account'} options={[{ value: 'account', label: 'Follow kryo.to' }, { value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} onChange={(v) => set('theme', v)} />
             </Section>
             <TextSizeSection />
+            <LanguageSection />
             <GraphicsSection s={s} set={set} />
             <Section title="Desktop pet" hint="Drag it anywhere; right-click it to switch or hide it. It steps aside while a game runs.">
               <Check checked={s.pet} onChange={(v) => set('pet', v)} label="Show the pet on my desktop" />

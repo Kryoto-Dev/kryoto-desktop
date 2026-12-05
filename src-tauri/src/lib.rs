@@ -145,6 +145,9 @@ struct Account {
     /// Cloud saves are rolled out to this account (flag `cloud_saves`).
     #[serde(default)]
     cloud_saves: bool,
+    /// Kryoto in other languages is rolled out to this account (flag `languages`).
+    #[serde(default)]
+    languages: bool,
     /// Remote is on for this account (kryo.to lib/remote-consent.ts, remote.rs).
     /// Missing (an older kryo.to) is off.
     #[serde(default)]
@@ -730,7 +733,9 @@ const BROWSER_STATE_SCRIPT: &str = r#"
       font: root.dataset.font || 'teletext',
       motion: root.dataset.motion || 'full',
       icons: root.dataset.icons === 'classic' ? 'classic' : 'pixel',
-      season: root.dataset.season || null
+      season: root.dataset.season || null,
+      // Kryoto's language on the site (the account's choice): the app follows it (src/i18n).
+      language: root.lang || null
     } });
   };
   const who = (full) => {
@@ -764,6 +769,7 @@ const BROWSER_STATE_SCRIPT: &str = r#"
           voice: !!(u.features && u.features.voice),
           controller: !!(u.features && u.features.controller),
           cloudSaves: !!(u.features && u.features.cloud_saves),
+          languages: !!(u.features && u.features.languages),
           remote: !!(u.remote && u.remote.enabled === true),
           remoteDecided: !!(u.remote && u.remote.decided === true),
           kryos: coins,
@@ -832,7 +838,7 @@ const BROWSER_STATE_SCRIPT: &str = r#"
   const soon = () => { clearTimeout(whoTimer); whoTimer = setTimeout(() => who(false), 800); };
   window.__kryoDesktopRefresh = () => who(true);
   if (KRYO) new MutationObserver(reportAppearance).observe(document.documentElement, {
-    attributes: true, attributeFilter: ['class', 'data-palette', 'data-radius', 'data-font', 'data-motion', 'data-season', 'data-icons']
+    attributes: true, attributeFilter: ['class', 'lang', 'data-palette', 'data-radius', 'data-font', 'data-motion', 'data-season', 'data-icons']
   });
   // Kryoto Desktop from the website (kryo.to lib/desktop-remote.ts, remote.rs):
   // take what was queued there, hand it to the downloader, and report the

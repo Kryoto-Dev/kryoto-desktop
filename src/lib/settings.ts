@@ -225,6 +225,8 @@ export type CatalogAppearance = {
   season?: string | null
   /** kryo.to's Icons choice (Settings > Appearance): Kryoto's pixel icons or the classic line ones. */
   icons?: string | null
+  /** The language kryo.to is drawn in (the account's choice): Kryoto's language follows it (src/i18n). */
+  language?: string | null
 }
 const SEASON_IDS = new Set(['halloween', 'christmas', 'new-year', 'valentine', 'easter', 'winter'])
 

@@ -1,0 +1,15 @@
+{
+  "uninstall.busy": "Uninstalling",
+  "uninstall.checking": "Checking what would be deleted",
+  "uninstall.deleteFilesMany": "Delete the games' files",
+  "uninstall.deleteForGood": "Delete for good",
+  "uninstall.games": "{count, plural, one {# game} other {# games}}",
+  "uninstall.keeper": "It stays installed in {launcher}. Only its place in your Kryoto Library goes.",
+  "uninstall.nothingDeleted": "nothing deleted",
+  "uninstall.onlyLibrary": "only leaves the Library",
+  "uninstall.prefix": "Also delete its Wine prefix (its settings, and any saves it keeps there)",
+  "uninstall.removeTitle": "Remove {name}",
+  "uninstall.sizeForGood": "{size}, deleted for good",
+  "uninstall.title": "Uninstall {name}",
+  "uninstall.tooBig": "Some are too big for the {bin}: those are deleted for good."
+}

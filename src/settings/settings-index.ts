@@ -47,6 +47,7 @@ export const SETTING_INDEX: SettingEntry[] = [
   // ── Display & sound ───────────────────────────────────────────────────
   { section: 'display', label: 'Desktop theme', keywords: 'theme colour color dark light system palette corners font' },
   { section: 'display', anchor: 'text-size', label: 'Text size', keywords: 'zoom font size bigger smaller scale readability' },
+  { section: 'display', anchor: 'language', label: 'Language', keywords: 'language translate translation spanish polish locale kryoto language' },
   ...(windows ? [] : [{ section: 'display' as const, label: 'Graphics', keywords: 'renderer dma-buf compatible black window flicker blank safe graphics' }]),
   ...(windows
     ? []

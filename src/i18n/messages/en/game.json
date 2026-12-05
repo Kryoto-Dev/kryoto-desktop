@@ -1,0 +1,19 @@
+{
+  "game.menu.builds": "Builds",
+  "game.menu.controller": "Controller",
+  "game.menu.createShortcut": "Create desktop shortcut",
+  "game.menu.emulatorFixes": "Emulator & fixes",
+  "game.menu.hideAllAdult": "Hide all adult games",
+  "game.menu.logs": "Logs",
+  "game.menu.openFolder": "Open folder",
+  "game.menu.play": "Play",
+  "game.menu.properties": "Properties",
+  "game.menu.removeControllerSetup": "Remove controller setup",
+  "game.menu.removeFromLibrary": "Remove from Library",
+  "game.menu.renameFolder": "Rename folder",
+  "game.menu.renameFolderHint": "Plain letters",
+  "game.menu.requestOnKryoto": "Request on Kryoto",
+  "game.menu.stop": "Stop",
+  "game.menu.storePage": "Store page",
+  "game.menu.uninstall": "Uninstall"
+}
