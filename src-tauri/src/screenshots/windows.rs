@@ -47,6 +47,14 @@ static HELD: AtomicBool = AtomicBool::new(false);
 static WORK: Mutex<Option<Sender<Request>>> = Mutex::new(None);
 /// The hook's thread, while armed.
 static THREAD: Mutex<Option<u32>> = Mutex::new(None);
+/// The companion panel's key is listened for too (Settings > Running games).
+static COMPANION: AtomicBool = AtomicBool::new(false);
+/// The companion key is down and was taken.
+static COMPANION_HELD: AtomicBool = AtomicBool::new(false);
+/// Ctrl+Shift+Tab: clashes with neither Steam's Shift+Tab nor the screenshot key.
+pub const COMPANION_KEY: Hotkey = Hotkey { vk: 0x09, ctrl: true, alt: false, shift: true };
+/// Where a companion press goes (companion.rs), off the hook's thread.
+static COMPANION_TO: OnceLock<Box<dyn Fn(Option<usize>) + Send + Sync>> = OnceLock::new();
 /// Games already told their picture came out black, this time round.
 static TOLD: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 
@@ -66,12 +74,21 @@ pub fn sync(app: &AppHandle) {
         let Ok(map) = running.0.lock() else { return Vec::new() };
         map.iter().filter_map(|(id, s)| s.pid().map(|pid| (id.clone(), pid))).collect()
     }));
+    let toggle = app.clone();
+    let _ = COMPANION_TO.set(Box::new(move |game| crate::companion::pressed(&toggle, game)));
     let any = GAMES.get().is_some_and(|g| !g().is_empty());
-    let key = parse_key(&crate::settings::load(app).screenshots.key).ok();
+    let settings = crate::settings::load(app);
+    let key = parse_key(&settings.screenshots.key).ok();
+    let companion = settings.companion && any;
+    COMPANION.store(companion, Ordering::SeqCst);
+    if !any {
+        // The game ended: the panel gives the window back.
+        crate::companion::game_ended(app);
+    }
     let mut thread = THREAD.lock().unwrap_or_else(|e| e.into_inner());
     match (any, key) {
-        (true, Some(key)) => {
-            KEY.store(pack(key), Ordering::SeqCst);
+        (true, key) if key.is_some() || companion => {
+            KEY.store(key.map(pack).unwrap_or(0), Ordering::SeqCst);
             if thread.is_none() {
                 *thread = arm(app);
             }
@@ -164,6 +181,28 @@ unsafe extern "system" fn on_key(code: i32, wparam: WPARAM, lparam: LPARAM) -> L
     if code == HC_ACTION as i32 && lparam != 0 {
         // SAFETY: for HC_ACTION, Windows passes a KBDLLHOOKSTRUCT.
         let kb = &*(lparam as *const KBDLLHOOKSTRUCT);
+        if COMPANION.load(Ordering::SeqCst) && kb.vkCode == COMPANION_KEY.vk {
+            let message = wparam as u32;
+            if message == WM_KEYDOWN || message == WM_SYSKEYDOWN {
+                if COMPANION_HELD.load(Ordering::SeqCst) {
+                    return 1;
+                }
+                let k = COMPANION_KEY;
+                if pressed(VK_CONTROL) == k.ctrl && pressed(VK_MENU) == k.alt && pressed(VK_SHIFT) == k.shift {
+                    // Over the game, or with the panel up (it is Kryoto's own window then).
+                    let game = game_in_front().map(|r| r.hwnd);
+                    if game.is_some() || crate::companion::is_up() {
+                        if let Some(to) = COMPANION_TO.get() {
+                            to(game);
+                        }
+                        COMPANION_HELD.store(true, Ordering::SeqCst);
+                        return 1;
+                    }
+                }
+            } else if (message == WM_KEYUP || message == WM_SYSKEYUP) && COMPANION_HELD.swap(false, Ordering::SeqCst) {
+                return 1;
+            }
+        }
         let key = KEY.load(Ordering::SeqCst);
         if key != 0 && kb.vkCode == unpack(key).vk {
             let k = unpack(key);

@@ -59,6 +59,9 @@ pub struct Settings {
     pub start_with_system: bool,
     /// A desktop shortcut for each game once it is installed (Suggestion #129).
     pub auto_shortcut: bool,
+    /// The companion panel (Suggestion #134): Ctrl+Shift+Tab over a running
+    /// game shows Kryoto's friends and chat beside it (companion.rs). Off by default.
+    pub companion: bool,
     /// Buttons press in under the pointer, as on kryo.to.
     pub press_effect: bool,
     /// Add play time to the account on kryo.to (community statistics).
@@ -282,6 +285,7 @@ impl Default for Settings {
             close_to_tray: true,
             start_with_system: false,
             auto_shortcut: true,
+            companion: false,
             press_effect: true,
             share_playtime: true,
             connections: 16,
@@ -668,7 +672,7 @@ pub fn settings_save(app: AppHandle, mut settings: Settings) -> Result<Settings,
     if before.discord != settings.discord {
         crate::discord_rpc::refresh(&app);
     }
-    if before.screenshots.key != settings.screenshots.key {
+    if before.screenshots.key != settings.screenshots.key || before.companion != settings.companion {
         crate::screenshots::sync(&app);
     }
     if before.pet != settings.pet || before.pet_mascot != settings.pet_mascot {

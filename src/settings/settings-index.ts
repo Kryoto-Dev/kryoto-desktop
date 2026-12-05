@@ -137,6 +137,7 @@ export const SETTING_INDEX: SettingEntry[] = [
       ] as SettingEntry[])),
 
   { section: windows ? 'runtimes' : 'compat', label: 'While a game runs', keywords: 'minimize game background hide window' },
+  { section: windows ? 'runtimes' : 'compat', label: 'Companion panel', keywords: 'overlay in-game chat friends over game always on top hotkey ctrl shift tab borderless' },
   { section: windows ? 'runtimes' : 'compat', anchor: 'screenshots', label: 'Screenshots', keywords: 'screenshot capture key f12 folder picture' },
   { section: windows ? 'runtimes' : 'compat', label: 'In-game name', keywords: 'player name nickname custom username gbe rune in games' },
   { section: windows ? 'runtimes' : 'compat', label: 'Game language', keywords: 'language localization locale dub subtitles audio' },

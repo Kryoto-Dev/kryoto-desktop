@@ -54,6 +54,8 @@ export type Settings = {
   startWithSystem: boolean
   /** A desktop shortcut for each game once it is first installed (Suggestion #129). */
   autoShortcut?: boolean
+  /** The companion panel over a running game (companion.rs, Suggestion #134); off unless turned on. */
+  companion?: boolean
   /** Buttons press in under the pointer. */
   pressEffect: boolean
   /** Add play time to the kryo.to account. */

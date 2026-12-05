@@ -76,6 +76,7 @@ mod system;
 mod text_size;
 mod vr;
 mod window_place;
+mod companion;
 
 use serde::{Deserialize, Serialize};
 use tauri::plugin::Builder as PluginBuilder;
@@ -2128,7 +2129,10 @@ pub fn run() {
     let version_changed = channel::data_dir()
         .and_then(|d| window_place::swap_version(&d, &version))
         .is_some_and(|before| before != version);
-    let to_tray = window_place::stays_in_tray(display_env::to_tray(&args, display_env::relaunched()), relaunch.as_ref(), version_changed);
+    // Debug builds only: start in the tray, for a test the owner never sees
+    // (2026-12-04: no window may appear on the visible desktop during tests).
+    let dev_hidden = cfg!(debug_assertions) && std::env::var_os("KRYOTO_DEV_START_HIDDEN").is_some();
+    let to_tray = dev_hidden || window_place::stays_in_tray(display_env::to_tray(&args, display_env::relaunched()), relaunch.as_ref(), version_changed);
     if let Some(note) = &relaunch {
         window_place::remember_view(note.view.clone());
     }
@@ -2165,7 +2169,7 @@ pub fn run() {
             // the switch off, that entry is left over (settings reset or
             // restored, an old install): take it away and don't start.
             let start_with_system = settings::load(app.handle()).start_with_system;
-            if to_tray && !start_with_system {
+            if to_tray && !start_with_system && !dev_hidden {
                 logging::info("system", "started at sign-in with Start with Windows off; removing the entry and quitting");
                 if let Err(e) = system::set_autostart(false) {
                     logging::error("system", &format!("start with Windows: {e}"));
@@ -2733,6 +2737,9 @@ pub fn run() {
             system::window_state_get,
             window_place::window_saved_get,
             window_place::window_saving,
+            companion::companion_back,
+            companion::companion_up,
+            companion::companion_test_press,
             window_place::update_restart_prepare,
             window_place::relaunch_view,
             pet::pet_menu,
