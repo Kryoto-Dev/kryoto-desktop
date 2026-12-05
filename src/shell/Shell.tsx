@@ -896,32 +896,19 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   // lib/app-links.ts): places only, never Play. A game goes to its page here
   // when it is installed, else to kryo.to's.
   const appPlaceRef = useRef<(link: AppLink) => void>(() => {})
+  const openPlaceRef = useRef<(place: WhatsNewPlace) => void>(() => {})
   appPlaceRef.current = (link) => {
     if (link.action === 'settings' || link.action === 'chat') return openLink(link)
     if (link.action === 'game') {
       const own = lib.games.find((g) => g.slug === link.slug)
       return own ? go({ kind: 'game', id: own.id }) : openWeb(`/game/${encodeURIComponent(link.slug)}`)
     }
-    switch (link.slug) {
-      case 'library':
-        return go({ kind: 'home' })
-      case 'downloads':
-        return go({ kind: 'downloads' })
-      case 'screenshots':
-        return go({ kind: 'screenshots' })
-      case 'friends':
-        return account.friends && !guest ? go({ kind: 'friends' }) : undefined
-      case 'store':
-        return openWeb('/')
-      case 'bridge':
-        return setOverlay({ kind: 'bridge' })
-      case 'setup':
-        return setOverlay({ kind: 'setup' })
-      case 'whats-new':
-        return setOverlay({ kind: 'news' })
-      case 'big-picture':
-        return setBigPicture(true)
-    }
+    // What's new's places (openPlace), then the few only a link names.
+    if (link.slug === 'library' || link.slug === 'downloads' || link.slug === 'screenshots' || link.slug === 'bridge' || link.slug === 'store') return openPlaceRef.current({ kind: link.slug })
+    if (link.slug === 'friends') return account.friends && !guest ? go({ kind: 'friends' }) : undefined
+    if (link.slug === 'setup') return setOverlay({ kind: 'setup' })
+    if (link.slug === 'whats-new') return setOverlay({ kind: 'news' })
+    setBigPicture(true)
   }
   useEffect(() => {
     const take = (e: Event) => appPlaceRef.current((e as CustomEvent<AppLink>).detail)
@@ -1461,6 +1448,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
     else if (place.kind === 'screenshots') go({ kind: 'screenshots' })
     else openWeb('/')
   }
+  openPlaceRef.current = openPlace
 
   /**
    * A game's archive the player already downloaded (a browser download from
