@@ -14,9 +14,8 @@ import { call, errorText } from '@/lib/bridge'
 import { DevEndpointNotice } from '@/ui/DevEndpointNotice'
 import { isTauri, exitApp, mountStore, navigateCatalog, openExternal, setStoreVisible, signOut, STORE_HOME } from '@/lib/window'
 import { isOutage, pokeHealth, useServiceHealth } from '@/lib/health'
-import { blockedLine } from '@/shell/NetworkBlocked'
+import { BLOCKED_LINE, blockedLine, ESSENTIAL_STEPS } from '@/shell/NetworkBlocked'
 import { HelpButton } from '@/shell/WebView'
-import { useT } from '@/i18n'
 import type { Account } from '@/hooks/useAccount'
 import type { BrowserPageState } from '@/hooks/useBrowserPage'
 import { cn } from '@/lib/utils'
@@ -35,16 +34,15 @@ import { PreviewReportButton } from '@/shell/PreviewReport'
 
 /** The window's own two buttons, for the frameless boxes. */
 function BoxControls() {
-  const t = useT()
   if (!isTauri()) return null
   const btn =
     'no-drag kryo-pill grid size-7 place-items-center text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground'
   return (
     <div className="absolute right-2.5 top-2.5 z-20 flex gap-1">
-      <button type="button" aria-label={t('boot.minimize')} title={t('boot.minimize')} className={btn} onClick={() => void getCurrentWindow().minimize()}>
+      <button type="button" aria-label="Minimize" title="Minimize" className={btn} onClick={() => void getCurrentWindow().minimize()}>
         <Minus className="size-3.5" />
       </button>
-      <button type="button" aria-label={t('boot.quit')} title={t('boot.quit')} className={btn} onClick={() => void exitApp()}>
+      <button type="button" aria-label="Quit" title="Quit" className={btn} onClick={() => void exitApp()}>
         <X className="size-3.5" />
       </button>
     </div>
@@ -65,7 +63,6 @@ export function Box({ children, className }: { children: ReactNode; className?: 
 /* ── Splash ─────────────────────────────────────────────── */
 
 export function Splash({ onRevealed }: { onRevealed: () => void }) {
-  const t = useT()
   // The loading bar and the name come in once the mark has lit up.
   const [lit, setLit] = useState(false)
   // On Windows, missing game runtimes are offered here first (RuntimesPrompt),
@@ -100,7 +97,7 @@ export function Splash({ onRevealed }: { onRevealed: () => void }) {
             <span aria-hidden className="kryo-ascii-art font-bold tracking-tight opacity-60">
               K//
             </span>
-            {t('boot.splashVersion', { version: __APP_VERSION__ })}
+            Kryoto Desktop {__APP_VERSION__}
           </p>
         </>
       ) : null}
@@ -129,7 +126,6 @@ export function Welcome({
   /** The kryo.to sign-in ended while the client was open (not a sign-out here): straight to the box, saying so. */
   ended?: boolean
 }) {
-  const t = useT()
   const [signingIn, setSigningIn] = useState(ended)
   const [switching, setSwitching] = useState(false)
   // A check that takes this long is stuck on kryo.to's side: offer the ways on.
@@ -149,7 +145,7 @@ export function Welcome({
   const blocked = !!health.blocked || page.error?.kind === 'blocked'
   // Something answered in kryo.to's place: a block for certain. Otherwise
   // Kryoto may be down too when its status page cannot be reached either.
-  const blockedSay = page.error?.kind === 'blocked' ? blockedLine({ blocked: true, statusUp: true }, t) : blockedLine(health, t)
+  const blockedSay = page.error?.kind === 'blocked' ? BLOCKED_LINE : blockedLine(health)
   const [retrying, setRetrying] = useState(false)
   const [noAnswer, setNoAnswer] = useState(false)
   const retry = useRef(onRetry)
@@ -217,7 +213,7 @@ export function Welcome({
             className={cn('drop-shadow-[0_4px_24px_rgba(0,0,0,0.8)] transition-all duration-500', signingIn ? 'h-9' : 'h-20')}
             label="kryo.to"
           />
-          {!signingIn ? <p className="text-[11px] uppercase tracking-[0.5em] text-foreground/70">{t('boot.desktop')}</p> : null}
+          {!signingIn ? <p className="text-[11px] uppercase tracking-[0.5em] text-foreground/70">Desktop</p> : null}
         </div>
 
         {signingIn ? (
@@ -225,7 +221,7 @@ export function Welcome({
             page={page}
             onBack={() => setSigningIn(false)}
             onRetry={onRetry}
-            note={ended ? t('boot.signIn.ended') : null}
+            note={ended ? 'Your kryo.to sign-in on this PC ended. Sign in again to carry on where you were.' : null}
           />
         ) : (
           <div className="no-drag kryo-in grid w-80 justify-items-center gap-3" style={{ animationDelay: '900ms' }}>
@@ -238,25 +234,25 @@ export function Welcome({
                 )}
                 <p role="status" className="text-[10px] uppercase tracking-[0.25em] text-muted-foreground">
                   {retrying
-                    ? t('boot.status.tryingAgain')
+                    ? 'Trying again'
                     : blocked
-                      ? t('boot.status.didNotLoad')
+                      ? 'kryo.to did not load here'
                       : health.state === 'down'
-                        ? t('boot.status.down')
+                        ? 'Kryoto is down right now'
                         : noAnswer
-                          ? t('boot.status.stillNoAnswer')
+                          ? 'Still no answer from kryo.to'
                           : page.error || outage
-                            ? t('boot.status.notAnswering')
+                            ? 'kryo.to is not answering'
                             : slow
-                              ? t('boot.status.slow')
-                              : t('boot.status.checkingAccount')}
+                              ? 'kryo.to is slow to answer'
+                              : 'Checking your account'}
                 </p>
                 {page.error || slow || outage || blocked ? (
                   <>
                     {blocked ? <BlockedLine line={blockedSay} /> : null}
-                    <Button size="sm" busy={retrying} busyLabel={t('boot.status.tryingAgain')} onClick={tryAgain}>
+                    <Button size="sm" busy={retrying} busyLabel="Trying again" onClick={tryAgain}>
                       <RotateCw className="size-3" />
-                      {t('boot.tryAgain')}
+                      Try again
                     </Button>
                     <GuestButton onGuest={onGuest} />
                     {blocked ? (
@@ -267,7 +263,7 @@ export function Welcome({
                         onClick={() => void openExternal(health.statusUrl)}
                         className="kryo-pill px-2 text-[10px] text-muted-foreground underline underline-offset-2 hover:text-foreground"
                       >
-                        {t('boot.statusPage')}
+                        See what is happening on the status page
                       </button>
                     )}
                   </>
@@ -280,7 +276,7 @@ export function Welcome({
                   <span className="truncate"><TeamName username={account.guest ? null : account.username}>{name}</TeamName></span>
                 </ProfileLink>
                 <Button variant="primary" size="lg" className="w-full gap-3" onClick={onContinue}>
-                  {t('boot.continue')}
+                  Continue
                 </Button>
                 <Button
                   variant="ghost"
@@ -290,13 +286,13 @@ export function Welcome({
                     void signOut().catch(() => setSwitching(false))
                   }}
                 >
-                  {t('boot.useAnotherAccount')}
+                  Use another account
                 </Button>
               </>
             ) : (
               <>
                 <Button variant="primary" size="lg" className="w-full" onClick={() => setSigningIn(true)}>
-                  {t('boot.signInWithKryoto')}
+                  Sign in with kryo.to
                 </Button>
                 <GuestButton onGuest={onGuest} />
                 {blocked ? (
@@ -317,17 +313,14 @@ export function Welcome({
   )
 }
 
-const BLOCKED_STEP_KEYS = ['boot.blocked.stepDns', 'boot.blocked.stepVpn', 'boot.blocked.stepLibrary'] as const
-
 /** This network blocks kryo.to (or Kryoto may be down as well: `line`), and what gets around it. */
 function BlockedLine({ line }: { line: string }) {
-  const t = useT()
   return (
     <div className="grid max-w-72 gap-1 text-[11px] leading-relaxed text-muted-foreground">
       <p className="text-center">{line}</p>
       <ul className="grid list-disc gap-0.5 pl-5 text-left">
-        {BLOCKED_STEP_KEYS.map((k) => (
-          <li key={k}>{t(k)}</li>
+        {ESSENTIAL_STEPS.map((s) => (
+          <li key={s}>{s}</li>
         ))}
       </ul>
     </div>
@@ -336,14 +329,13 @@ function BlockedLine({ line }: { line: string }) {
 
 /** Into the client without an account. */
 function GuestButton({ onGuest }: { onGuest: () => void }) {
-  const t = useT()
   return (
     <>
       <Button variant="ghost" size="sm" onClick={onGuest}>
-        {t('boot.guest.continue')}
+        Continue as guest
       </Button>
       <p className="max-w-64 text-center text-[10px] leading-relaxed text-muted-foreground">
-        {t('boot.guest.hint')}
+        Your library works without an account. Sign in any time from the top bar.
       </p>
     </>
   )
@@ -354,7 +346,6 @@ const FINISH_WAIT_MS = 12_000
 
 /** kryo.to's sign-in page in a box, in the Store's web view. */
 export function SignInPanel({ page, onBack, onRetry, note }: { page: BrowserPageState; onBack: () => void; onRetry: () => void; note?: string | null }) {
-  const t = useT()
   const slot = useRef<HTMLDivElement | null>(null)
   // The view's load count when the box asked for the sign-in page: only a
   // load after it is the box's page (`settledOn`, KB-0404).
@@ -431,18 +422,18 @@ export function SignInPanel({ page, onBack, onRetry, note }: { page: BrowserPage
       <header className="flex items-center gap-2 border-b border-border px-2 py-2">
         <button
           type="button"
-          aria-label={t('boot.back')}
-          title={t('boot.back')}
+          aria-label="Back"
+          title="Back"
           onClick={onBack}
           className="kryo-pill grid size-7 place-items-center text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
         >
           <ArrowLeft className="size-3.5" />
         </button>
-        <span className="grow text-[10px] uppercase tracking-[0.25em] text-foreground/80">{t('boot.signIn.title')}</span>
+        <span className="grow text-[10px] uppercase tracking-[0.25em] text-foreground/80">Sign in to kryo.to</span>
         <button
           type="button"
-          aria-label={t('boot.reload')}
-          title={t('boot.reload')}
+          aria-label="Reload"
+          title="Reload"
           onClick={retry}
           className="kryo-pill grid size-7 place-items-center text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
         >
@@ -461,7 +452,7 @@ export function SignInPanel({ page, onBack, onRetry, note }: { page: BrowserPage
           <>
             <Matrix state="busy" className="size-5 text-foreground/70" />
             <p role="status" className="text-[10px] uppercase tracking-[0.25em] text-muted-foreground">
-              {t('boot.signIn.signingIn')}
+              Signing you in
             </p>
           </>
         ) : shows === 'loading' ? (
@@ -479,7 +470,6 @@ export function SignInPanel({ page, onBack, onRetry, note }: { page: BrowserPage
  * and needs nothing from the box's web view.
  */
 function SignInStuck({ reason, onRetry }: { reason: string | null; onRetry: () => void }) {
-  const t = useT()
   const [browser, setBrowser] = useState<'idle' | 'waiting' | string>('idle')
   const inBrowser = () => {
     setBrowser('waiting')
@@ -490,21 +480,21 @@ function SignInStuck({ reason, onRetry }: { reason: string | null; onRetry: () =
   }
   return (
     <>
-      <p className="text-xs uppercase tracking-[0.25em] text-primary">{t('boot.signIn.stuckTitle')}</p>
+      <p className="text-xs uppercase tracking-[0.25em] text-primary">The sign-in page did not open</p>
       <p className="max-w-xs text-center text-xs leading-relaxed text-muted-foreground">
-        {t('boot.signIn.stuckBody', { reason: reason ?? t('boot.signIn.stuckFallback') })}
+        {reason ?? 'kryo.to did not show its sign-in page here.'} Try again, or sign in in your browser: Kryoto signs in by itself once you approve it there.
       </p>
       <div className="flex flex-wrap justify-center gap-2">
         <Button variant="primary" onClick={onRetry}>
-          {t('boot.tryAgain')}
+          Try again
         </Button>
         <Button busy={browser === 'waiting'} disabled={browser === 'waiting'} onClick={inBrowser}>
-          {t('boot.signIn.inBrowser')}
+          Sign in in your browser
         </Button>
       </div>
       {browser === 'waiting' ? (
         <p role="status" className="max-w-xs text-center text-[11px] text-muted-foreground">
-          {t('boot.signIn.approveInBrowser')}
+          Approve the sign-in on the kryo.to page that opened in your browser.
         </p>
       ) : browser !== 'idle' ? (
         <p role="alert" className="max-w-xs text-center text-[11px] text-destructive">

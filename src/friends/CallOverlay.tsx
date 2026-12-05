@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ProfileLink, TeamName } from '@/ui/TeamName'
 import { Headphones, HeadphoneOff, Mic, MicOff, Phone, PhoneOff, Settings2, WifiOff } from '@/ui/pixel-icons'
-import { useT } from '@/i18n'
 import {
   accept,
   audioDevices,
@@ -33,7 +32,6 @@ const SYSTEM = '__system__'
  * is talking, mute, deafen, the devices, hang up.
  */
 export function CallOverlay({ nameOf, avatarOf, usernameOf }: { nameOf: (id: string) => string; avatarOf?: (id: string) => string | null; usernameOf?: (id: string) => string | null }) {
-  const t = useT()
   const [s, setS] = useState<CallView>(callState())
   const [now, setNow] = useState(Date.now())
   const [level, setLevel] = useState({ local: 0, remote: 0 })
@@ -45,11 +43,11 @@ export function CallOverlay({ nameOf, avatarOf, usernameOf }: { nameOf: (id: str
   const live = s.phase === 'active' || s.phase === 'connecting'
   useEffect(() => {
     if (!live) return
-    const timer = window.setInterval(() => {
+    const t = window.setInterval(() => {
       setNow(Date.now())
       setLevel(levels())
     }, 120)
-    return () => window.clearInterval(timer)
+    return () => window.clearInterval(t)
   }, [live])
   useEffect(() => {
     if (s.phase === 'idle' || s.phase === 'ended') setDevicesOpen(false)
@@ -62,21 +60,21 @@ export function CallOverlay({ nameOf, avatarOf, usernameOf }: { nameOf: (id: str
   const reconnecting = s.phase === 'active' && s.reconnecting
   const line =
     s.phase === 'outgoing'
-      ? t('friends.call.calling')
+      ? 'Calling...'
       : s.phase === 'incoming'
-        ? t('friends.call.incoming')
+        ? 'is calling you'
         : s.phase === 'connecting'
-          ? t('friends.call.connecting')
+          ? 'Connecting...'
           : s.phase === 'active'
             ? s.reconnecting
-              ? t('friends.call.reconnecting')
+              ? 'Reconnecting...'
               : clock(now - s.since)
             : s.reason
   const off = 'border-destructive text-destructive hover:border-destructive hover:text-destructive'
   return (
     <div
       role="dialog"
-      aria-label={t('friends.call.dialogLabel', { name })}
+      aria-label={`Call with ${name}`}
       className="kryo-radius kryo-pop fixed bottom-16 right-4 z-[600] grid w-80 max-w-[calc(100vw-2rem)] gap-3 border border-border bg-card p-4 shadow-2xl shadow-black/60"
     >
       <div className="flex items-center gap-3">
@@ -93,7 +91,7 @@ export function CallOverlay({ nameOf, avatarOf, usernameOf }: { nameOf: (id: str
           <span className={cn('flex items-center gap-1.5 text-xs tabular-nums', reconnecting ? 'text-warning' : 'text-muted-foreground')} aria-live="polite">
             {reconnecting ? <WifiOff className="size-3" aria-hidden /> : null}
             {line}
-            {s.peerMuted && live ? <MicOff className="size-3" aria-label={t('friends.call.peerMuted', { name })} /> : null}
+            {s.peerMuted && live ? <MicOff className="size-3" aria-label={`${name} is muted`} /> : null}
           </span>
         </div>
       </div>
@@ -101,21 +99,21 @@ export function CallOverlay({ nameOf, avatarOf, usernameOf }: { nameOf: (id: str
       {s.phase === 'incoming' ? (
         <div className="flex gap-2">
           <Button variant="primary" size="sm" className="grow" onClick={() => accept()}>
-            <Phone className="size-3" aria-hidden /> {t('friends.call.answer')}
+            <Phone className="size-3" aria-hidden /> Answer
           </Button>
           <Button variant="danger" size="sm" className="grow" onClick={decline}>
-            <PhoneOff className="size-3" aria-hidden /> {t('friends.call.decline')}
+            <PhoneOff className="size-3" aria-hidden /> Decline
           </Button>
         </div>
       ) : s.phase === 'ended' ? null : (
         <div className="flex items-center gap-1.5">
-          <IconButton label={s.muted ? t('friends.call.unmute') : t('friends.call.mute')} aria-pressed={s.muted} onClick={toggleMute} className={cn(s.muted && off)}>
+          <IconButton label={s.muted ? 'Unmute' : 'Mute'} aria-pressed={s.muted} onClick={toggleMute} className={cn(s.muted && off)}>
             {s.muted ? <MicOff className="size-4" /> : <Mic className="size-4" />}
           </IconButton>
-          <IconButton label={s.deafened ? t('friends.call.undeafen') : t('friends.call.deafen')} aria-pressed={s.deafened} onClick={toggleDeafen} className={cn(s.deafened && off)}>
+          <IconButton label={s.deafened ? 'Hear the call again' : 'Deafen'} aria-pressed={s.deafened} onClick={toggleDeafen} className={cn(s.deafened && off)}>
             {s.deafened ? <HeadphoneOff className="size-4" /> : <Headphones className="size-4" />}
           </IconButton>
-          <IconButton label={t('friends.call.audioDevices')} aria-expanded={devicesOpen} onClick={() => setDevicesOpen((v) => !v)}>
+          <IconButton label="Microphone and speaker" aria-expanded={devicesOpen} onClick={() => setDevicesOpen((v) => !v)}>
             <Settings2 className="size-4" />
           </IconButton>
           {/* Your microphone's level: proof you are being heard. */}
@@ -123,20 +121,20 @@ export function CallOverlay({ nameOf, avatarOf, usernameOf }: { nameOf: (id: str
             {live ? asciiTrack(level.local, 8) : ''}
           </span>
           <Button variant="danger" size="sm" onClick={hangUp}>
-            <PhoneOff className="size-3" aria-hidden /> {s.phase === 'outgoing' ? t('common.cancel') : t('friends.call.hangUp')}
+            <PhoneOff className="size-3" aria-hidden /> {s.phase === 'outgoing' ? 'Cancel' : 'Hang up'}
           </Button>
         </div>
       )}
 
       {devicesOpen ? <DevicePicker level={level.local} /> : null}
 
-      <span className="text-[10px] text-muted-foreground">{t('friends.e2ee')}</span>
+      <span className="text-[10px] text-muted-foreground">End-to-end encrypted</span>
     </div>
   )
 }
 
-function choices(list: AudioDevice[], sameAsSystem: string): { value: string; label: string }[] {
-  return [{ value: SYSTEM, label: sameAsSystem }, ...list.map((x) => ({ value: x.id, label: x.label }))]
+function choices(list: AudioDevice[]): { value: string; label: string }[] {
+  return [{ value: SYSTEM, label: 'Same as the system' }, ...list.map((x) => ({ value: x.id, label: x.label }))]
 }
 
 function chosen(list: AudioDevice[], id: string | null): string {
@@ -145,7 +143,6 @@ function chosen(list: AudioDevice[], id: string | null): string {
 
 /** Which microphone and speaker the call uses, with the microphone's level to check it by. */
 function DevicePicker({ level }: { level: number }) {
-  const t = useT()
   const [d, setD] = useState<AudioDevices | null>(null)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
@@ -155,7 +152,6 @@ function DevicePicker({ level }: { level: number }) {
     return () => navigator.mediaDevices?.removeEventListener?.('devicechange', load)
   }, [])
   if (!d) return null
-  const sameAsSystem = t('friends.audio.sameAsSystem')
   const change = (work: Promise<void>) =>
     void work
       .then(() => audioDevices().then(setD))
@@ -163,15 +159,15 @@ function DevicePicker({ level }: { level: number }) {
       .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
   return (
     <div className="grid gap-2 border-t border-border pt-3">
-      <Caption>{t('friends.audio.microphone')}</Caption>
-      <Dropdown size="sm" label={t('friends.audio.microphone')} value={chosen(d.inputs, d.input)} options={choices(d.inputs, sameAsSystem)} onChange={(v) => change(chooseInput(v === SYSTEM ? null : v))} />
+      <Caption>Microphone</Caption>
+      <Dropdown size="sm" label="Microphone" value={chosen(d.inputs, d.input)} options={choices(d.inputs)} onChange={(v) => change(chooseInput(v === SYSTEM ? null : v))} />
       <span className="kryo-ascii-art whitespace-pre text-[11px] leading-none text-muted-foreground" aria-hidden>
         {asciiTrack(level, 28)}
       </span>
       {d.canPickOutput ? (
         <>
-          <Caption>{t('friends.audio.speaker')}</Caption>
-          <Dropdown size="sm" label={t('friends.audio.speaker')} value={chosen(d.outputs, d.output)} options={choices(d.outputs, sameAsSystem)} onChange={(v) => change(chooseOutput(v === SYSTEM ? null : v))} />
+          <Caption>Speaker</Caption>
+          <Dropdown size="sm" label="Speaker" value={chosen(d.outputs, d.output)} options={choices(d.outputs)} onChange={(v) => change(chooseOutput(v === SYSTEM ? null : v))} />
         </>
       ) : null}
       {error ? <p className="text-[11px] text-destructive">{error}</p> : null}

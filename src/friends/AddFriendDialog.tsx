@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { AtSign, Check, Copy, Link2, UserPlus } from '@/ui/pixel-icons'
-import { useT } from '@/i18n'
 import { errorText } from '@/lib/bridge'
 import { friendAction } from '@/lib/friends'
 import { QrCode } from '@/settings/QrCode'
@@ -11,9 +10,8 @@ import { Button, Caption, Modal } from '@/ui'
  * invite link (and its QR code) for someone whose username you do not know.
  */
 export function AddFriendDialog({ onClose, initial = '' }: { onClose: () => void; initial?: string }) {
-  const t = useT()
   return (
-    <Modal title={t('friends.add.title')} onClose={onClose}>
+    <Modal title="Add a friend" onClose={onClose}>
       <AddFriendForm initial={initial} autoFocus />
       <InviteLink />
     </Modal>
@@ -22,7 +20,6 @@ export function AddFriendDialog({ onClose, initial = '' }: { onClose: () => void
 
 /** The username form on its own, for the empty friends list too. */
 export function AddFriendForm({ initial = '', autoFocus = false }: { initial?: string; autoFocus?: boolean }) {
-  const t = useT()
   const [username, setUsername] = useState(initial)
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null)
@@ -33,7 +30,7 @@ export function AddFriendForm({ initial = '', autoFocus = false }: { initial?: s
     setResult(null)
     try {
       const r = await friendAction({ kind: 'request', username: name })
-      setResult({ ok: true, text: r.status === 'friends' ? t('friends.add.nowFriends', { name }) : t('friends.add.requestSent', { name }) })
+      setResult({ ok: true, text: r.status === 'friends' ? `You and ${name} are friends now.` : `Request sent to ${name}.` })
       setUsername('')
     } catch (e) {
       setResult({ ok: false, text: errorText(e) })
@@ -50,7 +47,7 @@ export function AddFriendForm({ initial = '', autoFocus = false }: { initial?: s
       }}
     >
       <label htmlFor="add-friend-username">
-        <Caption>{t('friends.add.usernameLabel')}</Caption>
+        <Caption>Their username</Caption>
       </label>
       <div className="flex min-w-0 gap-2">
         <span className="kryo-pill flex h-9 min-w-0 grow items-center gap-2 border border-border bg-background px-3 focus-within:border-foreground">
@@ -63,7 +60,7 @@ export function AddFriendForm({ initial = '', autoFocus = false }: { initial?: s
               setUsername(e.target.value)
               setResult(null)
             }}
-            placeholder={t('friends.add.usernamePlaceholder')}
+            placeholder="username"
             autoComplete="off"
             spellCheck={false}
             className="min-w-0 grow bg-transparent text-xs text-foreground outline-none placeholder:text-muted-foreground"
@@ -71,18 +68,17 @@ export function AddFriendForm({ initial = '', autoFocus = false }: { initial?: s
         </span>
         <Button type="submit" variant="primary" disabled={busy || !username.trim()}>
           <UserPlus className="size-3.5" aria-hidden />
-          {t('friends.add.sendRequest')}
+          Send request
         </Button>
       </div>
       <p aria-live="polite" className={result ? (result.ok ? 'text-xs text-success' : 'text-xs text-destructive') : 'text-[11px] text-muted-foreground'}>
-        {result ? result.text : t('friends.add.usernameHint')}
+        {result ? result.text : 'The name after the @ on their profile. They can accept or decline.'}
       </p>
     </form>
   )
 }
 
 function InviteLink() {
-  const t = useT()
   const [link, setLink] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -92,7 +88,7 @@ function InviteLink() {
     setError(null)
     try {
       const r = await friendAction({ kind: 'invite' })
-      if (typeof r.url !== 'string') throw new Error(t('friends.add.noLinkError'))
+      if (typeof r.url !== 'string') throw new Error('kryo.to sent no link.')
       setLink(r.url)
     } catch (e) {
       setError(errorText(e))
@@ -109,20 +105,20 @@ function InviteLink() {
   }
   return (
     <div className="grid gap-3 border-t border-border pt-4">
-      <Caption>{t('friends.add.inviteLinkHeading')}</Caption>
+      <Caption>Or share an invite link</Caption>
       {link ? (
         <div className="flex items-start gap-4">
-          <QrCode text={link} label={t('friends.add.inviteQrLabel')} className="kryo-radius size-28 shrink-0" />
+          <QrCode text={link} label="QR code for your invite link" className="kryo-radius size-28 shrink-0" />
           <div className="grid min-w-0 gap-2">
             <code className="kryo-radius block truncate border border-border bg-background px-3 py-2 text-[11px] text-foreground">{link}</code>
             <div>
               <Button size="sm" onClick={copy}>
                 {copied ? <Check className="size-3" aria-hidden /> : <Copy className="size-3" aria-hidden />}
-                {copied ? t('friends.add.copied') : t('friends.add.copyLink')}
+                {copied ? 'Copied' : 'Copy link'}
               </Button>
             </div>
             <p className="text-[11px] text-muted-foreground">
-              {t('friends.add.inviteLinkHint')}
+              Anyone signed in to kryo.to who opens it becomes your friend. It works for 7 days, for up to 5 people.
             </p>
           </div>
         </div>
@@ -130,9 +126,9 @@ function InviteLink() {
         <div className="flex flex-wrap items-center gap-3">
           <Button size="sm" disabled={busy} onClick={() => make()}>
             <Link2 className="size-3" aria-hidden />
-            {t('friends.add.makeInviteLink')}
+            Make an invite link
           </Button>
-          <span className="text-[11px] text-muted-foreground">{t('friends.add.makeInviteLinkHint')}</span>
+          <span className="text-[11px] text-muted-foreground">For someone whose username you do not know.</span>
         </div>
       )}
       {error ? <p className="text-xs text-destructive">{error}</p> : null}

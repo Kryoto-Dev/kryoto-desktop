@@ -2,7 +2,6 @@ import { useLayoutEffect, useRef } from 'react'
 import { asciiPaths, CELL_H, CELL_W, SCRAMBLE, word } from '@/ui/ascii/cells'
 import { reducedMotion } from '@/lib/motion'
 import { cn } from '@/lib/utils'
-import { useT } from '@/i18n'
 
 /**
  * The splash's opening, drawn entirely in Kryoto's block-and-double-line
@@ -80,7 +79,6 @@ export function SplashScene({
    */
   fps?: number
 }) {
-  const t = useT()
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
 
   useLayoutEffect(() => {
@@ -341,7 +339,7 @@ export function SplashScene({
     <canvas
       ref={canvasRef}
       role="img"
-      aria-label={t('boot.splash.logo')}
+      aria-label="Kryoto"
       className={cn('pointer-events-none absolute inset-0 size-full text-foreground', className)}
     />
   )
