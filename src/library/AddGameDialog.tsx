@@ -6,18 +6,10 @@ import { errorText, isTauri } from '@/lib/bridge'
 import { fetchCatalogGame, library, slugFrom, type CatalogGame, type LibraryGame } from '@/lib/library'
 import { adultBlur, useHideAdult, useShowAdult, withoutAdult } from '@/lib/adult'
 import { cn } from '@/lib/utils'
-import { catalogApiUrl } from '@/lib/endpoint'
+import { searchCatalog, type CatalogHit } from '@/lib/catalog-search'
 import { artSrc } from '@/lib/art'
 import { ArtworkEditor } from '@/library/ArtworkEditor'
 import { type Artwork } from '@/lib/game-artwork'
-
-type Hit = { slug: string; title: string; developer: string | null; year: number | null; cover_vertical: string | null; cover: string | null; nsfw: boolean }
-
-async function search(q: string): Promise<Hit[]> {
-  const res = await fetch(await catalogApiUrl(`/api/games/search?q=${encodeURIComponent(q)}&limit=6`))
-  if (!res.ok) throw new Error('Search is unavailable right now. Try again.')
-  return ((await res.json()) as { results?: Hit[] }).results ?? []
-}
 
 /**
  * Add a game: find it on kryo.to, then point at the copy already on this PC,
@@ -243,7 +235,7 @@ export function GameSearch({
 }) {
   const showAdult = useShowAdult()
   const hideAdult = useHideAdult()
-  const [hits, setHits] = useState<Hit[] | null>(null)
+  const [hits, setHits] = useState<CatalogHit[] | null>(null)
   const [searchError, setSearchError] = useState(false)
   const [searching, setSearching] = useState(false)
   const [retry, setRetry] = useState(0)
@@ -262,7 +254,7 @@ export function GameSearch({
     setSearching(true)
     let cancelled = false
     const t = window.setTimeout(() => {
-      void search(q)
+      void searchCatalog(q)
         .then((h) => !cancelled && setHits(withoutAdult(h, hideAdult)))
         .catch(() => !cancelled && setSearchError(true))
         .finally(() => !cancelled && setSearching(false))

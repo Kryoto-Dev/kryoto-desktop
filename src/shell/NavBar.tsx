@@ -23,10 +23,12 @@ export type NavTabSpec = {
  * segmented pill - the white segment is where you are. Each tab opens its
  * section on click and shows its pages on hover, after a short pause so a
  * pointer sweeping across does not flash menus. Local pages keep menus in
- * the shell; over the Store they use the native menu view. Then whatever the
- * current page adds: the Store's address, which is the first thing to give up
- * room on a narrow window. This is the left part of the window's one row
- * (`TitleBar`), and takes no more of it than it uses: the rest drags the window.
+ * the shell; over the Store they use the native menu view. The row's search
+ * sits beside the tabs, so it is the same on every page. The address then
+ * keeps to the account side of the row, with the space the row has left
+ * between them dragging the window; it is the first thing to give up room on a
+ * narrow window. This is the middle of the window's one row (`TitleBar`): it
+ * takes what the menus and the window's own controls leave.
  */
 export function NavBar({
   current,
@@ -36,6 +38,7 @@ export function NavBar({
   onBack,
   onForward,
   overStore = false,
+  search,
   right,
   fold = 0,
 }: {
@@ -47,6 +50,8 @@ export function NavBar({
   onForward: () => void
   /** Only the visible Store needs menus in a separate native web view. */
   overStore?: boolean
+  /** The row's search, beside the tabs: one icon that grows into a field. */
+  search?: ReactNode
   right?: ReactNode
   /** How much of the row has folded away (`useRowFold`). */
   fold?: number
@@ -90,7 +95,7 @@ export function NavBar({
   const shownTabs = fold >= FOLD.profile ? tabs.filter((t) => t.id !== 'profile') : tabs
 
   return (
-    <nav aria-label="Main" className="no-drag flex min-w-0 items-center gap-2">
+    <nav aria-label="Main" className="no-drag flex min-w-0 flex-1 items-center gap-2">
       <div className="flex shrink-0 gap-1">
         <IconButton label="Back (Alt+Left)" disabled={!canBack} onClick={onBack}>
           <ArrowLeft className="size-4" />
@@ -123,14 +128,18 @@ export function NavBar({
           />
         ))}
       </div>
-      {/* The address's room is kept on every page, empty off the Store, so the
-          row folds the same way everywhere: going from the Store to the Library
-          moved the tabs and brought the menus back, at any window short of
-          full screen (suggestion #103). Empty, it drags the window like the rest. */}
+      {search}
+      {/* What is left of the row's middle drags the window, so the address
+          ends up against the account instead of trailing the tabs. */}
+      <div data-maximize className="drag min-w-4 flex-1 self-stretch" />
+      {/* The address sits on every page, so the row folds the same way
+          everywhere: going from the Store to the Library does not move the
+          tabs and bring the menus back, at any window short of full screen
+          (suggestion #103). Unused, the slot drags the window like the rest. */}
       <div
         data-maximize={right ? undefined : ''}
         aria-hidden={right ? undefined : true}
-        className={cn('flex w-xl items-center gap-2 self-stretch', fold >= FOLD.address ? 'min-w-40' : 'min-w-56', !right && 'drag')}
+        className={cn('flex w-[25rem] items-center gap-2 self-stretch', fold >= FOLD.address ? 'min-w-40' : 'min-w-56', !right && 'drag')}
       >
         {right}
       </div>

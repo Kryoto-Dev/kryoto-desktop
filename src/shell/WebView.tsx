@@ -259,7 +259,13 @@ export function UrlPill({
   const shown = draft ?? page.url.replace(/^https:\/\//, '')
   return (
     <>
-      <div className={cn('kryo-pill relative flex h-9 grow items-center gap-2 overflow-hidden border border-border bg-card pl-3 pr-1', narrow ? 'min-w-40' : 'min-w-56')}>
+      <div
+        className={cn(
+          'kryo-pill relative flex h-9 grow items-center gap-2 overflow-hidden border bg-card pl-3 pr-1 transition-colors focus-within:border-foreground/60',
+          narrow ? 'min-w-40' : 'min-w-56',
+          draft !== null ? 'border-foreground/60' : 'border-border',
+        )}
+      >
         {secure ? <Lock className="size-3 shrink-0 text-muted-foreground" /> : <LockOpen className="size-3 shrink-0 text-warning" />}
         <input
           aria-label="Address"

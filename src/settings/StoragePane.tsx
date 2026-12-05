@@ -12,6 +12,7 @@ import { openLibrary } from '@/lib/window'
 import { useDiskSizes } from '@/hooks/useDiskSizes'
 import { UninstallDialog } from '@/library/UninstallDialog'
 import { cn } from '@/lib/utils'
+import { anchorId } from '@/lib/setting-anchor'
 
 type StoredGame = {
   id: string
@@ -209,7 +210,7 @@ export function StoragePane({ onChanged }: { onChanged: () => void }) {
 
   return (
     <div className="grid gap-5">
-      <div className="flex flex-wrap gap-2">
+      <div id={anchorId('library-folders')} className="flex flex-wrap gap-2">
         {data.folders.map((f, i) => (
           <button
             key={f.path}
