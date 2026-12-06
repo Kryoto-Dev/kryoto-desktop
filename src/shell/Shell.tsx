@@ -1958,7 +1958,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
       <CloudSavesPrompt />
       {playtimeGate.modal}
       {/* These and the notice above open by themselves, one at a time (lib/prompts.ts). */}
-      <SetupPrompt onPlace={openPlace} />
+      <SetupPrompt onPlace={openPlace} username={account.guest ? null : account.username} />
       <ReleaseIntro onWeb={openWeb} />
       <FoundGamesAfterUpdate />
       <InstallFolderPrompt />
@@ -1970,7 +1970,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
         }}
       />
       {overlay?.kind === 'bridge' ? <Bridge onClose={() => setOverlay(null)} /> : null}
-      {overlay?.kind === 'setup' ? <SetupDialog steps={SETUP_AGAIN} title={t('shell.setupTitle')} onClose={() => setOverlay(null)} /> : null}
+      {overlay?.kind === 'setup' ? <SetupDialog steps={SETUP_AGAIN} title={t('shell.setupTitle')} onClose={() => setOverlay(null)} username={account.guest ? null : account.username} /> : null}
       {overlay?.kind === 'preview' || (previewWelcome.due && !overlay) ? (
         <PreviewAbout
           round={previewWelcome.round}
@@ -2000,6 +2000,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
           title={t('shell.whatsNewTitle', { version: __APP_VERSION__ })}
           onClose={() => setOverlay(null)}
           onPlace={openPlace}
+          username={account.guest ? null : account.username}
         />
       ) : null}
       {overlay?.kind === 'adblock' ? (

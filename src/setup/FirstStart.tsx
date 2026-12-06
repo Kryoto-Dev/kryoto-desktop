@@ -20,6 +20,7 @@ import { usePromptTurn } from '@/lib/prompts'
 import { openStorePage } from '@/lib/window'
 import { cn } from '@/lib/utils'
 import { useT } from '@/i18n'
+import { PreviewReportButton } from '@/shell/PreviewReport'
 
 /**
  * The first start: a few steps that set Kryoto Desktop up, one thing at a
@@ -74,7 +75,7 @@ function useIntro() {
   return intro
 }
 
-export function FirstStart({ onDone }: { onDone: (start: 'store' | 'library') => void }) {
+export function FirstStart({ onDone, username }: { onDone: (start: 'store' | 'library') => void; username: string | null }) {
   const t = useT()
   const settings = useSettings()
   const [at, setAt] = useState(0)
@@ -101,11 +102,15 @@ export function FirstStart({ onDone }: { onDone: (start: 'store' | 'library') =>
       </div>
       <header className="flex items-center justify-between gap-4 px-8 pt-2">
         <Progress steps={FRESH} at={at} />
-        {step !== 'done' ? (
-          <button type="button" onClick={() => finish(settings.startPage)} className="kryo-pill px-3 py-1.5 text-[11px] uppercase tracking-wider text-muted-foreground hover:bg-secondary hover:text-foreground">
-            {t('boot.setup.skip')}
-          </button>
-        ) : null}
+        <div className="flex items-center gap-2">
+          {/* Kryoto Desktop Preview: Report reaches the setup too (KB-0440). */}
+          <PreviewReportButton page={`setup: ${step}`} username={username} />
+          {step !== 'done' ? (
+            <button type="button" onClick={() => finish(settings.startPage)} className="kryo-pill px-3 py-1.5 text-[11px] uppercase tracking-wider text-muted-foreground hover:bg-secondary hover:text-foreground">
+              {t('boot.setup.skip')}
+            </button>
+          ) : null}
+        </div>
       </header>
 
       <section key={step} aria-live="polite" className="kryo-in mx-auto grid w-full max-w-xl content-center justify-items-center gap-5 overflow-auto px-8 py-6 text-center">
@@ -187,12 +192,15 @@ export function SetupDialog({
   title,
   onClose,
   onPlace,
+  username,
 }: {
   steps: readonly Step[]
   title: string
   onClose: () => void
   /** A row of What's new was pressed: go there. */
   onPlace?: (place: WhatsNewPlace) => void
+  /** For the Preview's Report button: the dialog covers the title bar's. */
+  username: string | null
 }) {
   const t = useT()
   const settings = useSettings()
@@ -206,6 +214,7 @@ export function SetupDialog({
       title={title}
       wide
       onClose={onClose}
+      actions={<PreviewReportButton page={`setup: ${step}`} username={username} />}
       footer={
         <div className="flex w-full items-center justify-between gap-3">
           {at > 0 ? (
@@ -256,7 +265,7 @@ export function SetupDialog({
  * done. However it is closed it counts as seen, with this version's video
  * (offered here) and the notice about unpacking when it asked about that.
  */
-export function SetupPrompt({ onPlace }: { onPlace: (place: WhatsNewPlace) => void }) {
+export function SetupPrompt({ onPlace, username }: { onPlace: (place: WhatsNewPlace) => void; username: string | null }) {
   const t = useT()
   const settings = useSettings()
   const [closed, setClosed] = useState(false)
@@ -289,7 +298,7 @@ export function SetupPrompt({ onPlace }: { onPlace: (place: WhatsNewPlace) => vo
     const seen = [introId(), SETUP_ID, ...(steps.includes('unpack') ? ['hatchzip'] : [])]
     void settingsApi.change((now) => ({ ...now, seenNotices: [...new Set([...now.seenNotices, ...seen])] }))
   }
-  return <SetupDialog steps={steps} title={t('boot.setup.whatsNewTitle', { version: __APP_VERSION__ })} onClose={close} onPlace={onPlace} />
+  return <SetupDialog steps={steps} title={t('boot.setup.whatsNewTitle', { version: __APP_VERSION__ })} onClose={close} onPlace={onPlace} username={username} />
 }
 
 /** Reopened on purpose: every step, nothing skipped. */

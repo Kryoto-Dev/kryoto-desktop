@@ -310,7 +310,7 @@ export default function App() {
     )
   }
   // A fresh install: the first-start setup, once, before the client itself.
-  if (settings && !settings.welcomed) return <FirstStart onDone={() => logInfo('app', 'first-start setup done')} />
+  if (settings && !settings.welcomed) return <FirstStart username={account && !account.guest ? account.username : null} onDone={() => logInfo('app', 'first-start setup done')} />
   return (
     <>
     <Shell
