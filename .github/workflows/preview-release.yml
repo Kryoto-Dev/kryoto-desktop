@@ -58,8 +58,16 @@ jobs:
         include:
           - os: windows-latest
             platform: windows
+          # Two Linux builds, as in release.yml (see there for why): the .deb and
+          # .rpm on 22.04, the AppImage on 24.04 for its WebKitGTK 2.52.
           - os: ubuntu-22.04
             platform: linux
+            targets: '["deb","rpm"]'
+            indicator: libappindicator3-dev
+          - os: ubuntu-24.04
+            platform: linux-appimage
+            targets: '["appimage"]'
+            indicator: libayatana-appindicator3-dev
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -81,7 +89,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
-          key: preview
+          # Per runner: build scripts compiled on 24.04's glibc do not run on 22.04.
+          key: preview-${{ matrix.os }}
 
       # The same toolchain as release.yml (see there for why).
       - name: OpenSSL toolchain (Windows)
@@ -100,9 +109,32 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev \
+          sudo apt-get install -y libwebkit2gtk-4.1-dev ${{ matrix.indicator }} \
             librsvg2-dev patchelf libxdo-dev libssl-dev libudev-dev \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-pulseaudio gstreamer1.0-libav
+      - name: AppImage WebKit is 2.52 or later
+        if: matrix.platform == 'linux-appimage'
+        run: sh scripts/appimage-webkit.sh
+      - name: Only this job's packages
+        if: matrix.targets
+        shell: bash
+        run: |
+          mkdir -p .tmp
+          echo '{ "bundle": { "targets": ${{ matrix.targets }} } }' > .tmp/targets.json
+          echo "TARGETS_CONFIG=--config .tmp/targets.json" >> "$GITHUB_ENV"
+      # The same emoji font as release.yml's AppImage (KB-0116): the Preview's
+      # AppImage hides COLRv1 fonts from its WebKit too, and showed no emoji without it.
+      - name: Emoji font for the AppImage
+        if: matrix.platform == 'linux-appimage'
+        shell: bash
+        run: |
+          sudo apt-get install -y fonts-noto-color-emoji
+          font=/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf
+          [ -f "$font" ] || { echo "::error::$font is missing from fonts-noto-color-emoji."; exit 1; }
+          mkdir -p .tmp/appimage
+          cp "$font" .tmp/appimage/NotoColorEmoji.ttf
+          node -e "const p = require('path'); require('fs').writeFileSync('.tmp/appimage/conf.json', JSON.stringify({ bundle: { linux: { appimage: { files: { '/usr/share/kryoto/fonts/NotoColorEmoji.ttf': p.resolve('.tmp/appimage/NotoColorEmoji.ttf') } } } } }))"
+          echo "APPIMAGE_CONFIG=--config .tmp/appimage/conf.json" >> "$GITHUB_ENV"
 
       - name: Require the updater signing key
         shell: bash
@@ -136,7 +168,7 @@ jobs:
           KRYOTO_BUILD: ${{ github.sha }}
         run: |
           set -o pipefail
-          pnpm app:build --config preview.build.json 2>&1 | tee build.log
+          pnpm app:build --config preview.build.json $TARGETS_CONFIG $APPIMAGE_CONFIG 2>&1 | tee build.log
           if grep -q "does not match the public key" build.log; then
             echo "::error::TAURI_SIGNING_PRIVATE_KEY does not match plugins.updater.pubkey."
             exit 1

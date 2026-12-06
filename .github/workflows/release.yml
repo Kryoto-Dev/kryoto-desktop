@@ -108,11 +108,23 @@ jobs:
         include:
           - os: windows-latest
             platform: windows
-          # 22.04, not ubuntu-latest: the Tauri packages below keep these names
-          # there; 24.04 renamed the appindicator one. It is also the oldest
-          # glibc the AppImage and .deb should still run on.
+          # The .deb and .rpm on 22.04: its glibc (2.35) is the oldest they run
+          # on, and they use the system's own WebKit, so the build machine's does
+          # not matter to them.
           - os: ubuntu-22.04
             platform: linux
+            targets: '["deb","rpm"]'
+            indicator: libappindicator3-dev
+          # The AppImage carries the build machine's WebKitGTK. 22.04's stops at
+          # 2.50, whose see-through windows keep every old frame (the desktop
+          # pet's trails, KB-0438) and which ended the app when a video went
+          # full screen (KB-0436); 24.04's updates have 2.52. Its glibc (2.39)
+          # is the AppImage's floor: Ubuntu 22.04, Debian 12 and the like take
+          # the .deb. 24.04 calls the appindicator package by its Ayatana name.
+          - os: ubuntu-24.04
+            platform: linux-appimage
+            targets: '["appimage"]'
+            indicator: libayatana-appindicator3-dev
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -137,6 +149,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
+          # Per runner: build scripts compiled on 24.04's glibc do not run on 22.04.
+          key: ${{ matrix.os }}
 
       # SQLCipher compiles OpenSSL from source, which needs a full Perl
       # (MSYS/Git's is missing modules Configure needs), NASM, and MSVC.
@@ -162,17 +176,27 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev \
+          sudo apt-get install -y libwebkit2gtk-4.1-dev ${{ matrix.indicator }} \
             librsvg2-dev patchelf libxdo-dev libssl-dev libudev-dev \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-pulseaudio gstreamer1.0-libav
+      - name: AppImage WebKit is 2.52 or later
+        if: matrix.platform == 'linux-appimage'
+        run: sh scripts/appimage-webkit.sh
+      - name: Only this job's packages
+        if: matrix.targets
+        shell: bash
+        run: |
+          mkdir -p .tmp
+          echo '{ "bundle": { "targets": ${{ matrix.targets }} } }' > .tmp/targets.json
+          echo "TARGETS_CONFIG=--config .tmp/targets.json" >> "$GITHUB_ENV"
 
-      # KB-0116: the AppImage's WebKit (2.50, from this Ubuntu) aborts drawing a
-      # COLRv1 colour font, and Fedora's emoji font is one. The AppImage hides
-      # those fonts from its WebKit (display_env.rs) and carries this Ubuntu's
+      # KB-0116: the AppImage's WebKit 2.50 (Ubuntu 22.04's, up to 0.4.2) aborted
+      # drawing a COLRv1 colour font, and Fedora's emoji font is one. The AppImage
+      # hides those fonts from its WebKit (display_env.rs) and carries this Ubuntu's
       # bitmap Noto Color Emoji (OFL) in their place. The .deb and .rpm use the
       # system's own WebKit, which draws COLRv1, and do not get it.
       - name: Emoji font for the AppImage
-        if: runner.os == 'Linux'
+        if: matrix.platform == 'linux-appimage'
         shell: bash
         run: |
           sudo apt-get install -y fonts-noto-color-emoji
@@ -231,7 +255,7 @@ jobs:
         # Forge's updater stayed dead for seven releases. Fail here instead.
         run: |
           set -o pipefail
-          pnpm app:build $APPIMAGE_CONFIG 2>&1 | tee build.log
+          pnpm app:build $TARGETS_CONFIG $APPIMAGE_CONFIG 2>&1 | tee build.log
           if grep -q "does not match the public key" build.log; then
             echo "::error::TAURI_SIGNING_PRIVATE_KEY does not match plugins.updater.pubkey in tauri.conf.json. Installed copies would refuse this update."
             exit 1
@@ -253,9 +277,10 @@ jobs:
           if [ "${{ matrix.platform }}" = "windows" ]; then
             cp "$bundle"/nsis/*_"${v}"_x64-setup.exe "out/Kryoto-Desktop_${v}_x64-setup.exe"
             cp "$bundle"/nsis/*_"${v}"_x64-setup.exe.sig "out/Kryoto-Desktop_${v}_x64-setup.exe.sig"
-          else
+          elif [ "${{ matrix.platform }}" = "linux-appimage" ]; then
             cp "$bundle"/appimage/*_"${v}"_amd64.AppImage "out/Kryoto-Desktop_${v}_amd64.AppImage"
             cp "$bundle"/appimage/*_"${v}"_amd64.AppImage.sig "out/Kryoto-Desktop_${v}_amd64.AppImage.sig"
+          else
             cp "$bundle"/deb/*_"${v}"_amd64.deb "out/Kryoto-Desktop_${v}_amd64.deb"
             # Newer bundlers sign the .deb as well; an installed .deb only
             # updates itself when one is there.

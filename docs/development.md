@@ -52,6 +52,19 @@ To force a mode for one run: `KRYOTO_GPU=compatible kryoto` (or `full`).
 `WEBKIT_DISABLE_DMABUF_RENDERER` and `WEBKIT_DISABLE_COMPOSITING_MODE`, when
 you set them yourself, always win.
 
+## Linux packages and their oldest systems
+
+| Package | Built on | WebKitGTK | Runs on |
+|---|---|---|---|
+| .deb, .rpm | Ubuntu 22.04 | the system's own | glibc 2.35 and newer: Ubuntu 22.04, Debian 12, Fedora 36 and later |
+| AppImage | Ubuntu 24.04 | carries 24.04's 2.52 | glibc 2.39 and newer: Ubuntu 24.04, Debian 13, Fedora 40, current SteamOS and Arch |
+
+The AppImage moved to 24.04 in 0.4.3: 22.04's WebKit (2.50) left trails
+behind the see-through desktop pet (KB-0438) and ended the app when a video
+went full screen (KB-0436). `scripts/appimage-webkit.sh` fails the build if
+the AppImage would carry a WebKit older than 2.52. `install.sh` refuses the
+AppImage on an older glibc and points to the .deb or .rpm.
+
 ## Releasing
 
 Bump the version in `package.json`, `src-tauri/Cargo.toml` and
