@@ -18,9 +18,16 @@ import { useOnline } from '@/lib/online'
 import { useRequiredUpdate } from '@/lib/required'
 import { RequiredUpdate } from '@/shell/RequiredUpdate'
 import { useI18n } from '@/i18n'
+import { accountFetch } from '@/lib/friends'
 
 /** The look last sent to the desktop pet, for when it opens later. */
-let petLook: { palette: string; dark: boolean; reducedMotion: boolean } | null = null
+let petLook: { palette: string; dark: boolean; reducedMotion: boolean; profilePet: string | null } | null = null
+/**
+ * What the signed-in account's kryo.to profile pet does (its `anim`): the
+ * desktop pet wears the sponsor's gold when that one does (src/pet/PetApp.tsx,
+ * KB-0437: it stayed white beside his golden one).
+ */
+let profilePet: string | null = null
 
 type Phase = 'splash' | 'welcome' | 'main'
 
@@ -120,7 +127,7 @@ export default function App() {
         void call('window_corners', { radius: look.radius }).catch(() => {})
         void call('phone_report_look', { look: { theme: dark ? 'dark' : 'light', palette: look.palette, radius: look.radius, font: look.font, season: look.season ?? null, reducedMotion: look.reducedMotion === true, classicIcons: look.classicIcons === true } }).catch(() => {})
         // The desktop pet (src/pet) wears the same palette.
-        petLook = { palette: look.palette, dark, reducedMotion: look.reducedMotion === true }
+        petLook = { palette: look.palette, dark, reducedMotion: look.reducedMotion === true, profilePet }
         void emitTo('pet', 'pet-look', petLook).catch(() => {})
       }
     }
@@ -155,6 +162,42 @@ export default function App() {
       if (timer) clearInterval(timer)
     }
   }, [settings, account, catalogAppearance])
+
+  // The account's own kryo.to pet, read again when it changes hands and when
+  // the window comes back (the pet may have been changed on kryo.to meanwhile).
+  // kryo.to only lets the sponsor keep a golden one (profileLayoutOf).
+  const petOwner = account && !account.guest ? account.username : null
+  useEffect(() => {
+    if (!isTauri()) return
+    let alive = true
+    let asked = 0
+    const wear = (anim: string | null) => {
+      if (!alive || anim === profilePet) return
+      profilePet = anim
+      if (petLook) {
+        petLook = { ...petLook, profilePet: anim }
+        void emitTo('pet', 'pet-look', petLook).catch(() => {})
+      }
+    }
+    const ask = () => {
+      if (!petOwner) return wear(null)
+      if (Date.now() - asked < 60_000) return
+      asked = Date.now()
+      void accountFetch({ method: 'GET', path: '/api/account/profile-layout' })
+        .then((d) => {
+          const pet = (d?.layout as { pet?: { mascot?: string | null; anim?: string | null } | null } | undefined)?.pet
+          // A picture or GIF pet has no gold to share.
+          wear(pet?.mascot ? (pet.anim ?? null) : null)
+        })
+        .catch(() => {})
+    }
+    ask()
+    window.addEventListener('focus', ask)
+    return () => {
+      alive = false
+      window.removeEventListener('focus', ask)
+    }
+  }, [petOwner])
 
   // The pet asks for the look when it opens, which can be after the look was sent.
   useEffect(() => {

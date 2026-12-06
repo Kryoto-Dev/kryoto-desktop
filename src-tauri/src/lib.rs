@@ -1975,6 +1975,9 @@ fn friend_route_allowed(method: &str, path: &str) -> bool {
         ("POST" | "DELETE", ["", "api", "blocks", n]) | ("POST" | "DELETE", ["", "api", "mutes", n]) => id(n),
         // The emoji you pick most, so the picker's "Frequently used" row follows the account.
         ("GET" | "PUT", ["", "api", "account", "emoji-usage"]) => true,
+        // The account's own profile pet, read only: the desktop pet wears the
+        // sponsor's gold when that one does (App.tsx, KB-0437).
+        ("GET", ["", "api", "account", "profile-layout"]) => true,
         // Reacting to a game's write-ups from its Library page (library/Writeups.tsx): only comments.
         ("POST", ["", "api", "reactions"]) => true,
         ("GET", ["", "api", rest]) if rest.starts_with("reactions?t=") => reaction_targets_allowed(&rest["reactions?t=".len()..]),
@@ -2861,6 +2864,9 @@ mod tests {
         assert!(friend_route_allowed("PUT", "/api/account/emoji-usage"));
         assert!(!friend_route_allowed("DELETE", "/api/account/emoji-usage"));
         assert!(!friend_route_allowed("PUT", "/api/account/profile"));
+        // The profile pet is read, never written, from the app (KB-0437).
+        assert!(friend_route_allowed("GET", "/api/account/profile-layout"));
+        assert!(!friend_route_allowed("PUT", "/api/account/profile-layout"));
         assert!(friend_route_allowed("POST", "/api/reactions"));
         assert!(friend_route_allowed("GET", "/api/reactions?t=comment:12,comment:7"));
         assert!(!friend_route_allowed("GET", "/api/reactions?t=profile:mira"));

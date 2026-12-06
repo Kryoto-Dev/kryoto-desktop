@@ -5,12 +5,13 @@ import { call, on } from '@/lib/bridge'
 import { progressOf, type Download, type Notice } from '@/lib/downloads'
 import { isOnline, onOnlineChange } from '@/lib/online'
 import type { MascotId, ThemeId } from '@/pet/engine'
-import { Stage, petDetector } from '@/pet/stage'
+import { Stage, isSponsorPetAnim, petDetector } from '@/pet/stage'
 import { workingPose } from '@/pet/working-pose'
 import { pointerWatch } from '@/pet/pointer-watch'
 import { PET_SIZES, type PetSize } from '@/lib/settings'
 
-type Look = { palette: string; dark: boolean; reducedMotion: boolean }
+/** `profilePet`: what the account's kryo.to profile pet does (App.tsx, KB-0437). */
+type Look = { palette: string; dark: boolean; reducedMotion: boolean; profilePet?: string | null }
 
 const ACTIVE = new Set(['resolving', 'downloading', 'verifying', 'extracting'])
 
@@ -72,6 +73,8 @@ export function PetApp() {
     offs.push(
       on<Look>('pet-look', (look) => {
         stage.theme = { theme: look.palette as ThemeId, mode: look.dark ? 'dark' : 'light' }
+        // As on the sponsor's kryo.to profile: the gold stays on between tricks.
+        stage.hold = isSponsorPetAnim(look.profilePet) ? { gold: 1 } : {}
         if (look.reducedMotion) document.documentElement.setAttribute('data-motion', 'reduced')
         else document.documentElement.removeAttribute('data-motion')
         stage.redraw()

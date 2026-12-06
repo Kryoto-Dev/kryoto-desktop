@@ -63,6 +63,13 @@ const GOLDEN_POKES = GOLDEN.filter((id) => id !== 'taconap')
 const any = (list: string[]) => list[Math.floor(Math.random() * list.length)]!
 
 /**
+ * A kryo.to profile pet set to one of these wears the sponsor's gold (kryo.to
+ * lib/profile-layout.ts `isSponsorPetAnim`; the site keeps them for the
+ * sponsor's account alone). `golden` is all of them in turn.
+ */
+export const isSponsorPetAnim = (anim: string | null | undefined) => Boolean(anim && (anim === 'golden' || GOLDEN.includes(anim)))
+
+/**
  * A pinned routine instead of the idle director (a profile pet the owner set):
  * plays these in turn, never the same twice running when there is a choice,
  * with `rest` seconds of idle between. `hold` stays on through all of it, so
@@ -87,6 +94,8 @@ export class Stage {
   mascot: MascotId
   visible = true
   override: Pose = {}
+  /** Worn through everything it plays, whatever is pinned (the desktop pet's sponsor gold). */
+  hold: Pose = {}
   /** Plays animations by itself after a while idle, and falls asleep. */
   autoIdle: boolean
   /** Fixed theme; follows the page when unset. */
@@ -212,7 +221,7 @@ export class Stage {
     this.lastFrame = frame
     const raw = this.opts.progress
     const progress = typeof raw === 'function' ? raw() : raw
-    const override: Pose = { ...this.pin?.hold, ...this.opts.pose?.(), ...this.override }
+    const override: Pose = { ...this.hold, ...this.pin?.hold, ...this.opts.pose?.(), ...this.override }
     if (this.look && LOOKABLE.has(this.anim) && !override.look) override.look = this.look
     const at = still ? (a.still ?? 0) : a.once ? Math.min(t, a.dur) : t
     const theme = this.theme ?? pageTheme()
