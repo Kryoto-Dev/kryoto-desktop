@@ -770,7 +770,7 @@ mod tests {
         let old = desktop.join("KB Shortcut Exe.url");
         std::fs::write(&old, url_file(&link_to(&with_icon), Some(app_exe.to_str().unwrap()))).unwrap();
         let files = ours(app.handle(), &with_icon);
-        assert_eq!(files, [old.clone()]);
+        assert_eq!(files, std::slice::from_ref(&old));
         assert_eq!(tauri::async_runtime::block_on(rewrite(app.handle(), &with_icon, &files)), 1);
         let text = std::fs::read_to_string(&old).unwrap();
         let want = Path::new(&windows).join("explorer.exe");
