@@ -2126,6 +2126,7 @@ pub fn run() {
     // start an update makes from the open window (window_place.rs).
     let relaunch = channel::data_dir().and_then(|d| window_place::take_relaunch(&d));
     let version = context.package_info().version.to_string();
+    channel::set_version(&version);
     let version_changed = channel::data_dir()
         .and_then(|d| window_place::swap_version(&d, &version))
         .is_some_and(|before| before != version);

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { getVersion } from '@tauri-apps/api/app'
 import { Camera, Inbox, MessageSquarePlus, Paperclip, Send, Sparkles, TriangleAlert, X } from '@/ui/pixel-icons'
 import { Button, Label, Modal } from '@/ui'
 import { EmojiButton, RichTextarea } from '@/rich/RichEditor'
@@ -33,6 +34,20 @@ const STATUS: Record<string, string> = {
 const TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'video/mp4', 'video/webm']
 /** A box of several lines takes the reader's box corners: the one-line field's pill would make it a capsule. */
 const BOX = 'kryo-radius block w-full resize-y border border-border bg-background px-3 py-2 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-foreground'
+
+/**
+ * This build's version as the report sends it (src-tauri channel.rs `version`):
+ * a Preview build's own, `0.4.3-preview.7`, not package.json's `0.4.2`.
+ */
+function useBuildVersion(): string {
+  const [version, setVersion] = useState(__APP_VERSION__)
+  useEffect(() => {
+    void getVersion()
+      .then(setVersion)
+      .catch(() => {})
+  }, [])
+  return version
+}
 
 /** This window's session storage, or none where the browser refuses it. Gone when the app closes. */
 function session(): Storage | null {
@@ -83,6 +98,7 @@ export function ReportDialog({ page, username, shot, dropShot, onClose }: { page
   // Signed out (or a guest): kept on this PC and sent after the next sign-in,
   // the words at once with this PC's diagnostic id (src-tauri preview_report.rs).
   const { t } = useI18n()
+  const version = useBuildVersion()
   const signedOut = !username
   const draftKey = username ?? ''
   const [contact, setContact] = useState('')
@@ -267,8 +283,8 @@ export function ReportDialog({ page, username, shot, dropShot, onClose }: { page
           ) : null}
           <p className="text-[11px] leading-relaxed text-muted-foreground">
             {signedOut
-              ? t('shell.previewReport.sentWithSignedOut', { page, version: __APP_VERSION__ })
-              : t('shell.previewReport.sentWith', { page, version: __APP_VERSION__, username })}
+              ? t('shell.previewReport.sentWithSignedOut', { page, version })
+              : t('shell.previewReport.sentWith', { page, version, username })}
           </p>
           {error ? <p className="text-xs text-destructive" role="alert">{error}</p> : null}
           <div>

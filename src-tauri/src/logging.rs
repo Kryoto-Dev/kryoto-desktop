@@ -122,9 +122,9 @@ pub fn init<R: Runtime>(app: &AppHandle<R>) {
         // "event handler is re-entrant" comes with no stack of ours).
         let trail = trail();
         let text = if trail.is_empty() {
-            format!("v{} {payload}{location}", env!("CARGO_PKG_VERSION"))
+            format!("v{} {payload}{location}", crate::channel::version())
         } else {
-            format!("v{} {payload}{location} (just before: {trail})", env!("CARGO_PKG_VERSION"))
+            format!("v{} {payload}{location} (just before: {trail})", crate::channel::version())
         };
         write_line("crash", "panic", &text);
         if let Some(l) = LOGGER.get() {
@@ -133,7 +133,7 @@ pub fn init<R: Runtime>(app: &AppHandle<R>) {
         previous(info);
     }));
 
-    info("app", &format!("Kryoto Desktop {} started on {}", env!("CARGO_PKG_VERSION"), std::env::consts::OS));
+    info("app", &format!("Kryoto Desktop {} started on {}", crate::channel::version(), std::env::consts::OS));
     // What a report about this PC needs to be read without asking the player:
     // the system, the web view the Store runs in, and whether a proxy is set
     // (the app follows the system's, as the web view does).
@@ -360,7 +360,7 @@ async fn flush<R: Runtime>(app: &AppHandle<R>) {
     };
     let body = serde_json::json!({
         "installId": install_id(app),
-        "version": env!("CARGO_PKG_VERSION"),
+        "version": crate::channel::version(),
         "os": format!("{} {}", std::env::consts::OS, std::env::consts::ARCH),
         "account": l.account.lock().ok().and_then(|a| a.clone()),
         "entries": batch,

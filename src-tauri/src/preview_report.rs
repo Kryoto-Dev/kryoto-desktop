@@ -94,7 +94,7 @@ async fn send(app: &AppHandle, report: NewReport) -> Result<serde_json::Value, S
     }
     let context = json!({
         "app": "desktop",
-        "version": env!("CARGO_PKG_VERSION"),
+        "version": crate::channel::version(),
         "os": match std::env::consts::OS { "windows" => "Windows", "linux" => "Linux", "macos" => "macOS", other => other },
         "page": report.page.unwrap_or_default(),
         "build": option_env!("KRYOTO_BUILD").unwrap_or(""),
@@ -154,7 +154,7 @@ pub async fn preview_report_signed_out(app: AppHandle, report: NewReport, contac
     // sign-in. The same database either way.
     let body = json!({
         "installId": id,
-        "version": env!("CARGO_PKG_VERSION"),
+        "version": crate::channel::version(),
         "os": format!("{} {}", std::env::consts::OS, std::env::consts::ARCH),
         "account": null,
         "entries": [{ "at": (at / 1000) as u64, "level": "error", "scope": "preview-report", "message": line }],
