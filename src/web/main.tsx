@@ -114,6 +114,7 @@ function SignIn({ onToken, expired }: { onToken: (t: string) => void; expired: b
           </Button>
         )}
         {error ? <p className="text-xs text-destructive">{error}</p> : null}
+        <MachineNote className="border-t border-border pt-3" />
       </div>
     </Frame>
   )
@@ -267,10 +268,10 @@ function Chat({ me, token, onSignedOut }: { me: Me; token: string; onSignedOut: 
  * kryo.to and the apps do under their language setting. Inside kryo.to's panel
  * the site around it already says it.
  */
-function MachineNote() {
+function MachineNote({ className = 'border-b border-border px-4 py-1.5' }: { className?: string }) {
   const { t, machine, language, enabled } = useI18n()
   if (!enabled || !machine.includes(language)) return null
-  return <p className="border-b border-border px-4 py-1.5 text-xs text-muted-foreground">{t('settings.language.machineNote')}</p>
+  return <p className={`${className} text-xs text-muted-foreground`}>{t('settings.language.machineNote')}</p>
 }
 
 /**
