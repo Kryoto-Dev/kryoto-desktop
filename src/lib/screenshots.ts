@@ -63,4 +63,4 @@ export function takenLabel(unix: number): string {
   return new Date(unix * 1000).toLocaleString(undefined, { day: 'numeric', month: 'short', year: new Date(unix * 1000).getFullYear() === new Date().getFullYear() ? undefined : 'numeric', hour: '2-digit', minute: '2-digit' })
 }
 
-export { keyFromEvent, keyLabel } from '@/lib/screenshot-keys'
+export { heldLabel, isModifier, keyFromEvent, keyLabel, modifierAloneError } from '@/lib/screenshot-keys'

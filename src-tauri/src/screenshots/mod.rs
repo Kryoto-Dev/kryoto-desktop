@@ -111,13 +111,43 @@ const NAMED: &[(&str, u32)] = &[
     ("PageDown", 0x22),
 ];
 
+/// Keys games are played with, which need Ctrl or Alt, like a letter. The
+/// same on every keyboard layout (punctuation is not: its Windows code moves
+/// with the layout, so the key pressed in Settings would not be the one the
+/// game hears).
+const PLAYED: &[(&str, u32)] = &[
+    ("Space", 0x20),
+    ("Tab", 0x09),
+    ("Enter", 0x0D),
+    ("Backspace", 0x08),
+    ("Left", 0x25),
+    ("Up", 0x26),
+    ("Right", 0x27),
+    ("Down", 0x28),
+    ("Num0", 0x60),
+    ("Num1", 0x61),
+    ("Num2", 0x62),
+    ("Num3", 0x63),
+    ("Num4", 0x64),
+    ("Num5", 0x65),
+    ("Num6", 0x66),
+    ("Num7", 0x67),
+    ("Num8", 0x68),
+    ("Num9", 0x69),
+    ("NumMultiply", 0x6A),
+    ("NumAdd", 0x6B),
+    ("NumSubtract", 0x6D),
+    ("NumDecimal", 0x6E),
+    ("NumDivide", 0x6F),
+];
+
 impl Hotkey {
     /// As Settings shows it and the settings file keeps it.
     pub fn name(&self) -> String {
         let key = match self.vk {
             0x70..=0x87 => format!("F{}", self.vk - 0x6F),
             0x41..=0x5A | 0x30..=0x39 => char::from_u32(self.vk).map(String::from).unwrap_or_default(),
-            vk => NAMED.iter().find(|(_, v)| *v == vk).map(|(n, _)| n.to_string()).unwrap_or_default(),
+            vk => NAMED.iter().chain(PLAYED).find(|(_, v)| *v == vk).map(|(n, _)| n.to_string()).unwrap_or_default(),
         };
         let mut parts: Vec<String> = Vec::new();
         if self.ctrl {
@@ -163,6 +193,11 @@ pub fn parse_key(text: &str) -> Result<Hotkey, String> {
             return Err("A letter or digit alone is what games are played with. Add Ctrl or Alt, or pick F12.".into());
         }
         upper.chars().next().map(u32::from).unwrap_or(0)
+    } else if let Some((name, vk)) = PLAYED.iter().find(|(n, _)| n.eq_ignore_ascii_case(key)) {
+        if !k.ctrl && !k.alt {
+            return Err(format!("{name} alone is what games are played with. Add Ctrl or Alt, or pick F12."));
+        }
+        *vk
     } else {
         return Err(format!("{key} cannot be the screenshot key. Pick a function key such as F12, Print Screen, or a letter with Ctrl or Alt."));
     };
@@ -171,6 +206,15 @@ pub fn parse_key(text: &str) -> Result<Hotkey, String> {
     }
     if k.ctrl && k.alt && k.vk == 0x2E {
         return Err("Windows keeps Ctrl+Alt+Delete for itself. Pick another key.".into());
+    }
+    if k.alt && k.vk == 0x09 {
+        return Err("Windows keeps Alt+Tab for itself. Pick another key.".into());
+    }
+    if k.alt && !k.ctrl && !k.shift && k.vk == 0x0D {
+        return Err("Alt+Enter switches many games between full screen and a window. Pick another key.".into());
+    }
+    if k.ctrl && k.shift && !k.alt && k.vk == 0x09 {
+        return Err("Ctrl+Shift+Tab opens the companion panel. Pick another key.".into());
     }
     Ok(k)
 }
@@ -714,6 +758,22 @@ mod tests {
         assert_eq!(parse_key("PrintScreen").unwrap().vk, 0x2C);
         assert_eq!(parse_key("Alt+F24").unwrap().name(), "Alt+F24");
         assert_eq!(parse_key("pageup").unwrap().name(), "PageUp");
+        // Report #13: more than F-keys and letters, with Ctrl or Alt.
+        assert_eq!(parse_key("Ctrl+Num5").unwrap().vk, 0x65);
+        assert_eq!(parse_key("alt+space").unwrap().name(), "Alt+Space");
+        assert_eq!(parse_key("Ctrl+Shift+Down").unwrap().name(), "Ctrl+Shift+Down");
+        assert_eq!(parse_key("Ctrl+Enter").unwrap().vk, 0x0D);
+    }
+
+    #[test]
+    fn played_keys_need_ctrl_or_alt_and_windows_keys_stay_refused() {
+        assert!(parse_key("Space").unwrap_err().contains("Ctrl or Alt"));
+        assert!(parse_key("Shift+Num5").unwrap_err().contains("Ctrl or Alt"));
+        assert!(parse_key("Alt+Tab").unwrap_err().contains("Alt+Tab"));
+        assert!(parse_key("Ctrl+Alt+Tab").is_err());
+        assert!(parse_key("Alt+Enter").unwrap_err().contains("full screen"));
+        assert!(parse_key("Ctrl+Shift+Tab").unwrap_err().contains("companion"));
+        assert!(parse_key("Ctrl+Tab").is_ok());
     }
 
     #[test]

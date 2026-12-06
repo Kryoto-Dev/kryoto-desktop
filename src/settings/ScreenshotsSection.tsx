@@ -5,7 +5,7 @@ import { errorText } from '@/lib/bridge'
 import { isWindowsHost, library } from '@/lib/library'
 import { pickPath } from '@/lib/pick'
 import { settingsApi, type Settings } from '@/lib/settings'
-import { DEFAULT_SHOT_SETTINGS, keyFromEvent, keyLabel, screenshots, type ShotSettings } from '@/lib/screenshots'
+import { DEFAULT_SHOT_SETTINGS, heldLabel, isModifier, keyFromEvent, keyLabel, modifierAloneError, screenshots, type ShotSettings } from '@/lib/screenshots'
 import { cn } from '@/lib/utils'
 
 /**
@@ -20,31 +20,71 @@ export function ScreenshotsSection({ s, patch, onSaved }: { s: Settings; patch: 
   const folder = shots.dir || `${s.libraryDir.replace(/[\\/]+$/, '')}${sep}Screenshots`
   const [listening, setListening] = useState(false)
   const [keyError, setKeyError] = useState<string | null>(null)
+  const [keyNote, setKeyNote] = useState<string | null>(null)
+  // Ctrl, Alt or Shift held while listening, shown on the button (`Ctrl+Alt+`).
+  const [held, setHeld] = useState('')
   const [moving, setMoving] = useState(false)
   const [note, setNote] = useState<string | null>(null)
 
   // Listening for the new key: the next key pressed anywhere in the window.
+  // A refused key says why and keeps listening; Esc stops. Ctrl, Alt or Shift
+  // let go with no key says how to use it (Preview report #13: pressing them
+  // seemed to do nothing). Print Screen comes only as a key-up in a web view.
   useEffect(() => {
     if (!listening) return
-    const press = (e: KeyboardEvent) => {
-      e.preventDefault()
-      e.stopPropagation()
-      if (e.key === 'Escape' && !e.ctrlKey && !e.altKey && !e.shiftKey) {
-        setListening(false)
-        return
-      }
+    let modifierOnly = false
+    const take = (e: KeyboardEvent) => {
       const got = keyFromEvent(e)
       if (!got) return
-      setListening(false)
+      setHeld('')
       if ('error' in got) {
         setKeyError(got.error)
         return
       }
+      setListening(false)
       setKeyError(null)
+      setKeyNote(`Saved: ${keyLabel(got.key)}. It takes a screenshot while a game you started from Kryoto is in front.`)
       set({ key: got.key })
     }
-    window.addEventListener('keydown', press, true)
-    return () => window.removeEventListener('keydown', press, true)
+    const down = (e: KeyboardEvent) => {
+      e.preventDefault()
+      e.stopPropagation()
+      if (e.key === 'Escape' && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+        setListening(false)
+        setHeld('')
+        return
+      }
+      if (isModifier(e.code)) {
+        modifierOnly = true
+        setKeyError(null)
+        setHeld(heldLabel(e))
+        return
+      }
+      modifierOnly = false
+      if (e.code === 'PrintScreen') return
+      take(e)
+    }
+    const up = (e: KeyboardEvent) => {
+      e.preventDefault()
+      e.stopPropagation()
+      if (e.code === 'PrintScreen') {
+        modifierOnly = false
+        take(e)
+        return
+      }
+      if (!isModifier(e.code)) return
+      setHeld(heldLabel(e))
+      if (modifierOnly && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+        modifierOnly = false
+        setKeyError(modifierAloneError(e.code))
+      }
+    }
+    window.addEventListener('keydown', down, true)
+    window.addEventListener('keyup', up, true)
+    return () => {
+      window.removeEventListener('keydown', down, true)
+      window.removeEventListener('keyup', up, true)
+    }
     // `set` changes with every render; the listener reads the latest through `shots`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [listening, shots.key, shots.format, shots.dir])
@@ -86,17 +126,43 @@ export function ScreenshotsSection({ s, patch, onSaved }: { s: Settings; patch: 
     >
       <div className="grid gap-1.5">
         <span className="flex flex-wrap items-center gap-2">
-          <Button size="sm" variant={listening ? 'primary' : 'outline'} aria-live="polite" onClick={() => { setKeyError(null); setListening((l) => !l) }}>
+          <Button
+            size="sm"
+            variant={listening ? 'primary' : 'outline'}
+            aria-live="polite"
+            onClick={() => {
+              setKeyError(null)
+              setKeyNote(null)
+              setHeld('')
+              setListening((l) => !l)
+            }}
+          >
             <Camera className="size-3" />
-            {listening ? 'Press a key, Esc to keep it' : `Key: ${keyLabel(shots.key)}`}
+            {listening ? (held ? `${held}… now the key` : 'Press a key or a combination, Esc to keep it') : `Key: ${keyLabel(shots.key)}`}
           </Button>
           {shots.key !== DEFAULT_SHOT_SETTINGS.key && !listening ? (
-            <Button size="sm" variant="ghost" onClick={() => set({ key: DEFAULT_SHOT_SETTINGS.key })}>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setKeyError(null)
+                setKeyNote('Saved: F12.')
+                set({ key: DEFAULT_SHOT_SETTINGS.key })
+              }}
+            >
               Back to F12
             </Button>
           ) : null}
         </span>
-        {keyError ? <p className="text-[11px] text-destructive">{keyError}</p> : null}
+        {keyError ? (
+          <p role="alert" className="text-[11px] text-destructive">
+            {keyError}
+          </p>
+        ) : keyNote ? (
+          <p className="text-[11px] text-muted-foreground">{keyNote}</p>
+        ) : listening ? (
+          <p className="text-[11px] text-muted-foreground">F-keys, Print Screen, Insert, Home and the like work alone. Letters, digits, the number pad, arrows and Space need Ctrl or Alt.</p>
+        ) : null}
       </div>
       <Segmented
         label="Save as"
