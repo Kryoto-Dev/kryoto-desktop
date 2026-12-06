@@ -180,7 +180,8 @@ jobs:
           v="${{ needs.version.outputs.version }}"
           bundle=src-tauri/target/release/bundle
           mkdir -p out
-          pick() { for f in $1; do [ -f "$f" ] && cp "$f" "out/$2"; done; }
+          # Each Linux job builds only some of the packages: a missing one is not an error here.
+          pick() { for f in $1; do if [ -f "$f" ]; then cp "$f" "out/$2"; fi; done; }
           if [ "${{ matrix.platform }}" = "windows" ]; then
             pick "$bundle/nsis/*_${v}_x64-setup.exe" "Kryoto-Desktop-Preview_${v}_x64-setup.exe"
             pick "$bundle/nsis/*_${v}_x64-setup.exe.sig" "Kryoto-Desktop-Preview_${v}_x64-setup.exe.sig"
