@@ -890,8 +890,15 @@ static WRITE: Mutex<()> = Mutex::new(());
 pub(crate) fn update<R: Runtime, T>(app: &AppHandle<R>, f: impl FnOnce(&mut Vec<LibraryGame>) -> Result<T, String>) -> Result<T, String> {
     let _guard = WRITE.lock().map_err(|_| "library lock poisoned")?;
     let mut games = load(app)?;
+    let looks: std::collections::HashMap<String, u64> = games.iter().map(|g| (g.id.clone(), crate::shortcuts::look(g))).collect();
     let out = f(&mut games)?;
     save(app, &games)?;
+    // A game's exe or art changed: its desktop shortcut shows the new icon.
+    for g in &games {
+        if looks.get(&g.id).is_some_and(|before| *before != crate::shortcuts::look(g)) {
+            crate::shortcuts::refresh(app, g);
+        }
+    }
     Ok(out)
 }
 

@@ -217,7 +217,7 @@ impl Export for Lutris {
             .into_iter()
             .filter(|o| eligible(&o.game))
             .map(|o| NewGame {
-                args: format!("kryoto://library/{}", o.game.id),
+                args: crate::links::library_link(&o.game.id),
                 key: o.game.id,
                 name: o.game.title,
                 exe: exe.clone(),

@@ -247,7 +247,7 @@ pub(crate) fn this_app() -> Result<PathBuf, String> {
 /// one a `kryoto://library/<id>` link can name, with something to run, that
 /// no launcher keeps.
 pub(crate) fn sendable(g: &LibraryGame) -> bool {
-    let linkable = crate::links::parse(&format!("kryoto://library/{}", g.id)).is_some_and(|l| l.slug == g.id);
+    let linkable = crate::links::parse(&crate::links::library_link(&g.id)).is_some_and(|l| l.slug == g.id);
     g.launcher.is_none() && linkable && !g.install_dir.is_empty() && (!g.executable.is_empty() || !g.entries.is_empty())
 }
 

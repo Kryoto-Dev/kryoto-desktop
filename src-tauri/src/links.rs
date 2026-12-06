@@ -19,8 +19,25 @@ use serde::Serialize;
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Runtime};
 
-pub const SCHEME: &str = "kryoto";
+/// This copy's own scheme: the one it registers and writes into the links it
+/// makes (desktop shortcuts, Bridge entries). Kryoto Desktop Preview has its
+/// own, so a shortcut made there starts the Preview, with its library, and
+/// never the normal app (whose `kryoto://` it leaves alone, channel.rs).
+pub const SCHEME: &str = if crate::channel::PREVIEW { "kryoto-preview" } else { "kryoto" };
+/// What kryo.to's pages link: taken inside this app's Store whatever the copy.
+pub const SITE_SCHEME: &str = "kryoto";
 pub const EVENT: &str = "deep-link";
+
+/// What follows `<scheme>://` in a link of this copy's scheme or the site's.
+fn after_scheme(raw: &str) -> Option<&str> {
+    let raw = raw.trim();
+    raw.strip_prefix(&format!("{SCHEME}://")).or_else(|| raw.strip_prefix(&format!("{SITE_SCHEME}://")))
+}
+
+/// A `library/<id>` link of this copy's own scheme.
+pub fn library_link(id: &str) -> String {
+    format!("{SCHEME}://library/{id}")
+}
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -33,7 +50,7 @@ pub struct Link {
 
 /// A link, or None for anything else - including a slug that is not one.
 pub fn parse(raw: &str) -> Option<Link> {
-    let rest = raw.trim().strip_prefix(&format!("{SCHEME}://"))?;
+    let rest = after_scheme(raw)?;
     let mut parts = rest.trim_end_matches('/').splitn(2, '/');
     let action = parts.next()?.to_ascii_lowercase();
     let raw_target = parts.next()?;
@@ -69,9 +86,9 @@ pub fn parse(raw: &str) -> Option<Link> {
     Some(Link { action, slug })
 }
 
-/// The first `kryoto://` argument this process was started with.
+/// The first link argument this process was started with.
 pub fn from_args() -> Option<String> {
-    std::env::args().skip(1).find(|a| a.starts_with(&format!("{SCHEME}://")))
+    std::env::args().skip(1).find(|a| after_scheme(a).is_some())
 }
 
 static PENDING: Mutex<Option<Link>> = Mutex::new(None);
@@ -108,12 +125,10 @@ pub fn register() {
     if cfg!(debug_assertions) && std::env::var("KRYOTO_REGISTER_SCHEME").as_deref() != Ok("1") {
         return;
     }
-    // Kryoto Desktop Preview never takes the normal app's links (src/channel.rs).
-    if crate::channel::PREVIEW {
-        return;
-    }
+    // Kryoto Desktop Preview registers its own scheme only (`kryoto-preview`)
+    // and never takes the normal app's links (src/channel.rs).
     if let Err(e) = register_os() {
-        crate::logging::error("links", &format!("could not register kryoto:// links: {e}"));
+        crate::logging::error("links", &format!("could not register {SCHEME}:// links: {e}"));
     }
 }
 
@@ -141,7 +156,7 @@ fn register_os() -> Result<(), String> {
         if rc == 0 { Ok(()) } else { Err(format!("Windows refused (error {rc})")) }
     };
     let base = format!(r"Software\Classes\{SCHEME}");
-    set(&base, None, "URL:Kryoto Desktop")?;
+    set(&base, None, &format!("URL:{}", crate::channel::APP_NAME))?;
     set(&base, Some("URL Protocol"), "")?;
     set(&format!(r"{base}\DefaultIcon"), None, &format!("\"{}\",0", exe.display()))?;
     set(&format!(r"{base}\shell\open\command"), None, &format!("\"{}\" \"%1\"", exe.display()))
@@ -163,11 +178,12 @@ fn register_os() -> Result<(), String> {
     let dir = std::path::Path::new(&home).join(".local/share/applications");
     let exe = this_app()?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let name = "kryoto-desktop-links.desktop";
+    let name = if crate::channel::PREVIEW { "kryoto-desktop-preview-links.desktop" } else { "kryoto-desktop-links.desktop" };
     std::fs::write(
         dir.join(name),
         format!(
-            "[Desktop Entry]\nType=Application\nName=Kryoto Desktop\nExec=\"{}\" %u\nNoDisplay=true\nMimeType=x-scheme-handler/{SCHEME};\n",
+            "[Desktop Entry]\nType=Application\nName={}\nExec=\"{}\" %u\nNoDisplay=true\nMimeType=x-scheme-handler/{SCHEME};\n",
+            crate::channel::APP_NAME,
             exe.display()
         ),
     )
@@ -190,6 +206,14 @@ mod tests {
         assert_eq!(parse("kryoto://game/hades-ii"), Some(Link { action: "game".into(), slug: "hades-ii".into() }));
         assert_eq!(parse("kryoto://play/hades-ii/"), Some(Link { action: "play".into(), slug: "hades-ii".into() }));
         assert_eq!(parse("kryoto://PLAY/Hades-II?x=1").map(|l| l.slug), Some("hades-ii".into()));
+    }
+
+    #[test]
+    fn this_copys_own_links_and_the_sites_are_both_read() {
+        assert_eq!(parse(&library_link("hades")), Some(Link { action: "library".into(), slug: "hades".into() }));
+        assert_eq!(parse("kryoto://library/hades").map(|l| l.slug), Some("hades".into()));
+        assert!(parse("kryoto-previewx://library/hades").is_none());
+        assert!(parse("https://library/hades").is_none());
     }
 
     #[test]

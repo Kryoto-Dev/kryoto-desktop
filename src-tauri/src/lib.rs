@@ -2205,6 +2205,8 @@ pub fn run() {
             library::recover_sessions(app.handle());
             library::fill_branches(app.handle());
             library::fill_icons(app.handle());
+            // Shortcuts made by earlier versions show the game's icon, not the app's.
+            shortcuts::refresh_all(app.handle());
             art::prune(app.handle(), 512 * 1024 * 1024);
             if let Some(l) = listener.take() {
                 system::serve_instance(app.handle().clone(), l);
@@ -2368,7 +2370,7 @@ pub fn run() {
                         }
                     }
                     // kryo.to's "Open in Kryoto Desktop", pressed inside the app.
-                    if url.scheme() == links::SCHEME {
+                    if url.scheme() == links::SCHEME || url.scheme() == links::SITE_SCHEME {
                         links::deliver(webview.app_handle(), url.as_str());
                         return false;
                     }
