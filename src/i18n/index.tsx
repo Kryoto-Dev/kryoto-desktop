@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { on } from '@/lib/bridge'
 import { catalogApiUrl } from '@/lib/endpoint'
 import { useAccount } from '@/hooks/useAccount'
@@ -28,6 +28,11 @@ export type { LanguageChoice }
 //   - A language picked here: this PC only.
 // Only approved words exist: the English is bundled, and a language's approved
 // words come from kryo.to (/api/i18n/apps/<lang>) and are kept for offline.
+//
+// The web chat (chat.kryo.to, src/web/main.tsx) has no Store and no account
+// hook: it passes `web` instead, with the account's flag and the language to
+// draw in (kryo.to's own page language inside its panel; on its own, the
+// choice kryo.to keeps for all of kryo.to or the account's, else the device's).
 
 const english = import.meta.glob<Catalog>('./messages/en/*.json', { eager: true, import: 'default' })
 const ENGLISH: Catalog = Object.assign({}, ...Object.values(english))
@@ -101,7 +106,27 @@ function readJson<T>(key: string): T | null {
   }
 }
 
-export function I18nProvider({ children }: { children: ReactNode }) {
+/** The web chat's own say (see above): `choice` is a language code, 'device', or null for English. */
+export type WebLanguage = { enabled: boolean; choice: LanguageChoice | null; apiBase: string }
+
+export function I18nProvider({ children, web }: { children: ReactNode; web?: WebLanguage }) {
+  return web ? <WebLanguageProvider web={web}>{children}</WebLanguageProvider> : <AppLanguageProvider>{children}</AppLanguageProvider>
+}
+
+/**
+ * The web chat: no account hook and no Store to listen to (both would start
+ * the browser preview's stand-in backend there), only what `web` says. It keeps
+ * no choice of its own.
+ */
+function WebLanguageProvider({ children, web }: { children: ReactNode; web: WebLanguage }) {
+  return (
+    <Words enabled={web.enabled} choice={web.choice ?? DEFAULT_LANGUAGE} siteLanguage={null} web={web} setChoice={() => {}}>
+      {children}
+    </Words>
+  )
+}
+
+function AppLanguageProvider({ children }: { children: ReactNode }) {
   const account = useAccount()
   const enabled = Boolean(account && !account.guest && account.languages)
   const [choice, setChoiceState] = useState<LanguageChoice>(readLanguageChoice)
@@ -109,8 +134,6 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     const v = readStored(SITE)
     return v && languageInfo(v) ? v : null
   })
-  const [offered, setOffered] = useState<string[]>(() => readJson<string[]>(OFFERED) ?? [DEFAULT_LANGUAGE])
-  const [machine, setMachine] = useState<string[]>(() => readJson<string[]>(MACHINE) ?? [])
 
   // The Store page reports the site's language with its look.
   useEffect(() => {
@@ -133,6 +156,23 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
+  const setChoice = useCallback((next: LanguageChoice) => {
+    store(CHOICE, next === 'account' ? null : next)
+    setChoiceState(next)
+  }, [])
+
+  return (
+    <Words enabled={enabled} choice={choice} siteLanguage={siteLanguage} setChoice={setChoice}>
+      {children}
+    </Words>
+  )
+}
+
+/** The words for the language picked from what the provider above says. */
+function Words({ children, enabled, choice, siteLanguage, web, setChoice }: { children: ReactNode; enabled: boolean; choice: LanguageChoice; siteLanguage: string | null; web?: WebLanguage; setChoice: (next: LanguageChoice) => void }) {
+  const [offered, setOffered] = useState<string[]>(() => readJson<string[]>(OFFERED) ?? [DEFAULT_LANGUAGE])
+  const [machine, setMachine] = useState<string[]>(() => readJson<string[]>(MACHINE) ?? [])
+
   const language = pickLanguage({
     enabled,
     choice,
@@ -148,8 +188,8 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     setWords(language === DEFAULT_LANGUAGE ? null : readJson<Catalog>(WORDS + language))
     let active = true
     const lang = language === PSEUDO.code ? DEFAULT_LANGUAGE : language
-    void catalogApiUrl(`/api/i18n/apps/${encodeURIComponent(lang)}`)
-      .then((url) => fetch(url))
+    void (web ? Promise.resolve(`${web.apiBase.replace(/\/+$/, '')}/api/i18n/apps/${encodeURIComponent(lang)}`) : catalogApiUrl(`/api/i18n/apps/${encodeURIComponent(lang)}`))
+      .then((url) => fetch(url, web ? { credentials: 'omit' } : undefined))
       .then((r) => (r.ok ? r.json() : null))
       .then((data: { messages?: Catalog; offered?: string[]; machine?: string[] } | null) => {
         if (!active || !data) return
@@ -170,11 +210,14 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     return () => {
       active = false
     }
-  }, [language, enabled])
+  }, [language, enabled, web?.apiBase])
 
+  const mirrored = Boolean(web)
   useEffect(() => {
     document.documentElement.lang = language
-  }, [language])
+    // The web chat follows kryo.to's page, which is mirrored for a right-to-left language.
+    if (mirrored) document.documentElement.dir = languageInfo(language)?.dir ?? 'ltr'
+  }, [language, mirrored])
 
   const [draft, setDraft] = useState<{ lang: string; messages: Catalog } | null>(null)
   const isMachine = enabled && machine.includes(language)
@@ -203,12 +246,9 @@ export function I18nProvider({ children }: { children: ReactNode }) {
       offered,
       machine,
       enabled,
-      setChoice: (next: LanguageChoice) => {
-        store(CHOICE, next === 'account' ? null : next)
-        setChoiceState(next)
-      },
+      setChoice,
     }
-  }, [language, words, choice, siteLanguage, offered, machine, enabled, isMachine, draft])
+  }, [language, words, choice, siteLanguage, offered, machine, enabled, isMachine, draft, setChoice])
 
   return <I18n.Provider value={value}>{children}</I18n.Provider>
 }

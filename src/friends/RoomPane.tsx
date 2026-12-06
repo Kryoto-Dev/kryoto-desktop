@@ -1,5 +1,6 @@
 import { TeamName } from '@/ui/TeamName'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { T, useI18n } from '@/i18n'
 import { ArrowLeft, Globe, Pencil, Reply, Send, SmilePlus, Trash2, X } from '@/ui/pixel-icons'
 import { artSrc } from '@/lib/art'
 import { call, errorText } from '@/lib/bridge'
@@ -47,6 +48,7 @@ export function RoomPane({
   /** Your donation rank: which rank emoji and stickers you are offered (kryo.to checks them on save). */
   meRank?: string | null
 }) {
+  const { t } = useI18n()
   const [messages, setMessages] = useState<RoomMessage[]>([])
   const [canModerate, setCanModerate] = useState(false)
   const [text, setText] = useState('')
@@ -147,20 +149,20 @@ export function RoomPane({
     <section className="grid h-full min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden">
       <header className={cn('flex items-center gap-3 border-b border-border py-3', onBack ? 'px-3' : 'px-5')}>
         {onBack ? (
-          <IconButton label="Back to the list" onClick={onBack}>
+          <IconButton label={t('friends.room.back')} onClick={onBack}>
             <ArrowLeft className="size-4" />
           </IconButton>
         ) : null}
         <Globe className="size-4 text-muted-foreground" aria-hidden />
         <div className="grid">
-          <b className="text-sm text-foreground">Public room</b>
+          <b className="text-sm text-foreground">{t('friends.room.title')}</b>
           <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
-            Everyone can read this. Not end-to-end encrypted; moderated by Kryoto staff.
+            {t('friends.room.notice')}
           </span>
         </div>
       </header>
       <div className="grid min-h-0 grid-cols-[minmax(0,1fr)] content-start gap-2 overflow-auto px-5 py-4" aria-live="polite">
-        {messages.length === 0 ? <p className="py-10 text-center text-xs text-muted-foreground">Quiet in here. Say hi.</p> : null}
+        {messages.length === 0 ? <p className="py-10 text-center text-xs text-muted-foreground">{t('friends.room.empty')}</p> : null}
         {messages.map((m) => {
           const name = m.user.displayName || m.user.username
           const mine = m.user.username === myUsername
@@ -168,7 +170,7 @@ export function RoomPane({
           const actions = 'size-5 opacity-0 group-hover:opacity-100 focus:opacity-100 pointer-coarse:opacity-100'
           return (
             <div key={m.id} id={messageAnchor(m.id)} className="group flex min-w-0 items-start gap-2.5">
-              <button type="button" onClick={() => onProfile(m.user.username)} className="shrink-0" aria-label={`${name}'s profile`}>
+              <button type="button" onClick={() => onProfile(m.user.username)} className="shrink-0" aria-label={t('friends.room.profileLabel', { name })}>
                 {m.user.avatarUrl ? (
                   <img decoding="async" src={artSrc(m.user.avatarUrl) ?? undefined} alt="" className="kryo-pill size-7 object-cover" />
                 ) : (
@@ -180,12 +182,12 @@ export function RoomPane({
                   m.replyTo.gone ? (
                     <span className="kryo-reply-quote">
                       <Reply className="size-3 shrink-0" aria-hidden />
-                      <span className="italic">Replying to a message that was removed</span>
+                      <span className="italic">{t('friends.room.replyRemoved')}</span>
                     </span>
                   ) : (
                     <span className="kryo-reply-quote">
                       <Reply className="size-3 shrink-0" aria-hidden />
-                      <span className="sr-only">Replying to</span>
+                      <span className="sr-only">{t('friends.room.replyingToSr')}</span>
                       <button type="button" onClick={() => m.replyTo?.username && onProfile(m.replyTo.username)} className="shrink-0 font-bold text-foreground hover:underline">
                         {m.replyTo.name}
                       </button>
@@ -193,7 +195,7 @@ export function RoomPane({
                         type="button"
                         onClick={() => m.replyTo && jumpToMessage(m.replyTo.id)}
                         className="min-w-0 truncate text-left hover:text-foreground"
-                        aria-label="Go to the message this answers"
+                        aria-label={t('friends.room.goToReplied')}
                       >
                         <RichText text={m.replyTo.excerpt} />
                       </button>
@@ -207,17 +209,17 @@ export function RoomPane({
                   <span className="text-muted-foreground">
                     {new Date(m.createdAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}
                   </span>
-                  {m.editedAt ? <span className="text-muted-foreground">(edited)</span> : null}
-                  {m.origin === 'discord' ? <span className="text-muted-foreground">from Discord</span> : null}
-                  <IconButton label="Reply" className={actions} onClick={() => { setEditing(null); setReplyTo(m) }}>
+                  {m.editedAt ? <span className="text-muted-foreground">{t('friends.room.edited')}</span> : null}
+                  {m.origin === 'discord' ? <span className="text-muted-foreground">{t('friends.room.fromDiscord')}</span> : null}
+                  <IconButton label={t('friends.room.reply')} className={actions} onClick={() => { setEditing(null); setReplyTo(m) }}>
                     <Reply className="size-3" />
                   </IconButton>
-                  <IconButton label="React" className={actions} onClick={() => setReactingTo(reactingTo === m.id ? null : m.id)}>
+                  <IconButton label={t('friends.room.react')} className={actions} onClick={() => setReactingTo(reactingTo === m.id ? null : m.id)}>
                     <SmilePlus className="size-3" />
                   </IconButton>
                   {mine && canEditRoomMessage(m, Date.now()) ? (
                     <IconButton
-                      label="Edit"
+                      label={t('friends.room.edit')}
                       className={actions}
                       onClick={() => {
                         setReplyTo(null)
@@ -229,7 +231,7 @@ export function RoomPane({
                     </IconButton>
                   ) : null}
                   {mine || canModerate ? (
-                    <IconButton label="Remove message" className={actions} onClick={() => remove(m.id)}>
+                    <IconButton label={t('friends.room.removeMessage')} className={actions} onClick={() => remove(m.id)}>
                       <Trash2 className="size-3" />
                     </IconButton>
                   ) : null}
@@ -240,13 +242,13 @@ export function RoomPane({
                   <RichText text={m.body} />
                 </p>
                 {reactions.length > 0 ? (
-                  <span className="mt-0.5 flex flex-wrap gap-2" role="group" aria-label="Reactions">
+                  <span className="mt-0.5 flex flex-wrap gap-2" role="group" aria-label={t('friends.room.reactions')}>
                     {reactions.map((r) => (
                       <button
                         key={r.emoji}
                         type="button"
                         aria-pressed={r.mine}
-                        title={`${r.people.map((p) => p.name).join(', ') || 'Somebody'} reacted with ${isEmojiName(r.emoji) ? `:${r.emoji}:` : r.emoji}`}
+                        title={t('friends.room.reactedWith', { names: r.people.map((p) => p.name).join(', ') || t('friends.room.somebody'), emoji: isEmojiName(r.emoji) ? `:${r.emoji}:` : r.emoji })}
                         onClick={() => react(m, r.emoji)}
                         className={cn(
                           'kryo-pill inline-flex h-8 items-center gap-1 border px-2 text-xs tabular-nums transition-colors',
@@ -262,7 +264,7 @@ export function RoomPane({
                 {reactingTo === m.id ? (
                   <span className="kryo-pill mt-0.5 flex w-fit max-w-full flex-wrap gap-1 border border-border bg-card px-2 py-1">
                     {QUICK_REACTIONS.map((e) => (
-                      <button key={e} type="button" className="kryo-radius inline-flex size-8 items-center justify-center text-lg hover:bg-secondary" onClick={() => react(m, e)} aria-label={`React ${e}`}>
+                      <button key={e} type="button" className="kryo-radius inline-flex size-8 items-center justify-center text-lg hover:bg-secondary" onClick={() => react(m, e)} aria-label={t('friends.room.reactWith', { emoji: e })}>
                         <span className="kryo-emoji-char">{e}</span>
                       </button>
                     ))}
@@ -282,18 +284,22 @@ export function RoomPane({
           <div className="flex min-w-0 items-center justify-between gap-2 text-[11px] text-muted-foreground">
             <span className="min-w-0 truncate">
               {editing ? (
-                'Editing your message'
+                t('friends.room.editing')
               ) : (
-                <>
-                  Replying to{' '}
-                  <button type="button" onClick={() => replyTo && onProfile(replyTo.user.username)} className="font-bold text-foreground hover:underline">
-                    {replyTo?.user.displayName || replyTo?.user.username}
-                  </button>
-                  : {plainRich(replyTo?.body ?? '').slice(0, 80)}
-                </>
+                <T
+                  k="friends.room.replyingTo"
+                  vars={{ name: replyTo?.user.displayName || replyTo?.user.username, excerpt: plainRich(replyTo?.body ?? '').slice(0, 80) }}
+                  tags={{
+                    name: (c) => (
+                      <button type="button" onClick={() => replyTo && onProfile(replyTo.user.username)} className="font-bold text-foreground hover:underline">
+                        {c}
+                      </button>
+                    ),
+                  }}
+                />
               )}
             </span>
-            <IconButton label="Cancel" className="size-6" onClick={() => (editing ? stopEditing() : setReplyTo(null))}>
+            <IconButton label={t('friends.common.cancel')} className="size-6" onClick={() => (editing ? stopEditing() : setReplyTo(null))}>
               <X className="size-3" />
             </IconButton>
           </div>
@@ -317,12 +323,12 @@ export function RoomPane({
               }
             }}
             rows={1}
-            placeholder="Message everyone"
-            aria-label={editing ? 'Edit your message' : 'Message the public room'}
+            placeholder={t('friends.room.placeholder')}
+            aria-label={editing ? t('friends.room.editLabel') : t('friends.room.messageLabel')}
             className="kryo-radius block max-h-32 min-h-9 w-full resize-none border border-border bg-background px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:border-foreground"
           />
           <EmojiButton rank={meRank} target={box} value={text} onValueChange={(v) => setText(v.slice(0, MAX))} onPick={editing ? undefined : (token) => void send(token)} />
-          <Button variant="primary" size="sm" disabled={!text.trim() || busy} onClick={() => send()} aria-label={editing ? 'Save' : 'Send'}>
+          <Button variant="primary" size="sm" disabled={!text.trim() || busy} onClick={() => send()} aria-label={editing ? t('friends.room.save') : t('friends.room.send')}>
             <Send className="size-3" />
           </Button>
         </div>

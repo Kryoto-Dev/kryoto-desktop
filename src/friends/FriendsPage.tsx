@@ -1,5 +1,6 @@
 import { ProfileLink, TeamName } from '@/ui/TeamName'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useI18n } from '@/i18n'
 import {
   Ban,
   BellOff,
@@ -116,6 +117,7 @@ export function FriendsPage({
   /** Read a QR code from a device that has the chat identity (a phone's camera); null when cancelled. */
   onScanCode?: () => Promise<string | null>
 }) {
+  const { t } = useI18n()
   const state = useFriends()
   const [search, setSearch] = useState('')
   const live = account.friends && state
@@ -256,7 +258,7 @@ export function FriendsPage({
     const f = live ? state.friends.find((x) => x.id === id) : undefined
     if (f) return friendName(f)
     const e = extraPeople[id]
-    return e ? e.displayName || e.username : 'Someone'
+    return e ? e.displayName || e.username : t('friends.page.someone')
   }
   // Your donation rank for rank emoji and stickers; an older kryo.to only says "a supporter".
   const myRank = account.rank !== undefined ? account.rank : account.supporter ? 'supporter' : null
@@ -371,54 +373,54 @@ export function FriendsPage({
   const friendMenu = (f: Friend): MenuEntry[] => {
     const name = friendName(f)
     return [
-      ...(chatOn ? [{ label: 'Message', icon: <MessageSquare />, onSelect: () => setSelected(f.id) }] : []),
+      ...(chatOn ? [{ label: t('friends.page.message'), icon: <MessageSquare />, onSelect: () => setSelected(f.id) }] : []),
       // Suggestion #134: like Steam's Ask to join. A chat message they can answer
       // with an invite (Invite to play), which carries Kryoto Online's lobby.
       ...(chatOn && f.playing
         ? [
             {
-              label: `Ask to join ${f.playing.title}`,
+              label: t('friends.page.askToJoin', { title: f.playing.title }),
               icon: <Gamepad2 />,
               onSelect: () =>
                 void chatSend(f.id, `Can I join you in ${f.playing!.title}? Send me an invite from the chat when you can.`)
-                  .then(() => setFlash({ ok: true, text: `Asked ${name} to let you join.` }))
+                  .then(() => setFlash({ ok: true, text: t('friends.page.askedToJoin', { name }) }))
                   .catch((e) => setFlash({ ok: false, text: errorText(e) })),
             },
           ]
         : []),
       ...(chatOn && account.voice
-        ? [{ label: 'Call', icon: <Phone />, onSelect: () => void startCall(f.id).catch((e) => setFlash({ ok: false, text: errorText(e) })) }]
+        ? [{ label: t('friends.page.call'), icon: <Phone />, onSelect: () => void startCall(f.id).catch((e) => setFlash({ ok: false, text: errorText(e) })) }]
         : []),
-      { label: 'View profile', icon: <User />, onSelect: () => profileOf(f) },
+      { label: t('friends.page.viewProfile'), icon: <User />, onSelect: () => profileOf(f) },
       { separator: true },
       f.favourite
-        ? { label: 'Unpin', icon: <PinOff />, onSelect: () => void act(f.id, () => friendAction({ kind: 'favourite', userId: f.id, on: false })) }
-        : { label: 'Pin to the top', icon: <Pin />, onSelect: () => void act(f.id, () => friendAction({ kind: 'favourite', userId: f.id, on: true })) },
+        ? { label: t('friends.page.unpin'), icon: <PinOff />, onSelect: () => void act(f.id, () => friendAction({ kind: 'favourite', userId: f.id, on: false })) }
+        : { label: t('friends.page.pin'), icon: <Pin />, onSelect: () => void act(f.id, () => friendAction({ kind: 'favourite', userId: f.id, on: true })) },
       f.muted
-        ? { label: 'Unmute', icon: <Bell />, onSelect: () => void act(f.id, () => friendAction({ kind: 'mute', userId: f.id, on: false }), `${name} is unmuted.`) }
-        : { label: 'Mute', icon: <BellOff />, hint: 'No notifications', onSelect: () => void act(f.id, () => friendAction({ kind: 'mute', userId: f.id, on: true }), `${name} is muted.`) },
+        ? { label: t('friends.page.unmute'), icon: <Bell />, onSelect: () => void act(f.id, () => friendAction({ kind: 'mute', userId: f.id, on: false }), t('friends.page.unmuted', { name })) }
+        : { label: t('friends.page.mute'), icon: <BellOff />, hint: t('friends.page.muteHint'), onSelect: () => void act(f.id, () => friendAction({ kind: 'mute', userId: f.id, on: true }), t('friends.page.muted', { name })) },
       { separator: true },
       {
-        label: 'Remove friend',
+        label: t('friends.page.removeFriend'),
         icon: <UserMinus />,
         danger: true,
         onSelect: () =>
           setAsking({
-            title: `Remove ${name}?`,
-            body: 'You stop being friends. They are not told, and your chat history stays on this device.',
-            confirm: 'Remove',
+            title: t('friends.page.removeTitle', { name }),
+            body: t('friends.page.removeBody'),
+            confirm: t('friends.page.remove'),
             run: () => friendAction({ kind: 'remove', userId: f.id }),
           }),
       },
       {
-        label: 'Block',
+        label: t('friends.page.block'),
         icon: <Ban />,
         danger: true,
         onSelect: () =>
           setAsking({
-            title: `Block ${name}?`,
-            body: 'You stop being friends, and neither of you can message or call the other. Your profile shows as "Account not found" to them. They are not told.',
-            confirm: 'Block',
+            title: t('friends.page.blockTitle', { name }),
+            body: t('friends.page.blockBody'),
+            confirm: t('friends.page.block'),
             run: () => friendAction({ kind: 'block', userId: f.id }),
           }),
       },
@@ -446,23 +448,23 @@ export function FriendsPage({
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 disabled={!live}
-                placeholder={list === 'chats' ? 'Search conversations' : 'Search friends'}
-                aria-label={list === 'chats' ? 'Search conversations' : 'Search friends'}
+                placeholder={list === 'chats' ? t('friends.page.searchConversations') : t('friends.common.searchFriends')}
+                aria-label={list === 'chats' ? t('friends.page.searchConversations') : t('friends.common.searchFriends')}
                 className="min-w-0 grow bg-transparent text-foreground outline-none placeholder:text-muted-foreground"
               />
             </label>
             {live && chatOn ? (
-              <IconButton label="New message" aria-expanded={composing} onClick={() => setComposing((v) => !v)}>
+              <IconButton label={t('friends.page.newMessage')} aria-expanded={composing} onClick={() => setComposing((v) => !v)}>
                 <MessageSquarePlus className="size-3.5" />
               </IconButton>
             ) : null}
             {list === 'friends' ? (
-              <IconButton label="Add a friend" disabled={!live} onClick={() => setAdding(true)}>
+              <IconButton label={t('friends.page.addFriend')} disabled={!live} onClick={() => setAdding(true)}>
                 <UserPlus className="size-3.5" />
               </IconButton>
             ) : null}
             {account.chat ? (
-              <IconButton label="Chat & calls settings" onClick={() => setSettingsOpen(true)}>
+              <IconButton label={t('friends.page.chatSettings')} onClick={() => setSettingsOpen(true)}>
                 <Settings2 className="size-3.5" />
               </IconButton>
             ) : null}
@@ -477,8 +479,8 @@ export function FriendsPage({
                 }}
               >
                 <div className="flex items-center justify-between">
-                  <Caption>New message</Caption>
-                  <IconButton label="Close" className="size-6" onClick={() => setComposing(false)}>
+                  <Caption>{t('friends.page.newMessage')}</Caption>
+                  <IconButton label={t('friends.common.close')} className="size-6" onClick={() => setComposing(false)}>
                     <X className="size-3" />
                   </IconButton>
                 </div>
@@ -487,16 +489,16 @@ export function FriendsPage({
                     autoFocus
                     value={to}
                     onChange={(e) => setTo(e.target.value)}
-                    placeholder="Their username"
-                    aria-label="Username"
+                    placeholder={t('friends.page.toPlaceholder')}
+                    aria-label={t('friends.page.toLabel')}
                     className={inputCls}
                   />
                   <Button type="submit" size="sm" variant="primary" disabled={!to.trim() || openingChat}>
-                    Open
+                    {t('friends.page.open')}
                   </Button>
                 </div>
                 {toError ? <p className="text-[11px] text-destructive">{toError}</p> : null}
-                <p className="text-[11px] text-muted-foreground">Not a friend? They get a message request, if they accept messages from everyone.</p>
+                <p className="text-[11px] text-muted-foreground">{t('friends.page.toHint')}</p>
               </form>
             ) : null}
             {chatOn ? <HistoryNotice history={history} selfId={chat?.state === 'online' ? chat.deviceId : null} /> : null}
@@ -527,29 +529,29 @@ export function FriendsPage({
                 // A friend's conversation offers what the friends list does;
                 // anything else (a group, someone who is not a friend) opens.
                 const friend = state.friends.find((f) => f.id === key)
-                setMenu({ x, y, items: friend ? friendMenu(friend) : [{ label: 'Open', icon: <MessageSquare />, onSelect: () => setSelected(key) }] })
+                setMenu({ x, y, items: friend ? friendMenu(friend) : [{ label: t('friends.page.open'), icon: <MessageSquare />, onSelect: () => setSelected(key) }] })
               }}
             />
           ) : live ? (
             <div className="grid content-start gap-5 overflow-auto p-3">
               {state.incoming.length > 0 ? (
                 <div className="grid gap-1">
-                  <GroupTitle title="Friend requests" count={state.incoming.length} />
+                  <GroupTitle title={t('friends.page.friendRequests')} count={state.incoming.length} />
                   {state.incoming.map((r) => (
                     <div key={r.requestId} className="kryo-radius flex items-center gap-2 border border-border bg-card px-2 py-1.5">
                       <button type="button" className="min-w-0 grow text-left text-xs text-foreground hover:underline" onClick={() => profileOf(r)} title={`@${r.username}`}>
-                        <FriendRow f={r} label={friendName(r)} sub="Wants to be friends" />
+                        <FriendRow f={r} label={friendName(r)} sub={t('friends.page.wantsToBeFriends')} />
                       </button>
                       <IconButton
-                        label={`Accept ${friendName(r)}`}
+                        label={t('friends.page.accept', { name: friendName(r) })}
                         className="size-7 border-primary bg-primary text-primary-foreground hover:border-primary hover:text-primary-foreground hover:opacity-90"
                         disabled={busy === r.requestId}
-                        onClick={() => void act(r.requestId, () => friendAction({ kind: 'respond', requestId: r.requestId, answer: 'accept' }), `You and ${friendName(r)} are friends now.`)}
+                        onClick={() => void act(r.requestId, () => friendAction({ kind: 'respond', requestId: r.requestId, answer: 'accept' }), t('friends.addFriend.friendsNow', { name: friendName(r) }))}
                       >
                         <Check className="size-3.5" />
                       </IconButton>
                       <IconButton
-                        label={`Decline ${friendName(r)}`}
+                        label={t('friends.page.decline', { name: friendName(r) })}
                         className="size-7"
                         disabled={busy === r.requestId}
                         onClick={() => void act(r.requestId, () => friendAction({ kind: 'respond', requestId: r.requestId, answer: 'decline' }))}
@@ -561,50 +563,50 @@ export function FriendsPage({
                 </div>
               ) : null}
               {strangers.requests.length > 0 ? (
-                <PeopleGroup title="Message requests" list={strangers.requests} unread={unread} selected={selected} onOpen={openFriend} />
+                <PeopleGroup title={t('friends.page.messageRequests')} list={strangers.requests} unread={unread} selected={selected} onOpen={openFriend} />
               ) : null}
               {favourites.length > 0 ? (
-                <FriendGroup title="Pinned" list={favourites} unread={unread} selected={selected} onOpen={openFriend} onMenu={showMenu} />
+                <FriendGroup title={t('friends.page.groupPinned')} list={favourites} unread={unread} selected={selected} onOpen={openFriend} onMenu={showMenu} />
               ) : null}
               {inGame.length > 0 ? (
-                <FriendGroup title="In game" list={inGame} unread={unread} selected={selected} onOpen={openFriend} onMenu={showMenu} />
+                <FriendGroup title={t('friends.page.groupInGame')} list={inGame} unread={unread} selected={selected} onOpen={openFriend} onMenu={showMenu} />
               ) : null}
               {online.length > 0 ? (
-                <FriendGroup title="Online" list={online} unread={unread} selected={selected} onOpen={openFriend} onMenu={showMenu} />
+                <FriendGroup title={t('friends.page.groupOnline')} list={online} unread={unread} selected={selected} onOpen={openFriend} onMenu={showMenu} />
               ) : null}
               {offline.length > 0 || state.friends.length === 0 || (needle && others.length === 0) ? (
                 <FriendGroup
-                  title={inGame.length + online.length + favourites.length > 0 ? 'Offline' : 'Friends'}
+                  title={inGame.length + online.length + favourites.length > 0 ? t('friends.page.groupOffline') : t('friends.page.groupFriends')}
                   list={offline}
                   empty={
                     needle
                       ? others.length === 0 && favourites.length === 0
-                        ? 'Nobody matches.'
+                        ? t('friends.page.nobodyMatches')
                         : undefined
                       : state.friends.length === 0
-                        ? 'No friends yet.'
+                        ? t('friends.page.noFriendsYet')
                         : undefined
                   }
                   unread={unread}
                   selected={selected}
                   onOpen={openFriend}
                   onMenu={showMenu}
-                  action={state.friends.length === 0 && !needle ? { label: 'Add a friend', onClick: () => setAdding(true) } : undefined}
+                  action={state.friends.length === 0 && !needle ? { label: t('friends.page.addFriend'), onClick: () => setAdding(true) } : undefined}
                 />
               ) : null}
               {state.sent.length > 0 && !needle ? (
                 <div className="grid gap-1">
-                  <GroupTitle title="Sent requests" count={state.sent.length} />
+                  <GroupTitle title={t('friends.page.sentRequests')} count={state.sent.length} />
                   {state.sent.map((r) => (
                     <div key={r.requestId} className="kryo-radius flex items-center gap-2 px-2 py-1">
                       <button type="button" className="min-w-0 grow text-left text-xs text-muted-foreground hover:underline" onClick={() => profileOf(r)} title={`@${r.username}`}>
-                        <FriendRow f={r} label={friendName(r)} sub="Waiting for them" />
+                        <FriendRow f={r} label={friendName(r)} sub={t('friends.page.waitingForThem')} />
                       </button>
                       <IconButton
-                        label={`Take back the request to ${friendName(r)}`}
+                        label={t('friends.page.takeBack', { name: friendName(r) })}
                         className="size-6"
                         disabled={busy === r.requestId}
-                        onClick={() => void act(r.requestId, () => friendAction({ kind: 'respond', requestId: r.requestId, answer: 'cancel' }), 'Request taken back.')}
+                        onClick={() => void act(r.requestId, () => friendAction({ kind: 'respond', requestId: r.requestId, answer: 'cancel' }), t('friends.page.takenBack'))}
                       >
                         <X className="size-3" />
                       </IconButton>
@@ -613,7 +615,7 @@ export function FriendsPage({
                 </div>
               ) : null}
               {strangers.chats.length > 0 ? (
-                <PeopleGroup title="Other chats" list={strangers.chats} unread={unread} selected={selected} onOpen={openFriend} />
+                <PeopleGroup title={t('friends.page.otherChats')} list={strangers.chats} unread={unread} selected={selected} onOpen={openFriend} />
               ) : null}
               {account.room && chatOn ? (
                 <button
@@ -626,21 +628,21 @@ export function FriendsPage({
                     <Globe className="size-3.5 text-muted-foreground" aria-hidden />
                   </span>
                   <span className="grid min-w-0">
-                    <span>Public room</span>
-                    <span className="text-[10px] text-muted-foreground">Everyone, not encrypted</span>
+                    <span>{t('friends.page.publicRoom')}</span>
+                    <span className="text-[10px] text-muted-foreground">{t('friends.page.publicRoomSub')}</span>
                   </span>
                 </button>
               ) : null}
               {groupsOn && chatOn ? (
                 <div className="grid gap-1">
                   <Caption className="mb-1 flex items-center justify-between">
-                    <span>Group chats</span>
+                    <span>{t('friends.page.groupChats')}</span>
                     <button type="button" className="flex items-center gap-1 normal-case tracking-normal hover:text-foreground" onClick={() => setCreatingGroup(true)}>
-                      <Plus className="size-3" aria-hidden /> New
+                      <Plus className="size-3" aria-hidden /> {t('friends.page.newGroup')}
                     </button>
                   </Caption>
                   {groups.length === 0 ? (
-                    <p className="kryo-radius border border-dashed border-border px-3 py-2.5 text-[11px] text-muted-foreground">Start a group with your friends.</p>
+                    <p className="kryo-radius border border-dashed border-border px-3 py-2.5 text-[11px] text-muted-foreground">{t('friends.page.startGroup')}</p>
                   ) : null}
                   {groups.map((g) => {
                     const key = groupTarget(g.id)
@@ -659,7 +661,7 @@ export function FriendsPage({
                           </span>
                           <span className="grid min-w-0">
                             <span className="truncate">{g.name}</span>
-                            <span className="text-[10px] text-muted-foreground">{g.members.length} people</span>
+                            <span className="text-[10px] text-muted-foreground">{t('friends.page.people', { count: String(g.members.length) })}</span>
                           </span>
                         </span>
                         {n ? <Unread n={n} /> : null}
@@ -671,11 +673,11 @@ export function FriendsPage({
               {/* Everyone's Find players posts, for every online game (each game's own are on its Library page). */}
               {account.looking ? (
                 <button type="button" className="justify-self-start text-[11px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline" onClick={() => onWeb('/looking-to-play')}>
-                  Looking to play
+                  {t('friends.page.lookingToPlay')}
                 </button>
               ) : null}
               <button type="button" className="justify-self-start text-[11px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline" onClick={() => onWeb('/friends')}>
-                Privacy and blocked people
+                {t('friends.page.privacy')}
               </button>
             </div>
           ) : (
@@ -755,25 +757,25 @@ export function FriendsPage({
           <AsciiArt lines={CHAT} mode="reveal" revealMs={800} className="h-24 text-muted-foreground" />
           {!account.friends ? (
             <div className="grid max-w-sm gap-2">
-              <Label>Friends</Label>
-              <p className="text-sm text-muted-foreground">Friends and chat are not on for your account yet.</p>
+              <Label>{t('friends.page.label')}</Label>
+              <p className="text-sm text-muted-foreground">{t('friends.page.notOn')}</p>
             </div>
           ) : noFriendsYet ? (
             <div className="grid w-full max-w-md gap-5 text-left">
               <div className="grid gap-2 text-center">
-                <Label>Friends</Label>
-                <p className="text-2xl font-bold text-foreground">Add your first friend</p>
-                <p className="text-sm text-muted-foreground">See what they are playing, chat end-to-end encrypted, call, and invite them to your games.</p>
+                <Label>{t('friends.page.label')}</Label>
+                <p className="text-2xl font-bold text-foreground">{t('friends.page.firstFriendTitle')}</p>
+                <p className="text-sm text-muted-foreground">{t('friends.page.firstFriendBody')}</p>
               </div>
               <AddFriendForm />
               <Button className="justify-self-center" onClick={() => setAdding(true)}>
-                Or share an invite link
+                {t('friends.page.shareInviteLink')}
               </Button>
             </div>
           ) : (
             <div className="grid gap-2">
-              <Label>Friends</Label>
-              <p className="text-2xl font-bold text-foreground">{chatOn ? 'Pick someone to talk to' : 'Your friends, in one place'}</p>
+              <Label>{t('friends.page.label')}</Label>
+              <p className="text-2xl font-bold text-foreground">{chatOn ? t('friends.page.pickSomeone') : t('friends.page.inOnePlace')}</p>
             </div>
           )}
           {account.friends ? <ChatSetup available={!!account.chat} onScan={onScanCode} /> : null}
@@ -800,13 +802,13 @@ export function FriendsPage({
           onClose={() => setAsking(null)}
           footer={
             <>
-              <Button onClick={() => setAsking(null)}>Cancel</Button>
+              <Button onClick={() => setAsking(null)}>{t('friends.common.cancel')}</Button>
               <Button
                 variant="danger"
                 onClick={() => {
                   const a = asking
                   setAsking(null)
-                  void act('confirm', a.run, a.confirm === 'Block' ? 'Blocked.' : 'Removed.')
+                  void act('confirm', a.run, a.confirm === t('friends.page.block') ? t('friends.page.blocked') : t('friends.page.removed'))
                 }}
               >
                 {asking.confirm}
@@ -821,13 +823,15 @@ export function FriendsPage({
   )
 }
 
-/** "Set up 4 min ago", "Set up on 3 Nov": when a device joined the account. */
-function setUpWhen(ms: number): string {
+type Translate = ReturnType<typeof useI18n>['t']
+
+/** "Set up 4 min ago on your account.", "Set up on 3 Nov on your account.": when a device joined the account. */
+function setUpWhen(ms: number, t: Translate): string {
   const ago = Date.now() - ms
-  if (!ms || ago < 0) return 'Set up'
-  if (ago < 60_000) return 'Set up just now'
-  if (ago < 3_600_000) return `Set up ${Math.round(ago / 60_000)} min ago`
-  return `Set up on ${new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}`
+  if (!ms || ago < 0) return t('friends.history.setUp')
+  if (ago < 60_000) return t('friends.history.setUpJustNow')
+  if (ago < 3_600_000) return t('friends.history.setUpMinAgo', { mins: String(Math.round(ago / 60_000)) })
+  return t('friends.history.setUpOn', { date: new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) })
 }
 
 /**
@@ -839,6 +843,7 @@ function setUpWhen(ms: number): string {
  * own space.
  */
 function HistoryNotice({ history, selfId }: { history: HistoryState; selfId: string | null }) {
+  const { t } = useI18n()
   const { incoming, outgoing } = history
   const waitingIn = incoming && incoming.state !== 'done'
   const waitingOut = outgoing.some((o) => o.state === 'waiting')
@@ -851,45 +856,45 @@ function HistoryNotice({ history, selfId }: { history: HistoryState; selfId: str
       <History className="mt-px size-3.5 shrink-0 text-foreground" aria-hidden />
       <p className="min-w-0 grow text-foreground" role="status">{text}</p>
       {done ? (
-        <IconButton label="Close" className="size-6 shrink-0" onClick={() => void chatHistoryDismiss(done)}>
+        <IconButton label={t('friends.common.close')} className="size-6 shrink-0" onClick={() => void chatHistoryDismiss(done)}>
           <X className="size-3" />
         </IconButton>
       ) : null}
     </div>
   )
   const online = others?.filter((d) => d.online) ?? []
-  const names = (list: AccountDevice[]) => joinNames(list.map(deviceLabel))
-  const from = incoming?.from ? cleanName(incoming.from) : 'your other device'
+  const names = (list: AccountDevice[]) => joinNames(list.map((d) => deviceLabel(d, t)), t)
+  const from = incoming?.from ? cleanName(incoming.from, t) : t('friends.history.otherDevice')
   return (
     <>
       {incoming ? (
         <div className={row} data-history="incoming">
           {incoming.state === 'waiting' && incoming.expired ? (
             <>
-              {head('None of your other devices sent your past messages.', incoming.transferId)}
-              <p>They are only on your own devices, never on Kryoto&apos;s servers. Open Kryoto chat on one that has them, then ask again.</p>
+              {head(t('friends.history.noneSent'), incoming.transferId)}
+              <p>{t('friends.history.noneSentBody')}</p>
               <div className="flex flex-wrap gap-2">
                 <Button size="sm" variant="outline" onClick={() => void chatHistoryAskAgain()}>
-                  Ask again
+                  {t('friends.history.askAgain')}
                 </Button>
               </div>
             </>
           ) : incoming.state === 'waiting' ? (
             <>
               {online.length > 0
-                ? head(`${names(online)} ${online.length === 1 ? 'is' : 'are'} online. Press Send there to move your past messages here.`)
-                : head(others && others.length > 0 ? `Waiting for ${names(others)}. Open Kryoto with chat on ${others.length === 1 ? 'it' : 'one of them'}.` : 'Waiting for your other device. Open Kryoto with chat on it.')}
+                ? head(t('friends.history.onlineThere', { count: online.length, names: names(online) }))
+                : head(others && others.length > 0 ? t('friends.history.waitingFor', { count: others.length, names: names(others) }) : t('friends.history.waitingForOther'))}
               <p>
                 {online.length > 0
-                  ? 'It asks there whether to send them. They come end-to-end encrypted, to this device only. You can chat meanwhile.'
-                  : "Your past messages are only on your own devices, never on Kryoto's servers. When one is online it asks there whether to send them; you can chat meanwhile, and closing Kryoto here loses nothing."}
+                  ? t('friends.history.asksThere')
+                  : t('friends.history.onlyOnDevices')}
               </p>
               {incoming.quiet ? (
                 <div className="flex flex-wrap items-center gap-2">
                   <Button size="sm" variant="outline" onClick={() => void chatHistoryAskAgain()}>
-                    Ask again
+                    {t('friends.history.askAgain')}
                   </Button>
-                  <span>Chose Not now there? This asks once more.</span>
+                  <span>{t('friends.history.askOnceMore')}</span>
                 </div>
               ) : null}
             </>
@@ -897,18 +902,20 @@ function HistoryNotice({ history, selfId }: { history: HistoryState; selfId: str
             <>
               {head(
                 incoming.quiet
-                  ? `Paused: ${from} went offline or to sleep.`
-                  : `Moving your past messages from ${from}: part ${Math.min(incoming.received, incoming.total)} of ${incoming.total || '?'}${incoming.total ? ` (${pct(incoming.received, incoming.total)})` : ''}`,
+                  ? t('friends.history.pausedFrom', { from })
+                  : incoming.total
+                    ? t('friends.history.moving', { from, part: String(Math.min(incoming.received, incoming.total)), total: String(incoming.total), percent: pct(incoming.received, incoming.total) })
+                    : t('friends.history.movingUnknown', { from, part: String(Math.min(incoming.received, incoming.total)) }),
               )}
               <AsciiBar fraction={incoming.total ? incoming.received / incoming.total : null} cells={22} className="text-foreground/80" />
               <p>
                 {incoming.quiet
-                  ? `It carries on by itself from part ${incoming.received} when ${from} is online with Kryoto open again (or another of your devices sends the rest).`
-                  : `${timeLeft(inRate, incoming.total - incoming.received) ?? 'Working out how long it takes.'} Closing Kryoto here or there pauses it; it carries on from where it stopped.`}
+                  ? t('friends.history.carriesOnFrom', { part: String(incoming.received), from })
+                  : t('friends.history.closingPauses', { left: timeLeft(inRate, incoming.total - incoming.received, t) ?? t('friends.history.workingOut') })}
               </p>
             </>
           ) : (
-            head(`Your past messages are here, from ${from} (${incoming.total} ${incoming.total === 1 ? 'part' : 'parts'}).`, incoming.transferId)
+            head(t('friends.history.received', { count: incoming.total, n: String(incoming.total), from }), incoming.transferId)
           )}
         </div>
       ) : null}
@@ -920,58 +927,62 @@ function HistoryNotice({ history, selfId }: { history: HistoryState; selfId: str
 }
 
 function OutgoingNotice({ o, row, head, online }: { o: HistoryOutgoing; row: string; head: (text: string, done?: string) => React.ReactNode; online: boolean | null }) {
+  const { t } = useI18n()
   const rate = useRate(o.state === 'sending' ? o.sent : null, o.transferId)
-  const to = cleanName(o.deviceName)
+  const to = cleanName(o.deviceName, t)
   return (
     <div className={row} data-history="outgoing">
       {o.state === 'asking' ? (
         <>
-          {head(`Send your chat history to ${to}?`)}
+          {head(t('friends.history.sendTo', { to }))}
           <p>
-            {setUpWhen(o.createdAtMs)} on your account. It goes end-to-end encrypted, from this device to that one only.
-            {o.fresh ? '' : ' Only say yes if you set it up.'}
+            {o.fresh ? t('friends.history.setUpBody', { setUp: setUpWhen(o.createdAtMs, t) }) : t('friends.history.setUpBodyCheck', { setUp: setUpWhen(o.createdAtMs, t) })}
           </p>
           <div className="flex flex-wrap gap-2">
             <Button size="sm" variant={o.fresh ? 'primary' : 'outline'} onClick={() => chatHistoryAnswer(o.transferId, true)}>
-              Send
+              {t('friends.history.send')}
             </Button>
             <Button size="sm" variant={o.fresh ? 'outline' : 'primary'} onClick={() => chatHistoryAnswer(o.transferId, false)}>
-              Not now
+              {t('friends.history.notNow')}
             </Button>
           </div>
         </>
       ) : o.state === 'sending' ? (
         <>
-          {head(`Sending your history to ${to}: part ${Math.min(o.sent, o.total)} of ${o.total || '?'}${o.total ? ` (${pct(o.sent, o.total)})` : ''}`)}
+          {head(
+            o.total
+              ? t('friends.history.sending', { to, part: String(Math.min(o.sent, o.total)), total: String(o.total), percent: pct(o.sent, o.total) })
+              : t('friends.history.sendingUnknown', { to, part: String(Math.min(o.sent, o.total)) }),
+          )}
           <AsciiBar fraction={o.total ? o.sent / o.total : null} cells={22} className="text-foreground/80" />
-          <p>{timeLeft(rate, o.total - o.sent) ?? 'Working out how long it takes.'} Keep Kryoto open here until it is done; if it closes, it carries on from where it stopped.</p>
+          <p>{t('friends.history.keepOpen', { left: timeLeft(rate, o.total - o.sent, t) ?? t('friends.history.workingOut') })}</p>
         </>
       ) : o.state === 'waiting' ? (
         <>
-          {head(online ? `${to} is back online. Carrying on...` : `Paused at part ${o.sent} of ${o.total}: ${to} went offline or to sleep.`)}
-          <p>It carries on by itself when {to} is online with Kryoto open. Keep chat on here; closing Kryoto pauses it until then.</p>
+          {head(online ? t('friends.history.backOnline', { to }) : t('friends.history.pausedAt', { part: String(o.sent), total: String(o.total), to }))}
+          <p>{t('friends.history.carriesOnWhen', { to })}</p>
         </>
       ) : (
-        head(`History sent to ${to} (${o.total} ${o.total === 1 ? 'part' : 'parts'}).`, o.transferId)
+        head(t('friends.history.sent', { count: o.total, n: String(o.total), to }), o.transferId)
       )}
     </div>
   )
 }
 
 /** "Chat on DESKTOP-1" as the person named the device: the name, without the prefix chat gives it. */
-function cleanName(name: string) {
-  return name.replace(/^chat on\s+/i, '').trim() || 'your other device'
+function cleanName(name: string, t: Translate) {
+  return name.replace(/^chat on\s+/i, '').trim() || t('friends.history.otherDevice')
 }
 
-function deviceLabel(d: AccountDevice) {
-  const name = cleanName(d.name)
-  return d.kind === 'web' ? `${name} (browser)` : name
+function deviceLabel(d: AccountDevice, t: Translate) {
+  const name = cleanName(d.name, t)
+  return d.kind === 'web' ? t('friends.history.browserDevice', { name }) : name
 }
 
-function joinNames(list: string[]) {
-  if (list.length <= 1) return list[0] ?? 'your other device'
-  if (list.length === 2) return `${list[0]} or ${list[1]}`
-  return `${list.slice(0, -1).join(', ')} or ${list[list.length - 1]}`
+function joinNames(list: string[], t: Translate) {
+  if (list.length <= 1) return list[0] ?? t('friends.history.otherDevice')
+  if (list.length === 2) return t('friends.history.orNames', { first: list[0], last: list[1] })
+  return t('friends.history.orNames', { first: list.slice(0, -1).join(', '), last: list[list.length - 1] })
 }
 
 function pct(n: number, total: number) {
@@ -1000,12 +1011,12 @@ function useRate(count: number | null, key: string): number | null {
   return rate
 }
 
-function timeLeft(rate: number | null, left: number): string | null {
+function timeLeft(rate: number | null, left: number, t: Translate): string | null {
   if (!rate || rate <= 0 || left <= 0) return null
   const secs = Math.ceil(left / rate)
-  if (secs < 60) return 'Less than a minute left.'
+  if (secs < 60) return t('friends.history.lessThanMinute')
   const mins = Math.round(secs / 60)
-  return mins < 60 ? `About ${mins} min left.` : `About ${Math.round(mins / 60)} h left.`
+  return mins < 60 ? t('friends.history.aboutMinutes', { mins: String(mins) }) : t('friends.history.aboutHours', { hours: String(Math.round(mins / 60)) })
 }
 
 /** The account's other chat devices, online or not, asked every 20 s while a transfer waits on one. */
@@ -1030,17 +1041,18 @@ function useOtherDevices(active: boolean, selfId: string | null): AccountDevice[
 
 /** You: picture, name, and whether chat is connected on this device. */
 function SelfCard({ account, chat, onProfile }: { account: Account; chat: ChatStatus | null; onProfile: () => void }) {
+  const { t } = useI18n()
   const name = account.displayName || account.username
   const line: { text: string; tone: 'on' | 'wait' | 'off' } =
     chat?.state === 'online'
-      ? { text: 'Online', tone: 'on' }
+      ? { text: t('friends.self.online'), tone: 'on' }
       : !chat || chat.state === 'connecting'
-        ? { text: 'Connecting', tone: 'wait' }
+        ? { text: t('friends.self.connecting'), tone: 'wait' }
         : chat.state === 'offline'
-          ? { text: 'Reconnecting', tone: 'wait' }
+          ? { text: t('friends.self.reconnecting'), tone: 'wait' }
           : chat.state === 'locked'
-            ? { text: 'Chat is locked', tone: 'off' }
-            : { text: 'Chat is off', tone: 'off' }
+            ? { text: t('friends.self.locked'), tone: 'off' }
+            : { text: t('friends.self.off'), tone: 'off' }
   return (
     <ProfileLink username={account.guest ? null : account.username} onProfile={onProfile} className="kryo-square flex items-center gap-3 border-b border-border p-4 text-left transition-colors hover:bg-secondary focus-visible:outline-2 focus-visible:outline-primary">
       <Face url={account.avatarUrl} name={name} className="size-10 text-sm" />
@@ -1070,8 +1082,9 @@ export function Face({ url, name, className }: { url: string | null; name: strin
 }
 
 function Unread({ n }: { n: number }) {
+  const { t } = useI18n()
   return (
-    <span className="kryo-pill bg-primary px-1.5 text-[10px] font-bold tabular-nums text-primary-foreground" aria-label={`${n} unread`}>
+    <span className="kryo-pill bg-primary px-1.5 text-[10px] font-bold tabular-nums text-primary-foreground" aria-label={t('friends.page.unread', { count: String(n) })}>
       {n > 99 ? '99+' : n}
     </span>
   )
@@ -1087,8 +1100,9 @@ function GroupTitle({ title, count }: { title: string; count?: number }) {
 }
 
 function FriendRow({ f, label, sub }: { f: FriendFace & Partial<Pick<Friend, 'online' | 'playing'>>; label: string; sub?: string }) {
+  const { t } = useI18n()
   const dot = f.playing || f.online
-  const line = f.playing ? `Playing ${f.playing.title}` : sub ?? (f.online ? 'Online' : null)
+  const line = f.playing ? t('friends.status.playing', { title: f.playing.title }) : sub ?? (f.online ? t('friends.status.online') : null)
   return (
     <span className="flex min-w-0 items-center gap-2.5">
       <span className="relative shrink-0">
@@ -1127,6 +1141,7 @@ function FriendGroup({
   onMenu: (f: Friend, x: number, y: number) => void
   action?: { label: string; onClick: () => void }
 }) {
+  const { t } = useI18n()
   return (
     <div className="grid gap-0.5">
       <GroupTitle title={title} count={list.length} />
@@ -1154,20 +1169,20 @@ function FriendGroup({
             type="button"
             onClick={() => onOpen(f)}
             aria-current={selected === f.id ? 'true' : undefined}
-            title={f.nickname ? `${f.displayName || f.username} (your nickname: ${f.nickname})` : `@${f.username}`}
+            title={f.nickname ? t('friends.page.nicknameTitle', { name: f.displayName || f.username, nickname: f.nickname }) : `@${f.username}`}
             className="flex min-w-0 grow items-center justify-between gap-2 px-2 py-1.5 text-left text-xs text-foreground"
           >
             <FriendRow f={f} label={friendName(f)} />
             <span className="flex shrink-0 items-center gap-1 pr-7 text-muted-foreground">
               {unread[f.id] ? <Unread n={unread[f.id]!} /> : null}
-              {f.muted ? <BellOff className="size-3" aria-label="Muted" /> : null}
-              {f.favourite ? <Star className="size-3 fill-current" aria-label="Pinned" /> : null}
+              {f.muted ? <BellOff className="size-3" aria-label={t('friends.page.mutedIcon')} /> : null}
+              {f.favourite ? <Star className="size-3 fill-current" aria-label={t('friends.page.pinnedIcon')} /> : null}
             </span>
           </button>
           <button
             type="button"
-            aria-label={`More for ${friendName(f)}`}
-            title="More"
+            aria-label={t('friends.page.moreFor', { name: friendName(f) })}
+            title={t('friends.page.more')}
             aria-haspopup="menu"
             onClick={(e) => {
               const r = e.currentTarget.getBoundingClientRect()
@@ -1218,9 +1233,10 @@ function PeopleGroup({
 
 /** While the list loads: rows the shape of the real ones. */
 function ListSkeleton({ missing }: { missing: boolean }) {
-  if (missing) return <p className="p-4 text-[11px] text-muted-foreground">Friends and chat are not on for your account yet.</p>
+  const { t } = useI18n()
+  if (missing) return <p className="p-4 text-[11px] text-muted-foreground">{t('friends.page.notOn')}</p>
   return (
-    <div className="grid content-start gap-2 p-3" aria-busy="true" aria-label="Loading friends">
+    <div className="grid content-start gap-2 p-3" aria-busy="true" aria-label={t('friends.page.loading')}>
       {[0, 1, 2, 3].map((i) => (
         <span key={i} className="flex items-center gap-2.5 px-2 py-1.5">
           <span className="kryo-pill kryo-shimmer size-7 bg-secondary" />
@@ -1232,19 +1248,21 @@ function ListSkeleton({ missing }: { missing: boolean }) {
 }
 
 /** One line of what was said last, as a list shows it. */
-function preview(m: ChatMessage | null, myId: string | null, nameOf: (id: string) => string, group: boolean): string {
+function preview(m: ChatMessage | null, myId: string | null, nameOf: (id: string) => string, group: boolean, t: Translate): string {
   if (!m) return ''
-  const who = m.outgoing || m.senderUser === myId ? 'You: ' : group ? `${nameOf(m.senderUser)}: ` : ''
-  if (m.deleted) return `${who}Message deleted`
-  if (m.kind === 'gif') return `${who}GIF`
-  if (m.kind === 'file') return `${who}File: ${parseFile(m.body)?.name ?? ''}`
-  if (m.kind === 'invite') return `${who}Game invite: ${parseInvite(m.body)?.title ?? ''}`
+  const mine = m.outgoing || m.senderUser === myId
+  const sender = !mine && group ? nameOf(m.senderUser) : null
+  const who = (text: string) => (mine ? t('friends.chats.previewYou', { text }) : sender !== null ? t('friends.chats.previewMember', { name: sender, text }) : text)
+  if (m.deleted) return who(t('friends.chats.messageDeleted'))
+  if (m.kind === 'gif') return who('GIF')
+  if (m.kind === 'file') return who(t('friends.chats.file', { name: parseFile(m.body)?.name ?? '' }))
+  if (m.kind === 'invite') return who(t('friends.chats.gameInvite', { title: parseInvite(m.body)?.title ?? '' }))
   if (m.kind === 'call') {
     const c = parseCall(m.body)
-    return c ? callLine(c, myId, nameOf(m.outgoing ? '' : m.senderUser)) : 'Call'
+    return c ? callLine(c, myId, nameOf(m.outgoing ? '' : m.senderUser)) : t('friends.chats.call')
   }
   // As it reads, not as it was typed: no marks or ids, and spoilers stay hidden.
-  return who + plainRich(m.body.replace(/<@(\d{1,20})>/g, (_, id: string) => `@${nameOf(id)}`)).replace(/\s+/g, ' ')
+  return who(plainRich(m.body.replace(/<@(\d{1,20})>/g, (_, id: string) => `@${nameOf(id)}`)).replace(/\s+/g, ' '))
 }
 
 /** When, as short as a list row allows: a time today, else a date. */
@@ -1297,6 +1315,7 @@ function ChatsList({
   /** Right-click on a conversation, at the pointer. */
   onMenu: (key: string, x: number, y: number) => void
 }) {
+  const { t } = useI18n()
   const menuAt = (key: string) => (e: React.MouseEvent) => {
     e.preventDefault()
     onMenu(key, e.clientX, e.clientY)
@@ -1320,25 +1339,25 @@ function ChatsList({
     <div className="grid content-start gap-5 overflow-auto p-3">
       {requests.length > 0 && !needle ? (
         <div className="grid gap-0.5">
-          <GroupTitle title="Message requests" count={requests.length} />
+          <GroupTitle title={t('friends.page.messageRequests')} count={requests.length} />
           {requests.map((p) => (
             <button key={p.id} type="button" onClick={() => onOpen(p.id)} onContextMenu={menuAt(p.id)} aria-current={selected === p.id ? 'true' : undefined} className={cn(row, selected === p.id && 'bg-secondary')}>
-              <FriendRow f={p} label={friendName(p)} sub="Wants to message you" />
+              <FriendRow f={p} label={friendName(p)} sub={t('friends.chats.wantsToMessage')} />
             </button>
           ))}
         </div>
       ) : null}
       <div className="grid gap-0.5">
-        <GroupTitle title="Messages" />
+        <GroupTitle title={t('friends.chats.messages')} />
         {error ? (
           <p role="alert" className="px-1 text-[11px] text-destructive">{error}</p>
         ) : rows.length === 0 && quiet.length === 0 ? (
           <div className="kryo-radius grid justify-items-start gap-2 border border-dashed border-border px-3 py-2.5 text-[11px] text-muted-foreground">
-            {needle ? 'Nothing matches.' : 'No conversations yet. Message a friend to start one.'}
+            {needle ? t('friends.common.nothingMatches') : t('friends.chats.empty')}
             {needle ? null : (
               <Button size="sm" onClick={onCompose}>
                 <MessageSquarePlus className="size-3" aria-hidden />
-                New message
+                {t('friends.page.newMessage')}
               </Button>
             )}
           </div>
@@ -1363,7 +1382,7 @@ function ChatsList({
                 <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">{when(r.c.lastAt)}</span>
               </span>
               <span className="flex items-center justify-between gap-2">
-                <span className={cn('truncate text-[11px]', r.n > 0 ? 'text-foreground' : 'text-muted-foreground')}>{preview(r.c.last, myId, nameOf, !!r.group)}</span>
+                <span className={cn('truncate text-[11px]', r.n > 0 ? 'text-foreground' : 'text-muted-foreground')}>{preview(r.c.last, myId, nameOf, !!r.group, t)}</span>
                 {r.n ? <Unread n={r.n} /> : null}
               </span>
             </span>
@@ -1376,14 +1395,14 @@ function ChatsList({
             </span>
             <span className="grid min-w-0">
               <span className="truncate">{g.name}</span>
-              <span className="text-[11px] text-muted-foreground">{g.members.length} people · say hi</span>
+              <span className="text-[11px] text-muted-foreground">{t('friends.chats.peopleSayHi', { count: String(g.members.length) })}</span>
             </span>
           </button>
         ))}
       </div>
       {groups ? (
         <button type="button" className="flex items-center gap-1.5 justify-self-start text-[11px] text-muted-foreground hover:text-foreground" onClick={onNewGroup}>
-          <Plus className="size-3" aria-hidden /> New group chat
+          <Plus className="size-3" aria-hidden /> {t('friends.chats.newGroupChat')}
         </button>
       ) : null}
       {room ? (
@@ -1392,8 +1411,8 @@ function ChatsList({
             <Globe className="size-3.5 text-muted-foreground" aria-hidden />
           </span>
           <span className="grid min-w-0">
-            <span>Public room</span>
-            <span className="text-[10px] text-muted-foreground">Everyone, not encrypted</span>
+            <span>{t('friends.page.publicRoom')}</span>
+            <span className="text-[10px] text-muted-foreground">{t('friends.page.publicRoomSub')}</span>
           </span>
         </button>
       ) : null}
