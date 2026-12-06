@@ -924,6 +924,7 @@ pub fn watch_crashes(view: &tauri::Webview) {
     let app = view.app_handle().clone();
     let _ = view.with_webview(move |w| {
         let wv = w.inner();
+        keep_full_screen_safe(&wv, &label);
         let loaded = label.clone();
         wv.connect_load_changed(move |_, event| {
             if event == LoadEvent::Finished {
@@ -1014,6 +1015,33 @@ fn tell_it_cannot_draw(app: &tauri::AppHandle, wv: &webkit2gtk::WebView, quit: b
 }
 #[cfg(not(target_os = "linux"))]
 pub fn watch_crashes(_view: &tauri::Webview) {}
+
+/// Whether this WebKitGTK ends the whole app when a page element goes full
+/// screen (KB-0436). The AppImage's WebKit 2.50.4 aborts right after
+/// `enter-fullscreen`, whatever the app answers to it, on Ubuntu and Fedora,
+/// with hardware rendering on or off; 2.52.6 and 2.54.1 go in and out fine.
+/// Older system WebKits were not tried, so they count as unsafe too.
+pub fn full_screen_crashes(major: u32, minor: u32) -> bool {
+    (major, minor) < (2, 52)
+}
+
+/// On a WebKit that crashes in element full screen, the page gets no full
+/// screen at all: the Fullscreen API is gone and a video's own controls drop
+/// their full-screen button, so a trailer plays in the page instead of
+/// closing Kryoto Desktop. The window's own full screen (Big Picture) is GTK's
+/// and is not touched.
+#[cfg(target_os = "linux")]
+fn keep_full_screen_safe(wv: &webkit2gtk::WebView, label: &str) {
+    use webkit2gtk::{SettingsExt, WebViewExt};
+    let (major, minor) = unsafe { (webkit2gtk::ffi::webkit_get_major_version(), webkit2gtk::ffi::webkit_get_minor_version()) };
+    if !full_screen_crashes(major, minor) {
+        return;
+    }
+    if let Some(settings) = WebViewExt::settings(wv) {
+        settings.set_enable_fullscreen(false);
+        crate::logging::info("display", &format!("page full screen is off in the {label} view: WebKit {major}.{minor} crashes in it (KB-0436)"));
+    }
+}
 
 /// Whether the shell asks WebGL what draws it: on Linux, once per run.
 /// Asking makes a WebGL context, which on a broken driver can end the page's
@@ -1142,6 +1170,17 @@ mod tests {
     }
     fn vars(p: &Plan) -> Vec<&str> {
         p.set.iter().map(|(k, _)| *k).collect()
+    }
+
+    /// KB-0436: the AppImage's WebKit 2.50 closes the app in element full
+    /// screen; 2.52 and 2.54 were seen going in and out.
+    #[test]
+    fn page_full_screen_is_off_only_where_webkit_crashes_in_it() {
+        assert!(full_screen_crashes(2, 50));
+        assert!(full_screen_crashes(2, 44));
+        assert!(!full_screen_crashes(2, 52));
+        assert!(!full_screen_crashes(2, 54));
+        assert!(!full_screen_crashes(3, 0));
     }
 
     /// KB-0377: a window too black to reach Settings starts in Compatible
