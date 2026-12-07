@@ -76,6 +76,9 @@ export function UpdatePrompt({ busy }: { busy: { games: number; downloads: numbe
   }
   if (!update) return null
   const problem = state.status === 'failed' ? explainUpdateError(state.error, t) : null
+  // The same version: the AppImage for older systems on a system that runs the one for
+  // newer systems moves over (src-tauri/src/update_target.rs). Nothing new to read about.
+  const moveOver = update.version === state.current
 
   return (
     <Modal
@@ -94,16 +97,20 @@ export function UpdatePrompt({ busy }: { busy: { games: number; downloads: numbe
     >
       <div className="grid gap-4">
         <p className="text-xs leading-relaxed text-foreground">
-          <T k="update.isOut" vars={{ version: update.version }} tags={{ b: (c) => <b>{c}</b> }} />
+          <T k={moveOver ? 'update.moveOver' : 'update.isOut'} vars={{ version: update.version }} tags={{ b: (c) => <b>{c}</b> }} />
         </p>
-        <dl className="grid gap-1 text-[10px] uppercase tracking-wider">
-          <Row k={t('update.youHave')} v={state.current || '-'} />
-          <Row k={t('update.newVersion')} v={update.version} strong />
-          {update.date && Number.isFinite(Date.parse(update.date)) ? <Row k={t('update.released')} v={new Date(update.date).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })} /> : null}
-        </dl>
-        <Button size="sm" className="justify-self-start" onClick={() => openChangelog()}>
-          {t('update.viewChangelog')} <ArrowUpRight className="size-3" aria-hidden />
-        </Button>
+        {moveOver ? null : (
+          <>
+            <dl className="grid gap-1 text-[10px] uppercase tracking-wider">
+              <Row k={t('update.youHave')} v={state.current || '-'} />
+              <Row k={t('update.newVersion')} v={update.version} strong />
+              {update.date && Number.isFinite(Date.parse(update.date)) ? <Row k={t('update.released')} v={new Date(update.date).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })} /> : null}
+            </dl>
+            <Button size="sm" className="justify-self-start" onClick={() => openChangelog()}>
+              {t('update.viewChangelog')} <ArrowUpRight className="size-3" aria-hidden />
+            </Button>
+          </>
+        )}
         {changelogError ? <p role="alert" className="text-[11px] text-destructive">{changelogError}</p> : null}
         {busy.games > 0 || busy.downloads > 0 ? (
           <p className="text-[11px] leading-relaxed text-muted-foreground">
@@ -142,7 +149,9 @@ export function UpdateCheck({ onInstall }: { onInstall: () => void }) {
       : state.status === 'current'
         ? t('update.newest')
         : state.status === 'available' && state.update
-          ? t('update.versionAvailable', { version: state.update.version })
+          ? state.update.version === state.current
+            ? t('update.moveOverAvailable')
+            : t('update.versionAvailable', { version: state.update.version })
           : state.status === 'downloading' || state.status === 'ready'
             ? t('update.updating')
             : state.status === 'failed'

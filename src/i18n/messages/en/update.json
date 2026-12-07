@@ -17,6 +17,8 @@
   "update.gamesRunning": "{count, plural, one {A game is} other {# games are}} running: close it first, or the last minute of play time is not counted.",
   "update.isOut": "Kryoto Desktop <b>{version}</b> is out. It downloads, installs and restarts the app in a moment.",
   "update.later": "Later",
+  "update.moveOver": "This system can run the Kryoto Desktop AppImage for newer systems. Same version <b>{version}</b>, with a newer WebKit: the desktop pet draws cleanly and videos go full screen. It downloads, installs and restarts the app in a moment.",
+  "update.moveOverAvailable": "The AppImage for newer systems is available.",
   "update.newVersion": "New version",
   "update.newest": "You have the newest version.",
   "update.released": "Released",
