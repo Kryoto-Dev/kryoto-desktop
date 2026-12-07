@@ -429,7 +429,7 @@ pub fn shrink(w: u32, h: u32, rgba: &[u8], max_w: u32) -> (u32, u32, Vec<u8>) {
 /// Pure, for the tests.
 pub fn mostly_black(rgba: &[u8]) -> bool {
     let (mut sum, mut n) = (0u64, 0u64);
-    for px in rgba.chunks_exact(4).step_by(97) {
+    for px in rgba.as_chunks::<4>().0.iter().step_by(97) {
         sum += u64::from(px[0]) + u64::from(px[1]) + u64::from(px[2]);
         n += 1;
     }

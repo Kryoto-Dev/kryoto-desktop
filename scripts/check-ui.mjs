@@ -1172,9 +1172,14 @@ try {
       await page.getByText('8 in 2 games').waitFor()
       // The game's own page: its card with the count, and the key that takes them.
       await page.getByRole('button', { name: 'Captain Hardcore', exact: true }).click()
-      const card = shell.locator('section').filter({ hasText: 'while you play to take one' }).last()
+      // Found by its folder button: the key line ("Press F12 while you play...") is drawn on Windows
+      // only (taking one is Windows-only), and CI runs these on Linux.
+      const card = shell.locator('section').filter({ has: shell.getByRole('button', { name: 'Open the screenshots folder' }) }).last()
       await card.getByText('7', { exact: true }).waitFor()
       await card.getByRole('button', { name: 'Show all 7' }).waitFor()
+      const onWindows = await shell.evaluate(() => /Windows/i.test(navigator.userAgent))
+      if (onWindows) await card.getByText('while you play to take one', { exact: false }).waitFor()
+      else if (await card.getByText('while you play to take one', { exact: false }).count()) throw new Error('the key to take a screenshot is offered off Windows')
     } finally { await shell.close() }
   })
   await check('a game page shows Playing now, Looking to play and Played, and Find players asks before posting (#133)', async () => {

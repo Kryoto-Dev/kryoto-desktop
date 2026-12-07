@@ -286,7 +286,7 @@ fn monitor(hwnd: HWND) -> Option<(u32, u32, Vec<u8>)> {
                 bmi.bmiHeader = BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, ..std::mem::zeroed() };
                 let mut buf = vec![0u8; (w * h * 4) as usize];
                 if GetDIBits(screen, bmp, 0, h as u32, buf.as_mut_ptr().cast(), &mut bmi, DIB_RGB_COLORS) == h {
-                    for px in buf.chunks_exact_mut(4) {
+                    for px in buf.as_chunks_mut::<4>().0.iter_mut() {
                         px.swap(0, 2);
                         px[3] = 255;
                     }
