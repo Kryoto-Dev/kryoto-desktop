@@ -19,8 +19,9 @@
 //!   draws on anything, but slow: every frame is drawn on the CPU.
 //! * **Full**: on, whatever the machine. For people who know theirs works.
 //!
-//! The AppImage carries its own WebKit, the build machine's (Ubuntu 24.04's
-//! 2.52 since 0.4.3, 22.04's 2.50 before), while the
+//! The AppImage carries its own WebKit, the build machine's (since 0.4.3 the
+//! one for newer systems has Ubuntu 24.04's 2.52 and the one for older systems
+//! 22.04's 2.50, as every AppImage before; update_target.rs), while the
 //! graphics drivers are the system's. On a rolling distribution with a newer
 //! Mesa (Fedora 44 with Mesa 26 on AMD, Oct 2026) that WebKit's DMA-BUF
 //! renderer aborted the web process on a C++ assertion, and the window went
@@ -281,8 +282,9 @@ pub fn crash_step(in_a_row: u32, since_reload: u64, on_cpu: bool, relaunched: bo
 
 // ---- Colour emoji fonts and the AppImage's WebKit (KB-0116) -------------
 //
-// Up to 0.4.2 the AppImage carried WebKitGTK 2.50.4 from Ubuntu 22.04 (since
-// then 24.04's 2.52, release.yml; the shim stays until 2.52 is shown to draw
+// Up to 0.4.2 the AppImage carried WebKitGTK 2.50.4 from Ubuntu 22.04, and the
+// AppImage for older systems still does (the one for newer systems has 24.04's
+// 2.52, release.yml; the shim stays for both until 2.52 is shown to draw
 // Noto-COLRv1 on Fedora). That WebKit was built with
 // libstdc++'s hardening assertions. Its Skia reads the colour stops of a COLRv1
 // font's gradients one past the end of a vector, and the assertion aborts the

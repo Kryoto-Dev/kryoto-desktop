@@ -61,20 +61,39 @@ pub async fn update_check_mirror(webview: Webview) -> Result<Option<Found>, Stri
     let host = parsed.host_str().unwrap_or_default().to_string();
     let addrs = crate::net::lookup(&host, parsed.port_or_known_default().unwrap_or(443)).await;
     let ech = crate::net::ech_for(&url);
-    let updater = as_this_app(webview.updater_builder().endpoints(vec![parsed]).map_err(|e| e.to_string())?)?
-        .configure_client(move |builder| {
-            let builder = if addrs.is_empty() { builder } else { builder.resolve_to_addrs(&host, &addrs) };
-            match &ech {
-                Some(config) => builder.tls_backend_preconfigured((**config).clone()),
-                None => builder,
-            }
-        })
-        .build()
-        .map_err(|e| e.to_string())?;
-    let update = tokio::time::timeout(Duration::from_secs(25), updater.check())
-        .await
-        .map_err(|_| "kryo.to did not answer the update check in time.".to_string())?
-        .map_err(|e| e.to_string())?;
+    let check = |target: Option<&str>| {
+        let (host, addrs, ech) = (host.clone(), addrs.clone(), ech.clone());
+        let mut builder = webview.updater_builder();
+        if let Some(target) = target {
+            builder = builder.target(target);
+        }
+        let updater = builder
+            .endpoints(vec![parsed.clone()])
+            .map_err(|e| e.to_string())
+            .and_then(as_this_app)
+            .and_then(|b| {
+                b.configure_client(move |builder| {
+                    let builder = if addrs.is_empty() { builder } else { builder.resolve_to_addrs(&host, &addrs) };
+                    match &ech {
+                        Some(config) => builder.tls_backend_preconfigured((**config).clone()),
+                        None => builder,
+                    }
+                })
+                .build()
+                .map_err(|e| e.to_string())
+            });
+        async move {
+            tokio::time::timeout(Duration::from_secs(25), updater?.check())
+                .await
+                .map_err(|_| "kryo.to did not answer the update check in time.".to_string())?
+                .map_err(|e| e.to_string())
+        }
+    };
+    let update = match check(None).await {
+        // A release from before the two AppImages: the usual one (update_target.rs).
+        Err(e) if crate::update_target::newer_key_missing(&e) => check(Some(crate::update_target::USUAL_KEY)).await?,
+        other => other?,
+    };
     let Some(update) = update else { return Ok(None) };
     crate::logging::info("update", &format!("found {} through kryo.to (GitHub could not be reached)", update.version));
     Ok(Some(Found {

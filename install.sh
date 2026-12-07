@@ -14,10 +14,11 @@
 #   Fedora, Nobara, Bazzite (layered), RHEL, openSUSE ...   the .rpm (dnf / zypper)
 #   anything else (Arch, Void, NixOS, Steam Deck ...)       the AppImage, in ~/.local
 #
-# The AppImage needs glibc 2.39 or newer (Ubuntu 24.04, Debian 13, Fedora 40
-# and later, current SteamOS and Arch): it is built on Ubuntu 24.04 for its
-# newer WebKit.
-# The .deb and .rpm still install on Ubuntu 22.04 and Debian 12.
+# There are two AppImages, and this picks by the system's glibc: the one for
+# newer systems (glibc 2.39: Ubuntu 24.04, Debian 13, Fedora 40 and later,
+# current SteamOS and Arch), built on Ubuntu 24.04 for its newer WebKit, and the
+# one for older systems (glibc 2.35: Ubuntu 22.04, Debian 12). The .deb and .rpm
+# install on Ubuntu 22.04 and Debian 12 and later.
 #
 # Options:
 #   --appimage    install the AppImage even where a package would fit
@@ -130,7 +131,7 @@ download() {
   # sure this is the package, not a web page.
   magic="$(head -c 8 "$2" | od -An -tx1 | tr -d ' \n')"
   case "$1:$magic" in
-    deb:213c617263683e*|rpm:edabeedb*|linux:7f454c46*) ;;
+    deb:213c617263683e*|rpm:edabeedb*|linux:7f454c46*|linux-older:7f454c46*) ;;
     *) fail "kryo.to has no ${1} download right now. Try again in a minute, or with --appimage." ;;
   esac
 }
@@ -156,17 +157,18 @@ case "$family" in
       || fail "zypper could not install the package. Try again with --appimage."
     ;;
   other)
-    # The AppImage does not start on an older glibc (or on musl): say so before downloading it.
+    # Two AppImages: the one for newer systems needs glibc 2.39; below that, the
+    # one for older systems (glibc 2.35). Neither starts on musl: say so first.
     glibc="$(getconf GNU_LIBC_VERSION 2>/dev/null | awk '{print $2}')"
     if [ -z "$glibc" ]; then
-      fail "The AppImage needs glibc 2.39 or newer, and this system has no glibc (musl?). Kryoto Desktop cannot run here yet."
-    elif [ "$(printf '%s\n' 2.39 "$glibc" | sort -V | head -n1)" != "2.39" ]; then
-      hint="Update the system to a newer release."
-      [ -n "$(command -v apt-get)" ] && hint="Run this again without --appimage: the .deb works here."
-      [ -n "$(command -v dnf)$(command -v zypper)" ] && hint="Run this again without --appimage: the .rpm works here."
-      fail "The AppImage needs glibc 2.39 or newer (Ubuntu 24.04, Debian 13, Fedora 40 or later); this system has $glibc. $hint"
+      fail "The AppImage needs glibc, and this system has none (musl?). Kryoto Desktop cannot run here yet."
+    elif [ "$(printf '%s\n' 2.39 "$glibc" | sort -V | head -n1)" = "2.39" ]; then
+      download linux "$tmp/Kryoto-Desktop.AppImage"
+    elif [ "$(printf '%s\n' 2.35 "$glibc" | sort -V | head -n1)" = "2.35" ]; then
+      download linux-older "$tmp/Kryoto-Desktop.AppImage"
+    else
+      fail "The AppImage needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12 or later); this system has $glibc."
     fi
-    download linux "$tmp/Kryoto-Desktop.AppImage"
     mkdir -p "$APP_DIR" "$BIN_DIR" "$(dirname "$DESKTOP_FILE")" "$(dirname "$ICON_FILE")"
     install -m 755 "$tmp/Kryoto-Desktop.AppImage" "$APP_DIR/Kryoto-Desktop.AppImage"
     ln -sf "$APP_DIR/Kryoto-Desktop.AppImage" "$BIN_DIR/kryoto-desktop"

@@ -32,16 +32,19 @@ jobs:
         include:
           - os: windows-latest
             platform: windows
-          # The same two Linux builds as release.yml (see there): .deb and .rpm on
-          # 22.04, the AppImage on 24.04 for its WebKitGTK 2.52.
+          # The same two Linux builds as release.yml (see there): .deb, .rpm and
+          # the AppImage for older systems on 22.04, the AppImage for newer
+          # systems on 24.04 for its WebKitGTK 2.52.
           - os: ubuntu-22.04
             platform: linux
-            targets: '["deb","rpm"]'
+            targets: '["deb","rpm","appimage"]'
             indicator: libappindicator3-dev
+            appimage_build: older
           - os: ubuntu-24.04
             platform: linux-appimage
             targets: '["appimage"]'
             indicator: libayatana-appindicator3-dev
+            appimage_build: newer
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -107,10 +110,10 @@ jobs:
           echo '{ "bundle": { "targets": ${{ matrix.targets }} } }' > .tmp/targets.json
           echo "TARGETS_CONFIG=--config .tmp/targets.json" >> "$GITHUB_ENV"
 
-      # The same AppImage as a release (release.yml, KB-0116): it hides COLRv1
-      # emoji fonts from its WebKit, so it carries a bitmap Noto Color Emoji.
+      # The same AppImages as a release (release.yml, KB-0116): they hide COLRv1
+      # emoji fonts from their WebKit, so they carry a bitmap Noto Color Emoji.
       - name: Emoji font for the AppImage
-        if: matrix.platform == 'linux-appimage'
+        if: runner.os == 'Linux'
         shell: bash
         run: |
           sudo apt-get install -y fonts-noto-color-emoji
@@ -129,6 +132,7 @@ jobs:
         shell: bash
         env:
           APPIMAGE_EXTRACT_AND_RUN: '1'
+          KRYOTO_APPIMAGE_BUILD: ${{ matrix.appimage_build }}
         run: |
           echo '{"bundle":{"createUpdaterArtifacts":false}}' > preview.conf.json
           pnpm app:build --config preview.conf.json $TARGETS_CONFIG $APPIMAGE_CONFIG
@@ -144,6 +148,9 @@ jobs:
             cp "$bundle"/appimage/*.AppImage out/
           else
             cp "$bundle"/deb/*.deb "$bundle"/rpm/*.rpm out/
+            for f in "$bundle"/appimage/*.AppImage; do
+              if [ -f "$f" ]; then cp "$f" "out/$(basename "$f" .AppImage)_older-systems.AppImage"; fi
+            done
           fi
           ls -la out
 

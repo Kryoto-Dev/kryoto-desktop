@@ -33,6 +33,7 @@ mod discord_web;
 mod signin_handoff;
 mod keyring_memory;
 mod update_mirror;
+mod update_target;
 mod steam_art;
 mod launch;
 mod proton_script;
@@ -2280,8 +2281,9 @@ pub fn run() {
         })
         // Updates: checked against latest.json on the newest GitHub release,
         // signed with the key in tauri.conf.json. Only the shell's own view may
-        // call them (capabilities/updater.json), never a Store page.
-        .plugin(tauri_plugin_updater::Builder::new().build())
+        // call them (capabilities/updater.json), never a Store page. An AppImage asks
+        // for the one of the two AppImages its system starts (update_target.rs).
+        .plugin(update_target::updater_plugin())
         .plugin(tauri_plugin_process::init())
         .plugin(
             PluginBuilder::<tauri::Wry, ()>::new("app-context-menu")

@@ -68,6 +68,10 @@ async function prepareRestart() {
 /** How often Kryoto Desktop Preview asks for a newer build. */
 const PREVIEW_RECHECK_MS = 15 * 60_000
 
+/** latest.json's two AppImage keys, as src-tauri update_target.rs names them (NEWER_KEY, USUAL_KEY). */
+export const NEWER_APPIMAGE_KEY = 'linux-x86_64-appimage-glibc2.39'
+export const USUAL_APPIMAGE_KEY = 'linux-x86_64-appimage'
+
 /** A check must not spin forever on a server that accepts and then stalls. */
 const CHECK_TIMEOUT_MS = 20_000
 
@@ -103,7 +107,12 @@ export const updates = {
     if (busy()) return
     set({ status: 'checking', error: null, unreachable: false })
     try {
-      const found = await tauriCheck({ timeout: CHECK_TIMEOUT_MS })
+      const found = await tauriCheck({ timeout: CHECK_TIMEOUT_MS }).catch((e: unknown) => {
+        // The AppImage for newer systems is asked for by a key of its own (src-tauri
+        // update_target.rs); a release from before there were two has only the usual one.
+        if (!errorText(e).includes(NEWER_APPIMAGE_KEY)) throw e
+        return tauriCheck({ timeout: CHECK_TIMEOUT_MS, target: USUAL_APPIMAGE_KEY })
+      })
       set({ update: found, status: found ? 'available' : 'current', error: null, checkedAt: Date.now(), got: 0, total: null })
     } catch (e) {
       const first = errorText(e)

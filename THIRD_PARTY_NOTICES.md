@@ -13,9 +13,11 @@ pages. The launcher and Store do not load it. Linux keeps its manual browser fal
 
 # Noto Color Emoji
 
-The Linux AppImage carries Noto Color Emoji (the bitmap build), copyright Google
-LLC, licensed under the SIL Open Font License 1.1, taken unmodified from Ubuntu
-24.04's `fonts-noto-color-emoji` package at build time (`.github/workflows/release.yml`).
+The Linux AppImages carry Noto Color Emoji (the bitmap build), copyright Google
+LLC, licensed under the SIL Open Font License 1.1, taken unmodified from the
+build machine's `fonts-noto-color-emoji` package at build time (Ubuntu 24.04's
+for the AppImage for newer systems, 22.04's for the one for older systems;
+`.github/workflows/release.yml`).
 
 - Source and license: https://github.com/googlefonts/noto-emoji
 - In the AppImage: `usr/share/kryoto/fonts/NotoColorEmoji.ttf`

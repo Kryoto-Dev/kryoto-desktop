@@ -152,6 +152,10 @@ pub fn init<R: Runtime>(app: &AppHandle<R>) {
             tauri::webview_version().unwrap_or_else(|e| format!("unknown ({e})")),
         ),
     );
+    // Which of the two AppImages this is, and which one it updates to (update_target.rs).
+    if let Some(line) = crate::update_target::describe() {
+        info("update", &line);
+    }
 }
 
 thread_local! {
