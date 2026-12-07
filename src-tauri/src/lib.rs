@@ -2550,6 +2550,7 @@ pub fn run() {
             lobbies::online_lobby,
             lobbies::steam_join_lobby,
             store_mount,
+            signin_handoff::sign_in_in_browser,
             store_visible,
             store_sign_out,
             store_mark_read,

@@ -16,6 +16,25 @@ static ID_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?:/d/|/)([A-Za-z0
 const LANG: &str = "en-US";
 const WT_SALT: &str = "9844d94d963d30";
 const WT_WINDOW_SECS: u64 = 14_400;
+/// Gofile's `error-notPremium`: said in the words that hand a row on to the
+/// next mirror (downloads.rs `GONE_FROM_HOST`), and that keep its page shut
+/// (`resolvers::resolve_with`).
+pub const NOT_FOR_GUESTS: &str = "only paying accounts can download this file now. Take another mirror, or Kryoto's own copy.";
+/// Gofile would not start a guest session (it limits them per network). Said
+/// so that a row with nothing downloaded yet goes on to the next mirror
+/// (downloads.rs `worth_handing_on`), and one with part of the file keeps it.
+pub const NO_GUEST: &str = "Gofile is not letting new guests download from this network right now. Try again later, or take another mirror.";
+/// A Gofile failure as the player reads it with no page to fall back on:
+/// one that does not say what to do yet says to try later or another mirror,
+/// which hands a row with nothing downloaded on (downloads.rs `worth_handing_on`).
+pub fn without_page(e: String) -> String {
+    if e.to_ascii_lowercase().contains("another mirror") {
+        e
+    } else {
+        format!("{e}. Try again later, or take another mirror.")
+    }
+}
+
 /// A guest token is good for a long while; one per half day is plenty.
 const TOKEN_TTL: std::time::Duration = std::time::Duration::from_secs(12 * 60 * 60);
 
@@ -51,7 +70,9 @@ async fn guest_token(client: &reqwest::Client) -> Result<String, String> {
     }
     let res = client.post("https://api.gofile.io/accounts").send().await.map_err(|e| format!("Gofile did not answer ({})", crate::logging::why(&e)))?;
     let json: serde_json::Value = res.json().await.map_err(|_| "Gofile's answer was unreadable")?;
-    let token = json["data"]["token"].as_str().ok_or("Gofile would not start a guest session")?.to_string();
+    // Gofile hands out few guest sessions per network (`error-rateLimit`,
+    // 429): its page asks for one the same way, so it is not opened.
+    let token = json["data"]["token"].as_str().ok_or(NO_GUEST)?.to_string();
     *cached = Some((token.clone(), std::time::Instant::now()));
     Ok(token)
 }
@@ -87,6 +108,10 @@ pub async fn resolve(url: &str) -> Result<Resolved, String> {
     match json["status"].as_str() {
         Some("ok") => {}
         Some("error-notFound") => return Err("the file is gone from Gofile".into()),
+        // Gofile keeps its downloads for paying accounts now (KB-0412): its
+        // page would only show that wall, so no page opens and the next
+        // mirror is tried (downloads.rs `worth_handing_on`).
+        Some("error-notPremium") => return Err(NOT_FOR_GUESTS.into()),
         other => {
             // A stale token is the usual cause; the next try starts a new one.
             *TOKEN.lock().await = None;
@@ -118,6 +143,13 @@ pub async fn resolve(url: &str) -> Result<Resolved, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_gofile_failure_says_what_to_do() {
+        assert_eq!(without_page("Gofile did not answer (timed out)".into()), "Gofile did not answer (timed out). Try again later, or take another mirror.");
+        assert_eq!(without_page(NOT_FOR_GUESTS.into()), NOT_FOR_GUESTS);
+        assert_eq!(without_page(NO_GUEST.into()), NO_GUEST);
+    }
 
     #[test]
     fn website_token_matches_the_reference() {
