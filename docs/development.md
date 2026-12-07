@@ -30,6 +30,24 @@ Native tests run with `cargo test --locked --manifest-path src-tauri/Cargo.toml`
 
 Website-triggered downloads require the matching website command-delivery migration and protocol 2 endpoints; see [the delivery contract](../kryo.to/docs/desktop-delivery.md). Older clients leave actions waiting for an update.
 
+## macOS (experimental)
+
+Install Xcode Command Line Tools and the sibling repositories described in
+the README. `pnpm app:build:mac` selects the app and DMG; `pnpm app:build:local`
+creates an unsigned installer. `src-tauri/tauri.macos.conf.json` supplies the
+platform configuration and `src-tauri/Info.plist` declares `kryoto://`.
+LaunchServices URL and reopen events are handled by the native app.
+
+Sikarugir needs macOS 14.6 or newer and, on Apple silicon, Rosetta 2. Install
+Rosetta yourself using Apple's system prompt; Kryoto does not accept the licence
+or run an unattended installer. Compatibility settings download and verify the
+official Wine engine and Template runtime. Existing wrappers are discovered in
+`~/Applications/Sikarugir`, and managed engines live under app-data `compat/sikarugir`.
+
+Local unsigned builds may trigger Gatekeeper warnings. Apple code signing,
+notarization and macOS CI/release publication are separate from this runtime PR;
+the Windows/Linux release and updater workflows remain unchanged.
+
 ## Tests
 
 ```text

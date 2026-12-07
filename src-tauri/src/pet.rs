@@ -64,7 +64,8 @@ pub fn sync<R: Runtime>(app: &AppHandle<R>) {
 }
 
 fn create<R: Runtime>(app: &AppHandle<R>, saved: Option<[i32; 2]>) -> Result<(), String> {
-    let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::default())
+    #[allow(unused_mut)]
+    let mut builder = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::default())
         .title("Kryoto pet")
         .inner_size(SIZE, SIZE)
         .min_inner_size(SIZE, SIZE)
@@ -73,8 +74,14 @@ fn create<R: Runtime>(app: &AppHandle<R>, saved: Option<[i32; 2]>) -> Result<(),
         .maximizable(false)
         .minimizable(false)
         .decorations(false)
-        .transparent(true)
-        .background_color(Color(0, 0, 0, 0))
+        .background_color(Color(0, 0, 0, 0));
+    // Tauri exposes WebView transparency on macOS only with its private API
+    // feature. Keep the pet window opaque there rather than enabling that.
+    #[cfg(not(target_os = "macos"))]
+    {
+        builder = builder.transparent(true);
+    }
+    let window = builder
         .shadow(false)
         .always_on_top(true)
         .skip_taskbar(true)

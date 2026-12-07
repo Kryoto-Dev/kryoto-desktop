@@ -2,7 +2,7 @@
 
 # Kryoto Desktop
 
-Find, download and play Kryoto games in one app. Windows and Linux.
+Find, download and play Kryoto games in one app. Windows, Linux and experimental macOS support.
 
 **Kryoto** · Tauri 2 (Rust) + React · MIT · [Download](https://kryo.to/desktop) · [All repos](https://github.com/Kryoto-Dev)
 
@@ -21,6 +21,21 @@ pnpm app:build    # installers (NSIS on Windows, AppImage/.deb on Linux)
 ```
 
 Debug builds run as `to.kryo.desktop.dev`, beside an installed copy, without sharing its data.
+
+### macOS (experimental)
+
+Build with Xcode Command Line Tools installed. `pnpm app:build:mac` selects
+the `.app` and `.dmg` targets; use `pnpm app:build:local` for an unsigned build.
+The Sikarugir backend requires macOS 14.6 or newer. Apple silicon also needs
+Rosetta 2: install it yourself using Apple's prompt before selecting the engine.
+Kryoto never accepts Apple's licence on your behalf.
+
+In **Settings > Compatibility**, choose **Get Sikarugir Wine**. Kryoto downloads
+the official engine and Template runtime, verifies their SHA-256 digests, and
+stores them in its managed compatibility folder. **Properties > Compatibility**
+selects D3DMetal, DXVK, CNC-DDRAW, D9VK, DXMT, or WineD3D per game. Existing
+wrappers in `~/Applications/Sikarugir` remain supported; the full Sikarugir app
+or Creator is not installed. See [the development guide](docs/development.md#macos-experimental).
 
 ## Layout
 

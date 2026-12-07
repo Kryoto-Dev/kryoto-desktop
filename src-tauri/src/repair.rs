@@ -183,16 +183,28 @@ async fn apply_held<R: Runtime>(
         .map_err(|e| e.to_string())?
         .join("repair-tools");
     let settings = crate::settings::load(&app);
+    let windows_runner = if cfg!(target_os = "macos") {
+        let tool = library::tool_for(&app, &before, &settings)?.ok_or(
+            "Get Sikarugir Wine and select it in Settings > Compatibility before repairing this game.",
+        )?;
+        if crate::compat::kind_of(&tool) != "sikarugir" && !crate::compat::is_sikarugir_engine(&tool) {
+            return Err("macOS repair uses selected Sikarugir Wine to run its Windows helper tools.".into());
+        }
+        Some(tool)
+    } else {
+        None
+    };
     let mut identity = EmuIdentity::default();
     if !settings.player_name.trim().is_empty() {
         identity.account_name = settings.player_name.clone();
     }
-    let mut report = match repair::apply(
+    let mut report = match repair::apply_with_backend(
         &root,
         &cache,
         Some(slug),
         source,
         &identity,
+        windows_runner.as_deref(),
         |text, percent| progress(&app, &game_id, text, percent),
     )
     .await

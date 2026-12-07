@@ -935,7 +935,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
     ...(!plainPath(g.installDir) ? [{ label: 'Rename folder', hint: 'Plain letters', icon: <PenLine />, disabled: lib.running.has(g.id), onSelect: () => plainFolder(g) }] : []),
     ...(onBar ? [] : [{ label: 'Create desktop shortcut', icon: <Monitor />, onSelect: () => makeShortcut(g) }]),
     // Where Wine or Proton keeps this game's Windows: saves, settings, crash
-    // dumps. Linux only; Windows runs the game itself.
+    // dumps. Compatibility hosts use their selected backend; Windows runs the game itself.
     ...(!isWindowsHost()
       ? [
           {

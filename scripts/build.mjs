@@ -4,10 +4,12 @@
 //                             TAURI_SIGNING_PRIVATE_KEY. If that key is set and
 //                             its password is not, tauri stops to ask for the
 //                             password - which is what a plain run on a machine
-//                             with the key installed does.
+//                             with the key installed does. On macOS the merged
+//                             config produces an app and a DMG.
 //   pnpm app:build:local      the same build for trying on this PC: no signing,
 //                             no key or password asked for, and the installer is
 //                             copied out of the repository (see below).
+//   pnpm app:build:mac        macOS app + DMG targets explicitly (run on macOS).
 //
 // Extra arguments go to `tauri build` and `tauri bundle`.
 //
@@ -53,8 +55,9 @@ if (local) {
 
 
 const extra = [...process.argv.slice(2).filter((a) => a !== '--local'), ...(local ? ['--config', '.tmp/local.conf.json'] : [])]
-const tauri = (args) => spawnSync(['pnpm tauri', ...args, ...extra].join(' '), { cwd: root, env, stdio: 'inherit', shell: true })
-const built = tauri(['build', '--no-bundle'])
+const tauri = (args) => spawnSync(process.execPath, [path.join(root, 'node_modules', '@tauri-apps', 'cli', 'tauri.js'), ...args, ...extra], { cwd: root, env, stdio: 'inherit' })
+const runner = env.KRYOTO_BUILD_RUNNER ? ['--runner', env.KRYOTO_BUILD_RUNNER] : []
+const built = tauri(['build', '--no-bundle', ...runner])
 if (built.status !== 0) process.exit(built.status ?? 1)
 
 const exe = path.join(process.env.CARGO_TARGET_DIR || path.join(root, 'src-tauri', 'target'), 'release', process.platform === 'win32' ? 'kryoto-desktop.exe' : 'kryoto-desktop')

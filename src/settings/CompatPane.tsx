@@ -7,6 +7,7 @@ import { CompatPicker, type CompatTool } from '@/settings/CompatPicker'
 
 type Status = {
   tools: (CompatTool & { managed?: boolean })[]
+  platform?: 'linux' | 'macos' | 'windows'
   umu: string | null
   mangohud: boolean
   gamemode: boolean
@@ -18,14 +19,14 @@ type Progress = { step: string; fraction: number | null }
 export const protonFound = () => call<Status>('compat_status').then((s) => s.tools.some((t) => t.kind !== 'umu'))
 
 /**
- * Settings > Compatibility, for Windows games on Linux. Works like Steam
- * Play: the app gets Proton itself and runs games in Steam's own runtime, so
- * nobody has to install Wine or Proton by hand. Proton from Steam, or Wine
- * from the system, is picked up too.
+ * Settings > Compatibility for Windows games. Linux uses Proton/Wine like
+ * Steam; macOS downloads the Sikarugir Wine engine into Kryoto's managed
+ * compatibility folder and can also use user-created wrapper apps.
  */
 export function CompatPane({ s, set }: { s: Settings; set: <K extends keyof Settings>(k: K, v: Settings[K]) => void }) {
   const [version, setVersion] = useState(0)
   const [status, setStatus] = useState<Status | null>(null)
+  const macos = status?.platform === 'macos'
   return (
     <>
       <ProtonSection defaultTool={s.defaultCompatTool} onDefaultTool={(tool) => set('defaultCompatTool', tool)} onStatus={setStatus} onChanged={() => setVersion((v) => v + 1)} />
@@ -34,27 +35,29 @@ export function CompatPane({ s, set }: { s: Settings; set: <K extends keyof Sett
         <CompatPicker key={version} value={s.defaultCompatTool} onChange={(v) => set('defaultCompatTool', v)} />
       </Section>
 
-      <Section title="While playing">
-        <div className="grid gap-3">
-          <Check
-            checked={s.linuxMangohud && !!status?.mangohud}
-            disabled={!status?.mangohud}
-            onChange={(v) => set('linuxMangohud', v)}
-            label={status?.mangohud ? 'Show frame rate and load (MangoHud)' : 'Show frame rate and load (install MangoHud first)'}
-          />
-          <Check
-            checked={s.linuxGamemode && !!status?.gamemode}
-            disabled={!status?.gamemode}
-            onChange={(v) => set('linuxGamemode', v)}
-            label={status?.gamemode ? 'Give games full speed (GameMode)' : 'Give games full speed (install GameMode first)'}
-          />
-          <Check
-            checked={s.linuxFsr}
-            onChange={(v) => set('linuxFsr', v)}
-            label="Sharpen games played below your screen's resolution (FSR, Proton-GE only)"
-          />
-        </div>
-      </Section>
+      {!macos ? (
+        <Section title="While playing">
+          <div className="grid gap-3">
+            <Check
+              checked={s.linuxMangohud && !!status?.mangohud}
+              disabled={!status?.mangohud}
+              onChange={(v) => set('linuxMangohud', v)}
+              label={status?.mangohud ? 'Show frame rate and load (MangoHud)' : 'Show frame rate and load (install MangoHud first)'}
+            />
+            <Check
+              checked={s.linuxGamemode && !!status?.gamemode}
+              disabled={!status?.gamemode}
+              onChange={(v) => set('linuxGamemode', v)}
+              label={status?.gamemode ? 'Give games full speed (GameMode)' : 'Give games full speed (install GameMode first)'}
+            />
+            <Check
+              checked={s.linuxFsr}
+              onChange={(v) => set('linuxFsr', v)}
+              label="Sharpen games played below your screen's resolution (FSR, Proton-GE only)"
+            />
+          </div>
+        </Section>
+      ) : null}
     </>
   )
 }
@@ -84,7 +87,7 @@ export function ProtonSection({
     }
     void call<Status>('compat_status')
       .then(setStatus)
-      .catch(() => setStatus({ tools: [], umu: null, mangohud: false, gamemode: false }))
+      .catch(() => setStatus({ tools: [], platform: 'linux', umu: null, mangohud: false, gamemode: false }))
     told.current.onChanged?.()
   }, [])
 
@@ -107,7 +110,7 @@ export function ProtonSection({
     setBusy({ step: 'Starting', fraction: null })
     try {
       const tool = await call<CompatTool>('compat_install')
-      if (!defaultTool || !status?.tools.some((t) => t.path === defaultTool)) onDefaultTool(tool.path)
+      if (status?.platform === 'macos' || !defaultTool || !status?.tools.some((t) => t.path === defaultTool)) onDefaultTool(tool.path)
     } catch (e) {
       setError(errorText(e))
     } finally {
@@ -127,23 +130,27 @@ export function ProtonSection({
     refresh()
   }
 
-  const protons = status?.tools.filter((t) => t.kind !== 'umu') ?? []
-  const ownProton = protons.some((t) => t.managed && t.kind === 'proton')
+  const macos = status?.platform === 'macos'
+  const backends = status?.tools.filter((t) => (macos ? t.kind === 'sikarugir' || (t.kind === 'wine' && t.managed) : t.kind !== 'umu')) ?? []
+  const ownProton = backends.some((t) => t.managed && (macos ? t.kind === 'wine' : t.kind === 'proton'))
 
   return (
-    <Section title="Proton" hint="Proton runs Windows games on Linux. Kryoto gets it for you, like Steam does.">
+    <Section
+      title={macos ? 'Sikarugir Wine' : 'Proton'}
+      hint={macos ? 'Kryoto downloads the official Sikarugir Wine engine and uses it directly. Existing Sikarugir wrappers are also supported.' : 'Proton runs Windows games on Linux. Kryoto gets it for you, like Steam does.'}
+    >
         <div className="grid gap-3">
-          {protons.length ? (
+          {backends.length ? (
             <ul className="kryo-radius grid gap-px overflow-hidden border border-border bg-border">
-              {protons.map((t) => (
+              {backends.map((t) => (
                 <li key={t.path} className="flex items-center gap-3 bg-card px-3 py-2.5">
                   <span className="grid min-w-0 grow">
                     <b className="truncate text-xs text-foreground">{t.name}</b>
                     <span className="truncate text-[10px] text-muted-foreground">
-                      {t.managed ? 'From Kryoto' : t.kind === 'proton' ? 'From Steam' : 'Installed on this computer'}
+                      {t.managed && macos && t.kind === 'wine' ? 'Sikarugir Wine engine · From Kryoto' : t.managed ? 'From Kryoto' : t.kind === 'sikarugir' ? 'Sikarugir wrapper' : t.kind === 'proton' ? 'From Steam' : 'Installed on this computer'}
                     </span>
                   </span>
-                  {t.managed ? (
+                  {t.managed && t.kind !== 'sikarugir' ? (
                     <Button size="sm" variant="ghost" onClick={() => remove(t)} disabled={!!busy}>
                       <Trash2 className="size-3" />
                       Remove
@@ -153,7 +160,7 @@ export function ProtonSection({
               ))}
             </ul>
           ) : status ? (
-            <Caption>No Proton or Wine on this computer yet.</Caption>
+            <Caption>{macos ? 'No Sikarugir Wine engine or wrappers found yet.' : 'No Proton or Wine on this computer yet.'}</Caption>
           ) : null}
 
           {busy ? (
@@ -165,9 +172,9 @@ export function ProtonSection({
             <div className="flex flex-wrap items-center gap-2">
               <Button variant={ownProton ? 'outline' : 'primary'} onClick={() => install()}>
                 {ownProton ? <RefreshCw className="size-3" /> : <Download className="size-3" />}
-                {ownProton ? 'Get the newest Proton' : 'Get Proton'}
+                {macos ? (ownProton ? 'Get the latest Sikarugir Wine' : 'Get Sikarugir Wine') : (ownProton ? 'Get the newest Proton' : 'Get Proton')}
               </Button>
-              <Caption>About 500 MB, once.</Caption>
+              <Caption>{macos ? 'About 270 MB, once. Apple silicon may ask you to install Rosetta 2 and accept its licence.' : 'About 500 MB, once.'}</Caption>
             </div>
           )}
           {error ? <p className="text-xs text-destructive">{error}</p> : null}
