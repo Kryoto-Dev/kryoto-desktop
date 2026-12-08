@@ -626,8 +626,14 @@ fn library_roots(settings: &crate::settings::Settings) -> Vec<PathBuf> {
 fn marked_games(games: &[LibraryGame], roots: &[PathBuf]) -> Vec<LibraryGame> {
     // A game on the list whose folder has gone does not hold its place: what
     // is found under its name is that game, moved.
+    // Nor does one inside a folder a launcher keeps (Steam's copy, on the list as
+    // Steam's): that is the same game again (Preview report #17).
+    let in_kept = |dir: &str| {
+        let key = |p: &str| p.replace('\\', "/").trim_end_matches('/').to_lowercase();
+        games.iter().any(|g| g.launcher.is_some() && g.install_dir.len() > 3 && key(dir).starts_with(&format!("{}/", key(&g.install_dir))))
+    };
     let listed = |dir: &str, slug: Option<&str>| {
-        games.iter().any(|g| crate::settings::same_path(&g.install_dir, dir) || (slug.is_some() && g.slug.as_deref() == slug && !folder_gone(g)))
+        games.iter().any(|g| crate::settings::same_path(&g.install_dir, dir) || (slug.is_some() && g.slug.as_deref() == slug && !folder_gone(g))) || in_kept(dir)
     };
     let subdirs = |dir: &Path| -> Vec<PathBuf> {
         let Ok(read) = std::fs::read_dir(dir) else { return Vec::new() };

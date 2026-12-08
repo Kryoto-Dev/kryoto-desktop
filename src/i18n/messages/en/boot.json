@@ -31,6 +31,8 @@
   "boot.setup.fullChangelog": "Full changelog",
   "boot.setup.gamesBody": "Games on this PC from Steam, other launchers or anywhere else can join your library: Add a game, at the bottom of the Library, finds them and lets you pick. Their play time stays on this PC.",
   "boot.setup.gamesTitle": "Games you already have",
+  "boot.setup.gamesFound": "Kryoto found {launchers} on this PC. Their games can join your library: you see the list first, and they keep starting in their own launcher. Other games: Add a game, at the bottom of the Library.",
+  "boot.setup.gamesBring": "Show me their games when setup is done",
   "boot.setup.getStarted": "Get started",
   "boot.setup.newsBody": "Here is what changed, and where to find it. Everything you had is where you left it.",
   "boot.setup.next": "Next",

@@ -66,7 +66,7 @@ import { CloudSavesPrompt } from '@/shell/CloudSavesPrompt'
 import { FeatureNotice, useNewSettings, type WhatsNewPlace } from '@/ui/FeatureNotice'
 import { WriteupNudge } from '@/ui/WriteupNudge'
 import { ReleaseIntro } from '@/ui/ReleaseIntro'
-import { SETUP_AGAIN, SETUP_NEWS, SetupDialog, SetupPrompt } from '@/setup/FirstStart'
+import { BRIDGE_AFTER_SETUP, SETUP_AGAIN, SETUP_NEWS, SetupDialog, SetupPrompt } from '@/setup/FirstStart'
 import { FoundGamesAfterUpdate } from '@/library/FoundGames'
 import { InstallFolderPrompt } from '@/downloads/InstallFolderPrompt'
 import { CollectionInstall } from '@/library/CollectionInstall'
@@ -372,6 +372,12 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
 
   /* ── Overlays over the native web view ── */
   const [overlay, setOverlay] = useState<Overlay | null>(null)
+  // The first start's Games step found launchers and the player wants their games: Bridge, once.
+  useEffect(() => {
+    if (sessionStorage.getItem(BRIDGE_AFTER_SETUP) !== '1') return
+    sessionStorage.removeItem(BRIDGE_AFTER_SETUP)
+    setOverlay({ kind: 'bridge' })
+  }, [])
   const [ctx, setCtx] = useState<({ game: LibraryGame } | { saved: Pick<SavedEntry, 'slug' | 'title' | 'cover'> } | { download: Download }) & { x: number; y: number; track?: boolean; collect?: boolean } | null>(null)
   // Big Picture: full screen, over everything, the Store hidden under it.
   const [bigPicture, setBigPicture] = useState(false)
@@ -1970,7 +1976,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
         }}
       />
       {overlay?.kind === 'bridge' ? <Bridge onClose={() => setOverlay(null)} /> : null}
-      {overlay?.kind === 'setup' ? <SetupDialog steps={SETUP_AGAIN} title={t('shell.setupTitle')} onClose={() => setOverlay(null)} username={account.guest ? null : account.username} /> : null}
+      {overlay?.kind === 'setup' ? <SetupDialog steps={SETUP_AGAIN} title={t('shell.setupTitle')} onClose={() => setOverlay(null)} onPlace={openPlace} username={account.guest ? null : account.username} /> : null}
       {overlay?.kind === 'preview' || (previewWelcome.due && !overlay) ? (
         <PreviewAbout
           round={previewWelcome.round}

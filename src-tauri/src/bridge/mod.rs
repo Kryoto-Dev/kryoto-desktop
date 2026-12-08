@@ -467,6 +467,23 @@ fn installed_in(g: &LibraryGame, h: &Incoming) -> bool {
     g.install_dir.len() > 3 && (at == dir || at.starts_with(&format!("{dir}/")))
 }
 
+/// Kryoto's own entry for the copy a launcher keeps (Preview report #17): one
+/// whose folder is inside the launcher's game folder (added by hand at its .exe,
+/// or found again), or, not linked to kryo.to, one with the same Steam app.
+/// Bringing the launcher's games over makes it that launcher's entry instead of
+/// adding a second one. Never an entry another launcher keeps. Pure, for the tests.
+pub(crate) fn kept_twin(provider: &str, games: &[LibraryGame], h: &Incoming) -> Option<usize> {
+    let inside = |g: &LibraryGame| {
+        h.folder.as_deref().is_some_and(|f| {
+            let (f, d) = (path_key(f), path_key(&g.install_dir));
+            g.install_dir.len() > 3 && f.len() > 3 && (d == f || d.starts_with(&format!("{f}/")))
+        })
+    };
+    let same_app = |g: &LibraryGame| g.slug.is_none() && h.steam_appid.is_some() && g.steam_appid == h.steam_appid;
+    let mine = format!("{provider}:");
+    games.iter().position(|g| g.launcher.is_none() && !g.origin.as_deref().is_some_and(|o| o.starts_with(&mine)) && (inside(g) || same_app(g)))
+}
+
 /// A title as compared: "The Witcher: GOTY" and "Witcher" are one name.
 fn name_key(title: &str) -> String {
     kryoto_import::matcher::squash(&kryoto_import::matcher::normalize(title))
@@ -526,7 +543,7 @@ pub(crate) fn judge_kept(provider: &str, h: &Incoming, games: &[LibraryGame]) ->
         return row;
     }
     row.kind = "stays";
-    row.joins = games.iter().find(|g| name_key(&g.title) == name_key(&h.title)).map(|g| g.title.clone());
+    row.joins = kept_twin(provider, games, h).map(|i| &games[i]).or_else(|| games.iter().find(|g| name_key(&g.title) == name_key(&h.title))).map(|g| g.title.clone());
     row
 }
 
@@ -1004,6 +1021,24 @@ async fn import_kept(app: &AppHandle, p: &'static dyn Provider, incoming: Vec<In
                 g.header = a.header.clone().or(g.header);
                 g.icon = a.icon.clone().or(g.icon);
             }
+            // Kryoto's own entry for this very copy becomes the launcher's: one game, started
+            // the way it runs, with the higher play time and the player's own pictures.
+            if let Some(i) = kept_twin(p.id(), games, h) {
+                let old = &games[i];
+                g.id = old.id.clone();
+                g.added_at = old.added_at;
+                g.playtime_seconds = g.playtime_seconds.max(old.playtime_seconds);
+                g.last_played = g.last_played.max(old.last_played);
+                g.custom_cover = old.custom_cover.clone();
+                g.custom_hero = old.custom_hero.clone();
+                g.hidden = old.hidden;
+                crate::logging::info("bridge", &format!("{}: {} joins the entry already in the library ({})", p.id(), h.title, old.title));
+                out.joined += 1;
+                came.insert(h.key.clone());
+                changed.push(g.id.clone());
+                games[i] = g;
+                continue;
+            }
             g.id = unique_id(games, &h.title);
             g.added_at = now();
             out.own += 1;
@@ -1328,6 +1363,46 @@ mod tests {
         let gone = Incoming { folder: Some(r"Z:\gone".into()), ..h };
         assert_eq!(judge_kept("steam", &gone, &[]).kind, "missing");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Preview report #17: A Hat in Time was in the library twice, once as Kryoto's own entry at
+    /// its Steam folder's `Binaries\Win64` and once as Steam's.
+    #[test]
+    fn kryotos_own_entry_for_a_steam_copy_becomes_the_steam_entry() {
+        let h = Incoming {
+            key: "253230".into(),
+            title: "A Hat in Time".into(),
+            steam_appid: Some("253230".into()),
+            folder: Some(r"D:\SteamLibrary\steamapps\common\HatinTime".into()),
+            ..Default::default()
+        };
+        let win64 = LibraryGame { id: "win64".into(), title: "Win64".into(), install_dir: r"D:\SteamLibrary\steamapps\common\HatinTime\HatinTimeGame\Binaries\Win64".into(), executable: "HatinTimeGame.exe".into(), ..Default::default() };
+        let elsewhere = LibraryGame { id: "hades".into(), title: "Hades".into(), install_dir: r"D:\Games\Hades".into(), ..Default::default() };
+        let games = vec![elsewhere.clone(), win64.clone()];
+        assert_eq!(kept_twin("steam", &games, &h), Some(1));
+        // The review says it joins that entry (for a copy that is on this PC).
+        let dir = std::env::temp_dir().join(format!("kryoto-bridge-{}-twin", std::process::id()));
+        let win = dir.join("HatinTimeGame").join("Binaries").join("Win64");
+        std::fs::create_dir_all(&win).unwrap();
+        let here = Incoming { folder: Some(dir.to_string_lossy().into()), ..h.clone() };
+        let at_win = LibraryGame { install_dir: win.to_string_lossy().into(), ..win64.clone() };
+        let r = judge_kept("steam", &here, &[elsewhere.clone(), at_win]);
+        assert_eq!((r.kind, r.joins.as_deref()), ("stays", Some("Win64")));
+        let _ = std::fs::remove_dir_all(dir);
+        // The same Steam app elsewhere, Kryoto's own: the same game.
+        let by_app = LibraryGame { steam_appid: Some("253230".into()), install_dir: r"E:\Hat".into(), ..win64.clone() };
+        assert_eq!(kept_twin("steam", std::slice::from_ref(&by_app), &h), Some(0));
+        // Not: a kryo.to copy that only shares the Steam app, another launcher's entry, a folder
+        // that merely starts with the same letters, or a game elsewhere.
+        let linked = LibraryGame { slug: Some("a-hat-in-time".into()), ..by_app.clone() };
+        let epic = LibraryGame { launcher: Some("epic".into()), ..win64.clone() };
+        let near = LibraryGame { install_dir: r"D:\SteamLibrary\steamapps\common\HatinTime2".into(), ..win64.clone() };
+        for g in [linked, epic, near, elsewhere] {
+            assert_eq!(kept_twin("steam", std::slice::from_ref(&g), &h), None, "{}", g.install_dir);
+        }
+        // Once it is Steam's (its origin), it is the imported one, not a twin.
+        let kept = LibraryGame { origin: Some("steam:253230".into()), ..win64 };
+        assert_eq!(kept_twin("steam", std::slice::from_ref(&kept), &h), None);
     }
 
     #[test]

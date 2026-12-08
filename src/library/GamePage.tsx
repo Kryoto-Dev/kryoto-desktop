@@ -248,12 +248,16 @@ export function GamePage({
   // Play can take a moment (a look at the account, saves to fetch) before the
   // game counts as running: it shows it heard, for that long and no longer.
   const [starting, setStarting] = useState(false)
+  // A game Steam (or another launcher) keeps is started by that launcher, which
+  // can take a minute or two to bring it up (Preview report #17): Play says so
+  // meanwhile instead of flashing back after a moment. Kryoto cannot see it run.
+  const keptBy = game.launcher ? launcherName(game.launcher) : null
   useEffect(() => {
     if (!starting) return
     if (running) return setStarting(false)
-    const t = window.setTimeout(() => setStarting(false), 8000)
+    const t = window.setTimeout(() => setStarting(false), keptBy ? 90_000 : 8000)
     return () => window.clearTimeout(t)
-  }, [starting, running])
+  }, [starting, running, keptBy])
   const offerVr = vr === 'vr_supported' && !ways.some((w) => w.vr) && !!onPlayVr
   const choice = hasChoice(game) || offerVr
   // A build kept under Properties > Builds is not offered updates.
@@ -353,6 +357,13 @@ export function GamePage({
                   </Floating>
                 ) : null}
               </>
+            ) : null}
+            {starting && keptBy ? (
+              <span role="status" className="ml-3 self-center text-[11px] leading-snug text-muted-foreground">
+                Starting through {keptBy}.
+                <br />
+                It can take a minute.
+              </span>
             ) : null}
           </div>
         )}

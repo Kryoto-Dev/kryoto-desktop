@@ -11,6 +11,7 @@ import { call, errorText, isTauri } from '@/lib/bridge'
 import { settingsApi, useSettings, type Settings } from '@/lib/settings'
 import { formatBytes } from '@/lib/downloads'
 import { pickPath } from '@/lib/pick'
+import { bridge } from '@/lib/launchers'
 import { isWindowsHost } from '@/lib/library'
 import { setSoundsOn, soundsOn, play } from '@/lib/sound'
 import { fetchReleaseIntro, introId, IntroVideo, markShown, type ReleaseIntroData } from '@/ui/ReleaseIntro'
@@ -170,15 +171,8 @@ function StepBody({ step, settings, intro, news }: { step: Step; settings: Setti
   if (step === 'defender') return <DefenderStep />
   if (step === 'proton') return <ProtonStep settings={settings} />
   if (step === 'extras') return <ExtrasStep settings={settings} />
-  if (step === 'games') {
-    return (
-      <Page
-        icon="FolderSearch"
-        title={t('boot.setup.gamesTitle')}
-        text={t('boot.setup.gamesBody')}
-      />
-    )
-  }
+  if (step === 'games') return <GamesStep />
+
   return (
     <Page icon="Check" title={t('boot.setup.doneTitle')} text={t('boot.setup.doneBody')}>
       <Matrix state="success" className="size-5 text-success" announce />
@@ -208,12 +202,19 @@ export function SetupDialog({
   const intro = useIntro()
   const step: Step = steps[at] ?? 'done'
   const last = at >= steps.length - 1
+  // The Games step's tick (GamesStep): Bridge, as the dialog goes.
+  const close = () => {
+    onClose()
+    if (sessionStorage.getItem(BRIDGE_AFTER_SETUP) !== '1') return
+    sessionStorage.removeItem(BRIDGE_AFTER_SETUP)
+    onPlace?.({ kind: 'bridge' })
+  }
   if (!settings) return null
   return (
     <Modal
       title={title}
       wide
-      onClose={onClose}
+      onClose={close}
       actions={<PreviewReportButton page={`setup: ${step}`} username={username} />}
       footer={
         <div className="flex w-full items-center justify-between gap-3">
@@ -237,7 +238,7 @@ export function SetupDialog({
             <span />
           )}
           {steps.length > 1 ? <Progress steps={steps} at={at} /> : null}
-          <Button variant="primary" onClick={() => (last ? onClose() : setAt(at + 1))}>
+          <Button variant="primary" onClick={() => (last ? close() : setAt(at + 1))}>
             {last ? t('boot.setup.done') : t('boot.setup.next')}
             {last ? null : <ChevronRight className="size-3.5" />}
           </Button>
@@ -340,6 +341,46 @@ function NewsStep({ intro, onPlace }: { intro: ReleaseIntroData | null; onPlace?
 }
 
 /** One step: its big icon, a title, a line, and what it asks. */
+/** Session key the shell reads once when it opens: open Bridge (Shell.tsx). */
+export const BRIDGE_AFTER_SETUP = 'kryoto.bridgeAfterSetup'
+
+/**
+ * Games you already have: the launchers Bridge finds on this PC, named, and their
+ * games brought in when the setup is done (Preview report #17: the setup only told
+ * where to look, so a player with Steam games found none of them). Ticked when there
+ * is one; Bridge then shows its list before anything is added.
+ */
+function GamesStep() {
+  const t = useT()
+  const [found, setFound] = useState<string[] | null>(null)
+  const [bring, setBring] = useState(false)
+  useEffect(() => {
+    if (!isTauri()) return setFound([])
+    let alive = true
+    bridge
+      .launchers()
+      .then((all) => {
+        if (!alive) return
+        const names = all.filter((l) => l.dir).map((l) => l.name)
+        setFound(names)
+        if (names.length) setBring(true)
+      })
+      .catch(() => alive && setFound([]))
+    return () => {
+      alive = false
+    }
+  }, [])
+  useEffect(() => {
+    if (bring) sessionStorage.setItem(BRIDGE_AFTER_SETUP, '1')
+    else sessionStorage.removeItem(BRIDGE_AFTER_SETUP)
+  }, [bring])
+  return (
+    <Page icon="FolderSearch" title={t('boot.setup.gamesTitle')} text={found?.length ? t('boot.setup.gamesFound', { launchers: found.join(', ') }) : t('boot.setup.gamesBody')}>
+      {found?.length ? <Check checked={bring} onChange={setBring} label={t('boot.setup.gamesBring')} /> : null}
+    </Page>
+  )
+}
+
 function Page({ icon, title, text, children }: { icon: Parameters<typeof PixelSplash>[0]['icon'] | null; title: string; text: string; children?: ReactNode }) {
   return (
     <>
