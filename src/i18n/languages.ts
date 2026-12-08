@@ -18,7 +18,12 @@
 export type LanguageInfo = {
   /** BCP 47 code: what the cookie, the account and `Intl` use. */
   code: string
-  /** Its own name for itself: what the switcher shows. */
+  /**
+   * Its own name for itself: what the switcher shows. Lower case where the
+   * language writes its own name that way in a menu (CLDR: the self-name has no
+   * `uiListOrMenu` capitalisation for Polish, Romanian, Hungarian and Norwegian
+   * Bokmål; Spanish, French, Russian and the others capitalise it there).
+   */
   name: string
   /** Its name in English, for staff pages. */
   english: string
@@ -38,7 +43,7 @@ export const LANGUAGES: readonly LanguageInfo[] = [
   { code: 'fr', name: 'Français', english: 'French', dir: 'ltr' },
   { code: 'de', name: 'Deutsch', english: 'German', dir: 'ltr' },
   { code: 'it', name: 'Italiano', english: 'Italian', dir: 'ltr' },
-  { code: 'pl', name: 'Polski', english: 'Polish', dir: 'ltr' },
+  { code: 'pl', name: 'polski', english: 'Polish', dir: 'ltr' },
   { code: 'ru', name: 'Русский', english: 'Russian', dir: 'ltr' },
   { code: 'uk', name: 'Українська', english: 'Ukrainian', dir: 'ltr' },
   { code: 'tr', name: 'Türkçe', english: 'Turkish', dir: 'ltr' },
@@ -56,15 +61,15 @@ export const LANGUAGES: readonly LanguageInfo[] = [
   { code: 'nl', name: 'Nederlands', english: 'Dutch', dir: 'ltr' },
   { code: 'sv', name: 'Svenska', english: 'Swedish', dir: 'ltr' },
   { code: 'cs', name: 'Čeština', english: 'Czech', dir: 'ltr' },
-  { code: 'ro', name: 'Română', english: 'Romanian', dir: 'ltr' },
-  { code: 'hu', name: 'Magyar', english: 'Hungarian', dir: 'ltr' },
+  { code: 'ro', name: 'română', english: 'Romanian', dir: 'ltr' },
+  { code: 'hu', name: 'magyar', english: 'Hungarian', dir: 'ltr' },
   { code: 'el', name: 'Ελληνικά', english: 'Greek', dir: 'ltr' },
   { code: 'th', name: 'ไทย', english: 'Thai', dir: 'ltr' },
   { code: 'hi', name: 'हिन्दी', english: 'Hindi', dir: 'ltr' },
   { code: 'da', name: 'Dansk', english: 'Danish', dir: 'ltr' },
   { code: 'fi', name: 'Suomi', english: 'Finnish', dir: 'ltr' },
   // Browsers send "no" and "nn" as often as "nb": matchAcceptLanguage maps them here.
-  { code: 'nb', name: 'Norsk bokmål', english: 'Norwegian', dir: 'ltr' },
+  { code: 'nb', name: 'norsk bokmål', english: 'Norwegian', dir: 'ltr' },
   // Browsers may send the older "tl" (Tagalog): matched here too.
   { code: 'fil', name: 'Filipino', english: 'Filipino', dir: 'ltr' },
   { code: 'he', name: 'עברית', english: 'Hebrew', dir: 'rtl' },
@@ -121,6 +126,26 @@ function describe(code: string): LanguageInfo {
   const info: LanguageInfo = { code, name: named(code), english: named('en'), dir: RTL.has(code.split('-')[0]!) ? 'rtl' : 'ltr' }
   described.set(code, info)
   return info
+}
+
+/** How `Intl` names a listed code: by script for Chinese, which is how the list tells them apart. */
+const DISPLAY_CODE: Record<string, string> = { 'zh-CN': 'zh-Hans', 'zh-TW': 'zh-Hant' }
+
+/**
+ * A language's name in the reader's language ("Polish" for an English reader,
+ * "polonês" for a Brazilian one), shown beside its own name in a picker. English
+ * readers get the list's own English names; others `Intl`'s, or the English when
+ * it has none.
+ */
+export function languageNameIn(code: string, reader: string): string {
+  const info = languageInfo(code)
+  if (!info) return code
+  if (reader === DEFAULT_LANGUAGE || reader === PSEUDO.code || code === PSEUDO.code) return info.english
+  try {
+    return new Intl.DisplayNames([reader], { type: 'language', fallback: 'none' }).of(DISPLAY_CODE[info.code] ?? info.code) ?? info.english
+  } catch {
+    return info.english
+  }
 }
 
 /** Whether a code has its line in LANGUAGES (and so can be offered to players). */

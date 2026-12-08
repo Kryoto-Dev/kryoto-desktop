@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import { useI18n } from '@/i18n'
 import { call } from '@/lib/bridge'
 import { openExternal, openStorePage } from '@/lib/window'
 import { followAppLink } from '@/lib/app-links'
@@ -49,12 +50,13 @@ export function RichText({
   /** Names the chat already knows: a person in it, or null to ask kryo.to. */
   people?: (id: string) => MentionIdentity | null
 }) {
+  const { t } = useI18n()
   const blocks = useMemo(() => (isPlainRich(text) ? null : parseRich(text)), [text])
   const unknown = useMemo(() => (blocks ? rawIds(blocks).filter((id) => !people?.(id)) : NO_IDS), [blocks, people])
   const asked = useMentionLookup(unknown)
   const base = useAssetBase()
   if (!blocks) return <span className={className}>{text}</span>
-  const ctx: Ctx = { effects, rank, base, who: (id) => people?.(id) ?? asked[id] ?? null }
+  const ctx: Ctx = { effects, rank, base, who: (id) => people?.(id) ?? asked[id] ?? null, t }
   const jumbo = isEmojiOnly(blocks)
   if (blocks.length === 1 && blocks[0]!.t === 'para') {
     return <span className={cn(jumbo && 'kryo-emoji-jumbo', className)}>{inlines(blocks[0]!.c, ctx)}</span>
@@ -62,7 +64,7 @@ export function RichText({
   return <span className={cn(jumbo && 'kryo-emoji-jumbo', className)}>{blocks.map((b, i) => block(b, i, ctx))}</span>
 }
 
-type Ctx = { effects: boolean; rank: string | null | undefined; base: string; who: (id: string) => MentionIdentity | null }
+type Ctx = { effects: boolean; rank: string | null | undefined; base: string; who: (id: string) => MentionIdentity | null; t: ReturnType<typeof useI18n>['t'] }
 
 /** Whether a piece of rank art is drawn as written: always when it is not rank art; else by the sender's rank when known, or whether they are a supporter. */
 function rankArtOk(needed: RankId | undefined, ctx: Ctx): boolean {
@@ -158,7 +160,7 @@ function inline(n: RichInline, ctx: Ctx): ReactNode {
       return <del>{inlines(n.c, ctx)}</del>
     case 'spoiler':
       return (
-        <span className="kryo-spoiler" tabIndex={0} aria-label="Spoiler, select to show">
+        <span className="kryo-spoiler" tabIndex={0} aria-label={ctx.t('chat.rich.spoiler')}>
           {inlines(n.c, ctx)}
         </span>
       )
@@ -209,14 +211,15 @@ function inline(n: RichInline, ctx: Ctx): ReactNode {
       const id = rankArtOk(stickerFor(n.id)?.rank, ctx) ? n.id : rankOfName(n.id)!.base
       const src = stickerPath(id)
       if (!src) return null
-      return <img src={`${ctx.base}${src}`} alt={`Sticker: ${stickerFor(id)?.label ?? id}`} className="kryo-sticker" width={128} height={128} loading="lazy" decoding="async" draggable={false} />
+      return <img src={`${ctx.base}${src}`} alt={ctx.t('chat.rich.sticker', { label: stickerFor(id)?.label ?? id })} className="kryo-sticker" width={128} height={128} loading="lazy" decoding="async" draggable={false} />
     }
   }
 }
 
 /** A profile link for a public account; plain words for anyone else, with no tooltip. */
 function Mention({ who }: { who: MentionIdentity | null }) {
-  if (!who) return <span className="kryo-mention kryo-mention-quiet">@someone</span>
+  const { t } = useI18n()
+  if (!who) return <span className="kryo-mention kryo-mention-quiet">{t('chat.rich.someone')}</span>
   const href = mentionHref(who)
   const label = mentionLabel(who)
   if (!href) return <span className="kryo-mention kryo-mention-quiet">{label}</span>
@@ -236,9 +239,10 @@ function Mention({ who }: { who: MentionIdentity | null }) {
 
 /** One game mention: "GoreBox27 b1, played for 12 hours", opening that game with that build picked. */
 function GameLink({ g, slug }: { g: GameMention | null; slug: string }) {
+  const { t } = useI18n()
   // Not resolved (end-to-end chat, which the server never reads): the game by its address.
   const href = g ? gameMentionHref(g) : slug ? `/game/${encodeURIComponent(slug)}` : null
-  const label = g ? gameMentionLabel(g) : slug || 'a game'
+  const label = g ? gameMentionLabel(g) : slug || t('chat.rich.aGame')
   if (!href) return <span className="kryo-mention kryo-mention-quiet">{label}</span>
   return (
     <a

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useI18n } from '@/i18n'
 import { Download, Mic } from '@/ui/pixel-icons'
 import { errorText } from '@/lib/bridge'
 import { audioDevices, chooseInput, chooseOutput, testMicrophone, type AudioDevice, type AudioDevices } from '@/lib/calls'
@@ -16,6 +17,7 @@ const SYSTEM = '__system__'
  * Kryoto Desktop's Settings and behind the friends list's gear.
  */
 export function ChatSettingsPanel({ available, calls }: { available: boolean; calls: boolean }) {
+  const { t } = useI18n()
   const status = useChatStatus()
   const online = status?.state === 'online'
   const [settings, setSettings] = useState<ChatSettings | null>(null)
@@ -44,22 +46,22 @@ export function ChatSettingsPanel({ available, calls }: { available: boolean; ca
       <ChatSetup available={available} />
 
       {online && settings ? (
-        <Section title="Messages">
-          <Toggle checked={settings.readReceipts} onChange={(v) => save({ ...settings, readReceipts: v })} label="Read receipts: tell people when you have read their messages (and see theirs)" />
-          <Toggle checked={settings.typing} onChange={(v) => save({ ...settings, typing: v })} label='Typing indicators: show "typing..." both ways' />
-          <Toggle checked={settings.gifsAuto} onChange={(v) => save({ ...settings, gifsAuto: v })} label="Show GIFs straight away (the GIF provider then sees your IP address)" />
+        <Section title={t('chat.settings.messages')}>
+          <Toggle checked={settings.readReceipts} onChange={(v) => save({ ...settings, readReceipts: v })} label={t('chat.settings.readReceipts')} />
+          <Toggle checked={settings.typing} onChange={(v) => save({ ...settings, typing: v })} label={t('chat.settings.typing')} />
+          <Toggle checked={settings.gifsAuto} onChange={(v) => save({ ...settings, gifsAuto: v })} label={t('chat.settings.gifsAuto')} />
         </Section>
       ) : null}
 
       {online && settings ? (
-        <Section title="Notifications show">
+        <Section title={t('chat.settings.notificationsShow')}>
           <Segmented
             value={settings.notificationContent}
             onChange={(v) => save({ ...settings, notificationContent: v })}
             options={[
-              { value: 'name', label: 'Who it is from' },
-              { value: 'full', label: 'Name and message' },
-              { value: 'none', label: 'Nothing' },
+              { value: 'name', label: t('chat.settings.notifyName') },
+              { value: 'full', label: t('chat.settings.notifyFull') },
+              { value: 'none', label: t('chat.settings.notifyNone') },
             ]}
           />
         </Section>
@@ -68,18 +70,18 @@ export function ChatSettingsPanel({ available, calls }: { available: boolean; ca
       {calls ? <CallDevices /> : null}
 
       {online ? (
-        <Section title="Your messages" hint={`They are kept encrypted on ${here()}, not by Kryoto. Save a copy to keep them somewhere else.`}>
+        <Section title={t('chat.settings.yourMessages')} hint={t('chat.settings.yourMessagesHint', { place: here() })}>
           <div className="flex flex-wrap items-center gap-3">
             <Button
               size="sm"
               onClick={() =>
                 void chatExportHistory()
-                  .then((where) => setExported(where ? `Saved to ${where}.` : null))
+                  .then((where) => setExported(where ? t('chat.settings.savedTo', { path: where }) : null))
                   .catch((e) => setError(errorText(e)))
               }
             >
               <Download className="size-3" aria-hidden />
-              Export history
+              {t('chat.settings.exportHistory')}
             </Button>
             {exported ? <span className="text-[11px] text-muted-foreground">{exported}</span> : null}
           </div>
@@ -91,8 +93,8 @@ export function ChatSettingsPanel({ available, calls }: { available: boolean; ca
   )
 }
 
-function choices(list: AudioDevice[]): { value: string; label: string }[] {
-  return [{ value: SYSTEM, label: 'Same as the system' }, ...list.map((x) => ({ value: x.id, label: x.label }))]
+function choices(list: AudioDevice[], t: ReturnType<typeof useI18n>['t']): { value: string; label: string }[] {
+  return [{ value: SYSTEM, label: t('chat.settings.sameAsSystem') }, ...list.map((x) => ({ value: x.id, label: x.label }))]
 }
 
 function chosen(list: AudioDevice[], id: string | null): string {
@@ -101,6 +103,7 @@ function chosen(list: AudioDevice[], id: string | null): string {
 
 /** The microphone and speaker calls use, and a microphone test with its level. */
 function CallDevices() {
+  const { t } = useI18n()
   const [d, setD] = useState<AudioDevices | null>(null)
   const [testing, setTesting] = useState(false)
   const [level, setLevel] = useState(0)
@@ -145,13 +148,13 @@ function CallDevices() {
   if (!d) return null
   const unnamed = d.inputs.length > 0 && d.inputs.every((x) => /^Microphone \d+$/.test(x.label))
   return (
-    <Section title="Calls" hint="Calls ring even with everyday sounds off, at the app's sound volume.">
+    <Section title={t('chat.settings.calls')} hint={t('chat.settings.callsHint')}>
       <div className="grid gap-1.5">
-        <span className="text-xs text-foreground">Microphone</span>
+        <span className="text-xs text-foreground">{t('chat.settings.microphone')}</span>
         <Dropdown
-          label="Microphone"
+          label={t('chat.settings.microphone')}
           value={chosen(d.inputs, d.input)}
-          options={choices(d.inputs)}
+          options={choices(d.inputs, t)}
           onChange={(v) =>
             void chooseInput(v === SYSTEM ? null : v)
               .then(() => audioDevices().then(setD))
@@ -159,26 +162,26 @@ function CallDevices() {
               .catch((e) => setError(errorText(e)))
           }
         />
-        {unnamed ? <span className="text-[11px] text-muted-foreground">Test the microphone once to see the devices by name.</span> : null}
+        {unnamed ? <span className="text-[11px] text-muted-foreground">{t('chat.settings.testToName')}</span> : null}
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <Button size="sm" onClick={() => toggleTest()} aria-pressed={testing}>
           <Mic className="size-3" aria-hidden />
-          {testing ? 'Stop the test' : 'Test microphone'}
+          {testing ? t('chat.settings.stopTest') : t('chat.settings.testMicrophone')}
         </Button>
         {testing ? (
-          <span className="kryo-ascii-art whitespace-pre text-[11px] leading-none text-muted-foreground" aria-label={level > 0.08 ? 'Hearing you' : 'Quiet'}>
+          <span className="kryo-ascii-art whitespace-pre text-[11px] leading-none text-muted-foreground" aria-label={level > 0.08 ? t('chat.settings.hearingYou') : t('chat.settings.quiet')}>
             {asciiTrack(level, 24)}
           </span>
         ) : null}
       </div>
       {d.canPickOutput ? (
         <div className="grid gap-1.5">
-          <span className="text-xs text-foreground">Speaker</span>
+          <span className="text-xs text-foreground">{t('chat.settings.speaker')}</span>
           <Dropdown
-            label="Speaker"
+            label={t('chat.settings.speaker')}
             value={chosen(d.outputs, d.output)}
-            options={choices(d.outputs)}
+            options={choices(d.outputs, t)}
             onChange={(v) =>
               void chooseOutput(v === SYSTEM ? null : v)
                 .then(() => audioDevices().then(setD))
@@ -194,8 +197,9 @@ function CallDevices() {
 
 /** The same panel as a dialog, for the friends list's gear. */
 export function ChatSettingsDialog({ available, calls, onClose }: { available: boolean; calls: boolean; onClose: () => void }) {
+  const { t } = useI18n()
   return (
-    <Modal title="Chat & calls" onClose={onClose}>
+    <Modal title={t('chat.settings.title')} onClose={onClose}>
       <ChatSettingsPanel available={available} calls={calls} />
     </Modal>
   )

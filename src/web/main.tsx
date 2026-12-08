@@ -11,6 +11,8 @@ import { useSocialBadge } from '@/hooks/useSocialBadge'
 import { accept, decline, hangUp, subscribe as onCall, toggleDeafen, toggleMute } from '@/lib/calls'
 import { startActiveBeacon, type ChatMessage } from '@/lib/chat'
 import { applyLook } from '@/lib/settings'
+import { I18nProvider, useI18n, type WebLanguage } from '@/i18n'
+import { LANGUAGE_COOKIE, languageInfo } from '@/i18n/languages'
 import { Busy, Button, Label } from '@/ui'
 import { API_BASE, api, startSignIn, waitForToken, type DeviceStart } from './api'
 import { createBackend } from './backend'
@@ -50,6 +52,7 @@ async function loadMe(token: string): Promise<Me | null> {
       groups: !!f.chat_groups,
       room: !!f.chat_room,
       voice: !!f.voice,
+      languages: !!f.languages,
     }
   } catch (e) {
     if (e && typeof e === 'object' && 'status' in e && (e as { status: number }).status === 401) return null
@@ -62,6 +65,7 @@ function Frame({ children }: { children: React.ReactNode }) {
 }
 
 function SignIn({ onToken, expired }: { onToken: (t: string) => void; expired: boolean }) {
+  const { t } = useI18n()
   const [started, setStarted] = useState<DeviceStart | null>(null)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
@@ -78,27 +82,23 @@ function SignIn({ onToken, expired }: { onToken: (t: string) => void; expired: b
     <Frame>
       <div className="kryo-radius grid w-full max-w-md gap-4 border border-border bg-card p-6 text-left">
         <div className="grid gap-1">
-          <Label>Kryoto chat</Label>
-          <p className="text-xl font-bold">Chat in your browser</p>
+          <Label>{t('chat.web.title')}</Label>
+          <p className="text-xl font-bold">{t('chat.web.heading')}</p>
         </div>
-        {expired ? <p className="text-sm text-foreground">Your chat sign-in in this browser expired. Sign back in below; your messages here are kept.</p> : null}
-        <p className="text-sm text-muted-foreground">
-          End-to-end encrypted, like Kryoto Desktop: only the people in a conversation can read it, not Kryoto. A browser is
-          a little less safe than the app - a compromised website could target it - so use Kryoto Desktop for anything
-          sensitive.
-        </p>
+        {expired ? <p className="text-sm text-foreground">{t('chat.web.expired')}</p> : null}
+        <p className="text-sm text-muted-foreground">{t('chat.web.safety')}</p>
         {started ? (
           <div className="grid gap-3">
-            <p className="text-sm">Approve this sign-in on kryo.to (you need to be signed in there):</p>
+            <p className="text-sm">{t('chat.web.approveHere')}</p>
             <code className="kryo-radius border border-border bg-background p-3 text-center font-mono text-2xl tracking-[0.3em]">
               {started.user_code}
             </code>
             <a href={started.verification_uri_complete} target="_blank" rel="noreferrer" className="inline-flex">
               <Button variant="primary">
-                Open kryo.to to approve <ArrowUpRight className="size-3" aria-hidden />
+                {t('chat.web.openToApprove')} <ArrowUpRight className="size-3" aria-hidden />
               </Button>
             </a>
-            <p className="text-xs text-muted-foreground">Waiting for you to approve...</p>
+            <p className="text-xs text-muted-foreground">{t('chat.web.waitingApprove')}</p>
           </div>
         ) : (
           <Button
@@ -110,10 +110,11 @@ function SignIn({ onToken, expired }: { onToken: (t: string) => void; expired: b
                 .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
             }}
           >
-            <Lock className="size-3" aria-hidden /> Sign in with kryo.to
+            <Lock className="size-3" aria-hidden /> {t('chat.web.signIn')}
           </Button>
         )}
         {error ? <p className="text-xs text-destructive">{error}</p> : null}
+        <MachineNote className="border-t border-border pt-3" />
       </div>
     </Frame>
   )
@@ -124,6 +125,7 @@ function SignIn({ onToken, expired }: { onToken: (t: string) => void; expired: b
  * button and approves the code itself, so here there is only the wait.
  */
 function EmbeddedSignIn({ onToken, expired }: { onToken: (t: string) => void; expired: boolean }) {
+  const { t } = useI18n()
   const [error, setError] = useState<string | null>(null)
   const busy = useRef(false)
   useEffect(() => {
@@ -156,13 +158,14 @@ function EmbeddedSignIn({ onToken, expired }: { onToken: (t: string) => void; ex
   }, [onToken, expired])
   return (
     <Frame>
-      <p className="text-xs text-muted-foreground">{error ?? 'Waiting for kryo.to...'}</p>
+      <p className="text-xs text-muted-foreground">{error ?? t('chat.web.waitingSite')}</p>
     </Frame>
   )
 }
 
 /** Another tab already runs chat in this browser. */
 function Elsewhere({ onTake, inCall }: { onTake: () => void; inCall: boolean }) {
+  const { t } = useI18n()
   const moved = (() => {
     try {
       return sessionStorage.getItem('kryo.chat.moved') === '1'
@@ -174,12 +177,12 @@ function Elsewhere({ onTake, inCall }: { onTake: () => void; inCall: boolean }) 
     <Frame>
       <div className="grid max-w-sm justify-items-center gap-3">
         <MonitorSmartphone className="size-6 text-muted-foreground" aria-hidden />
-        <p className="text-sm font-bold">{inCall ? 'You are in a call in another tab' : moved ? 'Chat moved to another tab' : 'Chat is open in another tab'}</p>
+        <p className="text-sm font-bold">{inCall ? t('chat.web.elsewhereCall') : moved ? t('chat.web.elsewhereMoved') : t('chat.web.elsewhereOpen')}</p>
         <p className="text-xs text-muted-foreground">
-          {inCall ? 'Using chat here ends that call.' : 'One tab at a time keeps your messages in order. Use it here, and the other tab lets go.'}
+          {inCall ? t('chat.web.elsewhereCallNote') : t('chat.web.elsewhereNote')}
         </p>
         <Button variant="primary" onClick={onTake}>
-          {inCall ? 'Use chat here anyway' : 'Use chat here'}
+          {inCall ? t('chat.web.useHereAnyway') : t('chat.web.useHere')}
         </Button>
       </div>
     </Frame>
@@ -196,11 +199,12 @@ function install(token: string, userId: string, onSignedOut: () => void) {
 
 function Chat({ me, token, onSignedOut }: { me: Me; token: string; onSignedOut: () => void }) {
   install(token, me.id, onSignedOut)
+  const { t } = useI18n()
   const friends = useFriends()
   const person = (id: string) => friends?.friends.find((x) => x.id === id) ?? friends?.messageRequests.accepted.find((x) => x.id === id) ?? friends?.messageRequests.incoming.find((x) => x.id === id)
   const nameOf = (id: string) => {
     const f = person(id)
-    return f ? friendName(f) : 'Someone'
+    return f ? friendName(f) : t('chat.web.someone')
   }
   const avatarOf = (id: string) => person(id)?.avatarUrl ?? null
   const [chatWith, setChatWith] = useState<{ username: string; at: number } | null>(null)
@@ -231,7 +235,7 @@ function Chat({ me, token, onSignedOut }: { me: Me; token: string; onSignedOut: 
     <div className="flex h-svh flex-col bg-background text-foreground">
       <header className="flex items-center justify-between gap-3 border-b border-border px-4 py-2">
         <span className="flex items-center gap-2 text-xs uppercase tracking-[0.2em] text-muted-foreground">
-          <Lock className="size-3" aria-hidden /> Kryoto chat
+          <Lock className="size-3" aria-hidden /> {t('chat.web.title')}
         </span>
         <div className="flex items-center gap-2">
           <a href={API_BASE} className="inline-flex">
@@ -246,16 +250,28 @@ function Chat({ me, token, onSignedOut }: { me: Me; token: string; onSignedOut: 
               await store.del('token')
               onSignedOut()
             }}
-            title="Sign out of chat in this browser (your keys stay here until you remove chat)"
+            title={t('chat.web.signOutHint')}
           >
-            <LogOut className="size-3" aria-hidden /> Sign out
+            <LogOut className="size-3" aria-hidden /> {t('chat.web.signOut')}
           </Button>
         </div>
       </header>
+      <MachineNote />
       {page}
       {me.voice ? <CallOverlay nameOf={nameOf} avatarOf={avatarOf} /> : null}
     </div>
   )
+}
+
+/**
+ * On chat.kryo.to itself, a language shown machine translated says so once, as
+ * kryo.to and the apps do under their language setting. Inside kryo.to's panel
+ * the site around it already says it.
+ */
+function MachineNote({ className = 'border-b border-border px-4 py-1.5' }: { className?: string }) {
+  const { t, machine, language, enabled } = useI18n()
+  if (!enabled || !machine.includes(language)) return null
+  return <p className={`${className} text-xs text-muted-foreground`}>{t('settings.language.machineNote')}</p>
 }
 
 /**
@@ -313,6 +329,8 @@ function App() {
   const [expired, setExpired] = useState(false)
   const [lock, setLock] = useState<'pending' | 'held' | 'elsewhere'>('pending')
   const [busyElsewhere, setBusyElsewhere] = useState(false)
+  /** Inside kryo.to's panel: the language kryo.to's page is drawn in, as the site says with its look. */
+  const [siteLanguage, setSiteLanguage] = useState<string | null>(null)
   // Other tabs ask before taking chat over; they must not end a call here.
   useEffect(() => onCall((c) => setEngineInCall(c.phase !== 'idle' && c.phase !== 'ended')), [])
   // In use: the tab is in front and someone touched chat in the last two
@@ -401,6 +419,7 @@ function App() {
     () =>
       fromSite((m) => {
         if (m.type === 'look') applyLook({ theme: m.look.theme, palette: m.look.palette as never, radius: m.look.radius as never, font: m.look.font === 'mono' ? 'mono' : 'teletext', season: m.look.season, reducedMotion: m.look.motion === 'reduced' })
+        if (m.type === 'look' && m.look.language !== undefined) setSiteLanguage(languageInfo(m.look.language)?.code ?? null)
         // Never by itself while the other tab is in a call: that would cut it off.
         if (m.type === 'focus' && lockRef.current === 'elsewhere') void callElsewhere().then((busy) => (busy ? setBusyElsewhere(true) : takeRef.current()))
       }),
@@ -430,29 +449,63 @@ function App() {
     if (state !== 'signin' && state !== 'ready') toSite({ type: 'state', state, detail: state === 'other-account' ? me?.username : (error ?? undefined) })
   }, [state, me, error])
 
-  if (state === 'unavailable') return <Frame><p className="max-w-sm text-sm text-muted-foreground">{error ?? 'Chat is not available for your account yet.'}</p></Frame>
-  if (state === 'loading') return <Frame><Busy className="size-5 text-muted-foreground" label="Loading" /></Frame>
-  if (state === 'signin') return EMBEDDED ? <EmbeddedSignIn onToken={save} expired={expired} /> : <SignIn onToken={save} expired={expired} />
-  if (state === 'anonymous') return <Frame><p className="max-w-sm text-sm">You need to turn off anonymous mode to use this feature.</p></Frame>
-  if (state === 'other-account')
-    return (
-      <Frame>
-        <div className="grid max-w-sm justify-items-center gap-3">
-          <p className="text-sm">Chat in this browser is signed in as @{me!.username}.</p>
-          <Button
-            onClick={async () => {
-              const store = await Store.open()
-              await store.del('token')
-              signedOut()
-            }}
-          >
-            <LogOut className="size-3" aria-hidden /> Sign out of chat here
-          </Button>
-        </div>
-      </Frame>
-    )
-  if (state === 'elsewhere') return <Elsewhere onTake={take} inCall={busyElsewhere} />
-  return <Chat me={me!} token={token!} onSignedOut={signedOut} />
+  // Kryoto's language: kryo.to's choice, never one of the chat's own. Inside its
+  // panel, the language kryo.to's page is drawn in; on chat.kryo.to, the choice
+  // kryo.to keeps for all of kryo.to (lib/i18n/choice.ts there), else the
+  // device's language when kryo.to offers it. Only for an account with the
+  // `languages` flag; before the account is known, only when there is a choice.
+  const chosen = EMBEDDED ? siteLanguage : sharedLanguageChoice()
+  const web = useMemo<WebLanguage>(
+    () => ({ enabled: me ? !!me.languages : !!chosen, choice: chosen ?? (EMBEDDED ? null : 'device'), apiBase: API_BASE }),
+    [me, chosen],
+  )
+
+  return (
+    <I18nProvider web={web}>
+      {state === 'signin' ? (
+        EMBEDDED ? <EmbeddedSignIn onToken={save} expired={expired} /> : <SignIn onToken={save} expired={expired} />
+      ) : state === 'elsewhere' ? (
+        <Elsewhere onTake={take} inCall={busyElsewhere} />
+      ) : state === 'ready' ? (
+        <Chat me={me!} token={token!} onSignedOut={signedOut} />
+      ) : (
+        <Notice state={state} error={error} username={me?.username ?? ''} onSignedOut={signedOut} />
+      )}
+    </I18nProvider>
+  )
+}
+
+/** The choice kryo.to keeps for all of kryo.to (its `kryo-lang` cookie), when it names a language. */
+function sharedLanguageChoice(): string | null {
+  const match = document.cookie.split('; ').find((part) => part.startsWith(`${LANGUAGE_COOKIE}=`))
+  try {
+    return languageInfo(match ? decodeURIComponent(match.slice(LANGUAGE_COOKIE.length + 1)) : null)?.code ?? null
+  } catch {
+    return null
+  }
+}
+
+function Notice({ state, error, username, onSignedOut }: { state: 'unavailable' | 'loading' | 'anonymous' | 'other-account'; error: string | null; username: string; onSignedOut: () => void }) {
+  const { t } = useI18n()
+  if (state === 'unavailable') return <Frame><p className="max-w-sm text-sm text-muted-foreground">{error ?? t('chat.web.unavailable')}</p></Frame>
+  if (state === 'loading') return <Frame><Busy className="size-5 text-muted-foreground" label={t('chat.web.loading')} /></Frame>
+  if (state === 'anonymous') return <Frame><p className="max-w-sm text-sm">{t('chat.web.anonymous')}</p></Frame>
+  return (
+    <Frame>
+      <div className="grid max-w-sm justify-items-center gap-3">
+        <p className="text-sm">{t('chat.web.otherAccount', { username })}</p>
+        <Button
+          onClick={async () => {
+            const store = await Store.open()
+            await store.del('token')
+            onSignedOut()
+          }}
+        >
+          <LogOut className="size-3" aria-hidden /> {t('chat.web.signOutHere')}
+        </Button>
+      </div>
+    </Frame>
+  )
 }
 
 document.documentElement.dataset.window = EMBEDDED ? 'embed' : 'web'

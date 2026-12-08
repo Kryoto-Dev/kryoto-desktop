@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useI18n } from '@/i18n'
 import { Gamepad2, Search } from '@/ui/pixel-icons'
 import { artSrc } from '@/lib/art'
 import { errorText } from '@/lib/bridge'
@@ -23,6 +24,7 @@ export function InvitePicker({
   onClose: () => void
   onSent: () => void
 }) {
+  const { t } = useI18n()
   const [query, setQuery] = useState('')
   const [lobbies, setLobbies] = useState<Record<string, { lobby: string; hostSteamId: string }>>({})
   const [error, setError] = useState<string | null>(null)
@@ -59,22 +61,22 @@ export function InvitePicker({
   }
 
   return (
-    <Modal title={`Invite ${peer.name} to play`} onClose={onClose}>
+    <Modal title={t('friends.invitePicker.title', { name: peer.name })} onClose={onClose}>
       <label className="relative block">
         <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
         <input
           autoFocus
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search your library"
-          aria-label="Search your library"
+          placeholder={t('friends.invitePicker.search')}
+          aria-label={t('friends.invitePicker.search')}
           className={`${inputCls} pl-9`}
         />
       </label>
       {error ? <p className="text-xs text-destructive">{error}</p> : null}
       {list.length === 0 ? (
         <p className="py-6 text-center text-xs text-muted-foreground">
-          {games.length === 0 ? 'Games you add to your library show up here.' : 'Nothing matches.'}
+          {games.length === 0 ? t('friends.invitePicker.empty') : t('friends.common.nothingMatches')}
         </p>
       ) : (
         <ul className="grid max-h-80 gap-1 overflow-auto">
@@ -97,7 +99,7 @@ export function InvitePicker({
                   <span className="truncate">{g.title}</span>
                   {g.running ? (
                     <span className="text-[10px] text-primary">
-                      {lobbies[g.id] ? 'Playing now - they can join your lobby' : 'Playing now'}
+                      {lobbies[g.id] ? t('friends.invitePicker.playingLobby') : t('friends.invitePicker.playing')}
                     </span>
                   ) : null}
                 </span>
@@ -106,7 +108,7 @@ export function InvitePicker({
           ))}
         </ul>
       )}
-      <Caption>They get a card with Join: it starts the game, or opens its page so they can get it first.</Caption>
+      <Caption>{t('friends.invitePicker.hint')}</Caption>
     </Modal>
   )
 }

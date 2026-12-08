@@ -10,6 +10,7 @@ import {
   type RefObject,
   type TextareaHTMLAttributes,
 } from 'react'
+import { useI18n } from '@/i18n'
 import { Apple, Bold, Clock, Code, Crown, EyeOff, Flag, Gamepad2, Globe, Heart, Italic, Lock, Package, PawPrint, Search, Smile, Sparkles, Strikethrough, Users } from '@/ui/pixel-icons'
 import { Floating } from '@/ui'
 import { openStorePage } from '@/lib/window'
@@ -42,13 +43,14 @@ const isRank = (id: string): id is RankId => (RANKS as readonly string[]).includ
 
 /** A set's heading; a locked set says who it is for and opens /donate in the Store. */
 function RankHeading({ label, rank, locked }: { label: string; rank: RankId | null; locked: boolean }) {
+  const { t } = useI18n()
   return (
     <p className="mb-1 flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-muted-foreground">
       {locked ? <Lock className="size-3" aria-hidden /> : null}
       {label}
       {locked && rank ? (
         <button type="button" onClick={() => openStorePage('/donate')} className="ml-auto normal-case tracking-normal text-primary underline underline-offset-2">
-          {RANK_LABEL[rank]}s and up
+          {t('chat.emoji.rankAndUp', { rank: RANK_LABEL[rank] })}
         </button>
       ) : null}
     </p>
@@ -136,6 +138,7 @@ export const RichTextarea = forwardRef<HTMLTextAreaElement, TextareaProps>(funct
   { value, onValueChange, people, effects = false, rank = null, styles = true, wrapperClassName, maxLength, onKeyDown, onSelect, onBlur, onKeyUp, onMouseUp, ...rest },
   outer,
 ) {
+  const { t } = useI18n()
   const ref = useRef<HTMLTextAreaElement>(null)
   useImperativeHandle(outer, () => ref.current as HTMLTextAreaElement)
   const [mention, setMention] = useState<{ start: number; query: string; top: number; left: number } | null>(null)
@@ -373,7 +376,7 @@ export const RichTextarea = forwardRef<HTMLTextAreaElement, TextareaProps>(funct
         <Floating
           id={listId}
           role="listbox"
-          aria-label="People to mention"
+          aria-label={t('chat.editor.peopleToMention')}
           anchor={() => caretBox(mention!)}
           side="top"
           gap={4}
@@ -405,7 +408,7 @@ export const RichTextarea = forwardRef<HTMLTextAreaElement, TextareaProps>(funct
         <Floating
           id={listId}
           role="listbox"
-          aria-label="Emoji"
+          aria-label={t('chat.emoji.emoji')}
           anchor={() => caretBox(code!)}
           side="top"
           gap={4}
@@ -438,7 +441,7 @@ export const RichTextarea = forwardRef<HTMLTextAreaElement, TextareaProps>(funct
       {/* kryo.to holds the limit whatever this says (lib/mentions-db.ts); this only warns. */}
       {people && mentionCount(value) > MENTION_LIMITS.member.perMessage ? (
         <p role="status" className="mt-1 text-[11px] leading-relaxed text-warning">
-          Members can mention up to {MENTION_LIMITS.member.perMessage} people in one message. Anyone past that is not told.
+          {t('chat.editor.mentionLimit', { count: String(MENTION_LIMITS.member.perMessage) })}
         </p>
       ) : null}
     </div>
@@ -446,22 +449,23 @@ export const RichTextarea = forwardRef<HTMLTextAreaElement, TextareaProps>(funct
 })
 
 const MARKS = [
-  { label: 'Bold', open: '**', close: '**', Icon: Bold, keys: 'Ctrl+B' },
-  { label: 'Italic', open: '*', close: '*', Icon: Italic, keys: 'Ctrl+I' },
-  { label: 'Strikethrough', open: '~~', close: '~~', Icon: Strikethrough },
-  { label: 'Spoiler', open: '||', close: '||', Icon: EyeOff },
-  { label: 'Code', open: '`', close: '`', Icon: Code },
+  { label: 'chat.editor.bold', open: '**', close: '**', Icon: Bold, keys: 'Ctrl+B' },
+  { label: 'chat.editor.italic', open: '*', close: '*', Icon: Italic, keys: 'Ctrl+I' },
+  { label: 'chat.editor.strikethrough', open: '~~', close: '~~', Icon: Strikethrough },
+  { label: 'chat.editor.spoiler', open: '||', close: '||', Icon: EyeOff },
+  { label: 'chat.editor.code', open: '`', close: '`', Icon: Code },
 ] as const
 
 const PICKER_BUTTON =
   'inline-flex size-7 items-center justify-center text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring'
 
 function StylePicker({ at, owned, onWrap }: { at: () => { left: number; right: number; top: number; bottom: number; width: number } | null; owned: boolean; onWrap: (open: string, close: string) => void }) {
+  const { t } = useI18n()
   const [teaser, setTeaser] = useState(false)
   return (
     <Floating
       role="toolbar"
-      aria-label="Style the selected words"
+      aria-label={t('chat.editor.styleWords')}
       onPointerDown={(e) => e.preventDefault()}
       anchor={at}
       side="top"
@@ -469,9 +473,9 @@ function StylePicker({ at, owned, onWrap }: { at: () => { left: number; right: n
     >
       <div className="flex items-center">
         {MARKS.map(({ label, open, close, Icon, ...m }) => (
-          <button key={label} type="button" title={'keys' in m ? `${label} (${m.keys})` : label} onClick={() => onWrap(open, close)} className={PICKER_BUTTON}>
+          <button key={label} type="button" title={'keys' in m ? `${t(label)} (${m.keys})` : t(label)} onClick={() => onWrap(open, close)} className={PICKER_BUTTON}>
             <Icon className="size-3.5" aria-hidden />
-            <span className="sr-only">{label}</span>
+            <span className="sr-only">{t(label)}</span>
           </button>
         ))}
       </div>
@@ -491,9 +495,9 @@ function StylePicker({ at, owned, onWrap }: { at: () => { left: number; right: n
       </div>
       {!owned && teaser ? (
         <p className="border-t border-border px-1.5 pb-1 pt-1.5 text-[11px] leading-snug text-muted-foreground">
-          Text effects come with the Text effects perk, for Backers and up or bought with Kryos.{' '}
+          {t('chat.editor.effectsTeaser')}{' '}
           <button type="button" onClick={() => openStorePage('/perks')} className="font-bold text-foreground underline underline-offset-2 hover:text-primary">
-            See perks
+            {t('chat.editor.seePerks')}
           </button>
         </p>
       ) : null}
@@ -597,18 +601,18 @@ const std = (e: StandardEmoji): PickItem => ({ kind: 'std', key: `std:${e.char}`
 
 /** The picker's tabs along its top: each jumps to its first section. */
 const NAV: { id: string; label: string; Icon: typeof Smile }[] = [
-  { id: 'frequent', label: 'Frequently used', Icon: Clock },
-  { id: 'kryoto', label: 'Kryoto', Icon: Sparkles },
-  { id: 'ranks', label: 'Supporter sets', Icon: Crown },
-  { id: 'smileys', label: 'Smileys', Icon: Smile },
-  { id: 'people', label: 'People', Icon: Users },
-  { id: 'nature', label: 'Nature', Icon: PawPrint },
-  { id: 'food', label: 'Food', Icon: Apple },
-  { id: 'activity', label: 'Activity', Icon: Gamepad2 },
-  { id: 'travel', label: 'Travel', Icon: Globe },
-  { id: 'objects', label: 'Objects', Icon: Package },
-  { id: 'symbols', label: 'Symbols', Icon: Heart },
-  { id: 'flags', label: 'Flags', Icon: Flag },
+  { id: 'frequent', label: 'chat.emoji.frequent', Icon: Clock },
+  { id: 'kryoto', label: 'chat.emoji.kryoto', Icon: Sparkles },
+  { id: 'ranks', label: 'chat.emoji.supporterSets', Icon: Crown },
+  { id: 'smileys', label: 'chat.emoji.smileys', Icon: Smile },
+  { id: 'people', label: 'chat.emoji.people', Icon: Users },
+  { id: 'nature', label: 'chat.emoji.nature', Icon: PawPrint },
+  { id: 'food', label: 'chat.emoji.food', Icon: Apple },
+  { id: 'activity', label: 'chat.emoji.activity', Icon: Gamepad2 },
+  { id: 'travel', label: 'chat.emoji.travel', Icon: Globe },
+  { id: 'objects', label: 'chat.emoji.objects', Icon: Package },
+  { id: 'symbols', label: 'chat.emoji.symbols', Icon: Heart },
+  { id: 'flags', label: 'chat.emoji.flags', Icon: Flag },
 ]
 
 /** Which tab a section belongs to. */
@@ -624,9 +628,9 @@ const capital = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s)
 const standardTitle = (name: string) => (name.startsWith('flag: ') ? `Flag: ${name.slice(6).split(' ').map(capital).join(' ')}` : capital(name))
 
 /** What the preview strip says about an emoji: big, with its name and shortcode. */
-function describeItem(item: PickItem): { name: string; code: string; note: string | null } {
+function describeItem(item: PickItem, t: ReturnType<typeof useI18n>['t']): { name: string; code: string; note: string | null } {
   if (item.kind === 'std') return { name: standardTitle(item.e.name), code: item.e.codes[0] ? `:${item.e.codes[0]}:` : '', note: null }
-  return { name: capital(item.e.label), code: `:${item.e.name}:`, note: item.locked ? `For ${RANK_LABEL[item.locked]}s and up` : null }
+  return { name: capital(item.e.label), code: `:${item.e.name}:`, note: item.locked ? t('chat.emoji.forRank', { rank: RANK_LABEL[item.locked] }) : null }
 }
 
 /** One emoji drawn in the picker: `size` is the box in px. */
@@ -684,6 +688,7 @@ export function EmojiButton({
   /** The writer's supporter rank: the rank sets it covers are offered too. The signed-in account's when not given. */
   rank?: string | null
 }) {
+  const { t: tr } = useI18n()
   const account = useAccount()
   const rank = rankGiven !== undefined ? rankGiven : account?.rank !== undefined ? account.rank : account?.supporter ? 'supporter' : null
   const [open, setOpen] = useState(false)
@@ -758,8 +763,8 @@ export function EmojiButton({
     if (!open) return []
     const query = q.trim()
     if (query) {
-      const found: PickSection[] = [{ id: 'found', label: 'Kryoto', rank: null, locked: false, items: searchEmoji(query).filter((e) => canUseRank(e.rank, rank)).map((e) => ours(e)) }]
-      if (withStandard && table) found.push({ id: 'found-std', label: 'Emoji', rank: null, locked: false, items: table.searchStandard(query).map(std) })
+      const found: PickSection[] = [{ id: 'found', label: tr('chat.emoji.kryoto'), rank: null, locked: false, items: searchEmoji(query).filter((e) => canUseRank(e.rank, rank)).map((e) => ours(e)) }]
+      if (withStandard && table) found.push({ id: 'found-std', label: tr('chat.emoji.emoji'), rank: null, locked: false, items: table.searchStandard(query).map(std) })
       return found.filter((s) => s.items.length)
     }
     // The ones picked most on this device, read each time the panel opens (./emoji-usage.ts).
@@ -782,19 +787,19 @@ export function EmojiButton({
       items: EMOJI.filter((e) => e.group === g.id).map((e) => ours(e, isLocked ? g.id : null)),
     })
     return [
-      ...(frequent.length ? [{ id: 'frequent', label: 'Frequently used', rank: null, locked: false, items: frequent }] : []),
+      ...(frequent.length ? [{ id: 'frequent', label: tr('chat.emoji.frequent'), rank: null, locked: false, items: frequent }] : []),
       ...EMOJI_GROUPS.map((g): PickSection => ({ id: g.id, label: g.label, rank: null, locked: false, items: EMOJI.filter((e) => e.group === g.id).map((e) => ours(e)) })),
       ...usable.map((g) => rankSection(g, false)),
       ...(withStandard && table ? table.standardGroups().map((g): PickSection => ({ id: g.id, label: g.label, rank: null, locked: false, items: g.emoji.map(std) })) : []),
       // Sets above your rank last, so everybody's emoji are not behind them.
       ...locked.map((g) => rankSection(g, true)),
     ].filter((s) => s.items.length)
-  }, [open, q, rank, withStandard, table])
+  }, [open, q, rank, withStandard, table, tr])
 
   const byKey = useMemo(() => new Map(sections.flatMap((s) => s.items.map((i) => [i.key, i] as const))), [sections])
   const tabs = NAV.filter((n) => sections.some((s) => navOf(s.id) === n.id))
   const preview = shown ?? sections[0]?.items[0] ?? null
-  const about = preview ? describeItem(preview) : null
+  const about = preview ? describeItem(preview, tr) : null
 
   function itemFrom(el: EventTarget | null): PickItem | null {
     const key = (el as HTMLElement | null)?.closest?.<HTMLElement>('[data-pick]')?.dataset.pick
@@ -828,17 +833,17 @@ export function EmojiButton({
         type="button"
         aria-expanded={open}
         aria-haspopup="dialog"
-        title={stickers ? 'Emoji and stickers' : 'Emoji'}
+        title={stickers ? tr('chat.emoji.emojiAndStickers') : tr('chat.emoji.emoji')}
         onClick={() => setOpen((o) => !o)}
         className="inline-flex size-9 items-center justify-center text-muted-foreground transition-colors hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
       >
         <Smile className="size-4" aria-hidden />
-        <span className="sr-only">{stickers ? 'Emoji and stickers' : 'Emoji'}</span>
+        <span className="sr-only">{stickers ? tr('chat.emoji.emojiAndStickers') : tr('chat.emoji.emoji')}</span>
       </button>
       {open ? (
         <Floating
           role="dialog"
-          aria-label={stickers ? 'Emoji and stickers' : 'Emoji'}
+          aria-label={stickers ? tr('chat.emoji.emojiAndStickers') : tr('chat.emoji.emoji')}
           anchor={() => box.current?.getBoundingClientRect()}
           side="top"
           align={align}
@@ -856,7 +861,7 @@ export function EmojiButton({
                   onClick={() => setTab(t)}
                   className={cn('flex-1 px-3 py-2 transition-colors', tab === t ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:text-foreground')}
                 >
-                  {t === 'emoji' ? 'Emoji' : 'Stickers'}
+                  {t === 'emoji' ? tr('chat.emoji.emoji') : tr('chat.emoji.stickers')}
                 </button>
               ))}
             </div>
@@ -873,8 +878,8 @@ export function EmojiButton({
                       setShown(null)
                       if (scroller.current) scroller.current.scrollTop = 0
                     }}
-                    placeholder="Find an emoji"
-                    aria-label="Find an emoji"
+                    placeholder={tr('chat.emoji.find')}
+                    aria-label={tr('chat.emoji.find')}
                     className="min-w-0 flex-1 bg-transparent text-xs text-foreground outline-none"
                   />
                 </label>
@@ -884,8 +889,8 @@ export function EmojiButton({
                       <button
                         key={id}
                         type="button"
-                        title={label}
-                        aria-label={label}
+                        title={tr(label)}
+                        aria-label={tr(label)}
                         aria-current={nav === id || undefined}
                         onPointerDown={(ev) => ev.preventDefault()}
                         onClick={() => jump(id)}
@@ -931,7 +936,7 @@ export function EmojiButton({
                             key={item.key}
                             type="button"
                             data-pick={item.key}
-                            aria-label={locked ? `${label}, for ${RANK_LABEL[locked]}s and up` : label}
+                            aria-label={locked ? tr('chat.emoji.lockedLabel', { label, rank: RANK_LABEL[locked] }) : label}
                             aria-disabled={locked ? true : undefined}
                             onPointerDown={(ev) => ev.preventDefault()}
                             className={cn(
@@ -946,8 +951,8 @@ export function EmojiButton({
                     </div>
                   </div>
                 ))}
-                {q && !sections.length ? <p className="py-4 text-center text-xs text-muted-foreground">No emoji called that.</p> : null}
-                {withStandard && !table && !q ? <p className="py-2 text-center text-[11px] text-muted-foreground">Loading the other emoji...</p> : null}
+                {q && !sections.length ? <p className="py-4 text-center text-xs text-muted-foreground">{tr('chat.emoji.noMatch')}</p> : null}
+                {withStandard && !table && !q ? <p className="py-2 text-center text-[11px] text-muted-foreground">{tr('chat.emoji.loadingOthers')}</p> : null}
               </div>
               {about && preview ? (
                 <div className="flex h-14 shrink-0 items-center gap-2.5 border-t border-border px-2.5" aria-hidden>
@@ -967,13 +972,13 @@ export function EmojiButton({
                 const locked = !canUseRank(set, rank)
                 return (
                   <div key={set ?? 'base'} className="mb-1.5">
-                    {set ? <RankHeading label={`${RANK_LABEL[set]} set`} rank={set} locked={locked} /> : null}
+                    {set ? <RankHeading label={tr('chat.emoji.rankSet', { rank: RANK_LABEL[set] })} rank={set} locked={locked} /> : null}
                     <div className="grid grid-cols-3 gap-1">
                       {STICKERS.filter((s) => (s.rank ?? null) === set).map((s) => (
                         <button
                           key={s.id}
                           type="button"
-                          title={locked && set ? `For ${RANK_LABEL[set]}s and up` : s.label}
+                          title={locked && set ? tr('chat.emoji.forRank', { rank: RANK_LABEL[set] }) : s.label}
                           aria-disabled={locked || undefined}
                           onPointerDown={(ev) => ev.preventDefault()}
                           onClick={() => (locked ? undefined : insert(stickerToken(s.id), 'sticker'))}
