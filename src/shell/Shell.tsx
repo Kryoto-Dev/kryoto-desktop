@@ -1673,6 +1673,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
             copy={copyLabel(selected, lib.games)}
             onContext={(x, y) => setCtx({ game: selected, x, y })}
             running={lib.running.has(selected.id)}
+            handingOff={lib.handingOff.has(selected.id)}
             error={lib.errorGame === selected.id ? lib.error : null}
             onDismissError={() => lib.setError(null)}
             onRepair={() => setOverlay({ kind: 'props', id: selected.id, tab: 'repair' })}
@@ -1708,6 +1709,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
           <LibraryHome
             games={shownGames}
             running={lib.running}
+            handingOff={lib.handingOff}
             onOpen={(id) => go({ kind: 'game', id })}
             onPlay={play}
             onStop={(game) => void lib.stop(game.id)}

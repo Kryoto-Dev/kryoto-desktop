@@ -16,6 +16,7 @@ import { coverFor, heroFor } from '@/lib/game-artwork'
 import { cn } from '@/lib/utils'
 import { BranchTag, copyLabel } from '@/library/BranchTag'
 import { VrTag } from '@/library/VrTag'
+import { launcherName } from '@/lib/launchers'
 
 /** A small Stop for a game that is running, where a card or row has no room for the big one. */
 export function StopChip({ game, onStop, className }: { game: LibraryGame; onStop: (game: LibraryGame) => void; className?: string }) {
@@ -68,6 +69,7 @@ const isFlag = (v: string): v is 'on' | 'off' => v === 'on' || v === 'off'
 export function LibraryHome({
   games,
   running,
+  handingOff = new Set(),
   onOpen,
   onPlay,
   onStop,
@@ -81,6 +83,8 @@ export function LibraryHome({
 }: {
   games: LibraryGame[]
   running: Set<string>
+  /** Games handed to the launcher that keeps them, not long ago (useLibrary). */
+  handingOff?: Set<string>
   onOpen: (id: string) => void
   onPlay: (game: LibraryGame) => void
   onStop: (game: LibraryGame) => void
@@ -170,7 +174,7 @@ export function LibraryHome({
           <div className="hero-side absolute inset-0" />
           <div className="relative flex h-full flex-col justify-end gap-3 p-7">
             <span className="text-[10px] uppercase tracking-[0.25em] text-muted-foreground">
-              {running.has(last.id) ? 'Playing now' : `Continue · ${formatLastPlayed(last.lastPlayed)}`}
+              {running.has(last.id) ? 'Playing now' : handingOff.has(last.id) ? `Starting through ${launcherName(last.launcher ?? '')}. It can take a minute.` : `Continue · ${formatLastPlayed(last.lastPlayed)}`}
             </span>
             <span className="flex gap-1.5 empty:hidden">
               <BranchTag branch={last.steamBranch} launcher={last.launcher} title={last.title} copy={copyLabel(last, games)} className="px-2 py-1 text-[10px]" />
@@ -185,7 +189,7 @@ export function LibraryHome({
                   Stop
                 </Button>
               ) : (
-                <Button variant="primary" size="lg" onClick={() => onPlay(last)}>
+                <Button variant="primary" size="lg" busy={handingOff.has(last.id)} onClick={() => onPlay(last)}>
                   <Play className="size-4 fill-current" />
                   Play
                 </Button>
@@ -294,6 +298,10 @@ export function LibraryHome({
                 <span className="kryo-pill absolute left-2 top-2 flex items-center gap-1 bg-background/80 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-success backdrop-blur">
                   <span className="kryo-blink size-1.5 rounded-full bg-success" />
                   Running
+                </span>
+              ) : handingOff.has(g.id) ? (
+                <span role="status" className="kryo-pill absolute left-2 top-2 bg-background/80 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-foreground backdrop-blur">
+                  Starting through {launcherName(g.launcher ?? '')}
                 </span>
               ) : null}
               {running.has(g.id) ? (
