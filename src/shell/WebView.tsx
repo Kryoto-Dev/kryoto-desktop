@@ -44,18 +44,31 @@ export function WebSlot({
   useEffect(() => {
     const el = slot.current
     if (!el || !isTauri()) return
-    const place = () => {
+    let raf: number | null = null
+    let lastKey = ''
+    const place = (force = false) => {
       const r = el.getBoundingClientRect()
       if (r.width < 2 || r.height < 2) return
+      const key = `${r.left}|${r.top}|${r.width}|${r.height}|${window.devicePixelRatio || 1}|${window.innerWidth}`
+      if (!force && key === lastKey) return
+      lastKey = key
       mountStore(page.url || STORE_HOME, { x: r.left, y: r.top, width: r.width, height: r.height }, true)
         .then(() => setMountError(null))
         .catch((e: unknown) => setMountError(String(e)))
     }
-    place()
-    setMainPlacer(place)
-    const ro = new ResizeObserver(place)
+    // Coalesce ResizeObserver + window.resize into at most one IPC per animation frame.
+    const schedule = () => {
+      if (raf !== null) return
+      raf = requestAnimationFrame(() => {
+        raf = null
+        place(false)
+      })
+    }
+    place(true)
+    setMainPlacer(() => place(true))
+    const ro = new ResizeObserver(schedule)
     ro.observe(el)
-    window.addEventListener('resize', place)
+    window.addEventListener('resize', schedule)
     // A new display scale (another monitor, a changed Windows setting) can
     // leave the slot's CSS size unchanged; the view still has to be re-placed.
     let dpr: MediaQueryList | null = null
@@ -65,14 +78,15 @@ export function WebSlot({
       dpr.addEventListener('change', onScale)
     }
     const onScale = () => {
-      place()
+      place(true)
       watchScale()
     }
     watchScale()
     return () => {
+      if (raf !== null) cancelAnimationFrame(raf)
       ro.disconnect()
       setMainPlacer(null)
-      window.removeEventListener('resize', place)
+      window.removeEventListener('resize', schedule)
       dpr?.removeEventListener('change', onScale)
     }
     // Placed once per mount; later addresses come from navigation.

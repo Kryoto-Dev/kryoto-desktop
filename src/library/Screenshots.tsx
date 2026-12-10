@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Camera, ChevronLeft, ChevronRight, Copy, ExternalLink, FolderOpen, Trash2 } from '@/ui/pixel-icons'
 import { Button, Caption, Card, IconButton, Label, Modal } from '@/ui'
-import { EmptyState } from '@/ui/EmptyState'
 import { errorText, on } from '@/lib/bridge'
 import { adultBlur, useShowAdult } from '@/lib/adult'
 import { isWindowsHost, library, type LibraryGame } from '@/lib/library'
 import { useSettings } from '@/lib/settings'
-import { DEFAULT_SHOT_SETTINGS, keyLabel, screenshots, shotSrc, takenLabel, type AllShots, type Shot, type Taken } from '@/lib/screenshots'
+import { DEFAULT_SHOT_SETTINGS, keyLabel, screenshots, shotSrc, takenLabel, type Shot, type Taken } from '@/lib/screenshots'
 import { openSettingsSection } from '@/lib/window'
 import { formatBytes } from '@/lib/downloads'
 import { cn } from '@/lib/utils'
@@ -28,7 +27,7 @@ export function useShotKey(): string {
 }
 
 /** Runs `f` when a screenshot is saved (for one game, or any). */
-function useTaken(f: (t: Taken) => void) {
+export function useTaken(f: (t: Taken) => void) {
   const ref = useRef(f)
   ref.current = f
   useEffect(() => {
@@ -58,7 +57,7 @@ async function copyPicture(token: string): Promise<void> {
 }
 
 /** One thumbnail: a button that opens the viewer. */
-function Thumb({ shot, blur, onOpen, className }: { shot: Shot; blur: string; onOpen: () => void; className?: string }) {
+export function Thumb({ shot, blur, onOpen, className }: { shot: Shot; blur: string; onOpen: () => void; className?: string }) {
   return (
     <button
       type="button"
@@ -82,10 +81,18 @@ export function ShotViewer({ title, shots, start, nsfw = false, onClose, onChang
   const [busy, setBusy] = useState(false)
   const showAdult = useShowAdult()
   const [revealed, setRevealed] = useState(false)
-  const shot = shots[Math.min(at, shots.length - 1)]
+  const index = shots.length ? Math.min(Math.max(0, at), shots.length - 1) : 0
+  const shot = shots[index]
+  useEffect(() => {
+    if (shots.length && at >= shots.length) setAt(shots.length - 1)
+  }, [shots.length, at])
   const step = useCallback((d: number) => {
     setNote(null)
-    setAt((i) => (shots.length ? (i + d + shots.length) % shots.length : 0))
+    setAt((i) => {
+      if (!shots.length) return 0
+      const cur = Math.min(Math.max(0, i), shots.length - 1)
+      return (cur + d + shots.length) % shots.length
+    })
   }, [shots.length])
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -121,7 +128,7 @@ export function ShotViewer({ title, shots, start, nsfw = false, onClose, onChang
       footer={
         <>
           <span className="mr-auto min-w-0 truncate text-[11px] text-muted-foreground" title={shot.name}>
-            {note ?? `${at + 1} of ${shots.length} · ${formatBytes(shot.bytes)}`}
+            {note ?? `${index + 1} of ${shots.length} · ${formatBytes(shot.bytes)}`}
           </span>
           <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(() => screenshots.open(shot.token))}>
             <ExternalLink className="size-3" />
@@ -256,96 +263,3 @@ export function ScreenshotsCard({ game, running }: { game: LibraryGame; running:
     </Card>
   )
 }
-
-/** The Library's Screenshots page: every game's, newest game first. */
-export function ScreenshotsPage({ games, onOpenGame }: { games: LibraryGame[]; onOpenGame: (id: string) => void }) {
-  const [data, setData] = useState<AllShots | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [open, setOpen] = useState<{ group: number; at: number } | null>(null)
-  const showAdult = useShowAdult()
-  const load = useCallback(() => {
-    screenshots
-      .all()
-      .then((d) => {
-        setData(d)
-        setError(null)
-      })
-      .catch((e: unknown) => setError(errorText(e)))
-  }, [])
-  useEffect(load, [load])
-  useTaken(load)
-
-  const nsfw = (id: string | null) => !!id && !!games.find((g) => g.id === id)?.nsfw
-  const total = data?.games.reduce((n, g) => n + g.shots.length, 0) ?? 0
-  const group = open ? data?.games[open.group] : undefined
-  return (
-    <section aria-label="Screenshots" className="min-h-0 grow overflow-auto">
-      <div className="mx-auto grid max-w-5xl gap-6 px-8 py-8">
-        <header className="flex flex-wrap items-center justify-between gap-3">
-          <span className="grid gap-1">
-            <h1 className="text-xl font-bold text-foreground">Screenshots</h1>
-            <Caption>
-              {data ? `${total} in ${data.games.length} game${data.games.length === 1 ? '' : 's'} · on this PC only` : 'Looking for your screenshots'}
-            </Caption>
-          </span>
-          {data ? (
-            <span className="flex flex-wrap gap-2">
-              <Button size="sm" onClick={() => void library.openFolder(data.root, true).catch((e: unknown) => setError(errorText(e)))}>
-                <FolderOpen className="size-3" />
-                Open folder
-              </Button>
-              <Button size="sm" variant="ghost" onClick={() => openSettingsSection(isWindowsHost() ? 'runtimes' : 'compat', 'screenshots')}>
-                Settings
-              </Button>
-            </span>
-          ) : null}
-        </header>
-        {error ? <p className="text-xs text-destructive">{error}</p> : null}
-        {data && !data.games.length ? (
-          <EmptyState
-            art={CAMERA}
-            title="No screenshots yet"
-            body={data.supported ? `Press ${keyLabel(data.key)} while a game you started from Kryoto is in front. Each game gets a folder of its own, here on this PC.` : 'Taking screenshots with a key is not on Linux yet. Pictures you put in a game\'s folder here show up too.'}
-          />
-        ) : null}
-        {data?.games.map((g, gi) => (
-          <section key={g.folder} className="grid gap-2.5" aria-label={g.title}>
-            <header className="flex items-baseline justify-between gap-3">
-              {g.id ? (
-                <button type="button" className="min-w-0 truncate text-left text-sm font-bold text-foreground hover:underline" onClick={() => onOpenGame(g.id!)}>
-                  {g.title}
-                </button>
-              ) : (
-                <span className="min-w-0 truncate text-sm font-bold text-foreground" title="Not in your Library any more">{g.title}</span>
-              )}
-              <Caption className="shrink-0">{`${g.shots.length} · ${takenLabel(g.shots[0]!.taken)}`}</Caption>
-            </header>
-            <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
-              {g.shots.slice(0, 8).map((s, i) => (
-                <li key={s.token}>
-                  <Thumb shot={s} blur={adultBlur(nsfw(g.id), showAdult)} onOpen={() => setOpen({ group: gi, at: i })} className="w-full" />
-                </li>
-              ))}
-            </ul>
-            {g.shots.length > 8 ? (
-              <Button size="sm" variant="ghost" className="w-fit" onClick={() => (g.id ? onOpenGame(g.id) : void library.openFolder(g.folder))}>
-                {g.id ? `All ${g.shots.length} on its page` : `All ${g.shots.length} in its folder`}
-              </Button>
-            ) : null}
-          </section>
-        ))}
-      </div>
-      {group && open ? <ShotViewer title={group.title} shots={group.shots} start={open.at} nsfw={nsfw(group.id)} onClose={() => setOpen(null)} onChanged={load} /> : null}
-    </section>
-  )
-}
-
-/** A camera in the ASCII art the empty pages use. */
-const CAMERA = [
-  '   ______   ',
-  ' _|  __  |_ ',
-  '|   /  \\   |',
-  '|  |    |  |',
-  '|   \\__/   |',
-  '|__________|',
-] as const

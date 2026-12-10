@@ -46,7 +46,7 @@ export function ChatSettingsPanel({ available, calls }: { available: boolean; ca
       <ChatSetup available={available} />
 
       {online && settings ? (
-        <Section title={t('chat.settings.messages')}>
+        <Section title={t('chat.settings.messages')} anchor="messages">
           <Toggle checked={settings.readReceipts} onChange={(v) => save({ ...settings, readReceipts: v })} label={t('chat.settings.readReceipts')} />
           <Toggle checked={settings.typing} onChange={(v) => save({ ...settings, typing: v })} label={t('chat.settings.typing')} />
           <Toggle checked={settings.gifsAuto} onChange={(v) => save({ ...settings, gifsAuto: v })} label={t('chat.settings.gifsAuto')} />
@@ -54,7 +54,7 @@ export function ChatSettingsPanel({ available, calls }: { available: boolean; ca
       ) : null}
 
       {online && settings ? (
-        <Section title={t('chat.settings.notificationsShow')}>
+        <Section title={t('chat.settings.notificationsShow')} anchor="notifications-show">
           <Segmented
             value={settings.notificationContent}
             onChange={(v) => save({ ...settings, notificationContent: v })}
@@ -70,7 +70,7 @@ export function ChatSettingsPanel({ available, calls }: { available: boolean; ca
       {calls ? <CallDevices /> : null}
 
       {online ? (
-        <Section title={t('chat.settings.yourMessages')} hint={t('chat.settings.yourMessagesHint', { place: here() })}>
+        <Section title={t('chat.settings.yourMessages')} anchor="your-messages" hint={t('chat.settings.yourMessagesHint', { place: here() })}>
           <div className="flex flex-wrap items-center gap-3">
             <Button
               size="sm"
@@ -148,7 +148,7 @@ function CallDevices() {
   if (!d) return null
   const unnamed = d.inputs.length > 0 && d.inputs.every((x) => /^Microphone \d+$/.test(x.label))
   return (
-    <Section title={t('chat.settings.calls')} hint={t('chat.settings.callsHint')}>
+    <Section title={t('chat.settings.calls')} anchor="calls" hint={t('chat.settings.callsHint')}>
       <div className="grid gap-1.5">
         <span className="text-xs text-foreground">{t('chat.settings.microphone')}</span>
         <Dropdown

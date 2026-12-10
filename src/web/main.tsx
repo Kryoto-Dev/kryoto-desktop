@@ -1,4 +1,4 @@
-import { StrictMode, useEffect, useMemo, useRef, useState } from 'react'
+import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ArrowUpRight, Lock, LogOut, MonitorSmartphone } from '@/ui/pixel-icons'
 import '../styles.css'
@@ -11,6 +11,7 @@ import { useSocialBadge } from '@/hooks/useSocialBadge'
 import { accept, decline, hangUp, subscribe as onCall, toggleDeafen, toggleMute } from '@/lib/calls'
 import { startActiveBeacon, type ChatMessage } from '@/lib/chat'
 import { applyLook } from '@/lib/settings'
+import { OPEN_STORE_EVENT } from '@/lib/window'
 import { I18nProvider, useI18n, type WebLanguage } from '@/i18n'
 import { LANGUAGE_COOKIE, languageInfo } from '@/i18n/languages'
 import { Busy, Button, Label } from '@/ui'
@@ -207,10 +208,19 @@ function Chat({ me, token, onSignedOut }: { me: Me; token: string; onSignedOut: 
     return f ? friendName(f) : t('chat.web.someone')
   }
   const avatarOf = (id: string) => person(id)?.avatarUrl ?? null
+  const usernameOf = (id: string) => person(id)?.username ?? null
   const [chatWith, setChatWith] = useState<{ username: string; at: number } | null>(null)
-  const open = (path: string) => (EMBEDDED ? toSite({ type: 'navigate', path }) : window.open(`${API_BASE}${path}`, '_blank', 'noopener'))
+  const open = useCallback((path: string) => (EMBEDDED ? toSite({ type: 'navigate', path }) : window.open(`${API_BASE}${path}`, '_blank', 'noopener')), [])
 
   useEffect(() => (EMBEDDED ? fromSite((m) => m.type === 'open' && setChatWith({ username: m.username, at: Date.now() })) : undefined), [])
+  useEffect(() => {
+    const onStore = (e: Event) => {
+      const path = (e as CustomEvent<string>).detail
+      if (typeof path === 'string' && path.startsWith('/')) open(path)
+    }
+    window.addEventListener(OPEN_STORE_EVENT, onStore)
+    return () => window.removeEventListener(OPEN_STORE_EVENT, onStore)
+  }, [open])
 
   const page = (
     <FriendsPage
@@ -227,7 +237,7 @@ function Chat({ me, token, onSignedOut }: { me: Me; token: string; onSignedOut: 
       <div className="flex h-svh flex-col bg-background text-foreground">
         <SiteBridge nameOf={nameOf} />
         {page}
-        {me.voice ? <CallOverlay nameOf={nameOf} avatarOf={avatarOf} /> : null}
+        {me.voice ? <CallOverlay nameOf={nameOf} avatarOf={avatarOf} usernameOf={usernameOf} /> : null}
       </div>
     )
   }
@@ -258,7 +268,7 @@ function Chat({ me, token, onSignedOut }: { me: Me; token: string; onSignedOut: 
       </header>
       <MachineNote />
       {page}
-      {me.voice ? <CallOverlay nameOf={nameOf} avatarOf={avatarOf} /> : null}
+      {me.voice ? <CallOverlay nameOf={nameOf} avatarOf={avatarOf} usernameOf={usernameOf} /> : null}
     </div>
   )
 }

@@ -882,6 +882,7 @@ const BROWSER_STATE_SCRIPT: &str = r#"
       const next = taken && typeof taken.next === 'number' && taken.next > 0 ? Math.min(taken.next, 60000) : 0;
       watched = !next || next <= 5000;
       nextTakeAt = next ? Date.now() + next - 500 : 0;
+      if (next > 3500) invoke('remote_phone_seen', { nextMs: next }).catch(() => {});
       let now = snap;
       if (taken && Array.isArray(taken.commands) && taken.commands.length) {
         // Still on? Asked right before anything is carried out, so a command
@@ -2212,7 +2213,15 @@ pub fn run() {
             library::fill_icons(app.handle());
             // Shortcuts made by earlier versions show the game's icon, not the app's.
             shortcuts::refresh_all(app.handle());
-            art::prune(app.handle(), 512 * 1024 * 1024);
+            // Off the synchronous setup path: walking hundreds of cached art
+            // files on disk before `main.show()` delays first paint.
+            let prune_app = app.handle().clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(2));
+                if !system::EXITING.load(std::sync::atomic::Ordering::SeqCst) {
+                    art::prune(&prune_app, 512 * 1024 * 1024);
+                }
+            });
             if let Some(l) = listener.take() {
                 system::serve_instance(app.handle().clone(), l);
             }
@@ -2236,6 +2245,7 @@ pub fn run() {
                 }
                 if !to_tray {
                     let _ = main.show();
+                    system::mark_main_up(true);
                 }
                 // After show: before it, Windows still counts a caption in a frameless
                 // window's size. The page has not loaded yet, so nothing is drawn first.
@@ -2376,8 +2386,11 @@ pub fn run() {
                         }
                     }
                     // kryo.to's "Open in Kryoto Desktop", pressed inside the app.
+                    // Deferred out of on_navigation (KB-0370): deliver calls show_main.
                     if url.scheme() == links::SCHEME || url.scheme() == links::SITE_SCHEME {
-                        links::deliver(webview.app_handle(), url.as_str());
+                        let app = webview.app_handle().clone();
+                        let raw = url.to_string();
+                        system::later(&app.clone(), move || links::deliver(&app, &raw));
                         return false;
                     }
                     let _ = webview.app_handle().emit(
@@ -2415,12 +2428,23 @@ pub fn run() {
                 // (`__kryoDesktop`), so the copy at `load` does nothing then.
                 let view = webview.clone();
                 tauri::async_runtime::spawn(async move {
-                    for _ in 0..150 {
-                        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-                        if STORE_LOAD.load(std::sync::atomic::Ordering::SeqCst) != load {
+                    // Exponential backoff (200 -> 500 -> 1000 ms), stopping as
+                    // soon as the page answers or a new load begins.
+                    let mut delay_ms = 200u64;
+                    let mut elapsed_ms = 0u64;
+                    while elapsed_ms < 30_000 {
+                        tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
+                        elapsed_ms += delay_ms;
+                        delay_ms = match delay_ms {
+                            200 => 500,
+                            _ => 1000,
+                        };
+                        if STORE_LOAD.load(std::sync::atomic::Ordering::SeqCst) != load
+                            || KRYOTO_ANSWERED.load(std::sync::atomic::Ordering::SeqCst)
+                        {
                             return;
                         }
-                        let Ok(url) = view.url() else { return };
+                        let Some(url) = system::view_url(&view) else { return };
                         let kryo = is_kryoto(&url, view.app_handle());
                         let script = store_script(kryo, store_still_now(view.app_handle()));
                         let _ = view.eval(format!("if (document.readyState !== 'loading' && !window.__kryoDesktop && location.href !== 'about:blank') {{ {script} }}"));

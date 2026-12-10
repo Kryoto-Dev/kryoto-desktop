@@ -8,7 +8,7 @@ import { useAccount } from '@/hooks/useAccount'
 import { RichText } from '@/rich/RichText'
 import { RichTextarea } from '@/rich/RichEditor'
 import { ProfileLink, TeamName } from '@/ui/TeamName'
-import { Face } from '@/friends/FriendsPage'
+import { Face } from '@/ui/Face'
 import { agoText, hoursText, sinceText } from '@/lib/players-text'
 import { REPORT_REASONS, type ReportReason } from '@/friends/ReportDialog'
 

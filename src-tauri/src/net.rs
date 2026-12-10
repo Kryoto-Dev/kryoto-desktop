@@ -173,9 +173,24 @@ pub async fn lookup(host: &str, port: u16) -> Vec<SocketAddr> {
     settle(host, system).await.map(|addrs| addrs.into_iter().map(|a| SocketAddr::new(a.ip(), port)).collect()).unwrap_or_default()
 }
 
+/// Shared plain TLS config backed by the cached `ROOTS` store, so every
+/// `net::builder()` call skips re-reading the OS root certificate store.
+static BASE_TLS: std::sync::LazyLock<rustls::ClientConfig> = std::sync::LazyLock::new(|| {
+    let provider = std::sync::Arc::new(rustls::crypto::ring::default_provider());
+    let mut config = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .expect("default TLS protocol versions")
+        .with_root_certificates(ROOTS.clone())
+        .with_no_client_auth();
+    config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
+    config
+});
+
 /// Every HTTP client in the app starts here.
 pub fn builder() -> reqwest::ClientBuilder {
-    reqwest::Client::builder().dns_resolver(std::sync::Arc::new(Resolver))
+    reqwest::Client::builder()
+        .dns_resolver(std::sync::Arc::new(Resolver))
+        .use_preconfigured_tls(BASE_TLS.clone())
 }
 
 /* ── Encrypted Client Hello for kryo.to's own connections ─────────────── */
@@ -722,6 +737,13 @@ mod tests {
         *ECH.lock().unwrap() = Ech::Unknown;
         assert!(ech_for("https://kryo.to/").is_none());
         *KEYED.lock().unwrap() = None;
+    }
+
+    #[test]
+    fn builder_reuses_cached_tls_config() {
+        assert!(builder().build().is_ok());
+        assert!(builder().timeout(Duration::from_secs(5)).build().is_ok());
+        assert_eq!(BASE_TLS.alpn_protocols, vec![b"h2".to_vec(), b"http/1.1".to_vec()]);
     }
 
     /// Live: kryo.to's key from its DNS, a request with it, and Cloudflare's own

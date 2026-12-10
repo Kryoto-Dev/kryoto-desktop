@@ -40,6 +40,11 @@ export function UpdatePrompt({ busy }: { busy: { games: number; downloads: numbe
   const dismissed = !!update && dismissedFor === update.version
   const setDismissed = (on: boolean) => setDismissedFor(on && update ? update.version : null)
   const working = state.status === 'downloading' || state.status === 'ready'
+  // Installing (e.g. from About after clicking "Later") un-dismisses this version
+  // so a subsequent install failure stays visible with its error and download link.
+  useEffect(() => {
+    if (working) setDismissedFor(null)
+  }, [working])
   // The check at launch reached neither GitHub nor kryo.to: said once in a few
   // days, with the download by hand, rather than never (KB-0352).
   const [unreachableSeen, setUnreachableSeen] = useState(() => recentlyTold())

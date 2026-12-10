@@ -143,7 +143,11 @@ pub fn relaunch_view() -> Option<String> {
 static SAVING: AtomicBool = AtomicBool::new(false);
 /// The last placement seen, written a moment after the moves stop.
 static PENDING: Mutex<Option<Placement>> = Mutex::new(None);
+/// Disk was read once into `PENDING`, so `Moved`/`Resized` never hit disk again.
+static LOADED: AtomicBool = AtomicBool::new(false);
 static GENERATION: AtomicU64 = AtomicU64::new(0);
+/// One debouncer thread is already waiting for the moves to stop.
+static DEBOUNCING: AtomicBool = AtomicBool::new(false);
 
 fn place_file<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
     app.path().app_data_dir().ok().map(|d| d.join(PLACE_FILE))
@@ -176,7 +180,20 @@ pub fn next_placement(last: Option<Placement>, visible: bool, minimized: bool, f
 }
 
 fn current<R: Runtime>(window: &tauri::Window<R>) -> Option<Placement> {
-    let last = PENDING.lock().ok().and_then(|p| *p).or_else(|| place_file(window.app_handle()).and_then(|f| read(&f)));
+    let last = if LOADED.load(Ordering::SeqCst) {
+        PENDING.lock().ok().and_then(|p| *p)
+    } else {
+        LOADED.store(true, Ordering::SeqCst);
+        let disk = place_file(window.app_handle()).and_then(|f| read(&f));
+        if let Ok(mut pending) = PENDING.lock() {
+            if pending.is_none() {
+                *pending = disk;
+            }
+            *pending
+        } else {
+            disk
+        }
+    };
     let maximized = window.is_maximized().unwrap_or(false);
     let bounds = (|| {
         let scale = window.scale_factor().ok()?;
@@ -214,15 +231,27 @@ pub fn on_main_window_event<R: Runtime>(window: &tauri::Window<R>, event: &Windo
         }
         *pending = Some(p);
     }
-    // Written once the moves stop, off the window's thread.
-    let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
-    let app = window.app_handle().clone();
-    std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(700));
-        if GENERATION.load(Ordering::SeqCst) == generation {
-            write_pending(&app);
-        }
-    });
+    // One debouncer thread waits for the moves to stop, instead of spawning a
+    // new OS thread on every pixel of a drag or resize.
+    GENERATION.fetch_add(1, Ordering::SeqCst);
+    if !DEBOUNCING.swap(true, Ordering::SeqCst) {
+        let app = window.app_handle().clone();
+        let _ = std::thread::Builder::new().name("window-place".into()).spawn(move || {
+            loop {
+                let seen = GENERATION.load(Ordering::SeqCst);
+                std::thread::sleep(Duration::from_millis(700));
+                if GENERATION.load(Ordering::SeqCst) == seen {
+                    write_pending(&app);
+                    DEBOUNCING.store(false, Ordering::SeqCst);
+                    // Another move may have landed right before DEBOUNCING cleared.
+                    if GENERATION.load(Ordering::SeqCst) != seen && !DEBOUNCING.swap(true, Ordering::SeqCst) {
+                        continue;
+                    }
+                    break;
+                }
+            }
+        });
+    }
 }
 
 fn write_pending<R: Runtime>(app: &AppHandle<R>) {
@@ -320,5 +349,23 @@ mod tests {
         assert_eq!(next_placement(Some(maxed), true, false, true, false, Some((0, 0, 1920.0, 1080.0))), None);
         // A size nobody could use is not kept.
         assert_eq!(next_placement(None, true, false, false, false, Some((0, 0, 50.0, 40.0))), None);
+    }
+
+    #[test]
+    fn debounce_keeps_a_single_worker_across_rapid_bumps() {
+        // Rapid generation bumps while DEBOUNCING is held must never allow a
+        // second worker to claim the flag.
+        DEBOUNCING.store(true, Ordering::SeqCst);
+        let start = GENERATION.load(Ordering::SeqCst);
+        let mut spawned = 0;
+        for _ in 0..50 {
+            GENERATION.fetch_add(1, Ordering::SeqCst);
+            if !DEBOUNCING.swap(true, Ordering::SeqCst) {
+                spawned += 1;
+            }
+        }
+        assert_eq!(spawned, 0);
+        assert_eq!(GENERATION.load(Ordering::SeqCst), start + 50);
+        DEBOUNCING.store(false, Ordering::SeqCst);
     }
 }

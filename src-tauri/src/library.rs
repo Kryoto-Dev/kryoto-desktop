@@ -9,7 +9,7 @@ use crate::launch::{self, LaunchEntry, LaunchPlan};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
@@ -235,12 +235,36 @@ fn data_dir<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
+#[derive(Clone)]
+struct CachedLibrary {
+    path: PathBuf,
+    stamp: Option<(Option<SystemTime>, u64)>,
+    games: Vec<LibraryGame>,
+}
+
+/// In-memory cache of `library.json`, keyed by `(path, mtime, len)` so every
+/// read avoids repeated disk I/O + JSON parse + `keep_private`, while still
+/// detecting external edits or tests using separate data folders.
+static CACHE: RwLock<Option<CachedLibrary>> = RwLock::new(None);
+
+fn file_stamp(path: &Path) -> Option<(Option<SystemTime>, u64)> {
+    std::fs::metadata(path).ok().map(|m| (m.modified().ok(), m.len()))
+}
+
 /// The library: `library.json`, or, when that cannot be read, what
 /// [`recover`] makes of it. A damaged list never stops the app: before, every
 /// later save failed on it too ("library.json is damaged"), so not even a new
 /// download could be added.
 pub(crate) fn load<R: Runtime>(app: &AppHandle<R>) -> Result<Vec<LibraryGame>, String> {
     let file = data_dir(app)?.join("library.json");
+    let stamp = file_stamp(&file);
+    if let Ok(cache) = CACHE.read() {
+        if let Some(c) = cache.as_ref() {
+            if c.path == file && c.stamp == stamp {
+                return Ok(c.games.clone());
+            }
+        }
+    }
     match std::fs::read(&file) {
         Ok(bytes) => match parse(&bytes) {
             Some(mut games) => {
@@ -250,11 +274,21 @@ pub(crate) fn load<R: Runtime>(app: &AppHandle<R>) -> Result<Vec<LibraryGame>, S
                 }
                 games.iter_mut().for_each(drop_unstartable_entries);
                 keep_private(&games);
+                if let Ok(mut cache) = CACHE.write() {
+                    *cache = Some(CachedLibrary { path: file, stamp: file_stamp(&data_dir(app)?.join("library.json")), games: games.clone() });
+                }
                 Ok(games)
             }
             None => Ok(recover(app)),
         },
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            if let Ok(mut cache) = CACHE.write() {
+                if cache.as_ref().is_some_and(|c| c.path == file) {
+                    *cache = None;
+                }
+            }
+            Ok(Vec::new())
+        }
         Err(e) => Err(e.to_string()),
     }
 }
@@ -383,7 +417,12 @@ fn save<R: Runtime>(app: &AppHandle<R>, games: &[LibraryGame]) -> Result<(), Str
             let _ = write_synced(&dir.join("library.json.bak"), &old);
         }
     }
-    std::fs::rename(&tmp, current).map_err(|e| e.to_string())
+    std::fs::rename(&tmp, &current).map_err(|e| e.to_string())?;
+    keep_private(games);
+    if let Ok(mut cache) = CACHE.write() {
+        *cache = Some(CachedLibrary { path: current.clone(), stamp: file_stamp(&current), games: games.to_vec() });
+    }
+    Ok(())
 }
 
 fn write_synced(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
@@ -894,16 +933,21 @@ fn steam_app_of(g: &LibraryGame) -> Option<String> {
 static WRITE: Mutex<()> = Mutex::new(());
 
 pub(crate) fn update<R: Runtime, T>(app: &AppHandle<R>, f: impl FnOnce(&mut Vec<LibraryGame>) -> Result<T, String>) -> Result<T, String> {
-    let _guard = WRITE.lock().map_err(|_| "library lock poisoned")?;
-    let mut games = load(app)?;
-    let looks: std::collections::HashMap<String, u64> = games.iter().map(|g| (g.id.clone(), crate::shortcuts::look(g))).collect();
-    let out = f(&mut games)?;
-    save(app, &games)?;
-    // A game's exe or art changed: its desktop shortcut shows the new icon.
-    for g in &games {
-        if looks.get(&g.id).is_some_and(|before| *before != crate::shortcuts::look(g)) {
-            crate::shortcuts::refresh(app, g);
-        }
+    let (out, changed) = {
+        let _guard = WRITE.lock().map_err(|_| "library lock poisoned")?;
+        let mut games = load(app)?;
+        let looks: std::collections::HashMap<String, u64> = games.iter().map(|g| (g.id.clone(), crate::shortcuts::look(g))).collect();
+        let out = f(&mut games)?;
+        save(app, &games)?;
+        let changed: Vec<LibraryGame> = games
+            .into_iter()
+            .filter(|g| looks.get(&g.id).is_some_and(|before| *before != crate::shortcuts::look(g)))
+            .collect();
+        (out, changed)
+    };
+    // Outside `WRITE`: checking desktop shortcuts reads the Desktop folder on disk.
+    for g in &changed {
+        crate::shortcuts::refresh(app, g);
     }
     Ok(out)
 }
@@ -1211,7 +1255,7 @@ fn start_failure(program: &Path, e: &std::io::Error) -> String {
         // ERROR_VIRUS_INFECTED
         Some(225) if cfg!(windows) => format!("Your antivirus blocked {name} as a threat. Exclude the game's folder, then get the file back: both are on the game's page."),
         // ERROR_SXS_CANT_GEN_ACTCTX: an older Visual C++ runtime is missing.
-        Some(14001) if cfg!(windows) => format!("{name} needs an older Visual C++ runtime. Install everything under Settings > Game runtimes, then press Play again."),
+        Some(14001) if cfg!(windows) => format!("{name} needs an older Visual C++ runtime. Install everything under Settings > Running games, then press Play again."),
         // ERROR_BAD_EXE_FORMAT
         Some(193) if cfg!(windows) && appimage => format!("{name} is the Linux version. Download the Windows version from the game's page."),
         _ => format!("Could not start {}: {e}", program.display()),
@@ -2091,9 +2135,11 @@ fn launch_reserved(app: AppHandle, id: String, entry: Option<usize>, join_lobby:
     crate::screenshots::sync(&app);
     // Where it writes while it runs, to find its saves (saves/tracer.rs).
     let tracer = crate::saves::tracer::start(&app, &game, session.clone(), precise);
-    if crate::settings::load(&app).minimize_on_play {
+    if crate::settings::load(&app).minimize_on_play && !crate::system::EXITING.load(std::sync::atomic::Ordering::SeqCst) {
         if let Some(w) = app.get_window("main") {
-            let _ = w.minimize();
+            let _ = crate::logging::quietly(|| {
+                let _ = w.minimize();
+            });
         }
     }
 
@@ -2872,6 +2918,33 @@ mod tests {
     fn ids_are_readable() {
         assert_eq!(slugify("Captain Hardcore"), "captain-hardcore");
         assert_eq!(slugify("  ?? "), "game");
+    }
+
+    #[test]
+    fn load_cache_hits_and_invalidates_on_save_or_external_change() {
+        use tauri::Manager;
+        let app = tauri::test::mock_app();
+        let dir = app.path().app_data_dir().unwrap();
+        let file = dir.join("library.json");
+        let _ = std::fs::remove_file(&file);
+        assert!(super::load(app.handle()).unwrap().is_empty());
+
+        let g1 = LibraryGame { id: "hades".into(), title: "Hades".into(), ..Default::default() };
+        super::save(app.handle(), std::slice::from_ref(&g1)).unwrap();
+        let loaded = super::load(app.handle()).unwrap();
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(loaded[0].id, "hades");
+        // Cache holds our exact file path.
+        assert!(super::CACHE.read().unwrap().as_ref().is_some_and(|c| c.path == file && c.games.len() == 1));
+
+        // External write of a different size invalidates the cache.
+        let g2 = LibraryGame { id: "celeste".into(), title: "Celeste".into(), ..Default::default() };
+        std::fs::write(&file, serde_json::to_vec_pretty(&[&g1, &g2]).unwrap()).unwrap();
+        let reloaded = super::load(app.handle()).unwrap();
+        assert_eq!(reloaded.len(), 2);
+
+        let _ = std::fs::remove_file(&file);
+        assert!(super::load(app.handle()).unwrap().is_empty());
     }
 
 }

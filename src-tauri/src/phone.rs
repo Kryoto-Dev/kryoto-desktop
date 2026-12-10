@@ -896,8 +896,15 @@ fn signed_in_again(app: &AppHandle) {
 
 /// kryo.to's session from the Store, when signed in: the `Authorization:
 /// Bearer` of a `/api/games/<slug>/downloads` call made without `Session`.
+/// Reads the cookie directly without constructing a full `reqwest::Client`.
 pub fn bearer<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
-    session(app).ok().and_then(|s| s.token)
+    let endpoint = settings::catalog_endpoint(&settings::load(app));
+    let base = url::Url::parse(&endpoint).ok()?;
+    let jar = crate::system::store_cookies(app, base)?;
+    jar.iter()
+        .filter(|c| c.name() == SESSION_COOKIE && !c.value().trim().is_empty())
+        .max_by_key(|c| c.expires_datetime().map(|t| t.unix_timestamp()).unwrap_or(i64::MAX))
+        .map(|c| c.value().to_string())
 }
 
 /// kryo.to's session cookie (kryo.to lib/session.ts `SESSION_COOKIE`).

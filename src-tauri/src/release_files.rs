@@ -677,10 +677,9 @@ impl<'a> Finder<'a> {
 /// reads: a pause a quarter as long as each read took, so a check over a game
 /// on a hard disk never starves a download or the game next to it.
 pub fn hash_file(path: &Path, stop: &AtomicBool, read: &mut dyn FnMut(u64)) -> Option<String> {
-    use sha2::{Digest, Sha256};
     use std::io::Read;
     let mut file = std::fs::File::open(path).ok()?;
-    let mut sha = Sha256::new();
+    let mut sha = ring::digest::Context::new(&ring::digest::SHA256);
     let mut buf = vec![0u8; 1 << 20];
     loop {
         if stop.load(Ordering::SeqCst) {
@@ -698,7 +697,7 @@ pub fn hash_file(path: &Path, stop: &AtomicBool, read: &mut dyn FnMut(u64)) -> O
             std::thread::sleep(spent / 4);
         }
     }
-    Some(format!("{:x}", sha.finalize()))
+    Some(hex::encode(sha.finish().as_ref()))
 }
 
 /// Everything a check needs to know besides the folder and the list.

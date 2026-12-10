@@ -56,59 +56,75 @@ export function applyWindow(kind: WindowKind, again = false) {
   return done
 }
 
+async function ensureZoom(): Promise<number> {
+  if (zoom !== null) return zoom
+  zoom = ((await textSizeApi.get().catch(() => 100)) || 100) / 100
+  // A key pressed on the splash or sign-in box: the box grows or shrinks with it.
+  void onTextSize((percent) => {
+    zoom = percent / 100
+    if (currentKind && currentKind !== 'main') void applyWindow(currentKind, true)
+  })
+  return zoom
+}
+
 async function placeWindow(kind: WindowKind, again: boolean) {
   if (!isTauri() || (currentKind === kind && !again)) return
   const win = getCurrentWindow()
   const first = currentKind === null
   currentKind = kind
-  if (zoom === null) {
-    zoom = ((await textSizeApi.get().catch(() => 100)) || 100) / 100
-    // A key pressed on the splash or sign-in box: the box grows or shrinks with it.
-    void onTextSize((percent) => {
-      zoom = percent / 100
-      if (currentKind && currentKind !== 'main') void applyWindow(currentKind, true)
-    })
-  }
+
   // The client's moves and resizes are kept (src-tauri window_place.rs); a
   // box's never are, and a maximized client becomes a box restored.
   if (kind !== 'main') {
-    await call('window_saving', { on: false }).catch(() => undefined)
-    if (!first && (await win.isMaximized().catch(() => false))) await win.unmaximize().catch(() => undefined)
+    const [z, , maximized] = await Promise.all([
+      ensureZoom(),
+      call('window_saving', { on: false }).catch(() => undefined),
+      !first ? win.isMaximized().catch(() => false) : Promise.resolve(false),
+    ])
+    if (maximized) await win.unmaximize().catch(() => undefined)
+    const size = await boxSize(SIZES[kind], z)
+    const logical = new LogicalSize(size.width, size.height)
+    await Promise.all([win.setResizable(false), win.setMinSize(logical), win.setMaxSize(logical)])
+    await win.setSize(logical)
+    await win.center()
+    return
   }
-  const size = kind === 'main' ? SIZES.main : await boxSize(SIZES[kind], zoom)
-  const logical = new LogicalSize(size.width, size.height)
-  // Where the client was last time, and whether it was maximized.
-  const saved = kind === 'main' && !first ? await savedPlacement() : null
+
+  // Main client window: overlap independent reads and window flags while
+  // keeping position -> screenRoom -> minSize -> size -> center/maximize in order.
+  const [, saved, areas] = await Promise.all([
+    ensureZoom(),
+    !first ? savedPlacement() : Promise.resolve(null),
+    !first ? screenAreas() : Promise.resolve<Area[]>([]),
+    win.setResizable(true),
+    win.setMaxSize(null),
+  ])
+  const logical = new LogicalSize(SIZES.main.width, SIZES.main.height)
   if (saved) {
     logical.width = Math.max(saved.width, MAIN_MIN.width)
     logical.height = Math.max(saved.height, MAIN_MIN.height)
   }
-  await win.setResizable(kind === 'main')
   let placed = false
-  if (kind === 'main') {
-    // Back on the screen it was on, when that screen is still there; first,
-    // so the size below is worked out at that screen's scale.
-    if (saved?.x !== undefined && saved.y !== undefined) {
-      const spot = placeOnScreen({ x: saved.x, y: saved.y }, logical, await screenAreas())
-      // Never in the way of the client opening: a refused move is a centred window.
-      if (spot) placed = await win.setPosition(new PhysicalPosition(spot.x, spot.y)).then(() => true, () => false)
-    }
-    // Inside the screen it opens on, whatever its scale (KB-0321).
-    const fitted = fitWindow({ width: logical.width, height: logical.height }, MAIN_MIN, await screenRoom())
-    logical.width = fitted.size.width
-    logical.height = fitted.size.height
-    await win.setMaxSize(null)
-    await win.setMinSize(new LogicalSize(fitted.min.width, fitted.min.height))
-  } else {
-    await win.setMinSize(logical)
-    await win.setMaxSize(logical)
+  // Back on the screen it was on, when that screen is still there; first,
+  // so the size below is worked out at that screen's scale.
+  if (saved?.x !== undefined && saved.y !== undefined) {
+    const spot = placeOnScreen({ x: saved.x, y: saved.y }, logical, areas)
+    // Never in the way of the client opening: a refused move is a centred window.
+    if (spot) placed = await win.setPosition(new PhysicalPosition(spot.x, spot.y)).then(() => true, () => false)
   }
+  // Inside the screen it opens on, whatever its scale (KB-0321).
+  const fitted = fitWindow({ width: logical.width, height: logical.height }, MAIN_MIN, await screenRoom())
+  logical.width = fitted.size.width
+  logical.height = fitted.size.height
+  await win.setMinSize(new LogicalSize(fitted.min.width, fitted.min.height))
   await win.setSize(logical)
   if (!placed) await win.center()
   if (saved?.maximized) await win.maximize().catch(() => undefined)
-  if (kind === 'main') await call('window_saving', { on: true }).catch(() => undefined)
-  // A tiling desktop floated the fixed-size box this window was: have it looked at again.
-  if (kind === 'main' && !first) await call('window_became_client').catch(() => undefined)
+  await Promise.all([
+    call('window_saving', { on: true }).catch(() => undefined),
+    // A tiling desktop floated the fixed-size box this window was: have it looked at again.
+    !first ? call('window_became_client').catch(() => undefined) : Promise.resolve(),
+  ])
 }
 
 /** `x`/`y` are missing for a size kept by a version before 0.4.2 (the page's own copy). */

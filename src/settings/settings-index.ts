@@ -30,8 +30,8 @@ export const SETTING_INDEX: SettingEntry[] = [
   { section: 'profile', label: 'Profile', keywords: 'account name username avatar picture display handle bio' },
   { section: 'appearance', label: 'Appearance', keywords: 'theme colour color palette dark light website look' },
   { section: 'notifications', label: 'Notifications', keywords: 'alerts email push inbox activity' },
-  { section: 'security', label: 'Security', keywords: 'password login sessions two factor 2fa devices sign out' },
-  { section: 'support', label: 'Kryos and perks', keywords: 'donate donation supporter tips kryos' },
+  { section: 'security', anchor: 'password', label: 'Security', keywords: 'password login sessions two factor 2fa devices sign out' },
+  { section: 'support', anchor: 'donations', label: 'Kryos and perks', keywords: 'donate donation supporter tips kryos' },
 
   // ── General ───────────────────────────────────────────────────────────
   { section: 'general', label: 'Open on', keywords: 'start page startup launch at start library store' },

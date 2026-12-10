@@ -9,6 +9,8 @@ import type { SettingsTarget } from '@/lib/settings-links'
 import { logWarn } from '@/lib/log'
 import { usePromptTurn, useQuiet } from '@/lib/prompts'
 import { cn } from '@/lib/utils'
+import { NewDot } from '@/ui/NewDot'
+export { NewDot }
 import type { SettingsSection } from '@/settings/SettingsPage'
 
 /**
@@ -198,10 +200,6 @@ export function useNewSettings(guest = false): SettingsSection[] {
 }
 
 /** The small dot beside something new. */
-export function NewDot({ className }: { className?: string }) {
-  return <span className={cn('kryo-pill inline-block size-1.5 shrink-0 bg-primary', className)} aria-label="New" role="img" />
-}
-
 /**
  * The dot beside one new setting inside a section that already has its own
  * (`NEW_IN_SETTINGS`): shown the first time it is on screen, which marks it seen.

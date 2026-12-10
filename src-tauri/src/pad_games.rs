@@ -31,8 +31,8 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::sync::{Mutex, RwLock};
+use std::time::{Duration, Instant, SystemTime};
 
 use padmap::{Control, Remap};
 use serde::{Deserialize, Serialize};
@@ -191,12 +191,37 @@ fn path<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
     app.path().app_data_dir().ok().map(|d| d.join("controller-games.json"))
 }
 
+type FileStamp = Option<(Option<SystemTime>, u64)>;
+type CachedProfiles = (PathBuf, FileStamp, Profiles);
+
 static LOCK: Mutex<()> = Mutex::new(());
+static PROFILES_CACHE: RwLock<Option<CachedProfiles>> = RwLock::new(None);
+
+fn file_stamp(path: &Path) -> FileStamp {
+    std::fs::metadata(path).ok().map(|m| (m.modified().ok(), m.len()))
+}
 
 pub fn load<R: Runtime>(app: &AppHandle<R>) -> Profiles {
-    let mut p: Profiles = path(app).and_then(|p| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let file = path(app);
+    if let Some(f) = &file {
+        let stamp = file_stamp(f);
+        if let Ok(cache) = PROFILES_CACHE.read() {
+            if let Some((cp, cs, p)) = cache.as_ref() {
+                if cp == f && *cs == stamp {
+                    return p.clone();
+                }
+            }
+        }
+    }
+    let mut p: Profiles = file.as_ref().and_then(|p| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     p.default = p.default.clean();
     p.games = std::mem::take(&mut p.games).into_iter().map(|(id, g)| (id, g.clean())).collect();
+    if let Some(f) = file {
+        let stamp = file_stamp(&f);
+        if let Ok(mut cache) = PROFILES_CACHE.write() {
+            *cache = Some((f, stamp, p.clone()));
+        }
+    }
     p
 }
 
@@ -210,7 +235,12 @@ fn update<R: Runtime>(app: &AppHandle<R>, f: impl FnOnce(&mut Profiles)) -> Resu
     }
     let tmp = file.with_extension("json.tmp");
     std::fs::write(&tmp, serde_json::to_vec_pretty(&all).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, &file).map_err(|e| e.to_string())
+    std::fs::rename(&tmp, &file).map_err(|e| e.to_string())?;
+    if let Ok(mut cache) = PROFILES_CACHE.write() {
+        let stamp = file_stamp(&file);
+        *cache = Some((file, stamp, all));
+    }
+    Ok(())
 }
 
 /// A game taken off the library takes its settings with it.

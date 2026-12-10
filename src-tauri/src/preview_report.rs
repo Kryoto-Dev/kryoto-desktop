@@ -26,8 +26,13 @@ const MAX_FILE: usize = 25 * 1024 * 1024;
 pub fn preview_report_screenshot(app: AppHandle) -> Result<Option<String>, String> {
     #[cfg(windows)]
     {
+        if crate::system::EXITING.load(std::sync::atomic::Ordering::SeqCst) {
+            return Ok(None);
+        }
         let Some(window) = app.get_window("main") else { return Ok(None) };
-        let hwnd = window.hwnd().map_err(|e| e.to_string())?;
+        let Some(hwnd) = crate::logging::quietly(|| window.hwnd().ok()).flatten() else {
+            return Ok(None);
+        };
         Ok(kryoto_repair::window_capture::capture_window_png(hwnd.0 as usize).map(|png| base64::engine::general_purpose::STANDARD.encode(png)))
     }
     #[cfg(not(windows))]
@@ -37,7 +42,7 @@ pub fn preview_report_screenshot(app: AppHandle) -> Result<Option<String>, Strin
     }
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReportFile {
     name: String,
@@ -57,28 +62,60 @@ pub struct NewReport {
     files: Vec<ReportFile>,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum SendError {
+    /// Permanent validation failure (bad/empty/oversized file): never retry.
+    Permanent(String),
+    /// Auth, network or server-side failure: keep queued for the next sign-in.
+    Transient(String),
+}
+
+impl SendError {
+    fn message(self) -> String {
+        match self {
+            Self::Permanent(m) | Self::Transient(m) => m,
+        }
+    }
+}
+
+/// Validate one report's attachments before touching the network. Pure, for tests.
+fn decode_attachments(files: &[ReportFile]) -> Result<Vec<(&ReportFile, Vec<u8>)>, SendError> {
+    let mut out = Vec::new();
+    for f in files.iter().take(5) {
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(f.data.as_bytes())
+            .map_err(|_| SendError::Permanent(format!("{} could not be read.", f.name)))?;
+        if bytes.is_empty() {
+            return Err(SendError::Permanent(format!("{} is empty.", f.name)));
+        }
+        if bytes.len() > MAX_FILE {
+            return Err(SendError::Permanent(format!("{} is larger than 25 MB.", f.name)));
+        }
+        out.push((f, bytes));
+    }
+    Ok(out)
+}
+
 /// Send a report: each file up first (kryo.to hands out an upload address,
 /// as for a comment's attachments), then the report naming them.
 #[tauri::command(async)]
 pub async fn preview_report_send(app: AppHandle, report: NewReport) -> Result<serde_json::Value, String> {
-    send(&app, report).await
+    send(&app, report).await.map_err(SendError::message)
 }
 
-async fn send(app: &AppHandle, report: NewReport) -> Result<serde_json::Value, String> {
-    let kryo = Kryo::new(app)?;
-    let put = crate::net::builder().timeout(Duration::from_secs(120)).build().map_err(|e| e.to_string())?;
+async fn send(app: &AppHandle, report: NewReport) -> Result<serde_json::Value, SendError> {
+    let decoded = decode_attachments(&report.files)?;
+    let kryo = Kryo::new(app).map_err(SendError::Transient)?;
+    let put = crate::net::builder().timeout(Duration::from_secs(120)).build().map_err(|e| SendError::Transient(e.to_string()))?;
     let mut ids = Vec::new();
-    for f in report.files.iter().take(5) {
-        let bytes = base64::engine::general_purpose::STANDARD.decode(f.data.as_bytes()).map_err(|_| format!("{} could not be read.", f.name))?;
-        if bytes.is_empty() || bytes.len() > MAX_FILE {
-            return Err(format!("{} is larger than 25 MB.", f.name));
-        }
+    for (f, bytes) in decoded {
         let prepared = kryo
             .call(reqwest::Method::POST, "/api/preview/reports/attachments", Some(json!({ "name": f.name, "type": f.mime, "size": bytes.len() })))
-            .await?
-            .ok_or("Reports are not open on this site.")?;
+            .await
+            .map_err(SendError::Transient)?
+            .ok_or_else(|| SendError::Transient("Reports are not open on this site.".into()))?;
         let (Some(id), Some(url)) = (prepared["id"].as_str(), prepared["uploadUrl"].as_str()) else {
-            return Err("kryo.to did not give an upload address.".into());
+            return Err(SendError::Transient("kryo.to did not give an upload address.".into()));
         };
         let res = put
             .put(url)
@@ -86,9 +123,9 @@ async fn send(app: &AppHandle, report: NewReport) -> Result<serde_json::Value, S
             .body(bytes)
             .send()
             .await
-            .map_err(|e| format!("Uploading {} failed: {e}", f.name))?;
+            .map_err(|e| SendError::Transient(format!("Uploading {} failed: {e}", f.name)))?;
         if !res.status().is_success() {
-            return Err(format!("Uploading {} failed ({}).", f.name, res.status()));
+            return Err(SendError::Transient(format!("Uploading {} failed ({}).", f.name, res.status())));
         }
         ids.push(id.to_string());
     }
@@ -104,8 +141,9 @@ async fn send(app: &AppHandle, report: NewReport) -> Result<serde_json::Value, S
         "/api/preview/reports",
         Some(json!({ "kind": report.kind, "what": report.what, "steps": report.steps.unwrap_or_default(), "attachments": ids, "context": context })),
     )
-    .await?
-    .ok_or_else(|| "Reports are not open on this site.".to_string())
+    .await
+    .map_err(SendError::Transient)?
+    .ok_or_else(|| SendError::Transient("Reports are not open on this site.".to_string()))
 }
 
 /* ── Signed out ──────────────────────────────────────────── */
@@ -175,10 +213,15 @@ pub async fn preview_report_signed_out(app: AppHandle, report: NewReport, contac
     Ok(json!({ "id": id, "sent": sent.is_ok() }))
 }
 
+/// Serialises `preview_report_flush` so concurrent calls never submit the same
+/// queued report twice before the first unlinks it.
+static FLUSH_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// After a sign-in: the reports made while signed out go to Admin > Preview
 /// as this account, pictures included. Answers how many went.
 #[tauri::command(async)]
 pub async fn preview_report_flush(app: AppHandle) -> Result<u32, String> {
+    let _guard = FLUSH_LOCK.lock().await;
     let Ok(dir) = queue_dir(&app) else { return Ok(0) };
     let Ok(list) = std::fs::read_dir(&dir) else { return Ok(0) };
     let mut files: Vec<_> = list.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
@@ -194,8 +237,14 @@ pub async fn preview_report_flush(app: AppHandle) -> Result<u32, String> {
                 let _ = std::fs::remove_file(&file);
                 sent += 1;
             }
+            // Permanently unsendable (corrupt/empty/oversized attachment): drop
+            // it so later queued reports are not blocked forever.
+            Err(SendError::Permanent(e)) => {
+                crate::logging::warn("preview", &format!("dropping unsendable queued report ({e})"));
+                let _ = std::fs::remove_file(&file);
+            }
             // Not signed in after all, or kryo.to busy: the next sign-in tries again.
-            Err(e) => {
+            Err(SendError::Transient(e)) => {
                 crate::logging::warn("preview", &format!("a report made while signed out is still waiting: {e}"));
                 break;
             }
@@ -215,6 +264,16 @@ mod tests {
         assert_eq!(line, "Preview bug while signed out: Sign in shows nothing | steps: Open the app | page: sign-in | contact: discord: tester | 1 file(s) kept on the PC, sent with the account once signed in");
         let idea = NewReport { kind: "idea".into(), what: "x".repeat(5000), steps: None, page: None, files: vec![] };
         assert!(signed_out_line(&idea, None).chars().count() < 1300);
+    }
+
+    #[test]
+    fn empty_and_corrupt_attachments_are_permanent_errors_with_clear_messages() {
+        let empty = [ReportFile { name: "blank.png".into(), mime: "image/png".into(), data: String::new() }];
+        assert_eq!(decode_attachments(&empty).unwrap_err(), SendError::Permanent("blank.png is empty.".into()));
+        let bad = [ReportFile { name: "bad.png".into(), mime: "image/png".into(), data: "%%%".into() }];
+        assert_eq!(decode_attachments(&bad).unwrap_err(), SendError::Permanent("bad.png could not be read.".into()));
+        let ok = [ReportFile { name: "ok.png".into(), mime: "image/png".into(), data: base64::engine::general_purpose::STANDARD.encode(b"hi") }];
+        assert_eq!(decode_attachments(&ok).unwrap()[0].1, b"hi");
     }
 }
 

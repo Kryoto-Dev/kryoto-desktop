@@ -45,6 +45,8 @@ tokio = { version = "1", features = ["sync", "fs", "io-util", "time", "net", "ma
 futures-util = "0.3"
 sevenz-rust = "0.6"
 sha2 = "0.10"
+# Hardware-accelerated SHA-256 (SHA-NI / ARMv8 crypto) for archive and release-file hashing.
+ring = "0.17"
 # filez.stream downloads (resolvers/filez.rs): its files are AES-256-GCM in
 # 1 MiB chunks, keyed by HKDF-SHA256 from the link's #fragment, decrypted here.
 aes-gcm = "0.10"

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { adultBlur, useHideAdult, useShowAdult, withoutAdult } from '@/lib/adult'
 import { artSrc } from '@/lib/art'
 import { searchCatalog, type CatalogHit } from '@/lib/catalog-search'
@@ -181,7 +181,7 @@ function lit(label: string, q: string): ReactNode {
  * grows that icon into a field in place, so the row keeps its tabs and the
  * Store's address and nothing jumps: the findings drop down under the field.
  */
-export function RowSearch({
+export const RowSearch = memo(function RowSearch({
   games,
   actions,
   onOpenSlug,
@@ -227,21 +227,34 @@ export function RowSearch({
   const wrap = useRef<HTMLDivElement | null>(null)
   const panel = useRef<HTMLDivElement | null>(null)
   const asked = useRef(0)
+  const raf1 = useRef<number | null>(null)
+  const raf2 = useRef<number | null>(null)
+  const cancelGrow = useCallback(() => {
+    if (raf1.current !== null) cancelAnimationFrame(raf1.current)
+    if (raf2.current !== null) cancelAnimationFrame(raf2.current)
+    raf1.current = null
+    raf2.current = null
+  }, [])
+  useEffect(() => cancelGrow, [cancelGrow])
 
   const show = useCallback(() => {
+    cancelGrow()
     setOpen(true)
     setActive(0)
     onOpenChange?.(true)
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => {
+    raf1.current = requestAnimationFrame(() => {
+      raf1.current = null
+      raf2.current = requestAnimationFrame(() => {
+        raf2.current = null
         setGrown(true)
         field.current?.focus()
-      }),
-    )
-  }, [onOpenChange])
+      })
+    })
+  }, [cancelGrow, onOpenChange])
 
   const hide = useCallback(
     (refocus = true) => {
+      cancelGrow()
       setGrown(false)
       setOpen(false)
       setQuery('')
@@ -251,7 +264,7 @@ export function RowSearch({
       onOpenChange?.(false)
       if (refocus) trigger.current?.focus()
     },
-    [onOpenChange],
+    [cancelGrow, onOpenChange],
   )
 
   // `/` or Ctrl+K, from anywhere in the client's pages.
@@ -474,7 +487,7 @@ export function RowSearch({
       <div
         className={cn(
           'kryo-pill flex h-9 items-center overflow-hidden border bg-card transition-[width,border-color,background-color] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]',
-          grown ? 'w-60 border-foreground/60 bg-background' : 'w-9 border-border hover:border-foreground',
+          open && grown ? 'w-60 border-foreground/60 bg-background' : 'w-9 border-border hover:border-foreground',
         )}
       >
         <button
@@ -626,4 +639,4 @@ export function RowSearch({
       ) : null}
     </div>
   )
-}
+})

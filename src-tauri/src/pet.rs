@@ -158,11 +158,14 @@ fn watch_memory<R: Runtime>(app: &AppHandle<R>) {
         let mut fed: Option<Instant> = None;
         let mut read_at: Option<Instant> = None;
         let mut on_top = true;
-        while let Some(w) = app.get_webview_window(LABEL) {
+        while !crate::system::EXITING.load(Ordering::SeqCst) {
+            let Some(w) = app.get_webview_window(LABEL) else { break };
             let top = !someone_else_full_screen();
             if top != on_top {
                 on_top = top;
-                let _ = w.set_always_on_top(top);
+                let _ = crate::logging::quietly(|| {
+                    let _ = w.set_always_on_top(top);
+                });
             }
             if read_at.is_none_or(|at| at.elapsed() >= MEMORY_EVERY) {
                 read_at = Some(Instant::now());
@@ -304,9 +307,14 @@ pub fn on_window_event<R: Runtime>(window: &tauri::Window<R>, event: &WindowEven
         });
         if stretched && due.unwrap_or(false) {
             crate::logging::warn("pet", &format!("its window was made {}x{}; put back to {want}x{want}", size.width, size.height));
-            if let Some(w) = window.app_handle().get_webview_window(LABEL) {
-                keep_in(&w);
-            }
+            // After the resize event, not inside it (KB-0370): set_size / set_position
+            // pumps Windows' message loop inside tao's handler.
+            let app = window.app_handle().clone();
+            crate::system::later(&app.clone(), move || {
+                if let Some(w) = app.get_webview_window(LABEL) {
+                    keep_in(&w);
+                }
+            });
         }
         return;
     }
@@ -419,11 +427,18 @@ pub fn pet_drag(window: tauri::WebviewWindow) -> Result<(), String> {
     let app = window.app_handle().clone();
     std::thread::spawn(move || {
         wait_for_release();
-        let _ = app.emit_to(LABEL, "pet-dropped", ());
-        // Dropped half off the screen: back inside it.
-        if let Some(w) = app.get_webview_window(LABEL) {
-            keep_in(&w);
+        if crate::system::EXITING.load(Ordering::SeqCst) {
+            return;
         }
+        let _ = app.emit_to(LABEL, "pet-dropped", ());
+        // Dropped half off the screen: back inside it (on the main thread,
+        // guarded against shutdown RecvError, KB-0419).
+        let a = app.clone();
+        crate::system::later(&app, move || {
+            if let Some(w) = a.get_webview_window(LABEL) {
+                let _ = crate::logging::quietly(|| keep_in(&w));
+            }
+        });
     });
     Ok(())
 }

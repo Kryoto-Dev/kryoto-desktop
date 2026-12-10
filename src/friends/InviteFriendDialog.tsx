@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useT } from '@/i18n'
-import { artSrc } from '@/lib/art'
 import { errorText } from '@/lib/bridge'
 import { chatSendInvite, onlineLobby } from '@/lib/chat'
+import { openStorePage } from '@/lib/window'
 import { friendName, useFriends } from '@/hooks/useFriends'
-import { Caption, inputCls, Modal } from '@/ui'
+import { Button, Caption, inputCls, Modal } from '@/ui'
+import { Face } from '@/ui/Face'
+import { ProfileLink, TeamName } from '@/ui/TeamName'
 
 /**
  * Invite to play, from a game (Suggestion #134, like Steam's): pick a friend,
@@ -55,23 +57,33 @@ export function InviteFriendDialog({ game, onClose }: { game: { id: string; slug
         {lobby ? <Caption>{t('friends.inviteFriend.steamLobbyHint')}</Caption> : null}
         {state === null ? <p className="text-xs text-muted-foreground">{t('friends.inviteFriend.loading')}</p> : null}
         {state && list.length === 0 ? <p className="text-xs text-muted-foreground">{query ? t('friends.inviteFriend.noMatch') : t('friends.inviteFriend.noFriends')}</p> : null}
-        <ul className="grid max-h-80 gap-1 overflow-auto">
+        <ul className="grid max-h-80 divide-y divide-border overflow-auto">
           {list.map((f) => {
             const done = sent.includes(f.id)
+            const name = friendName(f)
             return (
-              <li key={f.id}>
-                <button
-                  type="button"
-                  disabled={!!busy || done}
-                  onClick={() => void invite(f.id)}
-                  className="kryo-pill flex w-full items-center gap-2 px-2 py-1.5 text-left text-xs text-foreground hover:bg-secondary disabled:opacity-60"
+              <li key={f.id} className="flex items-center gap-2 py-1.5 text-xs">
+                <ProfileLink
+                  username={f.username}
+                  onProfile={() => {
+                    onClose()
+                    openStorePage(`/user/${encodeURIComponent(f.username)}`)
+                  }}
+                  className="flex min-w-0 flex-1 items-center gap-2 hover:underline focus-visible:outline-2 focus-visible:outline-primary"
                 >
-                  {f.avatarUrl ? <img src={artSrc(f.avatarUrl) ?? undefined} alt="" className="kryo-pill size-6 object-cover" /> : <span className="kryo-pill size-6 bg-secondary" aria-hidden />}
-                  <span className="min-w-0 grow truncate">{friendName(f)}</span>
-                  <span className="shrink-0 text-[10px] text-muted-foreground">
-                    {done ? t('friends.inviteFriend.invited') : busy === f.id ? t('friends.inviteFriend.sending') : f.playing ? t('friends.status.playing', { title: f.playing.title }) : f.online ? t('friends.status.online') : ''}
+                  <Face url={f.avatarUrl} name={name} className="size-6 text-[10px]" />
+                  <span className="min-w-0 truncate font-bold text-foreground">
+                    <TeamName username={f.username}>{name}</TeamName>
                   </span>
-                </button>
+                </ProfileLink>
+                {f.playing || f.online ? (
+                  <span className="max-w-32 shrink-0 truncate text-[10px] text-muted-foreground">
+                    {f.playing ? t('friends.status.playing', { title: f.playing.title }) : t('friends.status.online')}
+                  </span>
+                ) : null}
+                <Button size="sm" variant={done ? 'ghost' : 'outline'} disabled={!!busy || done} onClick={() => void invite(f.id)} className="shrink-0">
+                  {done ? t('friends.inviteFriend.invited') : busy === f.id ? t('friends.inviteFriend.sending') : t('friends.room.send')}
+                </Button>
               </li>
             )
           })}

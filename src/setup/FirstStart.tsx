@@ -16,7 +16,8 @@ import { isWindowsHost } from '@/lib/library'
 import { setSoundsOn, soundsOn, play } from '@/lib/sound'
 import { fetchReleaseIntro, introId, IntroVideo, markShown, type ReleaseIntroData } from '@/ui/ReleaseIntro'
 import { WHATS_NEW, type WhatsNewPlace } from '@/ui/FeatureNotice'
-import { setupId, WHATS_NEW_FOR } from '@/lib/whats-new'
+import { BRIDGE_AFTER_SETUP, PLATFORM_STEP, SETUP_AGAIN, SETUP_ID, SETUP_NEWS, type SetupStep as Step } from '@/setup/setup-meta'
+export { BRIDGE_AFTER_SETUP, SETUP_AGAIN, SETUP_ID, SETUP_NEWS }
 import { usePromptTurn } from '@/lib/prompts'
 import { openStorePage } from '@/lib/window'
 import { cn } from '@/lib/utils'
@@ -47,14 +48,7 @@ type Folder = { path: string; isDefault: boolean; exists: boolean; total: number
  * version that has its own What's new (`WHATS_NEW_FOR`), so an update shows
  * it once. It was fixed at 0.3.0, and 0.4.x showed nothing, or 0.3.0's list.
  */
-export const SETUP_ID = setupId(WHATS_NEW_FOR)
-
-const PLATFORM_STEP: Step = isWindowsHost() ? 'defender' : 'proton'
-// The theme is set in one place, Settings, Display & sound (and kryo.to's
-// Appearance, which "Follow kryo.to" there takes): the setup no longer asks.
-type Step = 'welcome' | 'news' | 'folder' | 'unpack' | 'defender' | 'proton' | 'extras' | 'games' | 'done'
 const FRESH: readonly Step[] = ['welcome', 'folder', PLATFORM_STEP, 'extras', 'games', 'done']
-const AGAIN: readonly Step[] = ['folder', PLATFORM_STEP, 'extras', 'games']
 
 /** After an update: what changed, then only what is still to do. */
 async function stepsAfterUpdate(extractInPlace: boolean): Promise<Step[]> {
@@ -302,11 +296,6 @@ export function SetupPrompt({ onPlace, username }: { onPlace: (place: WhatsNewPl
   return <SetupDialog steps={steps} title={t('boot.setup.whatsNewTitle', { version: __APP_VERSION__ })} onClose={close} onPlace={onPlace} username={username} />
 }
 
-/** Reopened on purpose: every step, nothing skipped. */
-export const SETUP_AGAIN = AGAIN
-/** What's new alone, from the account menu. */
-export const SETUP_NEWS: readonly Step[] = ['news']
-
 /** What changed and where it lives: each row goes there. */
 function NewsStep({ intro, onPlace }: { intro: ReleaseIntroData | null; onPlace?: (place: WhatsNewPlace) => void }) {
   const t = useT()
@@ -341,8 +330,6 @@ function NewsStep({ intro, onPlace }: { intro: ReleaseIntroData | null; onPlace?
 }
 
 /** One step: its big icon, a title, a line, and what it asks. */
-/** Session key the shell reads once when it opens: open Bridge (Shell.tsx). */
-export const BRIDGE_AFTER_SETUP = 'kryoto.bridgeAfterSetup'
 
 /**
  * Games you already have: the launchers Bridge finds on this PC, named, and their

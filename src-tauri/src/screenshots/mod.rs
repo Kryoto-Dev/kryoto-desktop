@@ -296,6 +296,10 @@ pub fn root(settings: &crate::settings::Settings) -> PathBuf {
 
 type Folders = BTreeMap<String, String>;
 
+/// Serialises read-modify-write of `screenshot-folders.json` between the
+/// capture thread (`save`) and async commands (`screenshots_forget_game`).
+static FOLDERS_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn load_folders<R: Runtime>(app: &AppHandle<R>) -> Folders {
     data_dir(app).ok().and_then(|d| std::fs::read(d.join(FOLDERS_FILE)).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
@@ -327,6 +331,7 @@ pub fn new_folder(folders: &Folders, id: &str, title: &str) -> String {
 
 /// The game's folder name, made and remembered the first time.
 fn folder_for<R: Runtime>(app: &AppHandle<R>, id: &str, title: &str) -> Result<String, String> {
+    let _guard = FOLDERS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut folders = load_folders(app);
     if let Some(f) = folders.get(id) {
         return Ok(f.clone());
@@ -665,6 +670,7 @@ pub fn screenshot_reveal(app: AppHandle, token: String) -> Result<(), String> {
 /// that, the folder stays and the Screenshots page still lists it.
 #[tauri::command(async)]
 pub fn screenshots_forget_game(app: AppHandle, id: String) -> Result<usize, String> {
+    let _guard = FOLDERS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut folders = load_folders(&app);
     let folder = game_folder(&app, &id);
     let root = root(&crate::settings::load(&app));
@@ -703,6 +709,26 @@ pub fn move_tree(from: &Path, to: &Path) -> Result<usize, String> {
     Ok(moved)
 }
 
+/// Whether `to` is the same folder as `from`, or strictly inside it, using
+/// canonicalized paths (so Windows case differences, forward slashes, or `..`
+/// segments cannot bypass the guard and trigger an infinite copy loop). Pure.
+pub fn relation(from: &Path, to: &Path) -> (bool, bool) {
+    if let (Ok(a), Ok(b)) = (dunce::canonicalize(from), dunce::canonicalize(to)) {
+        let same = a == b;
+        let inside = !same && b.starts_with(&a);
+        return (same, inside);
+    }
+    let norm = |p: &Path| {
+        let s = p.to_string_lossy().replace('\\', "/");
+        let s = s.trim_end_matches('/').to_string();
+        if cfg!(windows) { s.to_lowercase() } else { s }
+    };
+    let (a, b) = (norm(from), norm(to));
+    let same = a == b;
+    let inside = !same && b.starts_with(&format!("{a}/"));
+    (same, inside)
+}
+
 /// Choose where screenshots go: every game's folder moves there with its
 /// pictures, then the setting changes. Answers how many pictures moved.
 #[tauri::command(async)]
@@ -713,13 +739,17 @@ pub fn screenshots_set_dir(app: AppHandle, dir: String) -> Result<usize, String>
         return Err("Choose a folder.".into());
     }
     std::fs::create_dir_all(&to).map_err(|e| write_problem(&e, &to))?;
-    let same = |a: &Path, b: &Path| dunce::canonicalize(a).ok().zip(dunce::canonicalize(b).ok()).is_some_and(|(a, b)| a == b);
-    if to.starts_with(&from) && !same(&from, &to) {
+    let (same, inside) = relation(&from, &to);
+    if inside {
         return Err("Choose a folder outside the screenshots folder itself.".into());
     }
     let mut moved = 0;
-    if !same(&from, &to) {
-        for folder in load_folders(&app).values() {
+    if !same {
+        let folders = {
+            let _guard = FOLDERS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            load_folders(&app)
+        };
+        for folder in folders.values() {
             if from.join(folder).is_dir() {
                 moved += move_tree(&from.join(folder), &to.join(folder))?;
             }
@@ -892,5 +922,23 @@ mod tests {
         assert!(write_problem(&full, dir).contains("is full"));
         let denied = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
         assert!(write_problem(&denied, dir).contains("may not write"));
+    }
+
+    #[test]
+    fn moving_into_a_subfolder_is_caught_even_with_different_casing_or_dotdot() {
+        let root = std::env::temp_dir().join(format!("kryoto-shots-rel-{}", std::process::id()));
+        let sub = root.join("Hades");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&sub).unwrap();
+        assert_eq!(relation(&root, &root), (true, false));
+        assert_eq!(relation(&root, &sub), (false, true));
+        let dotdot = sub.join("..").join("Hades");
+        assert_eq!(relation(&root, &dotdot), (false, true));
+        #[cfg(windows)]
+        {
+            let lower = PathBuf::from(sub.to_string_lossy().to_lowercase());
+            assert_eq!(relation(&root, &lower), (false, true));
+        }
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { gameContext } from './context'
 import { ChevronDown, CircleHelp, Download, FolderOpen, Glasses, Globe, History, NotebookPen, Play, Settings2, Square, X } from '@/ui/pixel-icons'
 import { PROBLEM_LABEL, problemPath } from '@/lib/game-help'
@@ -65,7 +65,7 @@ export function ListStatusMenu({ status, onSet }: { status: SavedStatus | null |
  *
  * Checks kryo.to for a newer build on open, and says so the way Steam does.
  */
-export function GamePage({
+export const GamePage = memo(function GamePage({
   game,
   running,
   handingOff = false,
@@ -253,10 +253,10 @@ export function GamePage({
   const [starting, setStarting] = useState(false)
   useEffect(() => {
     if (!starting) return
-    if (running) return setStarting(false)
+    if (running || error) return setStarting(false)
     const t = window.setTimeout(() => setStarting(false), 8000)
     return () => window.clearTimeout(t)
-  }, [starting, running])
+  }, [starting, running, error])
   // A game Steam (or another launcher) keeps is started by that launcher, which
   // can take a minute or two to bring it up (Preview report #17): the library
   // says it is starting through it meanwhile (useLibrary `handingOff`).
@@ -321,7 +321,7 @@ export function GamePage({
               size="lg"
               busy={starting || handingOff}
               onClick={() => {
-                setStarting(true)
+                if (!game.launcher && target !== 'ask') setStarting(true)
                 onPlay()
               }}
               className={cn(choice && 'pr-6')}
@@ -597,7 +597,7 @@ export function GamePage({
       </div>
     </section>
   )
-}
+})
 
 /**
  * After an update with a backup (Settings > Downloads > Game updates): the way

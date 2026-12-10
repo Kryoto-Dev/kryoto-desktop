@@ -23,17 +23,18 @@
 // panel's code is there but nothing calls it.
 #![cfg_attr(not(windows), allow(dead_code))]
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 /// How the main window was before the panel took it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Before {
-    pub x: i32,
-    pub y: i32,
-    pub width: u32,
-    pub height: u32,
+    /// Restored physical `(x, y, width, height)` — only recorded when the
+    /// window was neither minimized (Windows reports `(-32000, -32000, 0x0)`)
+    /// nor maximized (Windows reports the maximized frame, which would corrupt
+    /// the restored size when unmaximized later).
+    pub restored: Option<(i32, i32, u32, u32)>,
     pub maximized: bool,
     pub minimized: bool,
     pub visible: bool,
@@ -43,6 +44,29 @@ pub struct Before {
 
 static UP: AtomicBool = AtomicBool::new(false);
 static BEFORE: Mutex<Option<Before>> = Mutex::new(None);
+/// Generation counter so an older `put_back` delay thread can never clear
+/// `window_place::hold` after a subsequent `show` / `put_back` cycle.
+static HOLD_GEN: AtomicU64 = AtomicU64::new(0);
+
+/// Build a `Before` snapshot, discarding bogus minimized/maximized rects.
+/// Pure, for the tests.
+pub fn capture_before(
+    pos: (i32, i32),
+    size: (u32, u32),
+    maximized: bool,
+    minimized: bool,
+    visible: bool,
+    game: Option<usize>,
+) -> Before {
+    let sane = !minimized && !maximized && size.0 >= 200 && size.1 >= 200;
+    Before {
+        restored: sane.then_some((pos.0, pos.1, size.0, size.1)),
+        maximized,
+        minimized,
+        visible,
+        game,
+    }
+}
 
 /// The panel's width, in the page's pixels.
 const WIDTH: f64 = 420.0;
@@ -124,23 +148,32 @@ pub fn companion_up() -> bool {
 fn show<R: Runtime>(app: &AppHandle<R>, game: Option<usize>) {
     let Some(w) = app.get_window("main") else { return };
     let (Ok(pos), Ok(size)) = (w.outer_position(), w.inner_size()) else { return };
-    let before = Before {
-        x: pos.x,
-        y: pos.y,
-        width: size.width,
-        height: size.height,
-        maximized: w.is_maximized().unwrap_or(false),
-        minimized: w.is_minimized().unwrap_or(false),
-        visible: w.is_visible().unwrap_or(true),
+    let before = capture_before(
+        (pos.x, pos.y),
+        (size.width, size.height),
+        w.is_maximized().unwrap_or(false),
+        w.is_minimized().unwrap_or(false),
+        w.is_visible().unwrap_or(true),
         game,
-    };
+    );
     let Some(work) = dev_work().or_else(|| game.and_then(work_area)) else { return };
+    HOLD_GEN.fetch_add(1, Ordering::SeqCst);
     crate::window_place::hold(true);
     if let Ok(mut b) = BEFORE.lock() {
         *b = Some(before);
     }
     UP.store(true, Ordering::SeqCst);
-    let scale = w.scale_factor().unwrap_or(1.0);
+    // Use the game's monitor scale (not the main window's monitor) so mixed-DPI
+    // multi-monitor setups size the panel accurately on the game's screen.
+    let cx = f64::from(work.0) + f64::from(work.2 - work.0) * 0.5;
+    let cy = f64::from(work.1) + f64::from(work.3 - work.1) * 0.5;
+    let scale = app
+        .monitor_from_point(cx, cy)
+        .ok()
+        .flatten()
+        .map(|m| m.scale_factor())
+        .or_else(|| w.scale_factor().ok())
+        .unwrap_or(1.0);
     let (x, y, width, height) = panel_rect(work, scale);
     if before.minimized {
         let _ = w.unminimize();
@@ -153,6 +186,8 @@ fn show<R: Runtime>(app: &AppHandle<R>, game: Option<usize>) {
     let _ = w.set_size(tauri::PhysicalSize::new(width, height));
     let _ = w.set_position(tauri::PhysicalPosition::new(x, y));
     let _ = w.show();
+    crate::system::rest_views(&w, false);
+    crate::system::mark_main_up(true);
     if !(cfg!(debug_assertions) && std::env::var_os("KRYOTO_DEV_COMPANION_NOFOCUS").is_some()) {
         let _ = w.set_focus();
     }
@@ -171,25 +206,33 @@ fn put_back<R: Runtime>(app: &AppHandle<R>) {
     let _ = w.emit_to("main", "companion", false);
     let _ = w.set_always_on_top(false);
     if let Some(b) = before {
-        let _ = w.set_size(tauri::PhysicalSize::new(b.width, b.height));
-        let _ = w.set_position(tauri::PhysicalPosition::new(b.x, b.y));
+        if let Some((x, y, width, height)) = b.restored {
+            let _ = w.set_size(tauri::PhysicalSize::new(width, height));
+            let _ = w.set_position(tauri::PhysicalPosition::new(x, y));
+        }
         if b.maximized {
             let _ = w.maximize();
         }
         if !b.visible {
             let _ = w.hide();
+            crate::system::rest_views(&w, true);
+            crate::system::mark_main_up(false);
         } else if b.minimized {
             let _ = w.minimize();
+            crate::system::rest_views(&w, true);
+            crate::system::mark_main_up(false);
         }
         if let Some(game) = b.game {
             to_front(game);
         }
     }
     // The moves above arrive as window events a moment later: only then is
-    // the player's own placement followed again.
-    std::thread::spawn(|| {
+    // the player's own placement followed again (guarded by HOLD_GEN so a
+    // quick reopen/close never releases `hold` early).
+    let generation = HOLD_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(1500));
-        if !is_up() {
+        if HOLD_GEN.load(Ordering::SeqCst) == generation && !is_up() {
             crate::window_place::hold(false);
         }
     });
@@ -248,5 +291,17 @@ mod tests {
         // A tiny screen still gets a usable panel.
         let (_, _, w, h) = panel_rect((0, 0, 300, 200), 1.0);
         assert!(w >= 200 && h >= 300);
+    }
+
+    #[test]
+    fn minimized_and_maximized_do_not_save_bogus_restored_bounds() {
+        let min = capture_before((-32000, -32000), (0, 0), false, true, true, Some(42));
+        assert_eq!(min.restored, None);
+        assert!(min.minimized);
+        let max = capture_before((-8, -8), (1920, 1080), true, false, true, Some(42));
+        assert_eq!(max.restored, None);
+        assert!(max.maximized);
+        let norm = capture_before((100, 80), (1280, 800), false, false, true, Some(42));
+        assert_eq!(norm.restored, Some((100, 80, 1280, 800)));
     }
 }

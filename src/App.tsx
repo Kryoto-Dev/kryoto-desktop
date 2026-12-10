@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Shell } from '@/shell/Shell'
 import { Splash, Welcome } from '@/boot/Boot'
-import { FirstStart } from '@/setup/FirstStart'
 import { UpdatePrompt } from '@/shell/UpdatePrompt'
+import { getCurrentWindow } from '@tauri-apps/api/window'
 import { applyWindow, browserNavigate, exitApp, isTauri, mountStore, setStoreVisible, signedOutHereRecently, STORE_HOME } from '@/lib/window'
 import { applyLook, effectiveLook, settingsApi, useSettings } from '@/lib/settings'
 import { errorText } from '@/lib/bridge'
@@ -19,6 +19,8 @@ import { useRequiredUpdate } from '@/lib/required'
 import { RequiredUpdate } from '@/shell/RequiredUpdate'
 import { useI18n } from '@/i18n'
 import { accountFetch } from '@/lib/friends'
+
+const FirstStart = lazy(() => import('@/setup/FirstStart').then((m) => ({ default: m.FirstStart })))
 
 /** The look last sent to the desktop pet, for when it opens later. */
 let petLook: { palette: string; dark: boolean; reducedMotion: boolean; profilePet: string | null } | null = null
@@ -116,10 +118,16 @@ export default function App() {
     // prefers-color-scheme can't say: it reports the window's theme, which
     // follows this page (shell_theme), so it would only ever echo back the
     // last theme shown. Null until the native side answers, or outside it.
+    let alive = true
     let systemDark: boolean | null = null
+    let asking = false
+    let selfThemeAt = 0
     const apply = () => {
       applyLook({ ...look, systemDark })
-      if (isTauri()) void call('shell_theme', { dark: document.documentElement.classList.contains('dark'), shell: shellColor() }).catch(() => {})
+      if (isTauri()) {
+        selfThemeAt = Date.now()
+        void call('shell_theme', { dark: document.documentElement.classList.contains('dark'), shell: shellColor() }).catch(() => {})
+      }
       // A phone linked to this PC follows the same look.
       if (isTauri()) {
         const dark = document.documentElement.classList.contains('dark')
@@ -134,32 +142,44 @@ export default function App() {
     apply()
     const system = matchMedia('(prefers-color-scheme: dark)')
     const following = look.theme === 'system'
-    // The computer's setting, read again when the window comes back and every
-    // few seconds while it is open: a switch in Windows' Settings shows here.
-    const askSystem = () =>
+    // The computer's setting, read on focus and OS theme changes — never on a
+    // background polling interval (which forks `gsettings` on Linux).
+    const askSystem = () => {
+      if (document.hidden || asking) return
+      asking = true
       void call<boolean | null>('system_dark')
         .then((dark) => {
-          if (dark !== null && dark !== systemDark) {
+          if (alive && dark !== null && dark !== systemDark) {
             systemDark = dark
             apply()
           }
         })
         .catch(() => {})
-    let timer: ReturnType<typeof setInterval> | undefined
+        .finally(() => {
+          asking = false
+        })
+    }
+    let stopTheme: (() => void) | undefined
     if (following) {
       system.addEventListener('change', apply)
       if (isTauri()) {
         askSystem()
-        timer = setInterval(askSystem, 4000)
         window.addEventListener('focus', askSystem)
+        void getCurrentWindow()
+          .onThemeChanged(() => {
+            if (Date.now() - selfThemeAt > 300) askSystem()
+          })
+          .then((fn) => (alive ? (stopTheme = fn) : fn()))
+          .catch(() => {})
       }
     }
     setShowAdult(look.showAdult)
     setHideAdult(look.hideAdult === true)
     return () => {
+      alive = false
       system.removeEventListener('change', apply)
       window.removeEventListener('focus', askSystem)
-      if (timer) clearInterval(timer)
+      stopTheme?.()
     }
   }, [settings, account, catalogAppearance])
 
@@ -274,7 +294,7 @@ export default function App() {
   const leftSplash = useRef(false)
   useEffect(() => {
     if (phase !== 'splash' || leftSplash.current || !settings || !revealed) return
-    if (account === undefined && !waited) return
+    if (!guest && account === undefined && !waited) return
     leftSplash.current = true
     if (account || guest) enterMain()
     else toWelcome()
@@ -310,7 +330,13 @@ export default function App() {
     )
   }
   // A fresh install: the first-start setup, once, before the client itself.
-  if (settings && !settings.welcomed) return <FirstStart username={account && !account.guest ? account.username : null} onDone={() => logInfo('app', 'first-start setup done')} />
+  if (settings && !settings.welcomed) {
+    return (
+      <Suspense fallback={null}>
+        <FirstStart username={account && !account.guest ? account.username : null} onDone={() => logInfo('app', 'first-start setup done')} />
+      </Suspense>
+    )
+  }
   return (
     <>
     <Shell

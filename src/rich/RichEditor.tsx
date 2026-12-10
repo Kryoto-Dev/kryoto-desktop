@@ -367,6 +367,7 @@ export const RichTextarea = forwardRef<HTMLTextAreaElement, TextareaProps>(funct
         }}
         onBlur={(e) => {
           setMention(null)
+          setCode(null)
           setSelection(null)
           onBlur?.(e)
         }}

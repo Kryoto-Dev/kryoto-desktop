@@ -302,20 +302,22 @@ fn menu_entry(game: &LibraryGame) -> Option<PathBuf> {
 }
 
 /// The game's picture, as a file a desktop entry can name, with the extension
-/// its bytes are (a WebP named .jpg draws nothing).
+/// its bytes are (a WebP named .jpg draws nothing; AVIF/unknown bytes are
+/// skipped rather than mislabelled as .jpg).
 #[cfg(not(windows))]
 async fn icon_file<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame) -> Option<PathBuf> {
     let dir = icons_dir(app)?;
     for source in art_sources(game) {
         let Some(bytes) = crate::art::bytes_of(app, source).await else { continue };
-        let extension = if bytes.starts_with(b"\x89PNG") {
-            "png"
-        } else if bytes.len() > 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
-            "webp"
-        } else {
-            "jpg"
+        let extension = match crate::managed_art::mime(&bytes) {
+            "image/png" => "png",
+            "image/jpeg" => "jpg",
+            "image/webp" => "webp",
+            "image/gif" => "gif",
+            "image/svg+xml" => "svg",
+            _ => continue,
         };
-        for other in ["png", "jpg", "webp"].iter().filter(|e| **e != extension) {
+        for other in ["png", "jpg", "webp", "gif", "svg"].iter().filter(|e| **e != extension) {
             let _ = std::fs::remove_file(dir.join(format!("{}.{other}", game.id)));
         }
         let file = dir.join(format!("{}.{extension}", game.id));
@@ -478,7 +480,7 @@ pub fn remove<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame) {
             for e in entries.flatten() {
                 let name = e.file_name().to_string_lossy().into_owned();
                 let mine = name.starts_with(&format!("{stem}-")) && name.ends_with(".ico")
-                    || ["png", "jpg", "webp"].iter().any(|x| name == format!("{}.{x}", game.id));
+                    || ["png", "jpg", "webp", "gif", "svg"].iter().any(|x| name == format!("{}.{x}", game.id));
                 if mine {
                     let _ = std::fs::remove_file(e.path());
                 }

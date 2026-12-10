@@ -2827,6 +2827,7 @@ dependencies = [
  "regex",
  "reqwest 0.12.28",
  "rfd",
+ "ring",
  "rustls",
  "rustls-native-certs",
  "sdl2",

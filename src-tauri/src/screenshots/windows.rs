@@ -14,8 +14,9 @@ use super::{crop, mostly_black, parse_key, Hotkey, Stamp, Taken};
 use crate::downloads::Notice;
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{channel, Sender};
-use std::sync::{Mutex, OnceLock};
+use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
+use std::sync::{Mutex, OnceLock, RwLock};
+use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, SYSTEMTIME, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
@@ -57,6 +58,31 @@ pub const COMPANION_KEY: Hotkey = Hotkey { vk: 0x09, ctrl: true, alt: false, shi
 static COMPANION_TO: OnceLock<Box<dyn Fn(Option<usize>) + Send + Sync>> = OnceLock::new();
 /// Games already told their picture came out black, this time round.
 static TOLD: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+/// Snapshot of each running game's process tree, refreshed off the hook thread
+/// so `WH_KEYBOARD_LL` never locks `Running` or calls `CreateToolhelp32Snapshot`
+/// (which could exceed Windows' 300 ms `LowLevelHooksTimeout` and silently
+/// evict the hook for the session).
+static TREE_SNAP: RwLock<Vec<(String, HashSet<u32>)>> = RwLock::new(Vec::new());
+
+fn refresh_trees() {
+    let Some(games) = GAMES.get().map(|g| g()) else { return };
+    if games.is_empty() {
+        if let Ok(mut snap) = TREE_SNAP.write() {
+            snap.clear();
+        }
+        return;
+    }
+    let roots: Vec<u32> = games.iter().map(|(_, p)| *p).collect();
+    let trees = kryoto_repair::window_capture::process_trees(&roots);
+    let next: Vec<(String, HashSet<u32>)> = games
+        .into_iter()
+        .zip(trees)
+        .map(|((id, _), tree)| (id, tree.into_iter().collect()))
+        .collect();
+    if let Ok(mut snap) = TREE_SNAP.write() {
+        *snap = next;
+    }
+}
 
 fn pack(k: Hotkey) -> u64 {
     u64::from(k.vk) | u64::from(k.ctrl) << 32 | u64::from(k.alt) << 33 | u64::from(k.shift) << 34
@@ -89,12 +115,16 @@ pub fn sync(app: &AppHandle) {
     match (any, key) {
         (true, key) if key.is_some() || companion => {
             KEY.store(key.map(pack).unwrap_or(0), Ordering::SeqCst);
+            refresh_trees();
             if thread.is_none() {
                 *thread = arm(app);
             }
         }
         _ => {
             KEY.store(0, Ordering::SeqCst);
+            if let Ok(mut snap) = TREE_SNAP.write() {
+                snap.clear();
+            }
             if let Some(id) = thread.take() {
                 // SAFETY: a thread id this module started; WM_QUIT ends its loop.
                 unsafe { PostThreadMessageW(id, WM_QUIT, 0, 0) };
@@ -105,20 +135,9 @@ pub fn sync(app: &AppHandle) {
     }
 }
 
-/// Start the capture thread and the hook's thread; the hook thread's id.
+/// Start the hook's thread first, then the capture thread only if the hook
+/// succeeded (so a failed `SetWindowsHookExW` never leaks a worker thread).
 fn arm(app: &AppHandle) -> Option<u32> {
-    let (tx, rx) = channel::<Request>();
-    *WORK.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx);
-    *TOLD.lock().unwrap_or_else(|e| e.into_inner()) = Some(HashSet::new());
-    let worker = app.clone();
-    std::thread::Builder::new()
-        .name("screenshots".into())
-        .spawn(move || {
-            while let Ok(r) = rx.recv() {
-                take(&worker, r);
-            }
-        })
-        .ok()?;
     let (ready_tx, ready_rx) = channel::<Option<u32>>();
     std::thread::Builder::new()
         .name("screenshot-key".into())
@@ -140,15 +159,39 @@ fn arm(app: &AppHandle) -> Option<u32> {
                 }
                 UnhookWindowsHookEx(hook);
                 HELD.store(false, Ordering::SeqCst);
+                COMPANION_HELD.store(false, Ordering::SeqCst);
             }
         })
         .ok()?;
     let id = ready_rx.recv().ok().flatten();
-    match id {
-        Some(_) => crate::logging::info("screenshots", "listening for the screenshot key while the game runs"),
-        None => crate::logging::warn("screenshots", "the screenshot key could not be listened for"),
+    let Some(id) = id else {
+        crate::logging::warn("screenshots", "the screenshot key could not be listened for");
+        return None;
+    };
+    let (tx, rx) = channel::<Request>();
+    *WORK.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx);
+    *TOLD.lock().unwrap_or_else(|e| e.into_inner()) = Some(HashSet::new());
+    let worker = app.clone();
+    if std::thread::Builder::new()
+        .name("screenshots".into())
+        .spawn(move || {
+            refresh_trees();
+            loop {
+                match rx.recv_timeout(Duration::from_secs(1)) {
+                    Ok(r) => take(&worker, r),
+                    Err(RecvTimeoutError::Timeout) => refresh_trees(),
+                    Err(RecvTimeoutError::Disconnected) => break,
+                }
+            }
+        })
+        .is_err()
+    {
+        unsafe { PostThreadMessageW(id, WM_QUIT, 0, 0) };
+        *WORK.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        return None;
     }
-    id
+    crate::logging::info("screenshots", "listening for the screenshot key while the game runs");
+    Some(id)
 }
 
 fn pressed(vk: u16) -> bool {
@@ -157,6 +200,8 @@ fn pressed(vk: u16) -> bool {
 }
 
 /// The running game whose window is in front, with that window.
+/// Reads only the cached `TREE_SNAP` (non-blocking) so `WH_KEYBOARD_LL`
+/// never stalls on a mutex or process-table snapshot.
 fn game_in_front() -> Option<Request> {
     // SAFETY: plain queries about the window in front.
     let (root, pid) = unsafe {
@@ -170,10 +215,8 @@ fn game_in_front() -> Option<Request> {
         GetWindowThreadProcessId(root, &mut pid);
         (root, pid)
     };
-    let games = GAMES.get()?();
-    let roots: Vec<u32> = games.iter().map(|(_, p)| *p).collect();
-    let trees = kryoto_repair::window_capture::process_trees(&roots);
-    let id = games.into_iter().zip(trees).find(|(_, tree)| tree.contains(&pid)).map(|((id, _), _)| id)?;
+    let snap = TREE_SNAP.try_read().ok()?;
+    let id = snap.iter().find(|(_, tree)| tree.contains(&pid)).map(|(id, _)| id.clone())?;
     Some(Request { id, hwnd: root as usize })
 }
 

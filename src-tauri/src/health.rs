@@ -463,8 +463,8 @@ async fn ask_feed(client: &reqwest::Client, status: &str) -> Feed {
 }
 
 fn window_up<R: Runtime>(app: &AppHandle<R>) -> bool {
-    app.get_window("main")
-        .is_some_and(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false))
+    let _ = app;
+    crate::system::main_up()
 }
 
 /// A little either side of the interval, so PCs do not ask in step.

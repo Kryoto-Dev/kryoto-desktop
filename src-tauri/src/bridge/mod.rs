@@ -451,7 +451,11 @@ fn choice(index: &Index, slug: &str) -> Option<Choice> {
 }
 
 fn installed(h: &Incoming) -> bool {
-    h.executable.as_deref().is_some_and(|e| Path::new(e).is_file()) || h.folder.as_deref().is_some_and(|d| Path::new(d).is_dir())
+    match (&h.executable, &h.folder) {
+        (Some(e), _) => Path::new(e).is_file(),
+        (None, Some(d)) => Path::new(d).is_dir(),
+        (None, None) => false,
+    }
 }
 
 /// A path as compared: forward slashes, no trailing one, and on Windows any case.
@@ -729,11 +733,35 @@ fn skipped_list(incoming: &[Incoming], handled: &std::collections::BTreeSet<Stri
         .collect()
 }
 
+/// `exe` relative to `root` (with forward slashes), when `exe` sits inside
+/// `root`. Handles Windows slash and casing differences. Pure, for the tests.
+fn relative_under(root: &Path, exe: &Path) -> Option<String> {
+    if let Ok(rel) = exe.strip_prefix(root) {
+        let rel = rel.to_string_lossy().replace('\\', "/");
+        if !rel.is_empty() {
+            return Some(rel);
+        }
+    }
+    let r = path_key(&root.to_string_lossy());
+    let e_raw = exe.to_string_lossy().replace('\\', "/");
+    let e = if cfg!(windows) { e_raw.to_lowercase() } else { e_raw.clone() };
+    let prefix = format!("{r}/");
+    if r.len() > 3 && e.starts_with(&prefix) {
+        let rel = &e_raw[prefix.len()..];
+        if !rel.is_empty() {
+            return Some(rel.to_string());
+        }
+    }
+    None
+}
+
 /// A library entry from the launcher's copy, before any kryo.to link.
 fn from_incoming(provider: &str, h: &Incoming, custom_cover: Option<String>, custom_hero: Option<String>) -> Option<LibraryGame> {
     let exe = PathBuf::from(h.executable.as_deref()?);
-    let dir = exe.parent()?.to_string_lossy().into_owned();
-    let name = exe.file_name()?.to_string_lossy().into_owned();
+    let (dir, name) = match h.folder.as_deref().map(Path::new).and_then(|root| relative_under(root, &exe).map(|rel| (root, rel))) {
+        Some((root, rel)) => (root.to_string_lossy().into_owned(), rel),
+        None => (exe.parent()?.to_string_lossy().into_owned(), exe.file_name()?.to_string_lossy().into_owned()),
+    };
     let proton = h.proton_path.clone().filter(|p| !cfg!(windows) && Path::new(p).exists());
     Some(LibraryGame {
         title: h.title.clone(),
@@ -834,9 +862,10 @@ pub async fn bridge_import(app: AppHandle, launcher_id: String, dir: Option<Stri
         return import_kept(&app, p, incoming, decisions).await;
     }
     // The games this launcher keeps all the same come over as a Steam game
-    // does; the rest are handed over below.
-    let (kept, incoming): (Vec<Incoming>, Vec<Incoming>) = incoming.into_iter().partition(|h| stays(p, h));
-    let kept = if kept.is_empty() { None } else { Some(import_kept(&app, p, kept, decisions.clone()).await?) };
+    // does; the rest are handed over below. Kept games are committed only
+    // after metadata validation succeeds so a network failure never leaves
+    // a partial import behind.
+    let (kept_in, incoming): (Vec<Incoming>, Vec<Incoming>) = incoming.into_iter().partition(|h| stays(p, h));
     let index = match_index(&app, INDEX_MAX_AGE).await;
     let endpoint = crate::settings::catalog_endpoint(&crate::settings::load(&app));
     let client = crate::net::builder()
@@ -872,6 +901,7 @@ pub async fn bridge_import(app: AppHandle, launcher_id: String, dir: Option<Stri
         }
     }
 
+    let kept = if kept_in.is_empty() { None } else { Some(import_kept(&app, p, kept_in, decisions.clone()).await?) };
     let mut links = load_links(&app, p.id());
     let mut out = Imported::default();
     let mut came: Vec<(String, String)> = Vec::new();
@@ -988,6 +1018,7 @@ pub async fn bridge_import(app: AppHandle, launcher_id: String, dir: Option<Stri
     out.saves = p.brought_over(&app, &root, brought);
     if let Some(k) = kept {
         out.own += k.own;
+        out.joined += k.joined;
         out.seconds += k.seconds;
         out.updated += k.updated;
         out.skipped.extend(k.skipped);
@@ -1546,5 +1577,39 @@ mod tests {
         // Nothing more to send: no second entry.
         library::queue_carry(&mut g);
         assert_eq!(g.carry_sends.len(), 1);
+    }
+
+    #[test]
+    fn from_incoming_keeps_game_root_folder_for_nested_executables() {
+        let h = Incoming {
+            key: "witcher3".into(),
+            title: "The Witcher 3".into(),
+            folder: Some(r"D:\GOG Games\Witcher 3".into()),
+            executable: Some(r"D:\GOG Games\Witcher 3\bin\x64\witcher3.exe".into()),
+            ..Default::default()
+        };
+        let g = from_incoming("gog", &h, None, None).unwrap();
+        assert_eq!(g.install_dir, r"D:\GOG Games\Witcher 3");
+        assert_eq!(g.executable, "bin/x64/witcher3.exe");
+    }
+
+    #[test]
+    fn installed_requires_existing_executable_when_one_is_named() {
+        let dir = std::env::temp_dir().join(format!("kryoto-bridge-inst-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let missing = Incoming {
+            key: "a".into(),
+            title: "Missing Exe".into(),
+            folder: Some(dir.to_string_lossy().into()),
+            executable: Some(dir.join("game.exe").to_string_lossy().into()),
+            ..Default::default()
+        };
+        assert!(!installed(&missing));
+        std::fs::write(dir.join("game.exe"), b"MZ").unwrap();
+        assert!(installed(&missing));
+        let kept = Incoming { key: "b".into(), title: "Kept".into(), folder: Some(dir.to_string_lossy().into()), ..Default::default() };
+        assert!(installed(&kept));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

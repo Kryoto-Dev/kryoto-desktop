@@ -1,4 +1,6 @@
 import { ProfileLink, TeamName } from '@/ui/TeamName'
+import { Face } from '@/ui/Face'
+export { Face }
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useI18n } from '@/i18n'
 import {
@@ -25,7 +27,6 @@ import {
   Users,
   X,
 } from '@/ui/pixel-icons'
-import { artSrc } from '@/lib/art'
 import { AsciiBar, Button, Caption, ContextMenu, IconButton, inputCls, Label, Modal, type MenuEntry } from '@/ui'
 import type { Account } from '@/hooks/useAccount'
 import { friendName, useFriends, type Friend, type FriendFace } from '@/hooks/useFriends'
@@ -1069,15 +1070,6 @@ function SelfCard({ account, chat, onProfile }: { account: Account; chat: ChatSt
         </span>
       </span>
     </ProfileLink>
-  )
-}
-
-/** A person's picture, or their initial when they have none. */
-export function Face({ url, name, className }: { url: string | null; name: string; className?: string }) {
-  return url ? (
-    <img decoding="async" src={artSrc(url) ?? undefined} alt="" className={cn('kryo-pill shrink-0 object-cover', className)} />
-  ) : (
-    <span className={cn('kryo-pill grid shrink-0 place-items-center bg-secondary font-bold text-foreground', className)}>{name.slice(0, 1).toUpperCase()}</span>
   )
 }
 

@@ -79,9 +79,14 @@ fn keys() -> Vec<RegistryGame> {
 }
 
 /// The folder most of the installed games share, for Bridge to show.
+/// Never returns a filesystem / drive root (`C:\`, `/`), which would cause
+/// `gg::scan` to walk two levels deep across the whole drive.
 fn common_parent(games: &[GogGame]) -> Option<PathBuf> {
     let parents: Vec<&Path> = games.iter().filter_map(|g| g.install_dir.parent()).collect();
     let first = *parents.first()?;
+    if first.parent().is_none() {
+        return Some(games[0].install_dir.clone());
+    }
     let same = |a: &Path, b: &Path| a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase();
     parents.iter().all(|p| same(p, first)).then(|| first.to_path_buf()).or_else(|| Some(games[0].install_dir.clone()))
 }
@@ -171,6 +176,8 @@ mod tests {
         let g = |dir: &str| GogGame { install_dir: PathBuf::from(dir), ..Default::default() };
         assert_eq!(common_parent(&[g("C:/GOG Games/A"), g("c:/gog games/B")]), Some(PathBuf::from("C:/GOG Games")));
         assert_eq!(common_parent(&[g("C:/GOG Games/A"), g("D:/Other/B")]), Some(PathBuf::from("C:/GOG Games/A")));
+        // A game directly under a drive root must never trigger a drive-wide scan.
+        assert_eq!(common_parent(&[g(r"D:\Witcher3")]), Some(PathBuf::from(r"D:\Witcher3")));
         assert_eq!(common_parent(&[]), None);
     }
 }

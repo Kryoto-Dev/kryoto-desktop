@@ -86,6 +86,27 @@ function set(patch: Partial<UpdateState>) {
 const busy = () => state.status === 'checking' || state.status === 'downloading' || state.status === 'ready'
 
 let launchChecked = false
+let rechecking = false
+
+async function fetchAvailableUpdate(): Promise<Update | null> {
+  try {
+    return await tauriCheck({ timeout: CHECK_TIMEOUT_MS }).catch((e: unknown) => {
+      // The AppImage for newer systems is asked for by a key of its own (src-tauri
+      // update_target.rs); a release from before there were two has only the usual one.
+      if (!errorText(e).includes(NEWER_APPIMAGE_KEY)) throw e
+      return tauriCheck({ timeout: CHECK_TIMEOUT_MS, target: USUAL_APPIMAGE_KEY })
+    })
+  } catch (e) {
+    const first = errorText(e)
+    // GitHub out of reach: kryo.to's copy, the app's own way past filters.
+    if (!unreachableError(first)) throw { message: first, unreachable: false }
+    try {
+      return await checkThroughKryoto()
+    } catch (e2) {
+      throw { message: `${first} (kryo.to: ${errorText(e2)})`, unreachable: true }
+    }
+  }
+}
 
 export const updates = {
   snapshot: () => state,
@@ -105,28 +126,21 @@ export const updates = {
       return
     }
     if (busy()) return
+    const prior = state.update
     set({ status: 'checking', error: null, unreachable: false })
     try {
-      const found = await tauriCheck({ timeout: CHECK_TIMEOUT_MS }).catch((e: unknown) => {
-        // The AppImage for newer systems is asked for by a key of its own (src-tauri
-        // update_target.rs); a release from before there were two has only the usual one.
-        if (!errorText(e).includes(NEWER_APPIMAGE_KEY)) throw e
-        return tauriCheck({ timeout: CHECK_TIMEOUT_MS, target: USUAL_APPIMAGE_KEY })
-      })
-      set({ update: found, status: found ? 'available' : 'current', error: null, checkedAt: Date.now(), got: 0, total: null })
+      const found = await fetchAvailableUpdate()
+      const next = found && prior && found.version === prior.version ? prior : found
+      set({ update: next, status: next ? 'available' : 'current', error: null, checkedAt: Date.now(), got: 0, total: null })
     } catch (e) {
-      const first = errorText(e)
-      // GitHub out of reach: kryo.to's copy, the app's own way past filters.
-      if (!unreachableError(first)) {
-        set({ status: 'failed', update: null, error: first, checkedAt: Date.now() })
-        return
-      }
-      try {
-        const found = await checkThroughKryoto()
-        set({ update: found, status: found ? 'available' : 'current', error: null, checkedAt: Date.now(), got: 0, total: null })
-      } catch (e2) {
-        set({ status: 'failed', update: null, error: `${first} (kryo.to: ${errorText(e2)})`, checkedAt: Date.now(), unreachable: true })
-      }
+      const err = e as { message?: string; unreachable?: boolean }
+      set({
+        status: 'failed',
+        update: null,
+        error: err.message ?? errorText(e),
+        checkedAt: Date.now(),
+        ...(err.unreachable ? { unreachable: true } : {}),
+      })
     }
   },
 
@@ -145,10 +159,32 @@ export const updates = {
     if (IS_PREVIEW_BUILD) setInterval(() => void updates.recheck(), PREVIEW_RECHECK_MS)
   },
 
-  /** Asked again on a timer (Preview only): quietly, never while one is in hand. */
+  /** Asked again on a timer (Preview only): quietly, even if an earlier version was put off. */
   async recheck() {
-    if (!isOnline() || busy() || state.status === 'available') return
-    await updates.check()
+    if (!isOnline() || busy() || rechecking) return
+    if (state.status !== 'available' || !state.update) {
+      await updates.check()
+      return
+    }
+    // An update is already available (possibly dismissed with "Later"): check
+    // quietly for a newer Preview build without flashing status or clobbering
+    // the existing update on a transient error.
+    rechecking = true
+    try {
+      const found = await fetchAvailableUpdate()
+      if (busy()) return
+      if (!found) {
+        set({ update: null, status: 'current', error: null, checkedAt: Date.now(), got: 0, total: null })
+      } else if (state.update && found.version === state.update.version) {
+        set({ checkedAt: Date.now() })
+      } else {
+        set({ update: found, status: 'available', error: null, checkedAt: Date.now(), got: 0, total: null })
+      }
+    } catch {
+      // Quiet recheck: keep the already-available update intact on transient failures.
+    } finally {
+      rechecking = false
+    }
   },
 
   /** Download, install, restart. The restart is the point of no return. */

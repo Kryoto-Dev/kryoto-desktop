@@ -357,15 +357,19 @@ export function SignInPanel({ page, onBack, onRetry, note }: { page: BrowserPage
     const el = slot.current
     if (!el || !isTauri()) return
     let first = true
+    let cancelled = false
     const place = () => {
+      if (cancelled) return
       const r = el.getBoundingClientRect()
       if (r.width < 2 || r.height < 2) return
       // Placed hidden: the page shows once it is a sign-in page (`signInShows`).
       void mountStore(`${STORE_HOME}login?next=/`, { x: r.left, y: r.top, width: r.width, height: r.height }, false).then(() => {
-        if (!first) return
+        if (cancelled || !first) return
         first = false
         const before = loadsNow.current
-        void navigateCatalog('/login?next=/').finally(() => setAsked(before))
+        void navigateCatalog('/login?next=/').finally(() => {
+          if (!cancelled) setAsked(before)
+        })
       })
     }
     // After the panel's grow-in has settled, so the page lands where the box is.
@@ -373,6 +377,7 @@ export function SignInPanel({ page, onBack, onRetry, note }: { page: BrowserPage
     const ro = new ResizeObserver(() => !first && place())
     ro.observe(el)
     return () => {
+      cancelled = true
       window.clearTimeout(t)
       ro.disconnect()
       void setStoreVisible(false)
@@ -413,9 +418,12 @@ export function SignInPanel({ page, onBack, onRetry, note }: { page: BrowserPage
     setSince(Date.now())
     setNow(Date.now())
     setStale(false)
-    // The page from before the reload is not its answer either.
-    if (asked !== null) setAsked(loadsNow.current)
-    onRetry()
+    // Always ask for the sign-in page itself: retrying the Store's current URL
+    // after a failed initial navigation reloads `/` and loops in "Signing you in".
+    const before = loadsNow.current
+    setAsked(before)
+    if (isTauri()) void navigateCatalog('/login?next=/')
+    else onRetry()
   }
   return (
     <section className={cn('no-drag kryo-pop kryo-radius grid min-h-0 w-[460px] overflow-hidden border border-border bg-background shadow-2xl shadow-black/70', note ? 'grid-rows-[auto_auto_1fr]' : 'grid-rows-[auto_1fr]')}>

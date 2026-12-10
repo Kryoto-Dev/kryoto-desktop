@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Fragment, memo, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { artSrc, reportArt } from '@/lib/art'
 import { coverFor } from '@/lib/game-artwork'
 import { iconsFor } from '@/lib/game-icon'
@@ -47,7 +47,7 @@ const bare = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '')
  * Last of all, folded, the games the player hid: out of every list above, found
  * again by opening the group or searching. They run and update as usual.
  */
-export function Sidebar({
+export const Sidebar = memo(function Sidebar({
   games,
   downloads,
   running,
@@ -208,15 +208,21 @@ export function Sidebar({
     { separator: true },
     { label: 'Remove from list', icon: <Trash2 />, onSelect: () => void runBulk(null) },
   ]
-  const count = (st: SavedStatus) => shelved.filter((e) => e.status === st).length
-  // "Everything" is what they play; "Not interested" keeps its own shelf.
-  const played = shelved.filter((e) => isPlayStatus(e.status))
-  const shelfOptions = [
-    { value: 'installed' as Shelf, label: 'On this PC', hint: String(games.filter((g) => !g.hidden).length) },
-    ...(played.length ? [{ value: 'saved' as Shelf, label: 'Everything on kryo.to', hint: String(played.length) }] : []),
-    ...STATUSES.filter((st) => count(st) > 0).map((st) => ({ value: st as Shelf, label: STATUS_LABEL[st], hint: String(count(st)) })),
-  ]
-  const pending = downloads.filter((d) => (isActive(d) || d.status === 'paused') && matches(d.meta.title))
+  const shelfOptions = useMemo(() => {
+    const count = (st: SavedStatus) => shelved.filter((e) => e.status === st).length
+    // "Everything" is what they play; "Not interested" keeps its own shelf.
+    const played = shelved.filter((e) => isPlayStatus(e.status))
+    return [
+      { value: 'installed' as Shelf, label: 'On this PC', hint: String(games.filter((g) => !g.hidden).length) },
+      ...(played.length ? [{ value: 'saved' as Shelf, label: 'Everything on kryo.to', hint: String(played.length) }] : []),
+      ...STATUSES.filter((st) => count(st) > 0).map((st) => ({ value: st as Shelf, label: STATUS_LABEL[st], hint: String(count(st)) })),
+    ]
+  }, [games, shelved])
+  const pending = useMemo(
+    () => downloads.filter((d) => (isActive(d) || d.status === 'paused') && matches(d.meta.title)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [downloads, q],
+  )
   const shownLists = useMemo(
     () =>
       lists.collections
@@ -565,7 +571,7 @@ export function Sidebar({
       {bulkMenu && selecting && picks!.size ? <ContextMenu x={bulkMenu.x} y={bulkMenu.y} items={bulkItems} onClose={() => setBulkMenu(null)} /> : null}
     </aside>
   )
-}
+})
 
 /** A row's small square picture: the first of `art` that loads (lib/game-icon.ts). */
 function Thumb({ art, blur }: { art: (string | null | undefined)[]; blur: boolean }) {

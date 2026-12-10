@@ -40,14 +40,51 @@ function colors(t: StageTheme) {
 }
 
 const stages = new Set<Stage>()
-let looping = false
-function loop(now: number) {
-  if (!stages.size) {
-    looping = false
-    return
+const FRAME_MS = Math.max(16, Math.round(1000 / FPS))
+let loopTimer: ReturnType<typeof setTimeout> | null = null
+let visibilityHooked = false
+
+function needsLoop(): boolean {
+  if (!stages.size || (typeof document !== 'undefined' && document.hidden)) return false
+  const still = reducedMotion()
+  for (const s of stages) {
+    if (!s.visible) continue
+    if (!still || s.needsPaint()) return true
   }
-  if (!document.hidden) for (const s of stages) if (s.visible) s.tick(now / 1000)
-  requestAnimationFrame(loop)
+  return false
+}
+
+function scheduleLoop(delay = FRAME_MS) {
+  if (loopTimer !== null) return
+  if (!needsLoop()) return
+  loopTimer = setTimeout(stepLoop, delay)
+}
+
+function wakeLoop() {
+  if (loopTimer !== null) {
+    clearTimeout(loopTimer)
+    loopTimer = null
+  }
+  scheduleLoop(0)
+}
+
+function stepLoop() {
+  loopTimer = null
+  if (!stages.size || (typeof document !== 'undefined' && document.hidden)) return
+  const now = performance.now() / 1000
+  for (const s of stages) if (s.visible) s.tick(now)
+  scheduleLoop(FRAME_MS)
+}
+
+function onVisibilityChange() {
+  if (document.hidden) {
+    if (loopTimer !== null) {
+      clearTimeout(loopTimer)
+      loopTimer = null
+    }
+  } else {
+    wakeLoop()
+  }
 }
 
 // Things to do when nobody is touching it.
@@ -147,20 +184,36 @@ export class Stage {
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-palette', 'data-motion'] })
     this.cleanup.push(() => mo.disconnect())
     stages.add(this)
-    if (!looping) {
-      looping = true
-      requestAnimationFrame(loop)
+    if (!visibilityHooked && typeof document !== 'undefined') {
+      visibilityHooked = true
+      document.addEventListener('visibilitychange', onVisibilityChange)
     }
+    wakeLoop()
   }
 
   destroy() {
     stages.delete(this)
     this.io?.disconnect()
     this.cleanup.forEach((f) => f())
+    if (!stages.size) {
+      if (loopTimer !== null) {
+        clearTimeout(loopTimer)
+        loopTimer = null
+      }
+      if (visibilityHooked && typeof document !== 'undefined') {
+        visibilityHooked = false
+        document.removeEventListener('visibilitychange', onVisibilityChange)
+      }
+    }
+  }
+
+  needsPaint() {
+    return this.lastFrame === -1
   }
 
   redraw() {
     this.lastFrame = -1
+    wakeLoop()
   }
 
   setMascot(id: MascotId) {

@@ -25,7 +25,7 @@
  * THE SAME FILE LIVES IN EVERY KRYOTO FRONTEND; see `pixel-icons.tsx`.
  */
 
-import { useEffect, useRef, useState, type CSSProperties, type ReactElement } from 'react'
+import { useEffect, useMemo, useRef, type CSSProperties, type ReactElement } from 'react'
 import { ANIM, GRID, PIXEL_ICONS, artOffset, deviceCell, gridPaths, parseArt, type IconAnim, type LucideIcon, type PixelIconName } from './pixel-icons'
 
 type Grid = number[][]
@@ -257,7 +257,46 @@ const HOST =
 let installed = 0
 let current: Element | null = null
 let loopTimer: ReturnType<typeof setInterval> | null = null
+const trackedLoops = new Set<SVGSVGElement>()
 const looping = new Map<SVGSVGElement, Frame>()
+
+function restoreLoopIcon(svg: SVGSVGElement) {
+  const rest = looping.get(svg)
+  if (!rest) return
+  looping.delete(svg)
+  const paths = svg.isConnected ? pathsOf(svg) : null
+  if (paths) {
+    paths[0].setAttribute('d', rest[0])
+    paths[1].setAttribute('d', rest[1])
+  }
+}
+
+function syncLoopTimer() {
+  if (trackedLoops.size > 0 && !loopTimer) {
+    loopTimer = setInterval(loopTick, 55)
+  } else if (trackedLoops.size === 0 && loopTimer) {
+    clearInterval(loopTimer)
+    loopTimer = null
+  }
+}
+
+function trackLoopNode(node: Element, add: boolean) {
+  if (node instanceof SVGSVGElement && node.matches('svg.kp-icon[data-kp-loop]')) {
+    if (add) trackedLoops.add(node)
+    else {
+      trackedLoops.delete(node)
+      restoreLoopIcon(node)
+    }
+    return
+  }
+  node.querySelectorAll<SVGSVGElement>('svg.kp-icon[data-kp-loop]').forEach((svg) => {
+    if (add) trackedLoops.add(svg)
+    else {
+      trackedLoops.delete(svg)
+      restoreLoopIcon(svg)
+    }
+  })
+}
 
 function onOver(e: PointerEvent) {
   const target = e.target as Element | null
@@ -289,32 +328,26 @@ function onFocus(e: FocusEvent) {
 function loopTick() {
   if (typeof document === 'undefined' || document.hidden) return
   const now = performance.now()
-  const seen = new Set<SVGSVGElement>()
-  document.querySelectorAll<SVGSVGElement>('svg.kp-icon[data-kp-loop]').forEach((svg) => {
+  for (const svg of trackedLoops) {
+    if (!svg.isConnected || !svg.hasAttribute('data-kp-loop')) {
+      trackedLoops.delete(svg)
+      restoreLoopIcon(svg)
+      continue
+    }
     const name = svg.getAttribute('data-kp')
     const paths = pathsOf(svg)
-    if (!name || !paths) return
-    seen.add(svg)
+    if (!name || !paths) continue
     if (!looping.has(svg)) looping.set(svg, [paths[0].getAttribute('d') ?? '', paths[1].getAttribute('d') ?? ''])
-    if (still(svg)) return
+    if (still(svg)) continue
     const frames = spinFor(name, svg.hasAttribute('data-kp-filled'))
-    if (!frames) return
+    if (!frames) continue
     const frame = frames[Math.floor(now / 110) % frames.length]
     if (frame && paths[0].getAttribute('d') !== frame[0]) {
       paths[0].setAttribute('d', frame[0])
       paths[1].setAttribute('d', frame[1])
     }
-  })
-  // An icon that stopped spinning (its class changed): put its picture back.
-  for (const [svg, rest] of looping) {
-    if (seen.has(svg)) continue
-    looping.delete(svg)
-    const paths = svg.isConnected ? pathsOf(svg) : null
-    if (paths) {
-      paths[0].setAttribute('d', rest[0])
-      paths[1].setAttribute('d', rest[1])
-    }
   }
+  if (trackedLoops.size === 0) syncLoopTimer()
 }
 
 // --- whole device pixels ---------------------------------------------------------
@@ -328,24 +361,10 @@ function loopTick() {
  * pixels it actually covers: whole pixels per cell, the picture centred, its
  * edges on the pixel grid.
  */
-function snapIcon(svg: SVGSVGElement) {
-  const inner = svg.querySelector<SVGSVGElement>(':scope > svg.kp-p')
-  if (!inner) return
-  const box = svg.getBoundingClientRect()
-  if (!box.width || !box.height) return
-  const dpr = window.devicePixelRatio || 1
+function applyIconSnap(inner: SVGSVGElement, box: DOMRect, dpr: number) {
   const across = box.width * dpr
-  // Device pixels per cell: whole numbers, never under one (a cell under a
-  // pixel loses whole lines to crisp edges), from the box's size tier so a
-  // 12 px and a 14 px icon side by side are one size (`deviceCell`). At 125%
-  // and 150% the small tier keeps rounding to the nearest fit, not down:
-  // flooring drew 14 px icons 8-10 CSS pixels across, far smaller than the
-  // text beside them. The CSS lets a bigger grid spill past the box there.
   const cell = deviceCell(Math.round(box.width * 100) / 100, dpr)
   const span = across / cell
-  // Centre the picture on what it draws (`data-kp-o`, half a cell for an odd
-  // width), then nudge it so its edges sit on a device pixel wherever the
-  // icon itself starts.
   const [dx = 0, dy = 0] = (inner.dataset.kpO ?? '').split(' ').map(Number)
   const edge = (start: number, off: number) => {
     const at = start * dpr + ((span - GRID) / 2 - off) * cell
@@ -355,6 +374,14 @@ function snapIcon(svg: SVGSVGElement) {
   if (inner.getAttribute('viewBox') !== view) inner.setAttribute('viewBox', view)
 }
 
+function snapIcon(svg: SVGSVGElement) {
+  const inner = svg.querySelector<SVGSVGElement>(':scope > svg.kp-p')
+  if (!inner) return
+  const box = svg.getBoundingClientRect()
+  if (!box.width || !box.height) return
+  applyIconSnap(inner, box, window.devicePixelRatio || 1)
+}
+
 /**
  * The 3x3 matrix (components/ui/matrix.tsx) gets the same care. It lays its
  * nine dots out in whole CSS pixels, which are whole device pixels only at
@@ -362,15 +389,17 @@ function snapIcon(svg: SVGSVGElement) {
  * the dots draw unequal again. There, dots, gaps and edges are counted in
  * device pixels instead.
  */
-function snapMatrix(el: HTMLElement) {
-  const across = el.getBoundingClientRect().width
-  if (!across) return
-  const dpr = window.devicePixelRatio || 1
+const lastMatrixSnap = new WeakMap<HTMLElement, string>()
+
+function applyMatrixSnap(el: HTMLElement, across: number, dpr: number) {
   const unit = Number.isInteger(dpr) ? 1 : dpr
   const box = across * unit
   const dot = Math.max(2, Math.floor(box * 0.29))
   const gap = Math.max(1, Math.floor((box - 3 * dot) / 2.6))
   const edge = Math.max(0, Math.floor((box - 3 * dot - 2 * gap) / 2))
+  const key = `${dot}|${gap}|${edge}|${unit}`
+  if (lastMatrixSnap.get(el) === key) return
+  lastMatrixSnap.set(el, key)
   const px = (n: number) => `${+(n / unit).toFixed(4)}px`
   Object.assign(el.style, {
     gridTemplateColumns: `repeat(3, ${px(dot)})`,
@@ -397,11 +426,26 @@ function queueSnap(els: Iterable<Element>) {
     snapQueued = false
     const batch = [...snapPending]
     snapPending.clear()
+    if (!batch.length) return
+    const dpr = window.devicePixelRatio || 1
+    // Phase 1: batch every layout read before any DOM/style write (avoids forced reflow thrashing).
+    const iconReads: Array<{ inner: SVGSVGElement; box: DOMRect }> = []
+    const matrixReads: Array<{ el: HTMLElement; width: number }> = []
     for (const el of batch) {
       if (!el.isConnected) continue
-      if (el instanceof SVGSVGElement) snapIcon(el)
-      else if (el instanceof HTMLElement) snapMatrix(el)
+      if (el instanceof SVGSVGElement) {
+        const inner = el.querySelector<SVGSVGElement>(':scope > svg.kp-p')
+        if (!inner) continue
+        const box = el.getBoundingClientRect()
+        if (box.width && box.height) iconReads.push({ inner, box })
+      } else if (el instanceof HTMLElement) {
+        const width = el.getBoundingClientRect().width
+        if (width) matrixReads.push({ el, width })
+      }
     }
+    // Phase 2: batch every DOM/style write.
+    for (const r of iconReads) applyIconSnap(r.inner, r.box, dpr)
+    for (const r of matrixReads) applyMatrixSnap(r.el, r.width, dpr)
   }, 0)
 }
 const snapAll = () => queueSnap(document.querySelectorAll(SNAPPED))
@@ -458,13 +502,36 @@ if (typeof document !== 'undefined' && inClassic()) void loadClassic()
 
 function onAdded(records: MutationRecord[]) {
   const found: Element[] = []
-  for (const r of records)
+  let loopChanged = false
+  for (const r of records) {
+    if (r.type === 'attributes') {
+      if (r.target instanceof SVGSVGElement && r.target.matches('svg.kp-icon')) {
+        if (r.target.hasAttribute('data-kp-loop')) trackedLoops.add(r.target)
+        else {
+          trackedLoops.delete(r.target)
+          restoreLoopIcon(r.target)
+        }
+        loopChanged = true
+      }
+      continue
+    }
     r.addedNodes.forEach((n) => {
       if (!(n instanceof Element)) return
       if (n.matches(SNAPPED)) found.push(n)
       else n.querySelectorAll(SNAPPED).forEach((s) => found.push(s))
+      const before = trackedLoops.size
+      trackLoopNode(n, true)
+      if (trackedLoops.size !== before) loopChanged = true
     })
+    r.removedNodes.forEach((n) => {
+      if (!(n instanceof Element)) return
+      const before = trackedLoops.size
+      trackLoopNode(n, false)
+      if (trackedLoops.size !== before) loopChanged = true
+    })
+  }
   if (found.length) queueSnap(found)
+  if (loopChanged) syncLoopTimer()
 }
 
 let observer: MutationObserver | null = null
@@ -490,19 +557,6 @@ function onResize() {
 function refitWhenSettled() {
   document.fonts?.ready.then(snapAll, () => {})
   if (document.readyState !== 'complete') window.addEventListener('load', snapAll, { once: true })
-  setTimeout(snapAll, 1000)
-}
-// A transition that ends can have moved icons outside the element itself (a
-// bar that grows re-centres its neighbours), so it re-checks them all, once.
-function onTransitionEnd() {
-  onResize()
-}
-// Anything else that moves an icon by a fraction of a pixel (a bar whose
-// contents load late and re-centre it) is caught by a slow re-check while the
-// page is visible; an icon that has not moved is left untouched.
-let refitTimer: ReturnType<typeof setInterval> | null = null
-function refitTick() {
-  if (document.visibilityState === 'visible') snapAll()
 }
 
 function install(): () => void {
@@ -511,18 +565,17 @@ function install(): () => void {
     document.addEventListener('pointerover', onOver, { passive: true })
     document.addEventListener('pointerout', onOut, { passive: true })
     document.addEventListener('focusin', onFocus)
-    loopTimer = setInterval(loopTick, 55)
+    document.querySelectorAll<SVGSVGElement>('svg.kp-icon[data-kp-loop]').forEach((svg) => trackedLoops.add(svg))
+    syncLoopTimer()
     observer = new MutationObserver(onAdded)
-    observer.observe(document.body, { childList: true, subtree: true })
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-kp-loop'] })
     styleObserver = new MutationObserver(onStyle)
     styleObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-icons'] })
     onStyle()
     window.addEventListener('resize', onResize, { passive: true })
-    document.addEventListener('transitionend', onTransitionEnd, { passive: true })
     watchScale()
     snapAll()
     refitWhenSettled()
-    refitTimer = setInterval(refitTick, 3000)
   }
   return () => {
     installed -= 1
@@ -532,14 +585,15 @@ function install(): () => void {
     document.removeEventListener('focusin', onFocus)
     if (loopTimer) clearInterval(loopTimer)
     loopTimer = null
-    if (refitTimer) clearInterval(refitTimer)
-    refitTimer = null
+    if (resizeTimer) clearTimeout(resizeTimer)
+    resizeTimer = null
+    trackedLoops.clear()
+    looping.clear()
     observer?.disconnect()
     observer = null
     styleObserver?.disconnect()
     styleObserver = null
     window.removeEventListener('resize', onResize)
-    document.removeEventListener('transitionend', onTransitionEnd)
     window.removeEventListener('load', snapAll)
     dprQuery?.removeEventListener('change', onScale)
     dprQuery = null
@@ -635,7 +689,12 @@ export function PixelSplash({
   const art = PIXEL_ICONS.ART[name] ?? PIXEL_ICONS.ART.Square
   const offset = artOffset(art)
   const ref = useRef<SVGSVGElement>(null)
-  const [layers, setLayers] = useState<[string, string, string, string]>(() => {
+  const trailRef = useRef<SVGPathElement>(null)
+  const dimRef = useRef<SVGPathElement>(null)
+  const fullRef = useRef<SVGPathElement>(null)
+  const headsRef = useRef<SVGPathElement>(null)
+
+  const initial = useMemo<[string, string, string, string]>(() => {
     // With motion the rain builds the picture from nothing: drawing it whole
     // first and wiping it at the first drop read as a jump and a restart on
     // every step of the setup (owner, 2026-12-05). Held still, it is whole.
@@ -650,7 +709,7 @@ export function PixelSplash({
         else if (v === 1) dim.push([x, y])
       }
     return [cellsPath(full), cellsPath(dim), '', '']
-  })
+  }, [art])
 
   useEffect(() => {
     const svg = ref.current
@@ -661,9 +720,8 @@ export function PixelSplash({
     const drops = Array.from({ length: BIG }, (_, x) => newDrop(x, rnd, -Math.floor(rnd() * 12)))
     const shown = Array.from({ length: BIG }, () => Array<boolean>(BIG).fill(false))
     let visible = true
-    const io = typeof IntersectionObserver === 'function' ? new IntersectionObserver(([e]) => (visible = e?.isIntersecting ?? true)) : null
-    io?.observe(svg)
-    const timer = setInterval(() => {
+    let timer: ReturnType<typeof setInterval> | null = null
+    const step = () => {
       if (!visible || document.hidden) return
       const full: Array<[number, number]> = []
       const dim: Array<[number, number]> = []
@@ -699,11 +757,34 @@ export function PixelSplash({
           if (v === 2) full.push([x, y])
           else if (v === 1) dim.push([x, y])
         }
-      setLayers([cellsPath(full), cellsPath(dim), cellsPath(trail), cellsPath(heads.filter(([x, y]) => !tone(x, y)))])
-    }, 70)
+      // Write SVG path attributes directly (~13 FPS) to avoid React re-renders.
+      trailRef.current?.setAttribute('d', cellsPath(trail))
+      dimRef.current?.setAttribute('d', cellsPath(dim))
+      fullRef.current?.setAttribute('d', cellsPath(full))
+      headsRef.current?.setAttribute('d', cellsPath(heads.filter(([x, y]) => !tone(x, y))))
+    }
+    const sync = () => {
+      const active = visible && !document.hidden
+      if (active && !timer) timer = setInterval(step, 75)
+      else if (!active && timer) {
+        clearInterval(timer)
+        timer = null
+      }
+    }
+    const io =
+      typeof IntersectionObserver === 'function'
+        ? new IntersectionObserver(([e]) => {
+            visible = e?.isIntersecting ?? true
+            sync()
+          })
+        : null
+    io?.observe(svg)
+    document.addEventListener('visibilitychange', sync)
+    sync()
     return () => {
-      clearInterval(timer)
+      if (timer) clearInterval(timer)
       io?.disconnect()
+      document.removeEventListener('visibilitychange', sync)
     }
   }, [art, name])
 
@@ -720,10 +801,10 @@ export function PixelSplash({
       aria-hidden={label ? undefined : true}
       data-kp-splash={name}
     >
-      <path d={layers[2]} opacity={0.14} />
-      <path d={layers[1]} opacity={0.45} />
-      <path d={layers[0]} />
-      <path d={layers[3]} opacity={0.55} />
+      <path ref={trailRef} d={initial[2]} opacity={0.14} />
+      <path ref={dimRef} d={initial[1]} opacity={0.45} />
+      <path ref={fullRef} d={initial[0]} />
+      <path ref={headsRef} d={initial[3]} opacity={0.55} />
     </svg>
   )
 }
