@@ -112,7 +112,7 @@ fn back_up(app: &AppHandle, user: &str, file: &Path) -> Result<Option<String>, S
 /// What the shortcut hands Kryoto. Library ids are lower case letters, digits
 /// and dashes, which is what a link can carry.
 fn link_to(g: &LibraryGame) -> String {
-    format!("kryoto://library/{}", g.id)
+    crate::links::library_link(&g.id)
 }
 
 /// The shortcut's launch options, as Steam reads them.

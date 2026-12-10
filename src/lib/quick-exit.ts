@@ -5,7 +5,7 @@
  * from the game's folder was running afterwards either. Pure, for `pnpm test`.
  */
 
-const RUNTIMES_HINT = 'Install everything under Settings > Game runtimes, then press Play again.'
+const RUNTIMES_HINT = 'Install everything under Settings > Running games, then press Play again.'
 
 /**
  * What a game's exit code means, for the ones that keep coming back in reports.
@@ -23,12 +23,12 @@ const EXIT_REASONS: Record<number, string> = {
   // 0xC000007B: a 32-bit and a 64-bit file mixed up, nearly always a broken runtime.
   [-1073741701]: `A runtime on this PC is damaged or the wrong kind for the game. ${RUNTIMES_HINT}`,
   // 0xC0000005 and 0xC0000409: the game itself crashed.
-  [-1073741819]: 'The game crashed as it started. Update your graphics driver and use Repair game. If it keeps crashing, report it on the game\'s page.',
-  [-1073740791]: 'The game crashed as it started. Update your graphics driver and use Repair game. If it keeps crashing, report it on the game\'s page.',
+  [-1073741819]: 'The game crashed as it started. Update your graphics driver and use Repair game. If it keeps crashing, report it with Problem with this game? on its page.',
+  [-1073740791]: 'The game crashed as it started. Update your graphics driver and use Repair game. If it keeps crashing, report it with Problem with this game? on its page.',
   // 0xE0434352: an unhandled .NET error.
   [-532462766]: `The game crashed with a .NET error. ${RUNTIMES_HINT}`,
   // Steam's DRM wrapper's own code: it asked Steam, which said "No licenses" (a tester, 2026-10-30).
-  53: 'The game stopped at its Steam check: it asked Steam whether you own it, and Steam said No licenses. Try Kryoto Online under Properties > Emulator & fixes, and report it on the game\'s page so the release can be fixed.',
+  53: 'The game stopped at its Steam check: it asked Steam whether you own it, and Steam said No licenses. Try Kryoto Online under Properties > Emulator & fixes, and report it with Problem with this game? on its page so the release can be fixed.',
 }
 
 /**

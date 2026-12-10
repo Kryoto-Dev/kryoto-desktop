@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, Runtime};
 
 /// The release this build fetches. Bump the three together.
-const VERSION: &str = "v0.1.8";
+const VERSION: &str = "v0.1.14";
 
 struct Pinned {
     /// The asset's name under the release.
@@ -33,19 +33,19 @@ struct Pinned {
 #[cfg(all(windows, target_arch = "x86_64"))]
 const PINNED: Option<Pinned> = Some(Pinned {
     asset: "hatchzip-x86_64-windows.zip",
-    sha256: "8b90782629930e25f336246024e178dbdcb6087d346d386e6a6fdccef0948764",
+    sha256: "8a0f58a9bd02595a3f9b0d89ffbf4824ccd62d6759e19cd78b140326a9dc5b2d",
     inner: "hatchzip.exe",
 });
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 const PINNED: Option<Pinned> = Some(Pinned {
     asset: "hatchzip-x86_64-linux.tar.gz",
-    sha256: "9c2e734dde74ea822979e6ddb071e7271b4d5fd924e4f3cf48b778f8a70da301",
+    sha256: "20475dc318a501c9e0d7f93a182fd9c4197ab869033382458cb41e105c0713a6",
     inner: "hatchzip-x86_64-linux/hatchzip",
 });
 #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
 const PINNED: Option<Pinned> = Some(Pinned {
     asset: "hatchzip-aarch64-linux.tar.gz",
-    sha256: "8f1a4d18248bd35e07074890d673769c0a173d9266db26dfcb1ba6cf4fa02468",
+    sha256: "b79b9bcc96669cbfa0e36c625549e391141e90da6770bd907ec6fc099ecbf7a6",
     inner: "hatchzip-aarch64-linux/hatchzip",
 });
 #[cfg(not(any(all(windows, target_arch = "x86_64"), all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))))]
@@ -88,32 +88,63 @@ pub enum Failure {
     Other(String),
 }
 
-static TOOL: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+static TOOL: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+static FETCH_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// Whether this platform has a HatchZip build to unpack in place with.
 pub fn supported() -> bool {
     PINNED.is_some()
 }
 
+#[cfg(unix)]
+fn ensure_executable(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    match std::fs::metadata(path) {
+        Ok(meta) if meta.permissions().mode() & 0o111 != 0 => true,
+        Ok(_) => std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).is_ok(),
+        Err(_) => false,
+    }
+}
+
+#[cfg(not(unix))]
+fn ensure_executable(path: &Path) -> bool {
+    path.is_file()
+}
+
 /// Where the CLI lives once fetched, or `None` on a platform with no pinned
 /// build, or while it cannot be fetched (the unpack then goes to 7-Zip).
 pub async fn ensure<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
-    if let Some(p) = TOOL.get() {
-        return Some(p.clone());
+    if let Some(p) = TOOL.lock().ok().and_then(|g| g.clone()) {
+        if p.is_file() && ensure_executable(&p) {
+            return Some(p);
+        }
+        if let Ok(mut g) = TOOL.lock() {
+            *g = None;
+        }
     }
     let pinned = PINNED?;
+    let _guard = FETCH_LOCK.lock().await;
+    if let Some(p) = TOOL.lock().ok().and_then(|g| g.clone()) {
+        if p.is_file() && ensure_executable(&p) {
+            return Some(p);
+        }
+    }
     let dir = app.path().app_data_dir().ok()?.join("tools");
     let file = dir.join(if cfg!(windows) { "hatchzip.exe" } else { "hatchzip" });
     let stamp = dir.join("hatchzip.version");
-    if file.is_file() && std::fs::read_to_string(&stamp).ok().as_deref() == Some(VERSION) {
-        let _ = TOOL.set(file.clone());
+    if file.is_file() && std::fs::read_to_string(&stamp).ok().as_deref() == Some(VERSION) && ensure_executable(&file) {
+        if let Ok(mut g) = TOOL.lock() {
+            *g = Some(file.clone());
+        }
         return Some(file);
     }
     let _ = std::fs::create_dir_all(&dir);
     match fetch(&pinned, &dir, &file).await {
         Ok(()) => {
             let _ = std::fs::write(&stamp, VERSION);
-            let _ = TOOL.set(file.clone());
+            if let Ok(mut g) = TOOL.lock() {
+                *g = Some(file.clone());
+            }
             crate::logging::info("hatchzip", &format!("{VERSION} ready at {}", file.display()));
             Some(file)
         }
@@ -143,28 +174,31 @@ async fn fetch(pinned: &Pinned, dir: &Path, file: &Path) -> Result<(), String> {
     if actual != pinned.sha256 {
         return Err(format!("{} is not the pinned build (sha256 {actual})", pinned.asset));
     }
-    let archive = dir.join(pinned.asset);
-    std::fs::write(&archive, &bytes).map_err(|e| e.to_string())?;
-    let out = unpack_tool(&archive, dir, pinned.inner).inspect_err(|_| {
-        let _ = std::fs::remove_file(&archive);
-    })?;
-    let _ = std::fs::remove_file(&archive);
-    let tmp = file.with_extension("part");
-    std::fs::rename(&out, &tmp).or_else(|_| std::fs::copy(&out, &tmp).map(|_| ())).map_err(|e| e.to_string())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755));
-    }
-    std::fs::rename(&tmp, file).map_err(|e| e.to_string())?;
-    // The folder the tarball unpacked into, if any.
-    if let Some(top) = Path::new(pinned.inner).components().next() {
-        let top = dir.join(top.as_os_str());
-        if top.is_dir() {
-            let _ = std::fs::remove_dir_all(top);
+    // Extract into a private temporary directory so upgrading on Windows never
+    // overwrites a live `hatchzip.exe` in place before atomic rename.
+    let unpack_dir = dir.join(format!(".hatchzip-unpack-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&unpack_dir);
+    std::fs::create_dir_all(&unpack_dir).map_err(|e| e.to_string())?;
+    let archive = unpack_dir.join(pinned.asset);
+    let result = (|| -> Result<(), String> {
+        std::fs::write(&archive, &bytes).map_err(|e| e.to_string())?;
+        let out = unpack_tool(&archive, &unpack_dir, pinned.inner)?;
+        let tmp = file.with_extension("part");
+        let _ = std::fs::remove_file(&tmp);
+        std::fs::rename(&out, &tmp).or_else(|_| std::fs::copy(&out, &tmp).map(|_| ())).map_err(|e| e.to_string())?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
         }
-    }
-    Ok(())
+        std::fs::rename(&tmp, file).map_err(|e| {
+            let _ = std::fs::remove_file(&tmp);
+            e.to_string()
+        })?;
+        Ok(())
+    })();
+    let _ = std::fs::remove_dir_all(&unpack_dir);
+    result
 }
 
 /// The one file wanted out of the release asset, with the system's tar
@@ -191,8 +225,7 @@ fn unpack_tool(archive: &Path, dir: &Path, inner: &str) -> Result<PathBuf, Strin
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+    hex::encode(ring::digest::digest(&ring::digest::SHA256, bytes).as_ref())
 }
 
 fn command(tool: &Path) -> std::process::Command {
@@ -208,17 +241,56 @@ fn command(tool: &Path) -> std::process::Command {
     cmd
 }
 
-/// `hatchzip check`: whether unpacking in place fits, and what it saves.
-pub fn check(tool: &Path, archive: &Path, keep_free: &str) -> Result<Plan, Failure> {
-    let out = command(tool).arg("check").arg("--keep-free").arg(keep_free).arg(archive).output().map_err(|e| Failure::Other(e.to_string()))?;
-    let text = format!("{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+/// `hatchzip check --json -o <dest>`: whether unpacking in place fits on
+/// `dest`'s volume, and what it saves. Falls back to parsing text output if
+/// `--json` is unavailable.
+pub fn check(tool: &Path, archive: &Path, dest: &Path, keep_free: &str) -> Result<Plan, Failure> {
+    let out = command(tool)
+        .arg("check")
+        .arg("--json")
+        .arg("--keep-free")
+        .arg(keep_free)
+        .arg("-o")
+        .arg(dest)
+        .arg(archive)
+        .output()
+        .map_err(|e| Failure::Other(e.to_string()))?;
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let text = format!("{stdout}\n{stderr}");
     match out.status.code() {
-        Some(0) => parse_plan(&text).ok_or_else(|| Failure::Other(format!("check said: {}", text.trim()))),
+        Some(0) => parse_plan_json(&stdout)
+            .or_else(|| parse_plan(&text))
+            .ok_or_else(|| Failure::Other(format!("check said: {}", text.trim()))),
         Some(3) => Err(Failure::NoSpace),
-        Some(4) => Err(Failure::Damaged(text.trim().to_string())),
+        Some(4) => Err(Failure::Damaged(json_error_in(&stdout).unwrap_or_else(|| text.trim().to_string()))),
         Some(5) => Err(Failure::Password),
-        _ => Err(Failure::Other(text.trim().to_string())),
+        _ => Err(Failure::Other(json_error_in(&stdout).unwrap_or_else(|| text.trim().to_string()))),
     }
+}
+
+/// Extract exact byte counts from `hatchzip check --json` (v0.1.11+).
+/// When HatchZip refuses in-place extraction (e.g. hard-linked or single solid
+/// block with an `in_place_refusal_reason`), sets `required = standard` so
+/// `Plan::gains()` returns false and 7-Zip takes over cleanly.
+pub fn parse_plan_json(stdout: &str) -> Option<Plan> {
+    let doc: serde_json::Value = serde_json::from_str(stdout.trim()).ok()?;
+    let entry = doc.get("archives")?.as_array()?.first()?;
+    if entry.get("error").and_then(|e| e.as_str()).is_some_and(|e| !e.is_empty()) {
+        return None;
+    }
+    let sp = entry.get("space_plan")?;
+    let standard = entry.get("remaining_uncompressed_size_bytes")?.as_u64()?;
+    let available = sp.get("available_bytes")?.as_u64()?;
+    let refused = sp.get("in_place_refusal_reason").and_then(|v| v.as_str()).is_some_and(|s| !s.is_empty());
+    let required = if refused { standard } else { sp.get("needed_bytes")?.as_u64()? };
+    Some(Plan { standard, required, available })
+}
+
+fn json_error_in(stdout: &str) -> Option<String> {
+    let doc: serde_json::Value = serde_json::from_str(stdout.trim()).ok()?;
+    let entry = doc.get("archives")?.as_array()?.first()?;
+    entry.get("error")?.as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string)
 }
 
 /// The three numbers out of `check`'s report:
@@ -255,21 +327,28 @@ fn parse_size(text: &str) -> Option<u64> {
     let unit = words.next().unwrap_or("B").trim_end_matches(|c: char| !c.is_ascii_alphabetic()).to_ascii_uppercase();
     let scale: f64 = match unit.as_str() {
         "B" | "BYTES" => 1.0,
-        "KB" | "KIB" => 1e3,
-        "MB" | "MIB" => 1e6,
-        "GB" | "GIB" => 1e9,
-        "TB" | "TIB" => 1e12,
+        "KB" => 1e3,
+        "KIB" => 1024.0,
+        "MB" => 1e6,
+        "MIB" => 1024.0 * 1024.0,
+        "GB" => 1e9,
+        "GIB" => 1024.0 * 1024.0 * 1024.0,
+        "TB" => 1e12,
+        "TIB" => 1024.0 * 1024.0 * 1024.0 * 1024.0,
         _ => return None,
     };
     Some((number * scale).round() as u64)
 }
 
 /// HatchZip could not allocate what the archive needs: a block's LZMA
-/// dictionary ("dictionary allocation too large", KB-0264), or a memory
-/// limit. 7-Zip, one block at a time, takes over then.
+/// dictionary ("dictionary allocation too large", KB-0264), a memory limit,
+/// or a Linux kernel OOM kill (`SIGKILL`). 7-Zip, one block at a time, takes
+/// over then.
 pub fn out_of_memory(text: &str) -> bool {
     let text = text.to_ascii_lowercase();
-    ["dictionary allocation too large", "needed memory too big", "not enough memory", "memory allocation", "maxmemlimited"].iter().any(|m| text.contains(m))
+    ["dictionary allocation too large", "needed memory too big", "not enough memory", "memory allocation", "maxmemlimited", "out of memory", "sigkill"]
+        .iter()
+        .any(|m| text.contains(m))
 }
 
 /* ── Memory ──────────────────────────────────────────────────────────────
@@ -305,14 +384,38 @@ pub fn dictionary_of(method: &[u8], props: &[u8]) -> Option<u64> {
     }
 }
 
-/// The biggest dictionary any block of `archive` (a .7z) needs.
-pub fn largest_dictionary(archive: &Path) -> Option<u64> {
+/// Facts read in a single pass over a `.7z`'s header: unpacked total size,
+/// biggest LZMA/LZMA2 dictionary across all blocks, and every non-directory
+/// entry `(path, size)` for antivirus loss detection after HatchZip eats the
+/// archive.
+#[derive(Debug, Clone)]
+pub struct SevenZInfo {
+    pub unpacked: u64,
+    pub largest_dictionary: Option<u64>,
+    pub entries: Vec<(String, u64)>,
+}
+
+/// Read a `.7z` header once for size, dictionary memory cap, and file list.
+pub fn inspect_7z(archive: &Path) -> Option<SevenZInfo> {
     let is_7z = archive.extension().is_some_and(|e| e.eq_ignore_ascii_case("7z"));
     if !is_7z {
         return None;
     }
     let a = sevenz_rust::Archive::open(archive).ok()?;
-    a.folders.iter().flat_map(|f| f.coders.iter()).filter_map(|c| dictionary_of(c.decompression_method_id(), &c.properties)).max()
+    let unpacked = a.files.iter().map(|f| f.size()).sum();
+    let largest_dictionary = a
+        .folders
+        .iter()
+        .flat_map(|f| f.coders.iter())
+        .filter_map(|c| dictionary_of(c.decompression_method_id(), &c.properties))
+        .max();
+    let entries = a.files.iter().filter(|f| !f.is_directory()).map(|f| (f.name().replace('\\', "/"), f.size())).collect();
+    Some(SevenZInfo { unpacked, largest_dictionary, entries })
+}
+
+/// The biggest dictionary any block of `archive` (a .7z) needs.
+pub fn largest_dictionary(archive: &Path) -> Option<u64> {
+    inspect_7z(archive)?.largest_dictionary
 }
 
 /// What one block being decoded costs beyond its dictionary: the decoder's
@@ -327,20 +430,33 @@ pub fn blocks_at_once(dictionary: u64, available: u64, cores: usize) -> Option<u
     (fit >= 1).then(|| (fit as usize).min(cores.max(1)))
 }
 
-/// Memory free now, in bytes.
+/// Memory free now, in bytes, honoring Linux cgroup limits (Flatpak, Docker,
+/// systemd `MemoryMax`) and Windows commit-charge headroom when commit has
+/// spilled past physical RAM.
 fn available_memory() -> u64 {
     let mut sys = sysinfo::System::new();
     sys.refresh_memory();
-    sys.available_memory()
+    let mut avail = sys.available_memory();
+    #[cfg(target_os = "linux")]
+    if let Some(cg) = sys.cgroup_limits() {
+        if cg.total_memory > 0 {
+            avail = avail.min(cg.free_memory);
+        }
+    }
+    #[cfg(windows)]
+    if sys.used_swap() > 0 {
+        avail = avail.min(sys.free_swap());
+    }
+    avail
 }
 
 fn cores() -> usize {
     std::thread::available_parallelism().map_or(1, |n| n.get())
 }
 
-/// Whether unpacking `archive` in place fits this PC's free memory at all.
-pub fn fits_in_memory(archive: &Path) -> bool {
-    match largest_dictionary(archive) {
+/// Whether unpacking an archive with `dictionary` fits this PC's free memory.
+pub fn fits_in_memory_dict(dictionary: Option<u64>) -> bool {
+    match dictionary {
         Some(dict) => {
             let available = available_memory();
             let fits = blocks_at_once(dict, available, cores()).is_some();
@@ -356,10 +472,10 @@ pub fn fits_in_memory(archive: &Path) -> bool {
     }
 }
 
-/// `RAYON_NUM_THREADS` for an unpack of `archive`, when fewer blocks than
-/// cores fit in memory at once.
-fn threads_for(archive: &Path) -> Option<usize> {
-    let dict = largest_dictionary(archive)?;
+/// `RAYON_NUM_THREADS` for an unpack needing `dictionary`, when fewer blocks
+/// than cores fit in memory at once.
+fn threads_for_dict(dictionary: Option<u64>) -> Option<usize> {
+    let dict = dictionary?;
     let cores = cores();
     let n = blocks_at_once(dict, available_memory(), cores).unwrap_or(1);
     (n < cores).then_some(n)
@@ -400,16 +516,32 @@ pub fn forget(archive: &Path) {
 /// carrying on after one that ran out of memory. Otherwise as many blocks at
 /// once as fit in the memory free (`threads_for`).
 #[allow(clippy::too_many_arguments)]
-pub fn extract(tool: &Path, archive: &Path, dest: &Path, keep_free: &str, total: Option<u64>, progress: &dyn Fn(u64, Option<u64>), stop: &AtomicU8, one_at_a_time: bool) -> Result<(), Failure> {
-    let threads = if one_at_a_time { Some(1) } else { threads_for(archive) };
+pub fn extract(
+    tool: &Path,
+    archive: &Path,
+    dest: &Path,
+    keep_free: &str,
+    total: Option<u64>,
+    dictionary: Option<u64>,
+    orig_archive_size: Option<u64>,
+    progress: &dyn Fn(u64, Option<u64>),
+    stop: &AtomicU8,
+    one_at_a_time: bool,
+) -> Result<(), Failure> {
+    let threads = if one_at_a_time { Some(1) } else { threads_for_dict(dictionary.or_else(|| largest_dictionary(archive))) };
     if let Some(n) = threads {
         crate::logging::info("hatchzip", &format!("decoding {n} block(s) at a time to stay within this PC's free memory"));
     }
     let size = || std::fs::metadata(archive).map(|m| m.len()).unwrap_or(0);
-    // What the archive was when this unpack began, for the bar across runs.
-    let whole = size();
-    // The bar never goes back when a run carries on from the last one.
-    let high = std::cell::Cell::new(0u64);
+    // Original archive size before any in-place truncation, so resumed runs
+    // scale progress honestly across Pause/Resume and retries.
+    let whole = orig_archive_size.unwrap_or_else(size).max(size());
+    // Seed the monotonic high-water mark from what is already on disk when resuming.
+    let initial = if resumes(archive) { dir_size_until(dest, stop) } else { 0 };
+    let high = std::cell::Cell::new(initial);
+    if initial > 0 {
+        progress(total.map_or(initial, |t| initial.min(t)), total);
+    }
     let forward = |done: u64, total: Option<u64>| {
         if done >= high.get() {
             high.set(done);
@@ -452,12 +584,36 @@ pub fn held_open(text: &str) -> bool {
 }
 
 /// HatchZip will not unpack this archive at all, and said so before changing
-/// anything: an entry whose name it refuses on this system, such as an NTFS
-/// stream (`forzahorizon6.exe:4`, Forza Horizon 6), which it reads as a path
-/// leaving the folder (KB-0338). 7-Zip unpacks those, so it takes over.
+/// anything: an entry whose name it refuses on this system (such as an NTFS
+/// stream `forzahorizon6.exe:4` in Forza Horizon 6, KB-0338), a case-folding
+/// collision on a case-insensitive filesystem, a hard-linked archive, or a 7z
+/// compression method it cannot decode. 7-Zip takes over.
 pub fn refused(text: &str) -> bool {
     let t = text.to_ascii_lowercase();
-    t.contains("would be written outside the destination folder") || t.contains("extraction refused") || t.contains("refused before anything changes")
+    [
+        "would be written outside the destination folder",
+        "extraction refused",
+        "refused before anything changes",
+        "cannot be created at this location",
+        "the archive was not modified",
+        "appears more than once in the archive",
+        "hard link",
+        "unsupported compression",
+        "unsupported method",
+        "cannot decode",
+    ]
+    .iter()
+    .any(|m| t.contains(m))
+}
+
+/// HatchZip refused to resume from an existing progress file (e.g. an unpack
+/// paused under an older HatchZip release before v0.1.11's local-record check,
+/// or under another user profile).
+pub fn stale_resume(text: &str) -> bool {
+    let t = text.to_ascii_lowercase();
+    ["cannot be resumed", "newer progress file format", "not created by this", "untrusted progress", "another user profile", "progress file"]
+        .iter()
+        .any(|m| t.contains(m))
 }
 
 /// The archive cannot be read as it is: damaged on the way, or cut short by an
@@ -486,11 +642,81 @@ fn first_line(text: &str) -> String {
     text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("no details").chars().take(300).collect()
 }
 
+/// Maximum bytes kept from each of HatchZip's stdout and stderr pipes.
+const PIPE_CAP: usize = 64 * 1024;
+
+/// Drain a child pipe to EOF, keeping at most `cap` bytes so a chatty child
+/// can neither block on a full OS pipe buffer nor grow memory without bound.
+fn drain_bounded<R: std::io::Read>(mut pipe: R, cap: usize) -> String {
+    let mut kept = Vec::new();
+    let mut buf = [0u8; 8192];
+    while let Ok(n) = pipe.read(&mut buf) {
+        if n == 0 {
+            break;
+        }
+        if kept.len() < cap {
+            let take = (cap - kept.len()).min(n);
+            kept.extend_from_slice(&buf[..take]);
+        }
+    }
+    String::from_utf8_lossy(&kept).into_owned()
+}
+
+/// Walk `dest` for its total bytes, stopping early if Pause or Cancel arrives
+/// (checked every 256 entries so a 100k-file HDD game never freezes Pause/Cancel).
+fn dir_size_until(path: &Path, stop: &AtomicU8) -> u64 {
+    let mut total = 0u64;
+    let mut seen = 0u32;
+    let mut stack = vec![path.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(read) = std::fs::read_dir(&dir) else { continue };
+        for entry in read.flatten() {
+            seen = seen.wrapping_add(1);
+            if seen & 0xFF == 0 && stop.load(Ordering::Relaxed) != crate::downloads::RUN {
+                return total;
+            }
+            match entry.file_type() {
+                Ok(t) if t.is_dir() => stack.push(entry.path()),
+                Ok(t) if t.is_file() => total += entry.metadata().map(|m| m.len()).unwrap_or(0),
+                _ => {}
+            }
+        }
+    }
+    total
+}
+
+/// Stop `child`: on Unix Pause, send `SIGINT` first so HatchZip flushes its
+/// progress state cleanly (exit 130) with a 3 s grace window before `SIGKILL`;
+/// Cancel or Windows kills immediately.
+fn stop_child(child: &mut std::process::Child, stop: &AtomicU8) {
+    #[cfg(unix)]
+    if stop.load(Ordering::SeqCst) == crate::downloads::PAUSE {
+        let pid = child.id() as libc::pid_t;
+        if pid > 0 {
+            // SAFETY: `pid` is a live child owned by this process.
+            let _ = unsafe { libc::kill(pid, libc::SIGINT) };
+            let deadline = Instant::now() + Duration::from_secs(3);
+            while Instant::now() < deadline {
+                if matches!(child.try_wait(), Ok(Some(_))) {
+                    return;
+                }
+                if stop.load(Ordering::SeqCst) != crate::downloads::PAUSE {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = stop;
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
 /// One run of `hatchzip extract`. `whole` is the archive's size when the
 /// unpack began, which a run carrying on from another no longer sees.
 #[allow(clippy::too_many_arguments)]
 fn extract_once(tool: &Path, archive: &Path, dest: &Path, keep_free: &str, total: Option<u64>, whole: u64, progress: &dyn Fn(u64, Option<u64>), stop: &AtomicU8, threads: Option<usize>) -> Result<(), Failure> {
-    use std::io::Read;
     let mut cmd = command(tool);
     if let Some(n) = threads {
         cmd.env("RAYON_NUM_THREADS", n.to_string());
@@ -508,23 +734,23 @@ fn extract_once(tool: &Path, archive: &Path, dest: &Path, keep_free: &str, total
         .map_err(|e| Failure::Other(e.to_string()))?;
     // Full speed whichever window is in front (KB-0306).
     crate::downloads::full_speed_child(&child);
-    let mut stderr = child.stderr.take();
-    let mut stdout = child.stdout.take();
-    let errors = std::thread::spawn(move || {
-        let mut text = String::new();
-        if let Some(e) = stderr.as_mut() {
-            let _ = e.read_to_string(&mut text);
-        }
-        if let Some(o) = stdout.as_mut() {
-            let mut out = String::new();
-            let _ = o.read_to_string(&mut out);
-            if !out.trim().is_empty() {
+    // Drain stderr and stdout concurrently on separate bounded reader threads
+    // so neither pipe can ever fill and deadlock HatchZip.
+    let err_pipe = child.stderr.take();
+    let out_pipe = child.stdout.take();
+    let err_reader = std::thread::spawn(move || err_pipe.map(|p| drain_bounded(p, PIPE_CAP)).unwrap_or_default());
+    let out_reader = std::thread::spawn(move || out_pipe.map(|p| drain_bounded(p, PIPE_CAP)).unwrap_or_default());
+    let join_pipes = move || {
+        let mut text = err_reader.join().unwrap_or_default();
+        let out = out_reader.join().unwrap_or_default();
+        if !out.trim().is_empty() {
+            if !text.is_empty() {
                 text.push('\n');
-                text.push_str(&out);
             }
+            text.push_str(&out);
         }
-        text
-    });
+        text.trim().to_string()
+    };
     progress(0, total);
     let archive_size = whole;
     let mut last = Instant::now();
@@ -553,15 +779,19 @@ fn extract_once(tool: &Path, archive: &Path, dest: &Path, keep_free: &str, total
             Err(e) => break Err(e),
         }
         if stop.load(Ordering::SeqCst) != crate::downloads::RUN {
-            let _ = child.kill();
-            let _ = child.wait();
+            stop_child(&mut child, stop);
+            let _ = join_pipes();
             return Err(Failure::Stopped);
         }
         if last.elapsed() >= Duration::from_millis(500) {
             last = Instant::now();
             // What the archive has given up so far, scaled to the unpacked total.
             if archive_size > 0 {
-                let left = std::fs::metadata(archive).map(|m| m.len()).unwrap_or(archive_size);
+                let left = match std::fs::metadata(archive) {
+                    Ok(m) => m.len(),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => 0,
+                    Err(_) => archive_size,
+                };
                 let consumed = archive_size.saturating_sub(left);
                 match total {
                     Some(t) => report(((consumed as u128 * t as u128) / archive_size as u128) as u64, Some(t)),
@@ -571,14 +801,23 @@ fn extract_once(tool: &Path, archive: &Path, dest: &Path, keep_free: &str, total
             let due = walk.is_none_or(|(at, took)| at.elapsed() >= (took * 10).max(Duration::from_millis(500)));
             if due {
                 let started = Instant::now();
-                let size = crate::library::dir_size(dest);
+                let size = dir_size_until(dest, stop);
                 walk = Some((Instant::now(), started.elapsed()));
-                report(size, total);
+                if stop.load(Ordering::SeqCst) == crate::downloads::RUN {
+                    report(size, total);
+                }
             }
         }
         std::thread::sleep(Duration::from_millis(100));
     };
-    let text = errors.join().unwrap_or_default().trim().to_string();
+    let text = join_pipes();
+    #[cfg(unix)]
+    if let Ok(s) = &status {
+        use std::os::unix::process::ExitStatusExt;
+        if s.code().is_none() && s.signal() == Some(9) && stop.load(Ordering::SeqCst) == crate::downloads::RUN {
+            return Err(Failure::Other("killed by system (out of memory / SIGKILL)".into()));
+        }
+    }
     match status.map(|s| s.code()) {
         Ok(Some(0)) => {
             if let Some(t) = total {
@@ -676,11 +915,40 @@ mod tests {
     }
 
     #[test]
-    fn sizes_are_decimal_as_printed() {
+    fn sizes_are_decimal_and_binary_as_printed() {
         assert_eq!(parse_size("500.0 MB reserved"), Some(500_000_000));
         assert_eq!(parse_size("1.5 GB"), Some(1_500_000_000));
         assert_eq!(parse_size("12 B"), Some(12));
+        assert_eq!(parse_size("1 KiB"), Some(1024));
+        assert_eq!(parse_size("2 MiB"), Some(2 * 1024 * 1024));
+        assert_eq!(parse_size("1 GiB"), Some(1024 * 1024 * 1024));
         assert_eq!(parse_size("ten MB"), None);
+    }
+
+    #[test]
+    fn parses_v0_1_14_check_json_and_refusals() {
+        let json = r#"{"version":1,"archives":[{"archive_path":"x.7z","state":"fresh","format":"7z","archive_size_bytes":16783003,"entry_count":12,"remaining_uncompressed_size_bytes":33554458,"space_plan":{"needed_bytes":18873709,"available_bytes":1707802624,"reserved_bytes":500000000,"fits_in_place":true,"fits_with_archive_kept":true,"in_place_refusal_reason":null},"error":null}]}"#;
+        let plan = parse_plan_json(json).unwrap();
+        assert_eq!(plan, Plan { standard: 33_554_458, required: 18_873_709, available: 1_707_802_624 });
+        assert!(plan.gains());
+
+        let refused_json = json.replace(r#""in_place_refusal_reason":null"#, r#""in_place_refusal_reason":"hard link""#);
+        let plan2 = parse_plan_json(&refused_json).unwrap();
+        assert!(!plan2.gains());
+
+        // v0.1.14 Windows refusal wording for NTFS ADS (`forzahorizon6.exe:4`, KB-0338).
+        let win14 = "error: 'forzahorizon6.exe:4' cannot be created at this location: it contains a character that Windows does not allow in names. The archive was not modified";
+        assert!(refused(win14) && !unreadable(win14) && !held_open(win14));
+        assert!(refused("error: 'readme.txt' appears more than once in the archive (ignoring case); extraction refused"));
+        assert!(out_of_memory("killed by system (out of memory / SIGKILL)"));
+        assert!(stale_resume("error: this extraction cannot be resumed because its progress file was not created by this computer"));
+    }
+
+    #[test]
+    fn drain_bounded_keeps_cap_and_drains_rest() {
+        let huge = vec![b'x'; PIPE_CAP + 4096];
+        let kept = drain_bounded(std::io::Cursor::new(huge), PIPE_CAP);
+        assert_eq!(kept.len(), PIPE_CAP);
     }
 
     /// The pinned build for this platform, fetched and checked, then a real
@@ -698,12 +966,12 @@ mod tests {
         let source = std::path::PathBuf::from(std::env::var("KRYOTO_HZ_ARCHIVE").expect("KRYOTO_HZ_ARCHIVE"));
         let archive = dir.join(source.file_name().unwrap());
         std::fs::copy(&source, &archive).unwrap();
-        let plan = check(&tool, &archive, "100MB").expect("check");
-        println!("plan: {plan:?} gains={}", plan.gains());
         let out = dir.join("out");
+        let plan = check(&tool, &archive, &out, "100MB").expect("check");
+        println!("plan: {plan:?} gains={}", plan.gains());
         std::fs::create_dir_all(&out).unwrap();
         let stop = AtomicU8::new(crate::downloads::RUN);
-        extract(&tool, &archive, &out, "100MB", Some(plan.standard), &|d, t| println!("progress {d}/{t:?}"), &stop, false).expect("extract");
+        extract(&tool, &archive, &out, "100MB", Some(plan.standard), None, None, &|d, t| println!("progress {d}/{t:?}"), &stop, false).expect("extract");
         assert!(!archive.exists(), "the archive is eaten as it unpacks");
         let size = crate::library::dir_size(&out);
         println!("unpacked {size} bytes into {}", out.display());

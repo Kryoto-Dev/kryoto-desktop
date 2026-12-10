@@ -25,13 +25,17 @@ const SCHEMA_FRESH: Duration = Duration::from_secs(7 * 24 * 3600);
 /// empty list too, and a week of no achievements for that is too long.
 const EMPTY_SCHEMA_FRESH: Duration = Duration::from_secs(3600);
 
+/// The app's name and version, as every other module sends it: kryo.to (and
+/// the Preview's gate) know the app by `KryotoDesktop/`.
+const USER_AGENT: &str = concat!("KryotoDesktop/", env!("CARGO_PKG_VERSION"));
+
 fn client() -> reqwest::Client {
-    crate::net::builder().user_agent("Kryoto Desktop").build().unwrap_or_default()
+    crate::net::builder().user_agent(USER_AGENT).build().unwrap_or_default()
 }
 
 /// `client` for kryo.to itself, with its name encrypted where that works (net.rs `kryoto_tls`, KB-0347).
 fn kryoto_client(endpoint: &str) -> reqwest::Client {
-    crate::net::kryoto_tls(endpoint, crate::net::builder().user_agent("Kryoto Desktop")).build().unwrap_or_default()
+    crate::net::kryoto_tls(endpoint, crate::net::builder().user_agent(USER_AGENT)).build().unwrap_or_default()
 }
 
 /// When this game's emulator last unlocked an achievement on this PC: a sign

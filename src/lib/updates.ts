@@ -5,6 +5,7 @@ import { relaunch } from '@tauri-apps/plugin-process'
 import { check as tauriCheck, Update } from '@tauri-apps/plugin-updater'
 import { call, errorText, isTauri } from '@/lib/bridge'
 import { IS_PREVIEW_BUILD } from '@/lib/endpoint'
+import type { useT } from '@/i18n'
 
 /**
  * The in-app updater, the same way Kryoto Forge does it (kryoto-forge
@@ -40,6 +41,37 @@ export type UpdateState = {
   unreachable: boolean
 }
 
+/**
+ * What the shell shows, for the copy after the update to open again (set by
+ * the Shell; src-tauri window_place.rs keeps it across the restart).
+ */
+let currentView: (() => unknown) | null = null
+export function setRestartView(get: (() => unknown) | null) {
+  currentView = get
+}
+
+/**
+ * Just before the installer runs: the copy after the update comes back the
+ * way this window is, open and on this page, even when this copy was started
+ * at sign-in with `--tray`, which the updater passes on to the restart.
+ */
+async function prepareRestart() {
+  let view: string | null = null
+  try {
+    view = currentView ? JSON.stringify(currentView()) : null
+  } catch {
+    view = null
+  }
+  await call('update_restart_prepare', { view }).catch(() => {})
+}
+
+/** How often Kryoto Desktop Preview asks for a newer build. */
+const PREVIEW_RECHECK_MS = 15 * 60_000
+
+/** latest.json's two AppImage keys, as src-tauri update_target.rs names them (NEWER_KEY, USUAL_KEY). */
+export const NEWER_APPIMAGE_KEY = 'linux-x86_64-appimage-glibc2.39'
+export const USUAL_APPIMAGE_KEY = 'linux-x86_64-appimage'
+
 /** A check must not spin forever on a server that accepts and then stalls. */
 const CHECK_TIMEOUT_MS = 20_000
 
@@ -54,6 +86,27 @@ function set(patch: Partial<UpdateState>) {
 const busy = () => state.status === 'checking' || state.status === 'downloading' || state.status === 'ready'
 
 let launchChecked = false
+let rechecking = false
+
+async function fetchAvailableUpdate(): Promise<Update | null> {
+  try {
+    return await tauriCheck({ timeout: CHECK_TIMEOUT_MS }).catch((e: unknown) => {
+      // The AppImage for newer systems is asked for by a key of its own (src-tauri
+      // update_target.rs); a release from before there were two has only the usual one.
+      if (!errorText(e).includes(NEWER_APPIMAGE_KEY)) throw e
+      return tauriCheck({ timeout: CHECK_TIMEOUT_MS, target: USUAL_APPIMAGE_KEY })
+    })
+  } catch (e) {
+    const first = errorText(e)
+    // GitHub out of reach: kryo.to's copy, the app's own way past filters.
+    if (!unreachableError(first)) throw { message: first, unreachable: false }
+    try {
+      return await checkThroughKryoto()
+    } catch (e2) {
+      throw { message: `${first} (kryo.to: ${errorText(e2)})`, unreachable: true }
+    }
+  }
+}
 
 export const updates = {
   snapshot: () => state,
@@ -73,23 +126,21 @@ export const updates = {
       return
     }
     if (busy()) return
+    const prior = state.update
     set({ status: 'checking', error: null, unreachable: false })
     try {
-      const found = await tauriCheck({ timeout: CHECK_TIMEOUT_MS })
-      set({ update: found, status: found ? 'available' : 'current', error: null, checkedAt: Date.now(), got: 0, total: null })
+      const found = await fetchAvailableUpdate()
+      const next = found && prior && found.version === prior.version ? prior : found
+      set({ update: next, status: next ? 'available' : 'current', error: null, checkedAt: Date.now(), got: 0, total: null })
     } catch (e) {
-      const first = errorText(e)
-      // GitHub out of reach: kryo.to's copy, the app's own way past filters.
-      if (!unreachableError(first)) {
-        set({ status: 'failed', update: null, error: first, checkedAt: Date.now() })
-        return
-      }
-      try {
-        const found = await checkThroughKryoto()
-        set({ update: found, status: found ? 'available' : 'current', error: null, checkedAt: Date.now(), got: 0, total: null })
-      } catch (e2) {
-        set({ status: 'failed', update: null, error: `${first} (kryo.to: ${errorText(e2)})`, checkedAt: Date.now(), unreachable: true })
-      }
+      const err = e as { message?: string; unreachable?: boolean }
+      set({
+        status: 'failed',
+        update: null,
+        error: err.message ?? errorText(e),
+        checkedAt: Date.now(),
+        ...(err.unreachable ? { unreachable: true } : {}),
+      })
     }
   },
 
@@ -103,6 +154,37 @@ export const updates = {
     }
     launchChecked = true
     await updates.check()
+    // Kryoto Desktop Preview: testers get each new build within minutes,
+    // without looking for it (a push to `preview` is a new build).
+    if (IS_PREVIEW_BUILD) setInterval(() => void updates.recheck(), PREVIEW_RECHECK_MS)
+  },
+
+  /** Asked again on a timer (Preview only): quietly, even if an earlier version was put off. */
+  async recheck() {
+    if (!isOnline() || busy() || rechecking) return
+    if (state.status !== 'available' || !state.update) {
+      await updates.check()
+      return
+    }
+    // An update is already available (possibly dismissed with "Later"): check
+    // quietly for a newer Preview build without flashing status or clobbering
+    // the existing update on a transient error.
+    rechecking = true
+    try {
+      const found = await fetchAvailableUpdate()
+      if (busy()) return
+      if (!found) {
+        set({ update: null, status: 'current', error: null, checkedAt: Date.now(), got: 0, total: null })
+      } else if (state.update && found.version === state.update.version) {
+        set({ checkedAt: Date.now() })
+      } else {
+        set({ update: found, status: 'available', error: null, checkedAt: Date.now(), got: 0, total: null })
+      }
+    } catch {
+      // Quiet recheck: keep the already-available update intact on transient failures.
+    } finally {
+      rechecking = false
+    }
   },
 
   /** Download, install, restart. The restart is the point of no return. */
@@ -111,11 +193,11 @@ export const updates = {
     if (!found || state.status === 'downloading' || state.status === 'ready') return
     set({ status: 'downloading', error: null, got: 0, total: null })
     const run = (u: Update) =>
-      u.downloadAndInstall((event) => {
+      prepareRestart().then(() => u.downloadAndInstall((event) => {
         if (event.event === 'Started') set({ total: event.data.contentLength ?? null, got: 0 })
         else if (event.event === 'Progress') set({ got: state.got + event.data.chunkLength })
         else if (event.event === 'Finished') set({ status: 'ready' })
-      })
+      }))
     try {
       await run(found)
       await relaunch()
@@ -191,39 +273,38 @@ export function updateFraction(s: UpdateState): number | null {
  * signature from a key this build does not trust is a publishing mistake
  * that retrying cannot fix, not a network problem.
  */
-export function explainUpdateError(error: string | null): { headline: string; retryable: boolean; manual?: boolean } | null {
+export function explainUpdateError(error: string | null, t: ReturnType<typeof useT>): { headline: string; retryable: boolean; manual?: boolean } | null {
   if (!error) return null
   const e = error.toLowerCase()
   // Windows refused to run the downloaded installer: Smart App Control, or a
   // policy set on the PC (application control). Nothing here gets past it.
   if (e.includes('os error 4551') || e.includes('application control')) {
     return {
-      headline:
-        'Windows blocked the installer (Smart App Control, or a policy on this PC). Download the new version yourself and run it. If Windows blocks that too, whoever manages this PC can allow it.',
+      headline: t('update.error.blocked'),
       retryable: false,
       manual: true,
     }
   }
   if (e.includes('different key') || e.includes('signature verification failed') || e.includes('unexpected signature algorithm') || e.includes('invalid encoding in minisign')) {
     return {
-      headline: 'This release was signed with a key this app does not trust, so the installer was refused. Get the new version from kryo.to/desktop instead.',
+      headline: t('update.error.untrustedKey'),
       retryable: false,
     }
   }
   if (e.includes('was not found in the response') || e.includes('platforms` object')) {
-    return { headline: 'The new version has no build for this system yet. Nothing is wrong here.', retryable: false }
+    return { headline: t('update.error.noBuild'), retryable: false }
   }
   if (e.includes('could not fetch a valid release json')) {
-    return { headline: 'The update server answered with something that is not a release. Try again in a few minutes.', retryable: true }
+    return { headline: t('update.error.notARelease'), retryable: true }
   }
   if (unreachableError(error)) {
     return {
-      headline: 'Neither GitHub nor kryo.to could be reached from this network, so the update could not download. Download the new version yourself.',
+      headline: t('update.error.unreachable'),
       retryable: true,
       manual: true,
     }
   }
   // Anything else, Windows' own error numbers among them ("The resource id ...
   // is invalid"): said plainly, with the way that always works.
-  return { headline: 'The update could not be installed. Download the new version yourself and run it.', retryable: true, manual: true }
+  return { headline: t('update.error.failed'), retryable: true, manual: true }
 }

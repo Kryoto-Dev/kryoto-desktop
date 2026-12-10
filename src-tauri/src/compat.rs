@@ -29,6 +29,33 @@ pub struct CompatTool {
     /// Put there by Kryoto Desktop, so Settings > Compatibility can remove it.
     #[serde(default)]
     pub managed: bool,
+    /// Where it came from, for Settings: Kryoto, Steam, Lutris, Heroic,
+    /// Bottles or this computer (`source_of`).
+    #[serde(default)]
+    pub from: String,
+}
+
+impl CompatTool {
+    fn new(name: String, path: &Path, kind: &str, managed: bool) -> Self {
+        let from = if managed { "Kryoto".to_string() } else { source_of(path).to_string() };
+        CompatTool { name, path: path.to_string_lossy().into_owned(), kind: kind.into(), managed, from }
+    }
+}
+
+/// Which program put a tool where it is, from its path.
+pub fn source_of(path: &Path) -> &'static str {
+    let p = path.to_string_lossy().to_ascii_lowercase().replace('\\', "/");
+    if p.contains("/lutris/") {
+        "Lutris"
+    } else if p.contains("/heroic/") {
+        "Heroic"
+    } else if p.contains("/bottles/") {
+        "Bottles"
+    } else if p.contains("steam") {
+        "Steam"
+    } else {
+        "this computer"
+    }
 }
 
 /// Where the client keeps the Proton and umu it downloaded.
@@ -77,9 +104,8 @@ fn protons_in(dirs: &[PathBuf]) -> Vec<CompatTool> {
                     continue;
                 }
                 seen.push(real);
-                let name = entry.file_name().to_string_lossy().into_owned();
-                let path = script.to_string_lossy().into_owned();
-                out.push(CompatTool { name, path, kind: "proton".into(), managed: false });
+                let name = flatpak_tool_name(&script).unwrap_or_else(|| entry.file_name().to_string_lossy().into_owned());
+                out.push(CompatTool::new(name, &script, "proton", false));
             }
         }
     }
@@ -117,12 +143,123 @@ fn natural_key(s: &str) -> Vec<(u8, u64, String)> {
     out
 }
 
+/// Every folder a Proton can sit in, as Steam and the other launchers keep
+/// them (KB-0439: a Proton in a second Steam library, a Flatpak extension, or
+/// one Lutris or Heroic fetched was not found, and the setup offered Get Proton).
 #[cfg_attr(not(unix), allow(dead_code))]
 fn proton_dirs(home: &Path) -> Vec<PathBuf> {
-    let steams = steam_roots(home);
-    let mut dirs: Vec<PathBuf> = steams.iter().flat_map(|s| [s.join("compatibilitytools.d"), s.join("steamapps/common")]).collect();
+    let mut dirs = Vec::new();
+    for steam in steam_roots(home) {
+        dirs.push(steam.join("compatibilitytools.d"));
+        // Valve's Proton installs into whichever library the player picked.
+        dirs.push(steam.join("steamapps/common"));
+        if let Ok(text) = std::fs::read_to_string(steam.join("steamapps/libraryfolders.vdf")) {
+            dirs.extend(crate::vr::vdf_paths(&text).into_iter().map(|lib| PathBuf::from(lib).join("steamapps/common")));
+        }
+    }
+    // Where Steam itself also looks, and the extra folders it is told about.
     dirs.push(PathBuf::from("/usr/share/steam/compatibilitytools.d"));
+    dirs.push(PathBuf::from("/usr/local/share/steam/compatibilitytools.d"));
+    if let Some(extra) = std::env::var_os("STEAM_EXTRA_COMPAT_TOOLS_PATHS") {
+        dirs.extend(std::env::split_paths(&extra));
+    }
+    // Lutris and Heroic, native and Flatpak; Bottles' runners can be Protons too.
+    for data in [home.join(".local/share"), home.join(".var/app/net.lutris.Lutris/data")] {
+        dirs.push(data.join("lutris/runners/proton"));
+    }
+    for config in [home.join(".config"), home.join(".var/app/com.heroicgameslauncher.hgl/config")] {
+        dirs.push(config.join("heroic/tools/proton"));
+    }
+    dirs.extend(bottles_runners(home));
+    dirs.extend(flatpak_tool_dirs(home));
     dirs
+}
+
+#[cfg_attr(not(unix), allow(dead_code))]
+fn bottles_runners(home: &Path) -> [PathBuf; 2] {
+    [home.join(".local/share/bottles/runners"), home.join(".var/app/com.usebottles.bottles/data/bottles/runners")]
+}
+
+/// Flatpak Steam's compatibility tools installed as extensions
+/// (`com.valvesoftware.Steam.CompatibilityTool.Proton-GE`): each one's
+/// `files`, holding the tool or a folder of them, system-wide and per user.
+#[cfg_attr(not(unix), allow(dead_code))]
+fn flatpak_tool_dirs(home: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for runtime in [PathBuf::from("/var/lib/flatpak/runtime"), home.join(".local/share/flatpak/runtime")] {
+        let Ok(read) = std::fs::read_dir(&runtime) else { continue };
+        for ext in read.flatten().filter(|e| e.file_name().to_string_lossy().starts_with("com.valvesoftware.Steam.CompatibilityTool.")) {
+            for arch in std::fs::read_dir(ext.path()).into_iter().flatten().flatten() {
+                for branch in std::fs::read_dir(arch.path()).into_iter().flatten().flatten() {
+                    // `<ext>/<arch>/<branch>/active/files`: the tool itself
+                    // (named after the extension), or a folder of them.
+                    out.push(branch.path().join("active"));
+                    out.push(branch.path().join("active/files"));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// A Proton found as `<ext>/active/files/proton` is named after its extension.
+#[cfg_attr(not(unix), allow(dead_code))]
+fn flatpak_tool_name(script: &Path) -> Option<String> {
+    let files = script.parent()?;
+    if files.file_name()? != "files" || files.parent()?.file_name()? != "active" {
+        return None;
+    }
+    let ext = files.parent()?.parent()?.parent()?.parent()?.file_name()?.to_string_lossy().into_owned();
+    ext.strip_prefix("com.valvesoftware.Steam.CompatibilityTool.").map(|n| format!("{n} (Flatpak)"))
+}
+
+/// Wine builds: on PATH, the usual system folders, and the runners Lutris,
+/// Heroic and Bottles download (`<runner>/bin/wine`).
+#[cfg_attr(not(unix), allow(dead_code))]
+fn wines(home: &Path) -> Vec<CompatTool> {
+    let mut out = Vec::new();
+    let mut seen: Vec<PathBuf> = Vec::new();
+    let mut add = |name: String, path: PathBuf| {
+        let real = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
+        if path.is_file() && !seen.contains(&real) {
+            seen.push(real);
+            out.push(CompatTool::new(name, &path, "wine", false));
+        }
+    };
+    // The system's own: one is enough, PATH first.
+    let system = ["wine", "wine64"]
+        .into_iter()
+        .find_map(on_path)
+        .or_else(|| ["/usr/bin/wine", "/usr/local/bin/wine", "/opt/wine-stable/bin/wine", "/opt/wine-staging/bin/wine", "/opt/wine-devel/bin/wine"].into_iter().map(PathBuf::from).find(|p| p.is_file()));
+    if let Some(p) = system {
+        let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        add(name, p);
+    }
+    let mut runner_dirs = vec![
+        home.join(".local/share/lutris/runners/wine"),
+        home.join(".var/app/net.lutris.Lutris/data/lutris/runners/wine"),
+        home.join(".config/heroic/tools/wine"),
+        home.join(".var/app/com.heroicgameslauncher.hgl/config/heroic/tools/wine"),
+    ];
+    runner_dirs.extend(bottles_runners(home));
+    let mut runners: Vec<(String, PathBuf)> = Vec::new();
+    for dir in runner_dirs {
+        for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            // A Proton among Bottles' runners is listed as a Proton instead.
+            if entry.path().join("proton").is_file() {
+                continue;
+            }
+            let wine = entry.path().join("bin/wine");
+            if label_matches_arch(&entry.path(), std::env::consts::ARCH) && elf_matches_arch(&wine, std::env::consts::ARCH) != Some(false) {
+                runners.push((entry.file_name().to_string_lossy().into_owned(), wine));
+            }
+        }
+    }
+    runners.sort_by_key(|(name, _)| std::cmp::Reverse(natural_key(name)));
+    for (name, wine) in runners {
+        add(name, wine);
+    }
+    out
 }
 
 /// Steam's own Windows client files, which Proton puts in a prefix so a game
@@ -178,6 +315,8 @@ pub fn steam_roots(home: &Path) -> Vec<PathBuf> {
     vec![
         home.join(".steam/steam"),
         home.join(".steam/root"),
+        // Debian and Ubuntu's steam package; ~/.steam/steam usually links here.
+        home.join(".steam/debian-installation"),
         home.join(".local/share/Steam"),
         home.join(".var/app/com.valvesoftware.Steam/data/Steam"),
         home.join(".var/app/com.valvesoftware.Steam/.local/share/Steam"),
@@ -191,22 +330,37 @@ pub fn proton_matches_arch(tool: &Path, arch: &str) -> bool {
     let Some(dir) = tool.parent() else {
         return false;
     };
+    if !label_matches_arch(dir, arch) {
+        return false;
+    }
+    for rel in ["files/bin/wine", "files/bin/wine64", "dist/bin/wine", "dist/bin/wine64"] {
+        if let Some(ok) = elf_matches_arch(&dir.join(rel), arch) {
+            return ok;
+        }
+    }
+    true
+}
+
+/// A folder named for another processor (`-aarch64`, `-x86_64`) is not for this one.
+fn label_matches_arch(dir: &Path, arch: &str) -> bool {
     let name = dir.file_name().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
     if (name.contains("aarch64") || name.contains("arm64")) && arch != "aarch64" {
         return false;
     }
-    if (name.contains("x86_64") || name.contains("amd64")) && arch != "x86_64" {
-        return false;
+    !((name.contains("x86_64") || name.contains("amd64")) && arch != "x86_64")
+}
+
+/// Whether a program is built for this processor, by its ELF header; None
+/// when it is missing or not ELF (a script).
+fn elf_matches_arch(file: &Path, arch: &str) -> Option<bool> {
+    use std::io::Read;
+    let mut header = [0; 20];
+    std::fs::File::open(file).and_then(|mut f| f.read_exact(&mut header)).ok()?;
+    if &header[..4] != b"\x7fELF" {
+        return None;
     }
-    for rel in ["files/bin/wine", "files/bin/wine64", "dist/bin/wine", "dist/bin/wine64"] {
-        use std::io::Read;
-        let mut header = [0; 20];
-        if std::fs::File::open(dir.join(rel)).and_then(|mut f| f.read_exact(&mut header)).is_ok() && &header[..4] == b"\x7fELF" {
-            let machine = if header[5] == 2 { u16::from_be_bytes([header[18], header[19]]) } else { u16::from_le_bytes([header[18], header[19]]) };
-            return matches!((arch, machine), ("x86_64", 62 | 3) | ("aarch64", 183));
-        }
-    }
-    true
+    let machine = if header[5] == 2 { u16::from_be_bytes([header[18], header[19]]) } else { u16::from_le_bytes([header[18], header[19]]) };
+    Some(matches!((arch, machine), ("x86_64", 62 | 3) | ("aarch64", 183)))
 }
 
 /// Recover a missing or wrong-architecture saved pick using a working tool.
@@ -232,11 +386,12 @@ pub fn resolve_tool(saved: Option<&str>, tools: &[CompatTool]) -> Result<Option<
 pub fn detect_in(managed: Option<&Path>) -> Vec<CompatTool> {
     let mut out = Vec::new();
     if let Some(m) = managed {
-        out.extend(protons_in(&[m.to_path_buf()]).into_iter().map(|t| CompatTool { managed: true, ..t }));
+        out.extend(protons_in(&[m.to_path_buf()]).into_iter().map(|t| CompatTool { managed: true, from: "Kryoto".into(), ..t }));
     }
-    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    if let Some(home) = &home {
         let real = |p: &str| std::fs::canonicalize(p).unwrap_or_else(|_| PathBuf::from(p));
-        for t in protons_in(&proton_dirs(&home)) {
+        for t in protons_in(&proton_dirs(home)) {
             if !out.iter().any(|o| o.path == t.path || real(&o.path) == real(&t.path)) {
                 out.push(t);
             }
@@ -244,14 +399,9 @@ pub fn detect_in(managed: Option<&Path>) -> Vec<CompatTool> {
     }
     if let Some(p) = umu_run(managed) {
         let own = managed.is_some_and(|m| p.starts_with(m));
-        out.push(CompatTool { name: "umu-run".into(), path: p.to_string_lossy().into_owned(), kind: "umu".into(), managed: own });
+        out.push(CompatTool::new("umu-run".into(), &p, "umu", own));
     }
-    for program in ["wine", "wine64"] {
-        if let Some(p) = on_path(program) {
-            out.push(CompatTool { name: program.into(), path: p.to_string_lossy().into_owned(), kind: "wine".into(), managed: false });
-            break;
-        }
-    }
+    out.extend(wines(home.as_deref().unwrap_or(Path::new("/nonexistent"))));
     out
 }
 
@@ -605,7 +755,7 @@ pub async fn compat_install(app: AppHandle) -> Result<CompatTool, String> {
     install_umu(&app, &client, &dir).await?;
 
     progress(&app, "Ready", Some(1.0));
-    Ok(CompatTool { name: folder.to_string(), path: proton.to_string_lossy().into_owned(), kind: "proton".into(), managed: true })
+    Ok(CompatTool::new(folder.to_string(), &proton, "proton", true))
 }
 
 pub async fn ensure_runtime(app: &AppHandle) -> Result<PathBuf, String> {
@@ -762,9 +912,63 @@ mod tests {
         std::fs::remove_dir_all(home).unwrap();
     }
 
+    /// KB-0439: the setup said there was no Proton or Wine although there was.
+    #[test]
+    fn protons_and_wines_are_found_wherever_steam_and_the_other_launchers_keep_them() {
+        let home = std::env::temp_dir().join(format!("kryoto-compat-everywhere-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let script = |p: PathBuf| {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, "#!/bin/sh\n").unwrap();
+        };
+        // Valve's Proton in a second Steam library, named in libraryfolders.vdf.
+        let games = home.join("Games drive/SteamLibrary");
+        let steam = home.join(".local/share/Steam");
+        std::fs::create_dir_all(steam.join("steamapps")).unwrap();
+        std::fs::write(
+            steam.join("steamapps/libraryfolders.vdf"),
+            format!("\"libraryfolders\"\n{{\n\t\"0\"\n\t{{\n\t\t\"path\"\t\t\"{}\"\n\t}}\n\t\"1\"\n\t{{\n\t\t\"path\"\t\t\"{}\"\n\t}}\n}}\n", steam.display(), games.display()),
+        )
+        .unwrap();
+        script(games.join("steamapps/common/Proton 9.0/proton"));
+        // Proton-GE as a Flatpak Steam extension, per user.
+        script(home.join(".local/share/flatpak/runtime/com.valvesoftware.Steam.CompatibilityTool.Proton-GE/x86_64/stable/active/files/proton"));
+        // Lutris, Heroic (Flatpak) and Bottles.
+        script(home.join(".local/share/lutris/runners/proton/GE-Proton10-4/proton"));
+        script(home.join(".var/app/com.heroicgameslauncher.hgl/config/heroic/tools/proton/GE-Proton9-20/proton"));
+        script(home.join(".local/share/lutris/runners/wine/wine-ge-8-26-x86_64/bin/wine"));
+        script(home.join(".config/heroic/tools/wine/Wine-GE-Proton8-26/bin/wine"));
+        script(home.join(".local/share/bottles/runners/soda-9.0-1/bin/wine"));
+        // A Proton among Bottles' runners is a Proton, not a Wine.
+        script(home.join(".local/share/bottles/runners/ge-proton9-1/proton"));
+        script(home.join(".local/share/bottles/runners/ge-proton9-1/bin/wine"));
+
+        let protons: Vec<(String, String)> = protons_in(&proton_dirs(&home)).into_iter().map(|t| (t.name, t.from)).collect();
+        for want in [
+            ("Proton 9.0", "Steam"),
+            ("Proton-GE (Flatpak)", "Steam"),
+            ("GE-Proton10-4", "Lutris"),
+            ("GE-Proton9-20", "Heroic"),
+            ("ge-proton9-1", "Bottles"),
+        ] {
+            assert!(protons.contains(&(want.0.to_string(), want.1.to_string())), "{want:?} not in {protons:?}");
+        }
+        let mut wines: Vec<(String, String)> = wines(&home).into_iter().filter(|t| t.from != "this computer").map(|t| (t.name, t.from)).collect();
+        wines.sort();
+        assert_eq!(
+            wines,
+            [
+                ("Wine-GE-Proton8-26".to_string(), "Heroic".to_string()),
+                ("soda-9.0-1".to_string(), "Bottles".to_string()),
+                ("wine-ge-8-26-x86_64".to_string(), "Lutris".to_string()),
+            ]
+        );
+        let _ = std::fs::remove_dir_all(home);
+    }
+
     #[test]
     fn invalid_saved_tool_recovers_to_a_detected_tool_or_explains_the_failure() {
-        let tools = vec![CompatTool { name: "working".into(), path: "/working/proton".into(), kind: "proton".into(), managed: true }];
+        let tools = vec![CompatTool::new("working".into(), Path::new("/working/proton"), "proton", true)];
         assert_eq!(resolve_tool(Some("/missing/proton"), &tools).unwrap(), Some(PathBuf::from("/working/proton")));
         assert!(resolve_tool(Some("/missing/proton"), &[]).unwrap_err().contains("Get Proton"));
     }

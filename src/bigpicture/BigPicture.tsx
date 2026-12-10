@@ -346,11 +346,11 @@ function Detail({ game, running, onPlay, onStop, family, onContext }: { game: Li
             <PadBadge family={family} control={confirmOf(family)} label={padLabel(family, confirmOf(family)).long} className="h-7 min-w-7" />
             {running ? (
               <>
-                <Square className="size-5" /> Stop
+                <Square className="size-6" /> Stop
               </>
             ) : (
               <>
-                <Play className="size-5" /> Play
+                <Play className="size-6" /> Play
               </>
             )}
           </button>

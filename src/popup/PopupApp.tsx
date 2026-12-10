@@ -3,7 +3,7 @@ import { Check as CheckIcon } from '@/ui/pixel-icons'
 import { call, on } from '@/lib/bridge'
 import type { PopupItem, PopupPayload } from '@/lib/popup'
 import { cn } from '@/lib/utils'
-import { NewDot } from '@/ui/FeatureNotice'
+import { NewDot } from '@/ui/NewDot'
 
 /**
  * The menu view's page: draws the menu (or the notification list) the shell

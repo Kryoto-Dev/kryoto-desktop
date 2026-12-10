@@ -20,5 +20,12 @@ export default defineConfig({
   build: {
     target: ['chrome105', 'safari15'],
     sourcemap: false,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.endsWith('/src/ui/pixel-icons.tsx') || id.endsWith('\\src\\ui\\pixel-icons.tsx')) return 'pixel-icons'
+        },
+      },
+    },
   },
 })

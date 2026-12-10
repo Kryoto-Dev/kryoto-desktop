@@ -52,6 +52,31 @@ To force a mode for one run: `KRYOTO_GPU=compatible kryoto` (or `full`).
 `WEBKIT_DISABLE_DMABUF_RENDERER` and `WEBKIT_DISABLE_COMPOSITING_MODE`, when
 you set them yourself, always win.
 
+## Linux packages and their oldest systems
+
+| Package | File | Built on | WebKitGTK | Runs on | latest.json key |
+|---|---|---|---|---|---|
+| .deb, .rpm | `_amd64.deb`, `_x86_64.rpm` | Ubuntu 22.04 | the system's own | glibc 2.35 and newer: Ubuntu 22.04, Debian 12, Fedora 36 and later | `linux-x86_64-deb`, `-rpm` |
+| AppImage for newer systems | `_amd64.AppImage` | Ubuntu 24.04 | carries 24.04's 2.52 | glibc 2.39 and newer: Ubuntu 24.04, Debian 13, Fedora 40, current SteamOS and Arch | `linux-x86_64-appimage-glibc2.39` |
+| AppImage for older systems | `_amd64_older-systems.AppImage` | Ubuntu 22.04 | carries 22.04's 2.50 | glibc 2.35 and newer: Ubuntu 22.04, Debian 12 and the above | `linux-x86_64-appimage` |
+
+Since 0.4.3 there are two AppImages. 22.04's WebKit (2.50) leaves trails
+behind the see-through desktop pet (KB-0438) and ended the app when a video
+went full screen (KB-0436; page full screen is off on it since then), so the
+one for newer systems is built on 24.04; `scripts/appimage-webkit.sh` fails
+that build if it would carry a WebKit older than 2.52. Its glibc floor (2.39)
+cuts off Ubuntu 22.04 and Debian 12, so the older-systems one is built on
+22.04 as every AppImage up to 0.4.2 was.
+
+Updates: the usual key, the one every AppImage up to 0.4.2 asks for, is the
+older-systems file, so no copy is ever handed one its system cannot start. An
+AppImage from 0.4.3 on reads the system's glibc when it starts and, at 2.39 or
+later, asks for the newer-systems key instead (`src-tauri/src/update_target.rs`);
+the older-systems build on such a system takes the newer-systems file of its
+own version, so it moves over at once. Without that key in latest.json (a
+release from before the split) it asks for the usual one. `install.sh` and
+kryo.to's download page pick by glibc too (`linux` and `linux-older`).
+
 ## Releasing
 
 Bump the version in `package.json`, `src-tauri/Cargo.toml` and

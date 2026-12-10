@@ -1,18 +1,28 @@
 import { useRef, useState } from 'react'
+import { useI18n } from '@/i18n'
 import { errorText } from '@/lib/bridge'
 import { chatReport, here, type ChatMessage } from '@/lib/chat'
 import { EmojiButton, RichTextarea } from '@/rich/RichEditor'
 import { plainRich } from '@/rich/rich-text'
 import { Button, Caption, Check, Dropdown, Modal } from '@/ui'
 
-const REASONS = [
+/** kryo.to's report reasons (lib/chat-report.ts), for chat and Find players posts alike. */
+export const REPORT_REASONS = [
   { value: 'spam', label: 'Spam' },
   { value: 'harassment', label: 'Harassment or threats' },
   { value: 'scam', label: 'Scam or phishing' },
   { value: 'inappropriate', label: 'Inappropriate content' },
   { value: 'other', label: 'Something else' },
 ] as const
-type Reason = (typeof REASONS)[number]['value']
+export type ReportReason = (typeof REPORT_REASONS)[number]['value']
+type Reason = ReportReason
+const REASON_KEYS: Record<ReportReason, string> = {
+  spam: 'friends.report.reasonSpam',
+  harassment: 'friends.report.reasonHarassment',
+  scam: 'friends.report.reasonScam',
+  inappropriate: 'friends.report.reasonInappropriate',
+  other: 'friends.report.reasonOther',
+}
 
 /**
  * Report messages to Kryoto staff. Chat is end-to-end encrypted, so staff can
@@ -35,6 +45,7 @@ export function ReportDialog({
   onClose: () => void
   onDone: (blocked: boolean) => void
 }) {
+  const { t } = useI18n()
   const usable = messages.filter((m) => !m.deleted).slice(-30)
   const at = usable.findIndex((m) => m.msgId === around)
   const [picked, setPicked] = useState<Set<string>>(
@@ -70,27 +81,26 @@ export function ReportDialog({
 
   return (
     <Modal
-      title={`Report ${peer.name}`}
+      title={t('friends.report.title', { name: peer.name })}
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={onClose}>{t('friends.common.cancel')}</Button>
           <Button variant="danger" disabled={busy || picked.size === 0} onClick={() => send()}>
-            Send report
+            {t('friends.report.send')}
           </Button>
         </>
       }
     >
       <p className="text-xs text-muted-foreground">
-        Your chats are end-to-end encrypted, so Kryoto staff cannot read them. The messages you tick below leave{' '}
-        {here()} and go to staff as a support ticket; nothing else does. {peer.name} is not told.
+        {t('friends.report.intro', { here: here(), name: peer.name })}
       </p>
       <div className="grid gap-1.5">
-        <Caption>Why</Caption>
-        <Dropdown value={reason} onChange={setReason} options={[...REASONS]} label="Reason" />
+        <Caption>{t('friends.report.why')}</Caption>
+        <Dropdown value={reason} onChange={setReason} options={REPORT_REASONS.map((r) => ({ value: r.value, label: t(REASON_KEYS[r.value]) }))} label={t('friends.report.reason')} />
       </div>
       <div className="grid gap-1.5">
-        <Caption>Messages to send ({picked.size})</Caption>
+        <Caption>{t('friends.report.messagesToSend', { count: String(picked.size) })}</Caption>
         <ul className="kryo-radius grid max-h-56 gap-1 overflow-auto border border-border p-2">
           {usable.map((m) => (
             <li key={m.msgId}>
@@ -99,8 +109,8 @@ export function ReportDialog({
                 onChange={() => toggle(m.msgId)}
                 label={
                   <span className="text-xs">
-                    <b>{m.outgoing ? 'You' : peer.name}:</b>{' '}
-                    {m.kind === 'gif' ? 'GIF' : m.kind === 'invite' ? 'Game invite' : m.kind === 'file' ? 'A file' : plainRich(m.body).slice(0, 140)}
+                    <b>{m.outgoing ? t('friends.common.you') : peer.name}:</b>{' '}
+                    {m.kind === 'gif' ? 'GIF' : m.kind === 'invite' ? t('friends.report.gameInvite') : m.kind === 'file' ? t('friends.report.file') : plainRich(m.body).slice(0, 140)}
                   </span>
                 }
               />
@@ -116,13 +126,13 @@ export function ReportDialog({
           maxLength={500}
           wrapperClassName="grow"
           rows={2}
-          placeholder="Anything staff should know (optional)"
-          aria-label="Note for staff"
+          placeholder={t('friends.report.notePlaceholder')}
+          aria-label={t('friends.report.noteLabel')}
           className="kryo-radius block w-full resize-none border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-foreground"
         />
         <EmojiButton target={box} value={note} onValueChange={setNote} stickers={false} />
       </div>
-      <Check checked={block} onChange={setBlock} label={`Also block ${peer.name}`} />
+      <Check checked={block} onChange={setBlock} label={t('friends.report.alsoBlock', { name: peer.name })} />
       {error ? <p className="text-xs text-destructive">{error}</p> : null}
     </Modal>
   )

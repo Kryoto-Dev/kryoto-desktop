@@ -43,6 +43,65 @@ pub fn capture_window_png(_hwnd: usize) -> Option<Vec<u8>> {
     None
 }
 
+/// One game window by its handle, as RGBA with its size: the same safe copy
+/// as [`capture_png`] (its own drawing, else the screen only while it is in
+/// front and uncovered; nothing black), for Kryoto Desktop's screenshot key,
+/// which already knows the window. The rectangle is the whole window's.
+#[cfg(windows)]
+pub fn capture_rgba(hwnd: usize) -> Option<(u32, u32, Vec<u8>)> {
+    let (w, h, mut px) = windows_impl::capture(hwnd)?;
+    for p in px.chunks_exact_mut(4) {
+        p.swap(0, 2);
+        p[3] = 255;
+    }
+    Some((w, h, px))
+}
+
+/// Every process each of `roots` started, itself first, from one look at the
+/// process table. Windows only; elsewhere each root alone.
+pub fn process_trees(roots: &[u32]) -> Vec<Vec<u32>> {
+    #[cfg(windows)]
+    {
+        let all = windows_impl::processes();
+        roots
+            .iter()
+            .map(|&root| {
+                let mut tree = vec![root];
+                let mut i = 0;
+                while i < tree.len() {
+                    let parent = tree[i];
+                    i += 1;
+                    for p in all.iter().filter(|p| p.parent == parent && p.pid != parent) {
+                        if !tree.contains(&p.pid) {
+                            tree.push(p.pid);
+                        }
+                    }
+                }
+                tree
+            })
+            .collect()
+    }
+    #[cfg(not(windows))]
+    {
+        roots.iter().map(|&r| vec![r]).collect()
+    }
+}
+
+/// Nearly every pixel white or close to it (BGRA or RGBA alike): what PrintWindow
+/// gives for a window whose DirectX drawing it cannot reach. Only the printed copy
+/// is judged by this; a copy of the screen is what the player sees, even if white.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn washed_out(px: &[u8]) -> bool {
+    let (mut white, mut n) = (0u64, 0u64);
+    for p in px.chunks_exact(4).step_by(97) {
+        n += 1;
+        if p[0] >= 235 && p[1] >= 235 && p[2] >= 235 {
+            white += 1;
+        }
+    }
+    n > 0 && white * 100 >= n * 97
+}
+
 /// RGBA, top row first, as a PNG.
 pub fn encode(w: u32, h: u32, rgba: &[u8]) -> Option<Vec<u8>> {
     let mut out = Vec::new();
@@ -397,7 +456,10 @@ mod windows_impl {
                 let printed = ffi::PrintWindow(hwnd, mem, ffi::PW_RENDERFULLCONTENT) != 0;
                 ffi::SelectObject(mem, old);
                 if printed {
-                    pixels = read(screen, bmp, w, h).filter(|p| !mostly_black(p));
+                    // A window drawn with DirectX can print as an empty white (or black)
+                    // sheet: GDI's background, not the game (Preview report #14). Then the
+                    // screen copy below, which is what the player sees, white scenes included.
+                    pixels = read(screen, bmp, w, h).filter(|p| !mostly_black(p) && !super::washed_out(p));
                 }
                 if pixels.is_none() && unobstructed(hwnd, &r) {
                     let old = ffi::SelectObject(mem, bmp);
@@ -533,5 +595,21 @@ mod tests {
     fn encodes_a_png() {
         let png = super::encode(2, 1, &[255, 0, 0, 255, 0, 0, 255, 255]).unwrap();
         assert!(png.starts_with(&[0x89, b'P', b'N', b'G']));
+    }
+
+    fn sheet(n: usize, f: impl Fn(usize) -> [u8; 4]) -> Vec<u8> {
+        (0..n).flat_map(f).collect()
+    }
+
+    #[test]
+    fn a_white_print_is_not_a_picture() {
+        // All white, and the near-white GDI background a DirectX window printed as (Preview #14).
+        assert!(super::washed_out(&sheet(100_000, |_| [255, 255, 255, 255])));
+        assert!(super::washed_out(&sheet(100_000, |i| if i % 500 == 0 { [0, 0, 0, 255] } else { [247, 247, 247, 255] })));
+        // A game frame, a bright but coloured one, a mostly white one with a scene in it.
+        assert!(!super::washed_out(&sheet(100_000, |i| [(i % 256) as u8, (i / 7 % 256) as u8, 90, 255])));
+        assert!(!super::washed_out(&sheet(100_000, |_| [250, 240, 200, 255])));
+        assert!(!super::washed_out(&sheet(100_000, |i| if i % 10 < 8 { [255, 255, 255, 255] } else { [30, 60, 20, 255] })));
+        assert!(!super::washed_out(&[]));
     }
 }

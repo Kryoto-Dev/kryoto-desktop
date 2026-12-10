@@ -140,7 +140,7 @@ export function ProtonSection({
                   <span className="grid min-w-0 grow">
                     <b className="truncate text-xs text-foreground">{t.name}</b>
                     <span className="truncate text-[10px] text-muted-foreground">
-                      {t.managed ? 'From Kryoto' : t.kind === 'proton' ? 'From Steam' : 'Installed on this computer'}
+                      {t.managed ? 'From Kryoto' : !t.from || t.from === 'this computer' ? 'Installed on this computer' : `From ${t.from}`}
                     </span>
                   </span>
                   {t.managed ? (

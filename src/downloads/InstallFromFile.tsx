@@ -1,26 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
-import { downloadDir } from '@tauri-apps/api/path'
-import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { ArrowLeft, FileArchive, FolderOpen, Library } from '@/ui/pixel-icons'
 import { AsciiBar, Button, Modal } from '@/ui'
-import { errorText, isTauri } from '@/lib/bridge'
-import { pickPath } from '@/lib/pick'
+import { errorText } from '@/lib/bridge'
 import { downloads as api, formatBytes } from '@/lib/downloads'
-import { ARCHIVE_EXTENSIONS, fileVerdict, pickDropped, type ArchiveLook } from '@/lib/from-file'
+import { fileVerdict, type ArchiveLook } from '@/lib/from-file'
 import { adultBlur, useShowAdult } from '@/lib/adult'
 import { artSrc } from '@/lib/art'
 import { cn } from '@/lib/utils'
 import { GameSearch } from '@/library/AddGameDialog'
+import { useT } from '@/i18n'
+import { ArchiveDrop, pickArchive } from '@/downloads/ArchiveDrop'
 
-/**
- * The system's file picker for a game's archive, opened on the Downloads
- * folder, where a browser puts it. Rejects when it cannot open (KB-0042):
- * callers say so.
- */
-export async function pickArchive(): Promise<string | null> {
-  const defaultPath = isTauri() ? await downloadDir().catch(() => undefined) : undefined
-  return pickPath({ title: "Pick the game's .7z file", extensions: ARCHIVE_EXTENSIONS, filterName: 'Game archive (.7z)', defaultPath })
-}
+export { ArchiveDrop, pickArchive }
 
 /**
  * Install from a file: a game's archive the player already downloaded (from
@@ -46,6 +37,7 @@ export function InstallFromFile({
   /** An add-on whose game is not installed: that game's page, to install it first. */
   onOpenCatalog: (slug: string) => void
 }) {
+  const t = useT()
   const showAdult = useShowAdult()
   const [file, setFile] = useState(path)
   const [chosen, setChosen] = useState<string | null>(slug)
@@ -81,13 +73,13 @@ export function InstallFromFile({
   const another = async () => {
     setError(null)
     try {
-      const picked = await pickArchive()
+      const picked = await pickArchive(t)
       if (picked) {
         setFile(picked)
         setChosen(slug)
       }
     } catch (e) {
-      setError(`The file picker did not open: ${errorText(e)}`)
+      setError(t('downloads.file.pickerFailed', { error: errorText(e) }))
     }
   }
 
@@ -107,28 +99,28 @@ export function InstallFromFile({
   }
 
   const name = look?.fileName ?? file.split(/[\\/]/).pop() ?? file
-  const facts = look ? [look.addon, look.addon ? null : look.version ? `build ${look.version}` : null, formatBytes(look.size)].filter(Boolean).join(' · ') : ''
+  const facts = look ? [look.addon, look.addon ? null : look.version ? t('downloads.meta.build', { version: look.version }) : null, formatBytes(look.size)].filter(Boolean).join(' · ') : ''
 
   return (
     <Modal
-      title="Install from a file"
+      title={t('downloads.installFromFile')}
       onClose={onClose}
       footer={
         <>
           <Button variant="ghost" disabled={busy} onClick={() => void another()}>
             <FolderOpen className="size-3.5" />
-            Another file
+            {t('downloads.file.anotherFile')}
           </Button>
           {look && verdict?.kind === 'needs-game' && look.slug ? (
             <Button variant="primary" onClick={() => onOpenCatalog(look.slug!)}>
               <Library className="size-3.5" />
-              Open {look.title ?? 'the game'}
+              {t('downloads.openGame', { title: look.title ?? t('downloads.file.theGame') })}
             </Button>
           ) : null}
           {look && verdict?.kind === 'install' && !searching ? (
             <Button variant="primary" disabled={busy} onClick={() => void install(verdict.anyway)}>
               <FileArchive className="size-3.5" />
-              {busy ? 'Adding' : verdict.button}
+              {busy ? t('downloads.file.adding') : verdict.button}
             </Button>
           ) : null}
         </>
@@ -143,7 +135,7 @@ export function InstallFromFile({
       {!look && !error ? (
         <div role="status" className="grid gap-1">
           <AsciiBar fraction={null} cells={18} showPct={false} className="text-muted-foreground" />
-          <span className="text-xs text-muted-foreground">Looking at the file</span>
+          <span className="text-xs text-muted-foreground">{t('downloads.file.looking')}</span>
         </div>
       ) : null}
       {look && look.slug && !searching ? (
@@ -169,7 +161,7 @@ export function InstallFromFile({
               }}
               className="kryo-square w-fit text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
             >
-              Not this game?
+              {t('downloads.file.notThisGame')}
             </button>
           </div>
         </div>
@@ -177,7 +169,7 @@ export function InstallFromFile({
       {look && searching ? (
         <>
           <p className="text-xs leading-relaxed text-muted-foreground">
-            {verdict?.kind === 'pick' ? verdict.line : 'Which game is this?'}
+            {verdict?.kind === 'pick' ? verdict.line : t('downloads.file.whichGame')}
           </p>
           <GameSearch
             inputRef={input}
@@ -192,7 +184,7 @@ export function InstallFromFile({
           {look.slug ? (
             <Button variant="ghost" size="sm" className="w-fit" onClick={() => setSearching(false)}>
               <ArrowLeft className="size-3" />
-              Back
+              {t('downloads.file.back')}
             </Button>
           ) : null}
         </>
@@ -202,58 +194,7 @@ export function InstallFromFile({
           {error}
         </p>
       ) : null}
-      <p className="text-[11px] text-muted-foreground">Your file stays where it is. Kryoto only reads it.</p>
+      <p className="text-[11px] text-muted-foreground">{t('downloads.file.staysNote')}</p>
     </Modal>
-  )
-}
-
-/**
- * Drop an archive on the Library or Downloads: the same Install from a file.
- * Tauri hands the window's file drops over as paths (`onDragDropEvent`, on
- * Windows, macOS and Linux alike); the page itself never sees the file. While
- * a file is dragged over, the area says what a drop does.
- */
-export function ArchiveDrop({ enabled, onFile }: { enabled: boolean; onFile: (path: string) => void }) {
-  const [over, setOver] = useState(false)
-  const latest = useRef({ enabled, onFile })
-  latest.current = { enabled, onFile }
-  useEffect(() => {
-    if (!isTauri()) return
-    let stop: (() => void) | undefined
-    let cancelled = false
-    void getCurrentWebview()
-      .onDragDropEvent((event) => {
-        const p = event.payload
-        if (!latest.current.enabled) {
-          setOver(false)
-          return
-        }
-        if (p.type === 'enter' || p.type === 'over') setOver(true)
-        else if (p.type === 'leave') setOver(false)
-        else if (p.type === 'drop') {
-          setOver(false)
-          const file = pickDropped(p.paths)
-          if (file) latest.current.onFile(file)
-        }
-      })
-      .then((fn) => {
-        if (cancelled) fn()
-        else stop = fn
-      })
-      .catch(() => {})
-    return () => {
-      cancelled = true
-      stop?.()
-    }
-  }, [])
-  if (!over || !enabled) return null
-  return (
-    <div role="status" className="kryo-radius pointer-events-none absolute inset-3 z-40 grid place-items-center border-2 border-dashed border-foreground/60 bg-background/85">
-      <div className="grid justify-items-center gap-2 px-6 text-center">
-        <FileArchive className="size-8 text-foreground" />
-        <b className="text-sm text-foreground">Drop to install from this file</b>
-        <span className="text-xs text-muted-foreground">A game&apos;s .7z from kryo.to or a mirror. Your file stays where it is.</span>
-      </div>
-    </div>
   )
 }

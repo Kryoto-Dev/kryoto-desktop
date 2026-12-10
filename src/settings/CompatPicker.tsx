@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { Dropdown, inputCls } from '@/ui'
 import { call } from '@/lib/bridge'
 
-export type CompatTool = { name: string; path: string; kind: 'proton' | 'umu' | 'wine' }
+/** `from`: Kryoto, Steam, Lutris, Heroic, Bottles or "this computer" (src-tauri compat.rs `source_of`). */
+export type CompatTool = { name: string; path: string; kind: 'proton' | 'umu' | 'wine'; from?: string }
 
 const AUTO = '__auto__'
 const CUSTOM = '__custom__'
@@ -74,7 +75,7 @@ export function CompatPicker({
         />
       ) : null}
       {tools && tools.length === 0 ? (
-        <p className="text-xs text-muted-foreground">No Proton or Wine found. Install Steam with Proton, or Wine, then reopen this.</p>
+        <p className="text-xs text-muted-foreground">No Proton or Wine found. Get Proton in Settings, Compatibility, then reopen this.</p>
       ) : null}
     </div>
   )

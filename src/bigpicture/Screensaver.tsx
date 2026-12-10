@@ -8,6 +8,7 @@ import { dialogCount } from '@/ui/dialog-focus'
 import { DEFAULT_SAVER, SAVER_IDS, type SaverId } from './screensavers'
 import { SaverCanvas } from './screensavers/SaverCanvas'
 import { lastPlayedTitle, saverTitles } from './screensavers/titles'
+import { useT } from '@/i18n'
 
 /**
  * Big Picture's screensaver (suggestion #107): after a few minutes with no
@@ -148,6 +149,7 @@ export function Screensaver({ games, running }: { games: LibraryGame[]; running:
  * once, with the one picked there.
  */
 export function Saver({ games, onWake, variant }: { games: readonly LibraryGame[]; onWake: () => void; variant?: SaverId }) {
+  const t = useT()
   const box = useRef<HTMLDivElement | null>(null)
   const wake = useRef(onWake)
   wake.current = onWake
@@ -201,7 +203,7 @@ export function Saver({ games, onWake, variant }: { games: readonly LibraryGame[
       ref={box}
       role="dialog"
       aria-modal="true"
-      aria-label="Screensaver. Press any button to come back."
+      aria-label={t('bigpicture.screensaver.label')}
       tabIndex={-1}
       data-screensaver={id}
       // A controller's A clicks what has focus (lib/pad-nav.ts): this.

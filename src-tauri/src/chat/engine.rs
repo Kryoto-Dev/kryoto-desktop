@@ -192,12 +192,25 @@ enum Outcome {
 
 fn refusal(code: &str, message: &str) -> Outcome {
     match code {
-        "unauthorized" => Outcome::Stop(ChatStatus::SignInNeeded),
+        // The gateway says which (kryoto-gateway policy.rs, r1204-chat); an
+        // older one says nothing, and an unknown sign-in is most likely one
+        // that ran out.
+        "unauthorized" => Outcome::Stop(ChatStatus::SignInNeeded { why: Some(sign_in_why(message).into()) }),
         "device_unknown" => Outcome::Stop(ChatStatus::DeviceRemoved),
         "anonymous_mode" => Outcome::Stop(ChatStatus::AnonymousMode),
         "chat_disabled" => Outcome::Stop(ChatStatus::Disabled),
         "unsupported_version" | "conflict" => Outcome::Stop(ChatStatus::Unavailable { reason: message.into() }),
         _ => Outcome::Retry(format!("gateway refused: {code}")),
+    }
+}
+
+/// What an `unauthorized` refusal's message says happened to the sign-in.
+pub fn sign_in_why(message: &str) -> &'static str {
+    let m = message.to_ascii_lowercase();
+    if m.contains("signed out") || m.contains("revoked") {
+        "signedOut"
+    } else {
+        "expired"
     }
 }
 
@@ -564,7 +577,9 @@ mod tests {
 
     #[test]
     fn refusals_map_to_what_the_person_must_do() {
-        assert!(matches!(refusal("unauthorized", "m"), Outcome::Stop(ChatStatus::SignInNeeded)));
+        assert!(matches!(refusal("unauthorized", "m"), Outcome::Stop(ChatStatus::SignInNeeded { why: Some(ref w) }) if w == "expired"));
+        assert!(matches!(refusal("unauthorized", "Your Kryoto sign-in on this device expired"), Outcome::Stop(ChatStatus::SignInNeeded { why: Some(ref w) }) if w == "expired"));
+        assert!(matches!(refusal("unauthorized", "You were signed out of Kryoto on this device"), Outcome::Stop(ChatStatus::SignInNeeded { why: Some(ref w) }) if w == "signedOut"));
         assert!(matches!(refusal("device_unknown", "m"), Outcome::Stop(ChatStatus::DeviceRemoved)));
         assert!(matches!(refusal("anonymous_mode", "m"), Outcome::Stop(ChatStatus::AnonymousMode)));
         assert!(matches!(refusal("chat_disabled", "m"), Outcome::Stop(ChatStatus::Disabled)));

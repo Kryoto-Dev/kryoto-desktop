@@ -5,7 +5,7 @@ use serde::Serialize;
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{mpsc, Mutex, OnceLock};
 use std::time::Duration;
 // The tray's menu, built only where the tray delivers clicks to it (see build_tray).
 #[cfg(not(windows))]
@@ -151,8 +151,14 @@ pub fn serve_instance<R: Runtime>(app: AppHandle<R>, listener: TcpListener) {
             let mut w = &stream;
             let _ = writeln!(w, "{ANSWER}");
             match ask {
-                Ask::Link(url) => crate::links::deliver(&app, &url),
-                Ask::Show => show_main(&app),
+                Ask::Link(url) => {
+                    let app = app.clone();
+                    later(&app.clone(), move || crate::links::deliver(&app, &url));
+                }
+                Ask::Show => {
+                    let app = app.clone();
+                    later(&app.clone(), move || show_main(&app));
+                }
                 Ask::SafeGraphics => safe_graphics(&app),
             }
         }
@@ -172,12 +178,75 @@ fn safe_graphics<R: Runtime>(app: &AppHandle<R>) {
     show_main(app);
 }
 
+/// Run `f` on the event loop after the event being handled now, never inside
+/// it (KB-0370, KB-0419). Window work done inside a window, tray or menu
+/// event (hide, show, focus, a web view's visibility, making a window) runs
+/// Windows' message loop, which hands tao its next event while this one is
+/// still being handled: "either event handler is re-entrant" and the app
+/// is gone. `run_on_main_thread` from the main thread runs at once, so it is
+/// asked from one persistent worker thread, which posts each task strictly
+/// FIFO to the loop without spawning a thread per event.
+pub fn later<R: Runtime>(app: &AppHandle<R>, f: impl FnOnce() + Send + 'static) {
+    static WORKER: OnceLock<mpsc::Sender<Box<dyn FnOnce() + Send>>> = OnceLock::new();
+    let tx = WORKER.get_or_init(|| {
+        let (tx, rx) = mpsc::channel::<Box<dyn FnOnce() + Send>>();
+        let _ = std::thread::Builder::new().name("ui-later".into()).spawn(move || {
+            while let Ok(task) = rx.recv() {
+                task();
+            }
+        });
+        tx
+    });
+    let app = app.clone();
+    let _ = tx.send(Box::new(move || {
+        if EXITING.load(Ordering::SeqCst) {
+            return;
+        }
+        // The loop is gone when the app is quitting: nothing left to do.
+        let _ = app.run_on_main_thread(f);
+    }));
+}
+
+/// Whether the main window currently has focus, tracked from its own events
+/// so background tasks (chat notifications, calls) never block on a sync
+/// event-loop query that can panic on close (KB-0419).
+static MAIN_FOCUSED: AtomicBool = AtomicBool::new(false);
+/// Whether the main window is currently visible and not minimized.
+static MAIN_UP: AtomicBool = AtomicBool::new(false);
+
+pub fn main_focused() -> bool {
+    MAIN_FOCUSED.load(Ordering::Relaxed)
+}
+
+pub fn main_up() -> bool {
+    MAIN_UP.load(Ordering::Relaxed)
+}
+
+pub fn mark_main_up(up: bool) {
+    MAIN_UP.store(up, Ordering::Relaxed);
+}
+
+/// Safely read a webview's URL from any thread without panicking if the event
+/// loop is closing (KB-0419).
+pub fn view_url<R: Runtime>(view: &tauri::Webview<R>) -> Option<url::Url> {
+    if EXITING.load(Ordering::SeqCst) {
+        return None;
+    }
+    crate::logging::quietly(|| view.url().ok()).flatten()
+}
+
 pub fn show_main<R: Runtime>(app: &AppHandle<R>) {
+    if EXITING.load(Ordering::SeqCst) {
+        return;
+    }
     if let Some(w) = app.get_window("main") {
-        let _ = w.unminimize();
-        let _ = w.show();
-        let _ = w.set_focus();
-        rest_views(&w, false);
+        let _ = crate::logging::quietly(|| {
+            let _ = w.unminimize();
+            let _ = w.show();
+            let _ = w.set_focus();
+            rest_views(&w, false);
+        });
+        MAIN_UP.store(true, Ordering::Relaxed);
     }
 }
 
@@ -408,8 +477,26 @@ pub fn app_exit(app: AppHandle) {
 
 /// Every way out: friends stop seeing this PC online at once, rather than when
 /// its last beat runs out.
+/// The app is on its way out: nothing waits on the event loop any more.
+pub static EXITING: AtomicBool = AtomicBool::new(false);
+
+/// The Store's cookies for `url`, from any thread. Tauri asks the event loop
+/// and unwraps its answer, which panicked ("RecvError", KB-0419) when the
+/// player closed Kryoto while a download, chat or the phone asked: after the
+/// close nothing is asked, and a panic during it is caught.
+pub fn store_cookies<R: Runtime>(app: &AppHandle<R>, url: url::Url) -> Option<Vec<tauri::webview::Cookie<'static>>> {
+    if EXITING.load(Ordering::SeqCst) {
+        return None;
+    }
+    let view = app.get_webview(crate::STORE)?;
+    crate::logging::quietly(move || view.cookies_for_url(url).ok()).flatten()
+}
+
 fn quit<R: Runtime>(app: &AppHandle<R>) {
+    EXITING.store(true, Ordering::SeqCst);
     crate::presence::disconnect(app);
+    // A move in the last moment before quitting is not lost.
+    crate::window_place::save_now(app);
     crate::logging::info("app", "exit");
     app.exit(0);
 }
@@ -430,10 +517,18 @@ const TRAY_PANEL: (f64, f64) = (336.0, 430.0);
 /// Open the tray panel beside the pointer that opened it, kept inside the
 /// screen's work area whatever the scale and wherever the taskbar is.
 /// Windows only: elsewhere the tray opens its native menu.
+/// Runs on the main thread (scheduled via `later`), never blocking a
+/// background thread on event-loop queries that panic during exit (KB-0419).
 #[cfg(windows)]
 pub fn show_tray_panel<R: Runtime>(app: &AppHandle<R>, position: tauri::PhysicalPosition<f64>) {
+    if EXITING.load(Ordering::SeqCst) {
+        return;
+    }
     let (panel_width, panel_height) = TRAY_PANEL;
-    let monitor = app.monitor_from_point(position.x, position.y).ok().flatten().or_else(|| app.primary_monitor().ok().flatten());
+    let monitor = crate::logging::quietly(|| {
+        app.monitor_from_point(position.x, position.y).ok().flatten().or_else(|| app.primary_monitor().ok().flatten())
+    })
+    .flatten();
     let scale = monitor.as_ref().map_or(1.0, |m| m.scale_factor());
     let (w, h) = ((panel_width * scale).round() as i32, (panel_height * scale).round() as i32);
     let gap = (10.0 * scale).round() as i32;
@@ -451,58 +546,67 @@ pub fn show_tray_panel<R: Runtime>(app: &AppHandle<R>, position: tauri::Physical
     };
     let panel = match app.get_webview_window(TRAY_PANEL_LABEL) {
         Some(panel) => panel,
-        None => match WebviewWindowBuilder::new(app, TRAY_PANEL_LABEL, WebviewUrl::default())
-            .title("Kryoto")
-            .inner_size(panel_width, panel_height)
-            .resizable(false)
-            .decorations(false)
-            .transparent(true)
-            .background_color(Color(0, 0, 0, 0))
-            .shadow(false)
-            .always_on_top(true)
-            .skip_taskbar(true)
-            .visible(false)
-            .build()
-        {
-            Ok(panel) => panel,
-            Err(error) => {
+        None => match crate::logging::quietly(|| {
+            WebviewWindowBuilder::new(app, TRAY_PANEL_LABEL, WebviewUrl::default())
+                .title("Kryoto")
+                .inner_size(panel_width, panel_height)
+                .resizable(false)
+                .decorations(false)
+                .transparent(true)
+                .background_color(Color(0, 0, 0, 0))
+                .shadow(false)
+                .always_on_top(true)
+                .skip_taskbar(true)
+                .visible(false)
+                .build()
+        }) {
+            Some(Ok(panel)) => panel,
+            Some(Err(error)) => {
                 crate::logging::error("tray", &format!("tray panel: {error}"));
                 return;
             }
+            None => return,
         },
     };
-    let _ = panel.set_position(PhysicalPosition::new(x, y));
-    let _ = panel.show();
-    let _ = panel.set_focus();
+    let _ = crate::logging::quietly(|| {
+        let _ = panel.set_position(PhysicalPosition::new(x, y));
+        let _ = panel.show();
+        let _ = panel.set_focus();
+    });
 }
 
 #[tauri::command]
 pub fn tray_action(app: AppHandle, action: String) -> Result<(), String> {
     if action == "exit" {
         // The same way out as the tray menu's Exit Kryoto.
-        quit(&app);
+        let a = app.clone();
+        later(&app, move || quit(&a));
         return Ok(());
     }
-    if action == "close" {
-        if let Some(panel) = app.get_webview_window(TRAY_PANEL_LABEL) {
+    if action == "close" || action == "hide-pet" {
+        let a = app.clone();
+        later(&app, move || {
+            // From the tray, which opens when nothing else can be clicked (KB-0369).
+            if action == "hide-pet" {
+                crate::pet::hide(&a);
+            }
+            if let Some(panel) = a.get_webview_window(TRAY_PANEL_LABEL) {
+                let _ = panel.hide();
+            }
+        });
+        return Ok(());
+    }
+    // After this call (`later`, KB-0370): bringing the window up runs
+    // Windows' message loop.
+    let a = app.clone();
+    later(&app, move || {
+        show_main(&a);
+        if let Some(panel) = a.get_webview_window(TRAY_PANEL_LABEL) {
             let _ = panel.hide();
         }
-        return Ok(());
-    }
-    // From the tray, which opens when nothing else can be clicked (KB-0369).
-    if action == "hide-pet" {
-        crate::pet::hide(&app);
-        if let Some(panel) = app.get_webview_window(TRAY_PANEL_LABEL) {
-            let _ = panel.hide();
-        }
-        return Ok(());
-    }
-    show_main(&app);
+    });
     if action != "open" {
         app.emit_to("main", "tray-go", action).map_err(|e| e.to_string())?;
-    }
-    if let Some(panel) = app.get_webview_window(TRAY_PANEL_LABEL) {
-        let _ = panel.hide();
     }
     Ok(())
 }
@@ -546,11 +650,13 @@ pub fn build_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
                 return;
             }
             if id == "tray-exit" {
-                quit(app);
+                let app = app.clone();
+                later(&app.clone(), move || quit(&app));
                 return;
             }
             if id == "tray-hide-pet" {
-                crate::pet::hide(app);
+                let app = app.clone();
+                later(&app.clone(), move || crate::pet::hide(&app));
                 return;
             }
             #[cfg(target_os = "linux")]
@@ -558,10 +664,13 @@ pub fn build_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
                 crate::display_env::restart_compatible(app);
                 return;
             }
-            show_main(app);
-            if id != "tray-open" {
-                let _ = app.emit_to("main", "tray-go", id.trim_start_matches("tray-"));
-            }
+            let (app, id) = (app.clone(), id.to_string());
+            later(&app.clone(), move || {
+                show_main(&app);
+                if id != "tray-open" {
+                    let _ = app.emit_to("main", "tray-go", id.trim_start_matches("tray-"));
+                }
+            });
         })
         .on_tray_icon_event(|tray, event| {
             #[cfg(windows)]
@@ -572,17 +681,15 @@ pub fn build_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
                 ..
             } = event {
                 crate::logging::step("tray click");
-                // Not from inside the tray's event: making the panel's web view
-                // the first time runs Windows' message loop, which handed tao
-                // its next event while this one was still being handled ("event
-                // handler is re-entrant", KB-0370). From a thread, the window is
-                // made the way every other window is, through the event loop.
+                // After the tray's event (`later`, KB-0370, KB-0419): making
+                // the panel's web view runs Windows' message loop.
                 let app = tray.app_handle().clone();
-                std::thread::spawn(move || show_tray_panel(&app, position));
+                later(&app.clone(), move || show_tray_panel(&app, position));
             }
             #[cfg(not(windows))]
             if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
-                show_main(tray.app_handle());
+                let app = tray.app_handle().clone();
+                later(&app.clone(), move || show_main(&app));
             }
         });
     #[cfg(not(windows))]
@@ -653,36 +760,69 @@ fn unread_dot() -> tauri::image::Image<'static> {
 pub fn on_main_window_event<R: Runtime>(window: &tauri::Window<R>, event: &WindowEvent) {
     let app = window.app_handle();
     match event {
+        // Each one's window work runs after the event (`later`, KB-0370).
         WindowEvent::CloseRequested { api, .. } => {
             let to_tray = SHELL_READY.load(Ordering::SeqCst) && TRAY_OK.load(Ordering::SeqCst);
             if to_tray && crate::settings::load(app).close_to_tray {
                 api.prevent_close();
-                crate::menus::close(app);
-                let _ = window.hide();
-                rest_views(window, true);
+                MAIN_UP.store(false, Ordering::Relaxed);
+                MAIN_FOCUSED.store(false, Ordering::Relaxed);
+                let w = window.clone();
+                later(app, move || {
+                    crate::menus::close(w.app_handle());
+                    let _ = w.hide();
+                    rest_views(&w, true);
+                });
             } else {
-                quit(app);
+                // Keep the window alive until `quit` runs on the next tick so
+                // `EXITING`, `presence::disconnect` and `window_place::save_now`
+                // always complete before teardown (KB-0370, KB-0419).
+                api.prevent_close();
+                EXITING.store(true, Ordering::SeqCst);
+                MAIN_UP.store(false, Ordering::Relaxed);
+                MAIN_FOCUSED.store(false, Ordering::Relaxed);
+                let app = app.clone();
+                let _ = std::thread::Builder::new().name("ui-quit".into()).spawn(move || {
+                    let a = app.clone();
+                    let _ = app.run_on_main_thread(move || quit(&a));
+                });
             }
         }
         // Only a real move or resize: Linux window managers send the same
         // geometry again on focus and stacking changes.
-        WindowEvent::Moved(p) if changed(&LAST_POS, (p.x, p.y)) => crate::menus::close(app),
+        WindowEvent::Moved(p) if changed(&LAST_POS, (p.x, p.y)) => {
+            let app = app.clone();
+            later(&app.clone(), move || crate::menus::close(&app));
+        }
         WindowEvent::Resized(s) if changed(&LAST_SIZE, (s.width as i32, s.height as i32)) => {
-            crate::menus::close(app);
-            // Into or out of full screen or maximized: the corners and the
-            // border follow (KB-0266); otherwise only the Windows 10 region.
-            if report_window_state(window) {
-                apply_corners(window);
-            } else {
-                refresh_corners(window);
-            }
-            // Minimizing is a resize too; so is coming back.
-            rest_views(window, window.is_minimized().unwrap_or(false));
+            let w = window.clone();
+            later(app, move || {
+                crate::menus::close(w.app_handle());
+                // Into or out of full screen or maximized: the corners and the
+                // border follow (KB-0266); otherwise only the Windows 10 region.
+                if report_window_state(&w) {
+                    apply_corners(&w);
+                } else {
+                    refresh_corners(&w);
+                }
+                // Minimizing is a resize too; so is coming back.
+                let minimized = w.is_minimized().unwrap_or(false);
+                let visible = w.is_visible().unwrap_or(true);
+                MAIN_UP.store(visible && !minimized, Ordering::Relaxed);
+                rest_views(&w, minimized);
+            });
         }
         // Back from the taskbar or the tray without a resize.
-        WindowEvent::Focused(true) => {
-            rest_views(window, false);
-            crate::menus::window_focused(app);
+        WindowEvent::Focused(focused) => {
+            MAIN_FOCUSED.store(*focused, Ordering::Relaxed);
+            if *focused {
+                MAIN_UP.store(true, Ordering::Relaxed);
+                let w = window.clone();
+                later(app, move || {
+                    rest_views(&w, false);
+                    crate::menus::window_focused(w.app_handle());
+                });
+            }
         }
         _ => {}
     }
@@ -1215,5 +1355,60 @@ mod tiling_tests {
             assert!(!tiling_desktop(env(&[("XDG_CURRENT_DESKTOP", desktop)])), "{desktop}");
         }
         assert!(!tiling_desktop(env(&[])));
+    }
+}
+
+#[cfg(test)]
+mod later_tests {
+    use super::*;
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Arc;
+
+    /// KB-0370: window work from an event handler runs after the handler has
+    /// returned, never inside it (where it would run Windows' message loop
+    /// inside tao's handler). Driven on tauri's mock runtime, no real window.
+    #[test]
+    fn window_work_from_an_event_runs_after_the_event() {
+        let app = tauri::test::mock_app();
+        let ran = Arc::new(AtomicBool::new(false));
+        let r = ran.clone();
+        later(app.handle(), move || r.store(true, Ordering::SeqCst));
+        // Back in the handler: nothing has run yet.
+        assert!(!ran.load(Ordering::SeqCst));
+        let start = std::time::Instant::now();
+        while !ran.load(Ordering::SeqCst) && start.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(ran.load(Ordering::SeqCst), "the work never ran");
+    }
+
+    /// `later` runs tasks strictly FIFO on a single persistent worker thread.
+    #[test]
+    fn later_runs_in_fifo_order() {
+        let app = tauri::test::mock_app();
+        let order = Arc::new(Mutex::new(Vec::new()));
+        let done = Arc::new(AtomicBool::new(false));
+        for i in 0..10 {
+            let o = order.clone();
+            later(app.handle(), move || o.lock().unwrap().push(i));
+        }
+        let d = done.clone();
+        later(app.handle(), move || d.store(true, Ordering::SeqCst));
+        let start = std::time::Instant::now();
+        while !done.load(Ordering::SeqCst) && start.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(done.load(Ordering::SeqCst));
+        assert_eq!(*order.lock().unwrap(), (0..10).collect::<Vec<_>>());
+    }
+
+    /// KB-0419: once the app is quitting, the Store's cookies are not asked of
+    /// the event loop (whose answer Tauri unwraps).
+    #[test]
+    fn no_cookie_read_while_quitting() {
+        let app = tauri::test::mock_app();
+        EXITING.store(true, Ordering::SeqCst);
+        assert!(store_cookies(app.handle(), "https://kryo.to".parse().unwrap()).is_none());
+        EXITING.store(false, Ordering::SeqCst);
     }
 }

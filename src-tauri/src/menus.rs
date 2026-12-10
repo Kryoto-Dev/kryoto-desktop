@@ -225,19 +225,28 @@ fn watch_ready(app: AppHandle, asked: u64) {
     let wait = if app.state::<Menus>().answered.load(Ordering::SeqCst) { READY_WAIT } else { FIRST_WAIT };
     std::thread::spawn(move || {
         std::thread::sleep(wait);
-        if !still_waiting(&app, asked) {
+        if crate::system::EXITING.load(Ordering::SeqCst) || !still_waiting(&app, asked) {
             return;
         }
         crate::logging::warn("menu", "the menu view did not answer; making it again");
-        if let Some(view) = app.get_webview(LABEL) {
-            let _ = view.close();
-        }
+        let a = app.clone();
+        crate::system::later(&app, move || {
+            if let Some(view) = a.get_webview(LABEL) {
+                let _ = crate::logging::quietly(|| {
+                    let _ = view.close();
+                });
+            }
+        });
         std::thread::sleep(Duration::from_millis(300));
-        let made = make_view(&app);
+        if crate::system::EXITING.load(Ordering::SeqCst) || !still_waiting(&app, asked) {
+            return;
+        }
+        let made = crate::logging::quietly(|| make_view(&app)).unwrap_or_else(|| Err("exiting".into()));
         std::thread::sleep(FIRST_WAIT);
-        if still_waiting(&app, asked) {
+        if !crate::system::EXITING.load(Ordering::SeqCst) && still_waiting(&app, asked) {
             crate::logging::error("menu", &format!("the menu view still did not answer ({made:?})"));
-            close(&app);
+            let a = app.clone();
+            crate::system::later(&app, move || close(&a));
             let note = crate::downloads::Notice::new("That menu did not open", "Try it again. If it keeps happening, restart Kryoto.", None);
             let _ = app.emit_to("main", "notify-fallback", note);
         }
@@ -387,8 +396,13 @@ fn raise(view: &tauri::Webview) {
 /// Something in the menu was picked. The shell runs it.
 #[tauri::command]
 pub fn menu_pick(app: AppHandle, id: String) {
-    close(&app);
-    focus_page(&app);
+    // Hiding the menu's view and moving the keyboard run Windows' message
+    // loop: after this call, not inside it (system.rs `later`, KB-0370).
+    let a = app.clone();
+    crate::system::later(&app, move || {
+        close(&a);
+        focus_page(&a);
+    });
     let _ = app.emit_to("main", "menu-pick", id);
 }
 
@@ -407,7 +421,11 @@ pub fn menu_close(app: AppHandle, menu: Option<String>, back: Option<bool>) {
             return;
         }
     }
-    close_from(&app, back.unwrap_or(false));
+    // Hiding the menu view and restoring focus run Windows' message loop:
+    // defer out of the sync command handler (system.rs `later`, KB-0370).
+    let a = app.clone();
+    let back = back.unwrap_or(false);
+    crate::system::later(&app, move || close_from(&a, back));
 }
 
 /// The pointer went into (or left) the menu, for menus that open on hover.

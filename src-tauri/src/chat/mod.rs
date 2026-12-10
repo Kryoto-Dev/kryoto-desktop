@@ -112,6 +112,16 @@ async fn file_dialog(window: &tauri::Window, save_as: Option<String>) -> Result<
 /// What the engine reports, turned into app events and notifications.
 fn emitter(app: AppHandle) -> types::Emit {
     Arc::new(move |event: ChatEvent| match event {
+        // The chat sign-in ran out or was ended: signed in to kryo.to in the
+        // Store as the same account, chat signs in again by itself (KB-0409).
+        ChatEvent::Status(ChatStatus::SignInNeeded { why }) => {
+            if renew_allowed(why.as_deref()) {
+                set_status(&app, ChatStatus::Connecting);
+                renew(&app, why);
+            } else {
+                set_status(&app, ChatStatus::SignInNeeded { why });
+            }
+        }
         ChatEvent::Status(s) => set_status(&app, s),
         ChatEvent::Message(m) => {
             let _ = app.emit_to("main", "chat-message", &m);
@@ -144,14 +154,15 @@ fn emitter(app: AppHandle) -> types::Emit {
             // offers it takes to connect.
             if kind == "offer" && first_ring(&call_id) {
                 // Ring: bring the window up, and tell the person if it was hidden.
-                // `get_window`, not `get_webview_window`: the main window holds
-                // several views, and the latter finds none for it.
-                let focused = app.get_window("main").and_then(|w| w.is_focused().ok()).unwrap_or(false);
+                // Read focus from the event-tracked atomic (never blocking a
+                // background thread on a sync event-loop query, KB-0419).
+                let focused = crate::system::main_focused();
                 if !focused {
                     let state = app.state::<ChatState>();
                     let name = state.people.lock().expect("people").0.iter().find(|p| p.id == user_id).map(|p| p.name.clone());
                     crate::system::os_notify(app.clone(), format!("{} is calling", name.unwrap_or_else(|| "Someone".into())), None);
-                    crate::system::show_main(&app);
+                    let a = app.clone();
+                    crate::system::later(&app, move || crate::system::show_main(&a));
                 }
             }
             let _ = app.emit_to(
@@ -169,14 +180,14 @@ fn emitter(app: AppHandle) -> types::Emit {
         }
         ChatEvent::HistoryAsk { device_name } => {
             // The question waits in Friends; say so when the window is not in front.
-            let focused = app.get_window("main").and_then(|w| w.is_focused().ok()).unwrap_or(false);
+            let focused = crate::system::main_focused();
             if !focused {
                 crate::system::os_notify(app.clone(), format!("Send your chat history to {device_name}?"), Some("Open Friends in Kryoto to answer.".into()));
             }
         }
         ChatEvent::Notify { conversation_id, sender_user, preview, group_name } => {
             // Not while the window is in front: the message is on screen.
-            let focused = app.get_window("main").and_then(|w| w.is_focused().ok()).unwrap_or(false);
+            let focused = crate::system::main_focused();
             let _ = app.emit_to("main", "chat-unread", serde_json::json!({ "conversationId": conversation_id }));
             if focused {
                 return;
@@ -291,6 +302,27 @@ fn follow(chat_user: u64, store_user: Option<u64>, connected: bool, paused: bool
 static STORE_USER: std::sync::Mutex<Option<Option<u64>>> = std::sync::Mutex::new(None);
 /// Chat stopped because of `follow_account`, and comes back with its account.
 static PAUSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// An expired chat session noticed at cold start before the Store reported who
+/// is signed in: retried as soon as `follow_account` delivers the account.
+static PENDING_RENEW: std::sync::Mutex<Option<Option<String>>> = std::sync::Mutex::new(None);
+
+#[derive(Debug, PartialEq, Eq)]
+enum RenewDecision {
+    /// Store confirmed the same account: mint a fresh chat token now.
+    Proceed,
+    /// Store has not reported yet (cold start): wait for `follow_account`.
+    Defer,
+    /// Store reported signed out or a different account: stop and ask to sign in.
+    Stop,
+}
+
+fn decide_renew(account_user: Option<u64>, store_user: Option<Option<u64>>) -> RenewDecision {
+    match (account_user, store_user) {
+        (Some(u), Some(Some(s))) if u == s => RenewDecision::Proceed,
+        (Some(_), None) => RenewDecision::Defer,
+        _ => RenewDecision::Stop,
+    }
+}
 
 /// Who is signed in to kryo.to, as the Store reports it: an account's id, or
 /// `None` when nobody is. Chat has a sign-in of its own, so signing out of
@@ -310,6 +342,18 @@ pub fn follow_account(app: &AppHandle, id: Option<&str>) {
     };
     *STORE_USER.lock().unwrap_or_else(|e| e.into_inner()) = Some(store_user);
     let Some(account) = account_file(app).ok().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str::<Account>(&t).ok()) else { return };
+    // Cold-start auto-renew was waiting for the Store to report who is signed in.
+    if let Some(why) = PENDING_RENEW.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        if store_user == Some(account.user_id) && renew_allowed(why.as_deref()) {
+            set_status(app, ChatStatus::Connecting);
+            renew(app, why);
+            return;
+        }
+        let state = app.state::<ChatState>();
+        stop_task(&state);
+        set_status(app, ChatStatus::SignInNeeded { why });
+        return;
+    }
     let state = app.state::<ChatState>();
     let connected = state.chat.lock().expect("chat state").is_some();
     match follow(account.user_id, store_user, connected, PAUSED.load(Ordering::SeqCst)) {
@@ -318,7 +362,8 @@ pub fn follow_account(app: &AppHandle, id: Option<&str>) {
             PAUSED.store(true, Ordering::SeqCst);
             stop_task(&state);
             crate::system::set_unread_badge(app, 0);
-            set_status(app, ChatStatus::SignInNeeded);
+            let why = if store_user.is_none() { "storeSignedOut" } else { "otherAccount" };
+            set_status(app, ChatStatus::SignInNeeded { why: Some(why.into()) });
             logging::info("chat", "stopped: another account, or none, is signed in to kryo.to");
         }
         Follow::Resume => {
@@ -341,7 +386,7 @@ pub fn autostart(app: &AppHandle) {
         let Ok(account) = serde_json::from_str::<Account>(&text) else { return };
         // No secure store here: wait for the passphrase (chat_unlock starts it).
         if let secrets::Backend::Passphrase { exists, unlocked: false } = secrets::backend() {
-            set_status(&app, if exists { ChatStatus::Locked { creating: false } } else { ChatStatus::SignInNeeded });
+            set_status(&app, if exists { ChatStatus::Locked { creating: false } } else { ChatStatus::SignInNeeded { why: None } });
             return;
         }
         match secrets::read(secrets::SESSION) {
@@ -351,7 +396,7 @@ pub fn autostart(app: &AppHandle) {
                     set_status(&app, ChatStatus::Unavailable { reason: e });
                 }
             }
-            Ok(None) => set_status(&app, ChatStatus::SignInNeeded),
+            Ok(None) => set_status(&app, ChatStatus::SignInNeeded { why: None }),
             Err(e) => set_status(&app, ChatStatus::Unavailable { reason: e }),
         }
     });
@@ -427,25 +472,24 @@ pub async fn chat_enable(app: AppHandle) -> Result<ChatStatus, String> {
     let existing = secrets::read(secrets::SESSION)?;
     // Another account's session stays out of it: this is who the Store says is here.
     let store_user = *STORE_USER.lock().unwrap_or_else(|e| e.into_inner());
-    let valid = match &existing {
-        Some(t) => auth::me(&base, t).await?.is_some_and(|me| store_user.is_none_or(|user| user == Some(me.id))),
-        None => false,
+    let checked = match &existing {
+        Some(t) => Some(auth::me(&base, t).await),
+        None => None,
     };
+    // kryo.to busy or out of reach (a 429, a 5xx, no network after sleep):
+    // the sign-in this PC has is used as it is, never thrown away for it.
+    if let (Some(t), Some(Err(e))) = (&existing, &checked) {
+        if let Some(account) = account_file(&app).ok().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str::<Account>(&t).ok()) {
+            logging::warn("chat", &format!("kryo.to could not check chat's sign-in ({e}); connecting with it"));
+            start(&app, t.clone(), account.user_id)?;
+            PAUSED.store(false, std::sync::atomic::Ordering::SeqCst);
+            return Ok(ChatStatus::Connecting);
+        }
+    }
+    let valid = matches!(&checked, Some(Ok(Some(me))) if store_user.is_none_or(|user| user == Some(me.id)));
     let token = match existing {
         Some(t) if valid => t,
-        _ => {
-            let view = crate::store(&app).map_err(|_| "Open the Store and sign in to kryo.to first.".to_string())?;
-            let base_url = url::Url::parse(&base).map_err(|e| e.to_string())?;
-            let signed_in_here = view.url().map(|u| u.origin() == base_url.origin()).unwrap_or(false);
-            if !signed_in_here {
-                return Err("Open kryo.to in the Store and sign in first.".into());
-            }
-            let started = auth::start(&base, &format!("Chat on {}", whoami())).await?;
-            view.eval(auth::approve_script(&started.user_code)?).map_err(|e| e.to_string())?;
-            let token = auth::wait_for_token(&base, &started).await?;
-            secrets::write(secrets::SESSION, &token)?;
-            token
-        }
+        _ => mint_token(&app, &base).await?,
     };
 
     let me = auth::me(&base, &token).await?.ok_or_else(|| "kryo.to did not accept the new sign-in.".to_string())?;
@@ -461,6 +505,84 @@ pub async fn chat_enable(app: AppHandle) -> Result<ChatStatus, String> {
     PAUSED.store(false, std::sync::atomic::Ordering::SeqCst);
     logging::info("chat", "turned on for this PC");
     Ok(ChatStatus::Connecting)
+}
+
+/// A new chat sign-in, approved by the Store's own kryo.to session (no
+/// typing: the Store page approves the code), kept in the secure store.
+async fn mint_token(app: &AppHandle, base: &str) -> Result<Zeroizing<String>, String> {
+    let view = crate::store(app).map_err(|_| "Open the Store and sign in to kryo.to first.".to_string())?;
+    let base_url = url::Url::parse(base).map_err(|e| e.to_string())?;
+    let signed_in_here = crate::system::view_url(&view).map(|u| u.origin() == base_url.origin()).unwrap_or(false);
+    if !signed_in_here {
+        return Err("Open kryo.to in the Store and sign in first.".into());
+    }
+    let started = auth::start(base, &format!("Chat on {}", whoami())).await?;
+    view.eval(auth::approve_script(&started.user_code)?).map_err(|e| e.to_string())?;
+    let token = auth::wait_for_token(base, &started).await?;
+    secrets::write(secrets::SESSION, &token)?;
+    Ok(token)
+}
+
+/// Unix seconds of the last time chat signed itself in again.
+static LAST_RENEW: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+const RENEW_EVERY_SECS: u64 = 15 * 60;
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// Whether chat may sign itself in again for this refusal: its own sign-in
+/// ran out or was ended, never a pause for another account.
+fn renew_allowed(why: Option<&str>) -> bool {
+    matches!(why, Some("expired" | "signedOut")) && unix_now().saturating_sub(LAST_RENEW.load(std::sync::atomic::Ordering::SeqCst)) >= RENEW_EVERY_SECS
+}
+
+/// Only the chat sign-in lapsed while kryo.to in the Store is still signed in
+/// as the same account: a new chat sign-in from that session, the same keys
+/// and messages, without a word to the person. When it cannot (the Store is
+/// signed out too, or another account), chat says why and waits.
+fn renew(app: &AppHandle, why: Option<String>) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let state = app.state::<ChatState>();
+        let _guard = state.busy.lock().await;
+        let account = account_file(&app).ok().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str::<Account>(&t).ok());
+        let store_user = *STORE_USER.lock().unwrap_or_else(|e| e.into_inner());
+        match decide_renew(account.as_ref().map(|a| a.user_id), store_user) {
+            RenewDecision::Defer => {
+                // Store hasn't finished loading yet at cold start: wait for
+                // `follow_account` without consuming the 15-min cooldown.
+                *PENDING_RENEW.lock().unwrap_or_else(|e| e.into_inner()) = Some(why);
+                return;
+            }
+            RenewDecision::Stop => {
+                logging::warn("chat", "could not sign in again by itself: kryo.to is not signed in as chat's account in the Store");
+                stop_task(&state);
+                set_status(&app, ChatStatus::SignInNeeded { why });
+                return;
+            }
+            RenewDecision::Proceed => {}
+        }
+        let Some(a) = account else { return };
+        LAST_RENEW.store(unix_now(), std::sync::atomic::Ordering::SeqCst);
+        let base = api_base(&app);
+        let result = match mint_token(&app, &base).await {
+            Ok(token) => match auth::me(&base, &token).await {
+                Ok(Some(me)) if me.id == a.user_id => start(&app, token, a.user_id),
+                Ok(_) => Err("kryo.to did not accept the new sign-in.".into()),
+                Err(e) => Err(e),
+            },
+            Err(e) => Err(e),
+        };
+        match result {
+            Ok(()) => logging::info("chat", &format!("signed in again by itself ({})", why.as_deref().unwrap_or("?"))),
+            Err(e) => {
+                logging::warn("chat", &format!("could not sign in again by itself: {e}"));
+                stop_task(&state);
+                set_status(&app, ChatStatus::SignInNeeded { why });
+            }
+        }
+    });
 }
 
 /// Take this PC out of chat: revoke the device on the server, sign its
@@ -1184,5 +1306,14 @@ mod tests {
         assert!(msg_id(&"ab".repeat(16)).is_ok());
         assert!(msg_id("abcd").is_err());
         assert!(msg_id(&"zz".repeat(16)).is_err());
+    }
+
+    #[test]
+    fn cold_start_renew_defers_until_store_reports_the_account() {
+        assert_eq!(decide_renew(Some(7), None), RenewDecision::Defer);
+        assert_eq!(decide_renew(Some(7), Some(Some(7))), RenewDecision::Proceed);
+        assert_eq!(decide_renew(Some(7), Some(Some(8))), RenewDecision::Stop);
+        assert_eq!(decide_renew(Some(7), Some(None)), RenewDecision::Stop);
+        assert_eq!(decide_renew(None, Some(Some(7))), RenewDecision::Stop);
     }
 }

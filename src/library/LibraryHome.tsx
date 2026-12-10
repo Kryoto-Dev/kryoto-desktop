@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { gameContext } from './context'
 import { ChevronDown, ChevronLeft, ChevronRight, Download as DownloadIcon, HardDrive, Play, Square } from '@/ui/pixel-icons'
 import { openSettingsSection } from '@/lib/window'
@@ -16,6 +16,7 @@ import { coverFor, heroFor } from '@/lib/game-artwork'
 import { cn } from '@/lib/utils'
 import { BranchTag, copyLabel } from '@/library/BranchTag'
 import { VrTag } from '@/library/VrTag'
+import { launcherName } from '@/lib/launchers'
 
 /** A small Stop for a game that is running, where a card or row has no room for the big one. */
 export function StopChip({ game, onStop, className }: { game: LibraryGame; onStop: (game: LibraryGame) => void; className?: string }) {
@@ -26,7 +27,7 @@ export function StopChip({ game, onStop, className }: { game: LibraryGame; onSto
       title="Stop"
       onClick={() => onStop(game)}
       className={cn(
-        'kryo-pill grid size-7 place-items-center bg-background/80 text-foreground backdrop-blur transition-colors hover:bg-foreground hover:text-background',
+        'kryo-pill grid size-7 place-items-center bg-background/90 text-foreground transition-colors hover:bg-foreground hover:text-background',
         className,
       )}
     >
@@ -65,22 +66,30 @@ const isFlag = (v: string): v is 'on' | 'off' => v === 'on' || v === 'off'
  * Install. "All" means every game they play, so "Not interested" stays out of
  * it unless picked.
  */
-export function LibraryHome({
+const EMPTY_SET = new Set<string>()
+const EMPTY_SAVED: SavedEntry[] = []
+const EMPTY_SLUGS: string[] = []
+const EMPTY_DOWNLOADS: Download[] = []
+
+export const LibraryHome = memo(function LibraryHome({
   games,
   running,
+  handingOff = EMPTY_SET,
   onOpen,
   onPlay,
   onStop,
   onContext,
-  saved = [],
-  hiddenSlugs = [],
-  downloads = [],
+  saved = EMPTY_SAVED,
+  hiddenSlugs = EMPTY_SLUGS,
+  downloads = EMPTY_DOWNLOADS,
   onCatalogGame,
   onInstall,
   onSavedContext,
 }: {
   games: LibraryGame[]
   running: Set<string>
+  /** Games handed to the launcher that keeps them, not long ago (useLibrary). */
+  handingOff?: Set<string>
   onOpen: (id: string) => void
   onPlay: (game: LibraryGame) => void
   onStop: (game: LibraryGame) => void
@@ -108,18 +117,28 @@ export function LibraryHome({
   const away = useMemo(() => saved.filter((e) => !here.has(e.slug) && !hidden.has(e.slug)), [saved, here, hidden])
   const isAdult = useAdultFlags(useMemo(() => (elsewhere ? away.map((e) => e.slug) : []), [elsewhere, away]))
   // Hiding adult games on kryo.to keeps the ones not installed here out too.
-  const awayListed = elsewhere ? away.filter((e) => !hideAdult || !isAdult(e.slug)) : []
+  const awayListed = useMemo(() => (elsewhere ? away.filter((e) => !hideAdult || !isAdult(e.slug)) : []), [elsewhere, away, hideAdult, isAdult])
   const inFilter = (status: SavedStatus | undefined, f: Filter) => (f === 'all' ? !status || isPlayStatus(status) : status === f)
-  const used = STATUSES.filter((st) => saved.some((e) => e.status === st))
+  const used = useMemo(() => STATUSES.filter((st) => saved.some((e) => e.status === st)), [saved])
   // A remembered status nobody has any more falls back to All.
   const filter: Filter = picked === 'all' || used.includes(picked) ? picked : 'all'
   // Every installed game is under All, whatever its status.
   const shown = useMemo(() => (filter === 'all' ? games : games.filter((g) => g.slug && statusOf.get(g.slug) === filter)), [games, filter, statusOf])
-  const count = (f: Filter) =>
-    (f === 'all' ? games.length : games.filter((g) => g.slug && statusOf.get(g.slug) === f).length) + awayListed.filter((e) => inFilter(e.status, f)).length
-  const awayShown = awayListed
-    .filter((e) => inFilter(e.status, filter))
-    .sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }))
+  const filterOptions = useMemo(() => {
+    const count = (f: Filter) =>
+      (f === 'all' ? games.length : games.filter((g) => g.slug && statusOf.get(g.slug) === f).length) + awayListed.filter((e) => inFilter(e.status, f)).length
+    return [
+      { value: 'all' as Filter, label: `All · ${count('all')}` },
+      ...used.map((st) => ({ value: st as Filter, label: `${STATUS_LABEL[st]} · ${count(st)}` })),
+    ]
+  }, [games, statusOf, awayListed, used])
+  const awayShown = useMemo(
+    () =>
+      awayListed
+        .filter((e) => inFilter(e.status, filter))
+        .sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' })),
+    [awayListed, filter],
+  )
   const { sizes, measuring } = useDiskSizes(shown, sort === 'size')
   const recent = useMemo(
     () => games.filter((g) => g.lastPlayed).sort((a, b) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0)),
@@ -151,10 +170,7 @@ export function LibraryHome({
           <Segmented
             label="Show games by status"
             value={filter}
-            options={[
-              { value: 'all' as Filter, label: `All · ${count('all')}` },
-              ...used.map((st) => ({ value: st as Filter, label: `${STATUS_LABEL[st]} · ${count(st)}` })),
-            ]}
+            options={filterOptions}
             onChange={setFilter}
           />
           <Check checked={elsewhere} onChange={(on) => setNotHere(on ? 'on' : 'off')} label={away.length ? `Show games not on this PC (${away.length})` : 'Show games not on this PC'} />
@@ -170,7 +186,7 @@ export function LibraryHome({
           <div className="hero-side absolute inset-0" />
           <div className="relative flex h-full flex-col justify-end gap-3 p-7">
             <span className="text-[10px] uppercase tracking-[0.25em] text-muted-foreground">
-              {running.has(last.id) ? 'Playing now' : `Continue · ${formatLastPlayed(last.lastPlayed)}`}
+              {running.has(last.id) ? 'Playing now' : handingOff.has(last.id) ? `Starting through ${launcherName(last.launcher ?? '')}. It can take a minute.` : `Continue · ${formatLastPlayed(last.lastPlayed)}`}
             </span>
             <span className="flex gap-1.5 empty:hidden">
               <BranchTag branch={last.steamBranch} launcher={last.launcher} title={last.title} copy={copyLabel(last, games)} className="px-2 py-1 text-[10px]" />
@@ -185,7 +201,7 @@ export function LibraryHome({
                   Stop
                 </Button>
               ) : (
-                <Button variant="primary" size="lg" onClick={() => onPlay(last)}>
+                <Button variant="primary" size="lg" busy={handingOff.has(last.id)} onClick={() => onPlay(last)}>
                   <Play className="size-4 fill-current" />
                   Play
                 </Button>
@@ -282,18 +298,22 @@ export function LibraryHome({
               <span className="pointer-events-none absolute right-2 top-2 flex flex-col items-end gap-1">
                 {/* No title: the cover shows no name, so a branch the title names
                     ("GoreBox (public-beta)") still needs its pill here. */}
-                <BranchTag branch={g.steamBranch} launcher={g.launcher} copy={copyLabel(g, games)} className="backdrop-blur" />
-                <VrTag vr={g.vr} className="backdrop-blur" />
+                <BranchTag branch={g.steamBranch} launcher={g.launcher} copy={copyLabel(g, games)} />
+                <VrTag vr={g.vr} />
               </span>
               {sort === 'size' && sizes[g.id]?.bytes ? (
-                <span className="kryo-pill pointer-events-none absolute bottom-3 left-2 bg-background/80 px-2 py-0.5 text-[10px] font-bold tabular-nums text-foreground backdrop-blur">
+                <span className="kryo-pill pointer-events-none absolute bottom-3 left-2 bg-background/90 px-2 py-0.5 text-[10px] font-bold tabular-nums text-foreground">
                   {formatBytes(sizes[g.id]?.bytes)}
                 </span>
               ) : null}
               {running.has(g.id) ? (
-                <span className="kryo-pill absolute left-2 top-2 flex items-center gap-1 bg-background/80 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-success backdrop-blur">
+                <span className="kryo-pill absolute left-2 top-2 flex items-center gap-1 bg-background/90 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-success">
                   <span className="kryo-blink size-1.5 rounded-full bg-success" />
                   Running
+                </span>
+              ) : handingOff.has(g.id) ? (
+                <span role="status" className="kryo-pill absolute left-2 top-2 bg-background/90 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-foreground">
+                  Starting through {launcherName(g.launcher ?? '')}
                 </span>
               ) : null}
               {running.has(g.id) ? (
@@ -342,12 +362,12 @@ export function LibraryHome({
                     <Art adult={isAdult(e.slug)} src={e.coverVertical || e.cover || null} fallback={[e.cover]} title={e.title} className="size-full object-cover opacity-70 transition-opacity group-hover:opacity-100" />
                   </button>
                   {filter === 'all' ? (
-                    <span className="kryo-pill pointer-events-none absolute left-2 top-2 bg-background/80 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-foreground backdrop-blur">
+                    <span className="kryo-pill pointer-events-none absolute left-2 top-2 bg-background/90 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-foreground">
                       {STATUS_LABEL[e.status]}
                     </span>
                   ) : null}
                   {download ? (
-                    <span className="kryo-pill pointer-events-none absolute bottom-3 left-2 bg-background/80 px-2 py-0.5 text-[10px] font-bold tabular-nums text-foreground backdrop-blur">
+                    <span className="kryo-pill pointer-events-none absolute bottom-3 left-2 bg-background/90 px-2 py-0.5 text-[10px] font-bold tabular-nums text-foreground">
                       {download.status === 'paused' ? 'Paused' : `Downloading ${Math.round(progressOf(download) * 100)}%`}
                     </span>
                   ) : onInstall ? (
@@ -375,7 +395,7 @@ export function LibraryHome({
       ) : null}
     </div>
   )
-}
+})
 
 /**
  * A row that scrolls sideways (Recent): an arrow at each end while there is
