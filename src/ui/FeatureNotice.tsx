@@ -73,6 +73,27 @@ export type WhatsNewPlace = (SettingsTarget & { kind: 'settings' }) | { kind: 'l
  */
 export const WHATS_NEW: { title: string; body: string; where: string; icon: ReactNode; place: WhatsNewPlace }[] = [
   {
+    title: 'Faster to open, lighter in the background',
+    body: 'Kryoto starts about a quarter faster on Windows and more than twice as fast on Linux, uses nearly 100 MB less memory while idle on Windows, and runs smoothly on Linux without constant background theme checks.',
+    where: 'The app',
+    icon: <Monitor />,
+    place: { kind: 'library' },
+  },
+  {
+    title: 'More reliable in-place unpacking and faster checks',
+    body: 'In-place unpacking now runs on HatchZip 0.1.14 with hardware-accelerated file verification, cleaner Pause and Resume on Linux, automatic fallback to 7-Zip when an archive needs it, and antivirus quarantine checks that still work after in-place installs.',
+    where: 'Settings, Downloads',
+    icon: <Download />,
+    place: { kind: 'settings', section: 'downloads', anchor: 'unpacking' },
+  },
+  {
+    title: 'Steadier windows, companion panel and sign-in',
+    body: 'Fixed Windows crashes when closing or switching windows, kept the in-game companion panel locked to Friends and chat with reliable window restore, and fixed sign-in retries, Preview update checks after choosing Later, and screenshot deletion.',
+    where: 'The window',
+    icon: <Maximize2 />,
+    place: { kind: 'library' },
+  },
+  {
     title: 'Search everything',
     body: "The search in the top row finds your games, kryo.to's catalogue, every setting and every page, even with a typo. Press / from anywhere to start typing.",
     where: 'Top row, Search',
