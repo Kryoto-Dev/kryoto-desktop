@@ -75,14 +75,32 @@ pub fn on_path(_program: &str) -> Option<PathBuf> {
     None
 }
 
-/// umu-run: the client's own, else one on PATH. Never on Windows.
+/// The `compat` folders of the other Kryoto Desktop copies on this computer,
+/// with the name each goes by. Kryoto Desktop Preview installs beside the
+/// release with its own data folder (channel.rs), so the Proton and umu the
+/// release downloaded sat one folder over and the Preview said there was no
+/// Proton (Preview report #18). `managed` is this copy's own
+/// `<data>/<identifier>/compat`.
+pub fn sibling_compat_dirs(managed: &Path) -> Vec<(PathBuf, &'static str)> {
+    let Some(own) = managed.parent() else { return Vec::new() };
+    let Some(base) = own.parent() else { return Vec::new() };
+    [("to.kryo.desktop", "Kryoto Desktop"), ("to.kryo.desktop.preview", "Kryoto Desktop Preview")]
+        .into_iter()
+        .filter(|(id, _)| own.file_name().is_none_or(|n| n != *id))
+        .map(|(id, name)| (base.join(id).join("compat"), name))
+        .collect()
+}
+
+/// umu-run: the client's own, else another Kryoto Desktop copy's, else one on
+/// PATH. Never on Windows.
 pub fn umu_run(managed: Option<&Path>) -> Option<PathBuf> {
     if cfg!(windows) {
         return None;
     }
+    let umu = |dir: &Path| Some(dir.join("umu").join("umu-run")).filter(|p| p.is_file());
     managed
-        .map(|m| m.join("umu").join("umu-run"))
-        .filter(|p| p.is_file())
+        .and_then(umu)
+        .or_else(|| managed.and_then(|m| sibling_compat_dirs(m).iter().find_map(|(dir, _)| umu(dir))))
         .or_else(|| on_path("umu-run"))
 }
 
@@ -387,6 +405,11 @@ pub fn detect_in(managed: Option<&Path>) -> Vec<CompatTool> {
     let mut out = Vec::new();
     if let Some(m) = managed {
         out.extend(protons_in(&[m.to_path_buf()]).into_iter().map(|t| CompatTool { managed: true, from: "Kryoto".into(), ..t }));
+        // What the other Kryoto Desktop copy here downloaded (the release beside
+        // the Preview): usable, but only that copy removes it.
+        for (dir, name) in sibling_compat_dirs(m) {
+            out.extend(protons_in(&[dir]).into_iter().map(|t| CompatTool { from: name.into(), ..t }));
+        }
     }
     let home = std::env::var_os("HOME").map(PathBuf::from);
     if let Some(home) = &home {
@@ -964,6 +987,43 @@ mod tests {
             ]
         );
         let _ = std::fs::remove_dir_all(home);
+    }
+
+    /// Preview report #18: Kryoto Desktop Preview keeps its own data folder, so
+    /// the Proton and umu the release downloaded were not seen from it.
+    #[test]
+    fn the_other_kryoto_copys_proton_and_umu_are_used() {
+        let data = std::env::temp_dir().join(format!("kryoto-compat-siblings-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let script = |p: PathBuf| {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, "#!/bin/sh\n").unwrap();
+        };
+        let release = data.join("to.kryo.desktop/compat");
+        let preview = data.join("to.kryo.desktop.preview/compat");
+        script(release.join("GE-Proton10-4/proton"));
+        script(release.join("umu/umu-run"));
+        std::fs::create_dir_all(&preview).unwrap();
+
+        assert_eq!(sibling_compat_dirs(&preview), [(release.clone(), "Kryoto Desktop")]);
+        assert_eq!(sibling_compat_dirs(&release), [(preview.clone(), "Kryoto Desktop Preview")]);
+        // A dev build sees both.
+        assert_eq!(sibling_compat_dirs(&data.join("to.kryo.desktop.dev/compat")).len(), 2);
+
+        if cfg!(unix) {
+            let tools = detect_in(Some(&preview));
+            let proton = tools.iter().find(|t| t.name == "GE-Proton10-4").expect("the release's Proton is listed in the Preview");
+            assert_eq!((proton.from.as_str(), proton.managed, proton.kind.as_str()), ("Kryoto Desktop", false, "proton"));
+            assert_eq!(umu_run(Some(&preview)), Some(release.join("umu/umu-run")));
+            let umu = tools.iter().find(|t| t.kind == "umu").expect("umu is listed");
+            assert!(!umu.managed, "another copy's umu is not this copy's to remove");
+            // Its own copy still comes first once it has one.
+            script(preview.join("umu/umu-run"));
+            assert_eq!(umu_run(Some(&preview)), Some(preview.join("umu/umu-run")));
+            // And the release never lists its own folder twice.
+            assert_eq!(detect_in(Some(&release)).iter().filter(|t| t.name == "GE-Proton10-4").count(), 1);
+        }
+        let _ = std::fs::remove_dir_all(data);
     }
 
     #[test]
