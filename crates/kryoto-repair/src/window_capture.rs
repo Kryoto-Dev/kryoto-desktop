@@ -102,6 +102,36 @@ fn washed_out(px: &[u8]) -> bool {
     n > 0 && white * 100 >= n * 97
 }
 
+/// `print` is `screen` with red and blue changed over. Both are the same
+/// rectangle, four bytes a pixel, in the same order.
+///
+/// PrintWindow hands some games' frames back with the two changed over (a swap
+/// chain kept as RGBA is copied as if it were BGRA), so a red character was
+/// saved blue while the game looked right on screen (Discord
+/// 1580940837850841148). Only pixels with a clear red or blue cast can tell, and
+/// only a print that fits the screen far better changed over than as it is
+/// counts: a print that simply differs from the screen (a stale frame,
+/// something drawn over the game) fits neither way.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn red_blue_swapped(print: &[u8], screen: &[u8]) -> bool {
+    if print.len() != screen.len() {
+        return false;
+    }
+    let (mut as_is, mut swapped, mut telling, mut n) = (0u64, 0u64, 0u64, 0u64);
+    for (p, s) in print.chunks_exact(4).zip(screen.chunks_exact(4)).step_by(97) {
+        n += 1;
+        if p[0].abs_diff(p[2]) < 24 {
+            continue;
+        }
+        telling += 1;
+        as_is += u64::from(p[0].abs_diff(s[0])) + u64::from(p[2].abs_diff(s[2]));
+        swapped += u64::from(p[0].abs_diff(s[2])) + u64::from(p[2].abs_diff(s[0]));
+    }
+    // Enough coloured pixels to judge by, the print as it is well off the
+    // screen (16 a channel on average), and changed over a quarter of that or less.
+    telling >= 32 && telling * 200 >= n && as_is >= telling * 32 && swapped * 4 <= as_is
+}
+
 /// RGBA, top row first, as a PNG.
 pub fn encode(w: u32, h: u32, rgba: &[u8]) -> Option<Vec<u8>> {
     let mut out = Vec::new();
@@ -461,6 +491,21 @@ mod windows_impl {
                     // screen copy below, which is what the player sees, white scenes included.
                     pixels = read(screen, bmp, w, h).filter(|p| !mostly_black(p) && !super::washed_out(p));
                 }
+                // A print with red and blue changed over (see `red_blue_swapped`):
+                // while the game is in front and uncovered the screen says what its
+                // colours really are, and the screen's copy is the one kept.
+                if pixels.is_some() && unobstructed(hwnd, &r) {
+                    let old = ffi::SelectObject(mem, bmp);
+                    let copied = ffi::BitBlt(mem, 0, 0, w, h, screen, r.left, r.top, ffi::SRCCOPY | ffi::CAPTUREBLT) != 0;
+                    ffi::SelectObject(mem, old);
+                    if copied && unobstructed(hwnd, &r) {
+                        if let Some(seen) = read(screen, bmp, w, h) {
+                            if pixels.as_deref().is_some_and(|p| super::red_blue_swapped(p, &seen)) {
+                                pixels = Some(seen);
+                            }
+                        }
+                    }
+                }
                 if pixels.is_none() && unobstructed(hwnd, &r) {
                     let old = ffi::SelectObject(mem, bmp);
                     ffi::BitBlt(
@@ -611,5 +656,54 @@ mod tests {
         assert!(!super::washed_out(&sheet(100_000, |_| [250, 240, 200, 255])));
         assert!(!super::washed_out(&sheet(100_000, |i| if i % 10 < 8 { [255, 255, 255, 255] } else { [30, 60, 20, 255] })));
         assert!(!super::washed_out(&[]));
+    }
+
+    /// A game scene in known colours: a red character, a blue star, a pink and
+    /// a grey background, a few lines of noise. BGRA, as GDI gives it.
+    fn scene() -> Vec<u8> {
+        sheet(200_000, |i| match i % 10 {
+            0..=2 => [80, 90, 240, 255],   // red (b, g, r)
+            3 => [235, 200, 150, 255],     // light blue
+            4..=6 => [140, 140, 140, 255], // grey
+            7 => [220, 215, 250, 255],     // pale pink
+            _ => [(i % 251) as u8, (i / 3 % 241) as u8, (i / 7 % 239) as u8, 255],
+        })
+    }
+
+    fn swap(px: &[u8]) -> Vec<u8> {
+        px.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], p[3]]).collect()
+    }
+
+    #[test]
+    fn a_print_with_red_and_blue_changed_over_is_told_from_the_screen() {
+        let screen = scene();
+        // The same frame, as the screen has it: kept.
+        assert!(!super::red_blue_swapped(&screen, &screen));
+        // The same frame with the two channels changed over, whichever order
+        // the bytes are in (the check runs before or after the turn to RGBA).
+        assert!(super::red_blue_swapped(&swap(&screen), &screen));
+        assert!(super::red_blue_swapped(&screen, &swap(&screen)));
+        // Changed over and a little off (scaling, a moving sprite on a few rows).
+        let mut moved = swap(&screen);
+        for (i, b) in moved.iter_mut().enumerate() {
+            if i % 4 != 3 {
+                *b = b.saturating_add((i % 7) as u8);
+            }
+        }
+        for b in moved.iter_mut().take(40_000) {
+            *b = 20;
+        }
+        assert!(super::red_blue_swapped(&moved, &screen));
+        // Another picture altogether (a stale frame, something over the game): no.
+        let other = sheet(200_000, |i| [(i / 5 % 256) as u8, 30, (255 - i % 256) as u8, 255]);
+        assert!(!super::red_blue_swapped(&other, &screen));
+        assert!(!super::red_blue_swapped(&screen, &other));
+        // Nothing with a colour cast to judge by: grey scenes, black, white.
+        let grey = sheet(200_000, |i| [(i % 200) as u8; 4]);
+        assert!(!super::red_blue_swapped(&grey, &grey));
+        assert!(!super::red_blue_swapped(&grey, &screen));
+        // Sizes that differ are not the same rectangle.
+        assert!(!super::red_blue_swapped(&screen[..4000], &screen));
+        assert!(!super::red_blue_swapped(&[], &[]));
     }
 }
