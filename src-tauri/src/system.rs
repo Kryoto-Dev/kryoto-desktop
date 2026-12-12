@@ -920,8 +920,13 @@ pub fn tiling_desktop(var: impl Fn(&str) -> Option<String>) -> bool {
 /// unless the desktop is told to let it float (KB-0336). `None` elsewhere.
 #[tauri::command]
 pub fn pet_desktop_note() -> Option<String> {
-    if !cfg!(target_os = "linux") || !tiling_desktop(|k| std::env::var(k).ok()) {
+    if !cfg!(target_os = "linux") {
         return None;
+    }
+    if !tiling_desktop(|k| std::env::var(k).ok()) {
+        // Not a tiling desktop: only an app told to be a Wayland app has a
+        // pet that cannot stand where it likes (Preview report #19).
+        return crate::pet::wayland_note();
     }
     let hyprland = std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some()
         || std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.to_ascii_lowercase().contains("hyprland"));

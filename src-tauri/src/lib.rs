@@ -2777,6 +2777,7 @@ pub fn run() {
             pet::pet_menu,
             pet::pet_drag,
             pet::pet_hit,
+            pet::pet_shape,
             pet::pet_shown,
             addons::addons_list,
             addons::addons_get,

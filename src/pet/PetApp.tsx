@@ -8,6 +8,8 @@ import type { MascotId, ThemeId } from '@/pet/engine'
 import { Stage, isSponsorPetAnim, petDetector } from '@/pet/stage'
 import { workingPose } from '@/pet/working-pose'
 import { pointerWatch } from '@/pet/pointer-watch'
+import { cellRects, windowRects } from '@/pet/shape'
+import { H, W } from '@/pet/engine'
 import { PET_SIZES, type PetSize } from '@/lib/settings'
 
 /** `profilePet`: what the account's kryo.to profile pet does (App.tsx, KB-0437). */
@@ -57,6 +59,26 @@ export function PetApp() {
       if (shown) return
       shown = true
       void quiet(win.show())
+    }
+
+    // Linux: the window is cut to the drawn pet, frame by frame, so what
+    // WebKitGTK leaves in the see-through rest of it is never on screen
+    // (pet/shape.ts, KB-0438) and clicks beside the pet go to what is under it.
+    let stopShape = () => {}
+    if (/Linux/i.test(navigator.userAgent) && !/Android/i.test(navigator.userAgent)) {
+      let sent = ''
+      // Another size (Settings > Desktop pet): the same frame, somewhere else.
+      const resized = new ResizeObserver(() => stage.redraw())
+      resized.observe(canvas)
+      stopShape = () => resized.disconnect()
+      stage.onFrame = () => {
+        const r = canvas.getBoundingClientRect()
+        const rects = windowRects(cellRects((x, y) => stage.drawn(x, y), W, H), W, H, r.left, r.top, r.width)
+        const key = rects.join(';')
+        if (key === sent) return
+        sent = key
+        void quiet(call('pet_shape', { rects }))
+      }
     }
 
     void call<string>('pet_mascot')
@@ -292,6 +314,7 @@ export function PetApp() {
 
     return () => {
       window.clearInterval(follow)
+      stopShape()
       stopOnline()
       stage.destroy()
       offs.forEach((off) => void quiet(off.then((f) => f())))

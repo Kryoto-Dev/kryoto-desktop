@@ -138,6 +138,8 @@ export class Stage {
   /** Fixed theme; follows the page when unset. */
   theme: StageTheme | null
   onState?: (anim: string) => void
+  /** After each frame it has drawn: the desktop pet cuts its window to it (pet/shape.ts). */
+  onFrame?: () => void
   anim = 'idle'
   /** While true the idle director keeps its hands off (dragging, a transfer). */
   busy = false
@@ -284,6 +286,13 @@ export class Stage {
     this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height)
     this.ctx.imageSmoothingEnabled = false
     this.ctx.drawImage(this.scratch, 0, 0, this.canvas.width, this.canvas.height)
+    this.onFrame?.()
+  }
+
+  /** Is this cell of the frame on the canvas drawn? */
+  drawn(x: number, y: number) {
+    const k = this.grid?.get(x, y)
+    return !!k && k !== 'x'
   }
 
   private idle(now: number) {
