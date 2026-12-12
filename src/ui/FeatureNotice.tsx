@@ -73,6 +73,13 @@ export type WhatsNewPlace = (SettingsTarget & { kind: 'settings' }) | { kind: 'l
  */
 export const WHATS_NEW: { title: string; body: string; where: string; icon: ReactNode; place: WhatsNewPlace }[] = [
   {
+    title: 'Fixes from your reports',
+    body: 'A tab pressed while kryo.to is slow now says it is opening and offers the Library, never the page before. On Linux the desktop pet no longer leaves copies of itself behind, and Kryoto Preview uses the Proton that Kryoto Desktop downloaded. On Windows, screenshots that came out with red and blue swapped are taken again from the screen.',
+    where: 'The app',
+    icon: <Monitor />,
+    place: { kind: 'library' },
+  },
+  {
     title: 'Faster to open, lighter in the background',
     body: 'Kryoto starts about a quarter faster on Windows and more than twice as fast on Linux, uses nearly 100 MB less memory while idle on Windows, and runs smoothly on Linux without constant background theme checks.',
     where: 'The app',
