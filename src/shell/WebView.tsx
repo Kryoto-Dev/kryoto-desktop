@@ -176,11 +176,35 @@ export function WebSlot({
             {t('shell.webView.tryAgain')}
           </Button>
         </>
+      ) : page.wait === 'slow' ? (
+        // Sent to a page that has not come in a long while (lib/store-wait.ts):
+        // said in words, with a way on, instead of the page before left up.
+        <>
+          <Matrix state="connect" className="size-6 text-muted-foreground" />
+          <p role="status" className="text-xs uppercase tracking-[0.25em] text-primary">
+            {t('shell.webView.notAnswering')}
+          </p>
+          <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">{t('shell.webView.outageStillWorks')}</p>
+          <div className="flex flex-wrap justify-center gap-2">
+            <Button variant="primary" onClick={onRetry}>
+              <RotateCw className="size-3" />
+              {t('shell.webView.tryAgain')}
+            </Button>
+            {onLibrary ? <Button onClick={onLibrary}>{t('shell.webView.goToLibrary')}</Button> : null}
+          </div>
+        </>
       ) : page.retrying ? (
         <>
           <Matrix state="busy" className="size-6 text-muted-foreground" />
           <p role="status" className="text-[10px] uppercase tracking-[0.25em] text-muted-foreground">
             {t('shell.webView.tryingAgain')}
+          </p>
+        </>
+      ) : page.wait ? (
+        <>
+          <AsciiBar fraction={null} cells={24} />
+          <p role="status" className="text-[10px] uppercase tracking-[0.25em] text-muted-foreground">
+            {t('shell.webView.opening')}
           </p>
         </>
       ) : shown ? null : isTauri() ? (

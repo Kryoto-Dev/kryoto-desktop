@@ -430,6 +430,8 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
     !bigPicture &&
     !page.error &&
     !page.retrying &&
+    // A page asked for that has not come: the view still shows the one before.
+    !page.wait &&
     !(storeBlocked && storeOpen) &&
     !settings?.recoveryError
   // A guest has no kryo.to settings to show; the client's own are all there is.
