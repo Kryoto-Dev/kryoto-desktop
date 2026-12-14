@@ -2800,7 +2800,8 @@ pub fn run() {
             collections::collection_later,
             collections::collection_forget,
             store_library_changed,
-            menus::menu_hover
+            menus::menu_hover,
+            menus::menu_point
         ])
         .run(context)
         .expect("error while running Kryoto Desktop");

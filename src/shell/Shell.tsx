@@ -407,7 +407,8 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   // Menus open in their own window over the Store; only dialogs hide it, every
   // one of them: the Store is a native layer and would cover any it left up.
   const dialogs = useDialogCount()
-  // The findings cannot draw over the Store's web view, so it steps aside.
+  // The row's search is open. Its findings are drawn over the Store by the
+  // menu view (RowSearch.tsx), so the Store stays on screen under them.
   const [searchOpen, setSearchOpen] = useState(false)
   // The search bar takes its room at once, but its width settles a moment
   // later; the row measures again then (see `useRowFold`).
@@ -426,7 +427,6 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
     online &&
     (view.kind === 'web' || (view.kind === 'settings' && isWebSection(view.section))) &&
     !dialogs &&
-    !searchOpen &&
     !bigPicture &&
     !page.error &&
     !page.retrying &&

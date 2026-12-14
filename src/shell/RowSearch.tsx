@@ -1,11 +1,14 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { adultBlur, useHideAdult, useShowAdult, withoutAdult } from '@/lib/adult'
 import { artSrc } from '@/lib/art'
 import { searchCatalog, type CatalogHit } from '@/lib/catalog-search'
 import { cn } from '@/lib/utils'
+import { isTauri } from '@/lib/bridge'
+import { closeSearch, onPopupChange, onPopupHover, onSearchPoint, showSearch, underStore } from '@/lib/popup'
 import { Floating, useDismiss } from '@/ui'
-import { ArrowDown, ArrowUp, CornerDownRight, Search, X } from '@/ui/pixel-icons'
+import { Search, X } from '@/ui/pixel-icons'
 import { useI18n } from '@/i18n'
+import { SearchFindings, type FindingsView } from '@/shell/SearchFindings'
 
 /** A game already on this PC (or in the account's kryo.to library). */
 export type SearchGame = { id: string; title: string; cover: string | null; nsfw?: boolean; onOpen: () => void }
@@ -161,25 +164,20 @@ function score(label: string, keywords: string | undefined, q: string): number |
   return best
 }
 
-/** The typed letters, bold, wherever they are in a name. */
-function lit(label: string, q: string): ReactNode {
-  if (!q) return label
-  const at = label.toLowerCase().indexOf(q)
-  if (at < 0) return label
-  return (
-    <>
-      {label.slice(0, at)}
-      <span className="font-bold">{label.slice(at, at + q.length)}</span>
-      {label.slice(at + q.length)}
-    </>
-  )
-}
+/** The findings panel's width (`w-[23rem]`), for telling whether it would land on the Store. */
+const PANEL_W = 368
 
 /**
  * The row's search: games, Settings and pages, grouped and ranked, openable
  * from anywhere with `/` or Ctrl+K. It adds one icon to the row and, opened,
  * grows that icon into a field in place, so the row keeps its tabs and the
  * Store's address and nothing jumps: the findings drop down under the field.
+ *
+ * The Store is a web view of its own over the shell, so findings drawn in the
+ * shell's page would land under it. Over the Store they are drawn by the menu
+ * view instead (`lib/popup.ts`, PopupApp), and the Store stays on screen: it
+ * used to be hidden while the search was open, which turned the whole page
+ * black (Preview 0.4.3-preview.17).
  */
 export const RowSearch = memo(function RowSearch({
   games,
@@ -222,6 +220,12 @@ export const RowSearch = memo(function RowSearch({
   const [busy, setBusy] = useState(false)
   const [active, setActive] = useState(0)
   const [recent, setRecent] = useState<Recent[]>(loadRecent)
+  // The findings go over the Store, in the menu view, rather than in this page.
+  const [overStore, setOverStore] = useState(false)
+  // The row has settled after the bar grew: the findings are placed again under it.
+  const [settled, setSettled] = useState(0)
+  const isOpen = useRef(false)
+  const pointerOnPanel = useRef(false)
   const field = useRef<HTMLInputElement | null>(null)
   const trigger = useRef<HTMLButtonElement | null>(null)
   const wrap = useRef<HTMLDivElement | null>(null)
@@ -239,6 +243,9 @@ export const RowSearch = memo(function RowSearch({
 
   const show = useCallback(() => {
     cancelGrow()
+    const at = wrap.current?.getBoundingClientRect()
+    setOverStore(!!at && isTauri() && underStore({ left: at.left, right: at.left + PANEL_W, top: at.bottom, bottom: at.bottom + 240 }))
+    isOpen.current = true
     setOpen(true)
     setActive(0)
     onOpenChange?.(true)
@@ -255,6 +262,9 @@ export const RowSearch = memo(function RowSearch({
   const hide = useCallback(
     (refocus = true) => {
       cancelGrow()
+      isOpen.current = false
+      pointerOnPanel.current = false
+      closeSearch()
       setGrown(false)
       setOpen(false)
       setQuery('')
@@ -289,8 +299,10 @@ export const RowSearch = memo(function RowSearch({
   // The row measured its width before the bar had moved; once it has settled,
   // it measures again, so a closed search gives its room back.
   useEffect(() => {
-    if (!onSettle) return
-    const timer = window.setTimeout(onSettle, 360)
+    const timer = window.setTimeout(() => {
+      onSettle?.()
+      setSettled((n) => n + 1)
+    }, 360)
     return () => window.clearTimeout(timer)
   }, [open, onSettle])
 
@@ -462,6 +474,26 @@ export const RowSearch = memo(function RowSearch({
     el?.scrollIntoView({ block: 'nearest' })
   }, [active, open, rows])
 
+  const view = useMemo<FindingsView>(
+    () => ({
+      rows: rows.map((row, i) => ({
+        key: row.key,
+        label: row.label,
+        heading: i === 0 || rows[i - 1]?.group !== row.group ? groupName(row.group) : undefined,
+        headingNote: row.group === 'kryo.to' && busy ? t('shell.search.searching') : undefined,
+        hint: row.hint,
+        cover: row.cover ? artSrc(row.cover) : null,
+        coverClass: row.coverClass,
+      })),
+      active,
+      q,
+      empty: q === '' ? t('shell.search.empty') : busy ? t('shell.search.looking') : t('shell.search.nothing', { query: q }),
+      label: t('shell.search.results'),
+      keys: { move: t('shell.search.move'), open: t('shell.search.open'), close: t('shell.search.closeKey') },
+    }),
+    [rows, active, q, busy, groupName, t],
+  )
+
   const take = (row: Row) => {
     // History is the result you opened, not the letters you found it with.
     if (row.pick) saveRecent(row.pick)
@@ -473,12 +505,45 @@ export const RowSearch = memo(function RowSearch({
   }
 
   const activeRow = rows[active]
+  const latest = useRef({ rows, take })
+  latest.current = { rows, take }
+
+  // Over the Store: the menu view draws the findings, again whenever they
+  // change, and says what was pointed at and picked.
+  useEffect(() => {
+    if (!open || !overStore || !grown) return
+    const at = wrap.current?.getBoundingClientRect()
+    if (!at) return
+    showSearch(
+      at,
+      view,
+      (i) => {
+        const row = latest.current.rows[i]
+        if (row) latest.current.take(row)
+      },
+    )
+  }, [open, overStore, grown, view, settled])
+
+  useEffect(() => {
+    if (!open || !overStore) return
+    const stops = [
+      // Closed from over there: a click on the Store, the window left behind.
+      onPopupChange((menu) => {
+        if (menu !== 'search' && isOpen.current) hide(false)
+      }),
+      onPopupHover((inside) => (pointerOnPanel.current = inside)),
+      onSearchPoint((i) => setActive(i)),
+    ]
+    return () => stops.forEach((stop) => stop())
+  }, [open, overStore, hide])
 
   return (
     // Closed, this is the icon's own 9. Opened, it takes the field's width at
     // once, so the row gives that room up before the pill unrolls into it.
     <div
       ref={wrap}
+      // Presses here belong to the search, not to "a press outside the menu".
+      data-menu-host="search"
       className={cn(
         'relative flex h-9 shrink-0 items-center',
         open ? 'w-60' : 'w-9 transition-[width] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]',
@@ -515,6 +580,16 @@ export const RowSearch = memo(function RowSearch({
             aria-autocomplete="list"
             aria-label={t('shell.search.fieldLabel')}
             spellCheck={false}
+            // Over the Store, a click on the page does not reach this one, so
+            // the field losing the keyboard is what says the reader went there.
+            onBlur={() => {
+              if (!overStore) return
+              window.setTimeout(() => {
+                if (!isOpen.current || pointerOnPanel.current) return
+                if (document.hasFocus() && document.activeElement === field.current) return
+                hide(false)
+              }, 150)
+            }}
             placeholder={t('shell.search.placeholder')}
             value={query}
             onChange={(e) => {
@@ -556,85 +631,14 @@ export const RowSearch = memo(function RowSearch({
         ) : null}
       </div>
 
-      {open ? (
+      {open && !overStore ? (
         <Floating
           anchor={() => wrap.current?.getBoundingClientRect()}
           panelRef={panel}
           gap={8}
           className="kryo-radius flex w-[23rem] flex-col overflow-hidden border border-border bg-popover p-1 shadow-2xl shadow-black/40"
         >
-          <div id="row-search-results" role="listbox" aria-label={t('shell.search.results')} className="min-h-0 max-h-[19rem] flex-1 overflow-y-auto">
-            {rows.length ? (
-              rows.map((row, i) => {
-                const heading = i === 0 || rows[i - 1]?.group !== row.group
-                return (
-                  <div key={row.key}>
-                    {heading ? (
-                      <p className="px-2 pb-1 pt-2 text-[9px] uppercase tracking-[0.18em] text-muted-foreground">
-                        {groupName(row.group)}
-                        {row.group === 'kryo.to' && busy ? <span className="ml-2 normal-case tracking-normal">{t('shell.search.searching')}</span> : null}
-                      </p>
-                    ) : null}
-                    <button
-                      id={`row-search-${row.key}`}
-                      type="button"
-                      role="option"
-                      aria-selected={i === active}
-                      onPointerEnter={() => setActive(i)}
-                      // Before blur, or closing the field swallows the press.
-                      onMouseDown={(e) => {
-                        e.preventDefault()
-                        take(row)
-                      }}
-                      className={cn(
-                        'kryo-radius flex w-full items-center gap-2.5 px-2 py-1.5 text-left text-xs transition-colors',
-                        i === active ? 'bg-primary text-primary-foreground' : 'text-foreground hover:bg-secondary',
-                      )}
-                    >
-                      {row.cover ? (
-                        <img
-                          src={artSrc(row.cover) ?? undefined}
-                          alt=""
-                          className={cn('kryo-radius h-8 w-6 shrink-0 object-cover', row.coverClass)}
-                          decoding="async"
-                        />
-                      ) : null}
-                      <span className="min-w-0 grow truncate">{lit(row.label, q)}</span>
-                      {row.hint ? (
-                        <span
-                          className={cn(
-                            'shrink-0 text-[9px] uppercase tracking-wider',
-                            i === active ? 'text-primary-foreground/70' : 'text-muted-foreground',
-                          )}
-                        >
-                          {row.hint}
-                        </span>
-                      ) : null}
-                    </button>
-                  </div>
-                )
-              })
-            ) : (
-              <p className="px-2 py-3 text-[11px] text-muted-foreground">
-                {q === '' ? t('shell.search.empty') : busy ? t('shell.search.looking') : t('shell.search.nothing', { query: q })}
-              </p>
-            )}
-          </div>
-          <p className="mt-1 flex shrink-0 items-center gap-3 border-t border-border px-2 pb-0.5 pt-1.5 text-[9px] uppercase tracking-wider text-muted-foreground">
-            <span className="flex items-center gap-1">
-              <ArrowUp className="size-2.5" />
-              <ArrowDown className="size-2.5" />
-              {t('shell.search.move')}
-            </span>
-            <span className="flex items-center gap-1">
-              <CornerDownRight className="size-2.5" />
-              {t('shell.search.open')}
-            </span>
-            <span className="flex items-center gap-1">
-              <X className="size-2.5" />
-              {t('shell.search.closeKey')}
-            </span>
-          </p>
+          <SearchFindings view={view} onPick={(i) => rows[i] && take(rows[i])} onPoint={setActive} />
         </Floating>
       ) : null}
     </div>
