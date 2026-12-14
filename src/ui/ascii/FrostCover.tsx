@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { reducedMotion } from '@/lib/motion'
 import { cellPixels, drawFrost, freeze, type Frozen } from '@/ui/ascii/frost'
 
@@ -34,6 +34,23 @@ function stop(draw: () => void) {
     window.clearTimeout(timer)
     timer = 0
   }
+}
+
+/**
+ * A step counter on the same clock, for other ASCII progress that churns with
+ * the ice (ui/NameProgress.tsx): it advances nine times a second while
+ * `active`, never while the window is hidden, and not at all with motion
+ * reduced (the caller then draws one still frame).
+ */
+export function useFrostTick(active: boolean): number {
+  const [tick, setTick] = useState(0)
+  useEffect(() => {
+    if (!active || reducedMotion()) return
+    const step = () => setTick((t) => (t + 1) % 1_000_000)
+    start(step)
+    return () => stop(step)
+  }, [active])
+  return tick
 }
 
 /**

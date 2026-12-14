@@ -5,7 +5,7 @@ import { PROBLEM_LABEL, problemPath } from '@/lib/game-help'
 import { AsciiBar, Button, Caption, Card, CommandLine, Fact, IconButton, iconButtonCls, Floating, Label, MenuButton, MenuList, Stat, useDismiss, type MenuEntry } from '@/ui'
 import { fetchCatalogGame, hasChoice, isWindowsHost, knowsBuild, latestFor, library, NEW_UPLOAD, normalEntry, playTarget, startFileTypes, vrKind, waysToPlay, withExecutable, type CatalogGame, type LibraryGame, type UpdateBackup } from '@/lib/library'
 import { VrTag } from '@/library/VrTag'
-import { isActive, phaseOf, progressOf, type Download as DownloadItem } from '@/lib/downloads'
+import { isActive, isWorking, phaseOf, progressOf, type Download as DownloadItem } from '@/lib/downloads'
 import { pickPath } from '@/lib/pick'
 import { useOnline } from '@/lib/online'
 import { useSettled } from '@/hooks/useSettled'
@@ -294,6 +294,9 @@ export const GamePage = memo(function GamePage({
         // Art saved before kryo.to resolved it (no header on record) waits for
         // the answer, so the banner does not show a guess and then swap.
         pending={!game.customHero && !asked && game.header === undefined}
+        // An update or repair download on its way: the banner thaws with it, as the Catalog page's does.
+        thaw={going ? progressOf(going) : undefined}
+        thawing={going ? isWorking(going) : false}
         banners={[game.customHero, catalog?.hero ?? game.hero, ...(catalog?.screenshots.slice(0, 1) ?? []), catalog?.header ?? game.header, game.customCover, game.cover]}
         logo={game.customHero ? null : catalog ? catalog.logo : game.logo}
       />

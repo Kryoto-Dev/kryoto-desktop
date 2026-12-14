@@ -5,8 +5,11 @@ import { iconsFor } from '@/lib/game-icon'
 import { usePersisted } from '@/hooks/usePersisted'
 import { ChevronDown, ChevronRight, CircleCheck, Check, Download as DownloadIcon, ExternalLink, EyeOff, Home, ListChecks, Plus, Search, Square, Trash2, X } from '@/ui/pixel-icons'
 import { ContextMenu, asciiTrack, Dropdown, type MenuEntry } from '@/ui'
-import { isActive, progressOf, type Download } from '@/lib/downloads'
-import type { LibraryGame } from '@/lib/library'
+import { isActive, isWorking, progressOf, type Download } from '@/lib/downloads'
+import { capsulesFor, type LibraryGame } from '@/lib/library'
+import { useDesign } from '@/lib/design'
+import { NameProgress } from '@/ui/NameProgress'
+import { Art } from '@/library/Art'
 import { launcherName } from '@/lib/launchers'
 import { cn } from '@/lib/utils'
 import { adultBlur, useHideAdult, useShowAdult } from '@/lib/adult'
@@ -218,6 +221,7 @@ export const Sidebar = memo(function Sidebar({
       ...STATUSES.filter((st) => count(st) > 0).map((st) => ({ value: st as Shelf, label: STATUS_LABEL[st], hint: String(count(st)) })),
     ]
   }, [games, shelved])
+  const design = useDesign()
   const pending = useMemo(
     () => downloads.filter((d) => (isActive(d) || d.status === 'paused') && matches(d.meta.title)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -510,14 +514,39 @@ export const Sidebar = memo(function Sidebar({
                 type="button"
                 onClick={onDownloads}
                 {...gameContext(onDownloadContext ? (x, y) => onDownloadContext(d, x, y) : undefined)}
-                className="kryo-pill grid w-full gap-1 px-2 py-2 text-left text-xs text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground"
+                className={cn(
+                  'kryo-pill w-full gap-1 px-2 py-2 text-left text-xs text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground',
+                  design === 'shelf' ? 'flex items-center gap-2.5' : 'grid',
+                )}
               >
+                {design === 'shelf' ? (
+                  <>
+                    {/* Shelf: a small cover that thaws with the download, and the name arriving as its bar. */}
+                    <Art
+                      adult={d.meta.nsfw}
+                      src={capsulesFor(d.meta)[0]}
+                      fallback={capsulesFor(d.meta).slice(1)}
+                      title={d.meta.title}
+                      where="sidebar"
+                      className="kryo-radius h-8 w-14 shrink-0 object-cover"
+                      thaw={progressOf(d)}
+                      thawing={isWorking(d)}
+                    />
+                    <span className="grid min-w-0 grow gap-0.5">
+                      <NameProgress name={d.meta.title} progress={progressOf(d)} moving={isWorking(d)} maxChars={20} className="overflow-hidden text-xs" />
+                      <span className="tabular-nums text-[11px]">{d.status === 'paused' ? 'Paused' : `${Math.round(progressOf(d) * 100)}%`}</span>
+                    </span>
+                  </>
+                ) : (
+                  <>
                 <span className="truncate">{d.meta.title}</span>
                 <span className="kryo-ascii-art flex justify-between text-[10px] tracking-normal">
                   {/* Drawn for the eye; a screen reader hears the figure beside it. */}
                   <span aria-hidden>{asciiTrack(progressOf(d), 18)}</span>
                   <span>{d.status === 'paused' ? 'paused' : `${Math.round(progressOf(d) * 100)}%`}</span>
                 </span>
+                  </>
+                )}
               </button>
             ))}
           </>

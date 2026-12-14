@@ -2,6 +2,8 @@ import { Bell, Download, FileArchive, MessageCircle, Play, Plus } from '@/ui/pix
 import { asciiTrack } from '@/ui'
 import { formatSpeed, isWorking, phaseOf, progressOf, type Download as Dl } from '@/lib/downloads'
 import { useSettings } from '@/lib/settings'
+import { useDesign } from '@/lib/design'
+import { NameProgress } from '@/ui/NameProgress'
 import { ToastActionButton, type Toast } from '@/shell/Toasts'
 import { useSocialBadge } from '@/hooks/useSocialBadge'
 import { useI18n } from '@/i18n'
@@ -37,6 +39,7 @@ export function BottomBar({
   onFriends?: () => void
   friendsActive?: boolean
 }) {
+  const design = useDesign()
   const { t } = useI18n()
   const waitingSocial = useSocialBadge().total
   const bits = !!useSettings()?.speedInBits
@@ -68,12 +71,23 @@ export function BottomBar({
       <button type="button" onClick={onDownloads} className={`${chip} min-w-72 justify-center`} aria-label={t('shell.footer.downloads')}>
         {active ? (
           <>
-            <span className="max-w-40 truncate text-foreground">
-              {active.status === 'downloading' ? active.meta.title : phaseOf(active)}
-            </span>
-            <span aria-hidden className="kryo-ascii-art text-[11px] tracking-normal text-foreground">
-              {asciiTrack(progressOf(active), 16)}
-            </span>
+            {design === 'shelf' ? (
+              // Shelf: the name is the bar, arriving with the real progress (ui/NameProgress); the phase when it is not downloading.
+              active.status === 'downloading' ? (
+                <NameProgress name={active.meta.title} progress={progressOf(active)} moving={isWorking(active)} maxChars={24} className="text-foreground" />
+              ) : (
+                <span className="max-w-40 truncate text-foreground">{phaseOf(active)}</span>
+              )
+            ) : (
+              <>
+                <span className="max-w-40 truncate text-foreground">
+                  {active.status === 'downloading' ? active.meta.title : phaseOf(active)}
+                </span>
+                <span aria-hidden className="kryo-ascii-art text-[11px] tracking-normal text-foreground">
+                  {asciiTrack(progressOf(active), 16)}
+                </span>
+              </>
+            )}
             {/* A fixed width: the whole group is centred, so a figure changing length would slide it. */}
             <span className="w-32 text-left tabular-nums">
               {Math.round(progressOf(active) * 100)}%
