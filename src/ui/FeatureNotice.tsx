@@ -75,6 +75,13 @@ export type WhatsNewPlace = (SettingsTarget & { kind: 'settings' }) | { kind: 'l
  */
 export const WHATS_NEW: { title: string; body: string; where: string; icon: ReactNode; place: WhatsNewPlace }[] = [
   {
+    title: 'A new look: Kryoto Shelf',
+    body: "Kryoto Desktop now looks like the new kryo.to: soft, round and image-first, in black and white so the games bring the colour. Settings, Display & sound has the switch back to Classic, and Density, Contrast and Transparency beside Text size. Signed in, they follow your kryo.to account to every app. Pictures that are loading or did not load now say so, with Try again on a banner, and a game you are downloading thaws on its page and in the Library.",
+    where: 'Settings, Display & sound',
+    icon: <Monitor />,
+    place: { kind: 'settings', section: 'display', anchor: 'design' },
+  },
+  {
     title: 'Covers thaw as your games arrive',
     body: "In Downloads, each game's cover starts frozen in ice, the way Permafrost's setups show it, and thaws from the bottom up with the real progress. It holds still while a download waits, is paused or Reduce motion is on, and stops drawing when Kryoto is minimised. The search in the top row now opens over a kryo.to page instead of turning the page black. On Windows, Kryoto left behind other windows (a game in front) now rests its pages like a minimised one, so the Store's moving covers no longer keep the graphics card busy.",
     where: 'Downloads',
