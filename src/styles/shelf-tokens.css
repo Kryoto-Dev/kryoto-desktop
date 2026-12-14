@@ -6,20 +6,20 @@
 
 :root[data-design='shelf'] {
   /* Type */
-  --shelf-font-text: var(--font-geist-sans), 'Geist', 'Geist Fallback', ui-sans-serif, system-ui, sans-serif;
-  --shelf-font-num: var(--font-geist-mono), 'Geist Mono', 'Geist Mono Fallback', ui-monospace, monospace;
+  --shelf-font-text: var(--kryo-text);
+  --shelf-font-num: var(--kryo-text);
   --shelf-type-display-size: 3rem;
   --shelf-type-display-line: 3.25rem;
   --shelf-type-display-weight: 700;
-  --shelf-type-display-tracking: -0.03em;
+  --shelf-type-display-tracking: normal;
   --shelf-type-h1-size: 2rem;
   --shelf-type-h1-line: 2.375rem;
   --shelf-type-h1-weight: 700;
-  --shelf-type-h1-tracking: -0.02em;
+  --shelf-type-h1-tracking: normal;
   --shelf-type-title-size: 1.25rem;
   --shelf-type-title-line: 1.75rem;
   --shelf-type-title-weight: 600;
-  --shelf-type-title-tracking: -0.01em;
+  --shelf-type-title-tracking: normal;
   --shelf-type-title-sm-size: 0.9375rem;
   --shelf-type-title-sm-line: 1.25rem;
   --shelf-type-title-sm-weight: 600;
@@ -317,22 +317,6 @@
   --chart-3: oklch(0.66 0 0);
   --chart-4: oklch(0.52 0 0);
   --chart-5: oklch(0.4 0 0);
-}
-
-/* Monochrome under a calendar season: the accent stays ink (the decorations keep their colours). */
-
-:root[data-design='shelf'][data-season]:where(:not(.dark)):where(:not([data-palette]), [data-palette='monochrome'], [data-palette='oled']) {
-  --primary: oklch(0.17 0 0);
-  --primary-foreground: oklch(0.99 0 0);
-  --key-side: var(--primary);
-  --ring: var(--foreground);
-}
-
-:root[data-design='shelf'][data-season]:where(.dark):where(:not([data-palette]), [data-palette='monochrome']) {
-  --primary: oklch(0.97 0 0);
-  --primary-foreground: oklch(0.16 0 0);
-  --key-side: var(--primary);
-  --ring: var(--foreground);
 }
 
 /* More contrast, on every palette: mixed from the reader's own ink and page. */

@@ -25,8 +25,21 @@ if (!site) {
 }
 const generator = path.join(site, 'scripts', 'shelf-tokens.mjs')
 
+// The owner's rule (design-handoff/shelf-mono/OWNER-CORRECTIONS.md 2): a
+// calendar season looks the same in both designs. Any season rule in the
+// generated file is left out of Desktop's copy, so styles.css's own seasons
+// apply on Shelf exactly as on Classic.
+function withoutSeasons(file) {
+  const text = fs.readFileSync(file, 'utf8')
+  const kept = text
+    .replace(/\/\*[^*]*\bseason\b[^*]*\*\/\s*/gi, '')
+    .replace(/[^{}]*\[data-season[^{}]*\{[^}]*\}\s*/g, '\n')
+  if (kept !== text) fs.writeFileSync(file, kept)
+}
+
 if (!check) {
   execFileSync(process.execPath, [generator, '--css', css, '--json', json], { stdio: 'inherit' })
+  withoutSeasons(css)
   process.exit(0)
 }
 
@@ -35,6 +48,7 @@ try {
   const outCss = path.join(tmp, 'shelf-tokens.css')
   const outJson = path.join(tmp, 'shelf-tokens.json')
   execFileSync(process.execPath, [generator, '--css', outCss, '--json', outJson], { stdio: 'ignore' })
+  withoutSeasons(outCss)
   const same = (a, b) => fs.readFileSync(a, 'utf8').replace(/\r\n/g, '\n') === fs.readFileSync(b, 'utf8').replace(/\r\n/g, '\n')
   const stale = [[css, outCss], [json, outJson]].filter(([mine, made]) => !fs.existsSync(mine) || !same(mine, made)).map(([mine]) => path.relative(here, mine))
   if (stale.length) {

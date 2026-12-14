@@ -30,13 +30,9 @@
 /* ── The app's variables on Shelf's values ───────────────── */
 
 :root[data-design='shelf'] {
-  /* The families the tokens name (kryo.to gets them from next/font). Geist
-     itself is not bundled yet: the system's own sans stands in for it. */
-  --font-geist-sans: 'Geist', ui-sans-serif, system-ui, 'Segoe UI', Roboto, 'Cantarell', 'Noto Sans', sans-serif;
-  --font-geist-mono: 'Geist Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
-  --kryo-text: var(--shelf-font-text);
-  --kryo-text-weight: 400;
-  --kryo-word-spacing: normal;
+  /* Type stays Kryoto's own: Teletext and the reader's Typeface choice,
+     exactly as Classic (owner's rule, OWNER-CORRECTIONS.md 1). Shelf changes
+     shapes, spacing and case, never the font. */
   /* Plain bordered boxes and every rounded-* up to lg: the card step of the
      ramp, which follows Corners (16px at the default Pill, as before). */
   --kryo-radius: var(--shelf-radius-card);
@@ -44,15 +40,9 @@
   --kryo-dur-base: var(--shelf-dur-base);
   --kryo-ease-out: var(--shelf-ease-spring);
 }
-:root[data-design='shelf'][data-font='mono'] {
-  --kryo-text: var(--shelf-font-num);
-}
 
-/* ── Type: Geist, sentence case, Geist Mono for numbers ──── */
+/* ── Type: Classic's fonts, in sentence case ────────────── */
 
-:root[data-design='shelf'] body {
-  font-feature-settings: 'ss01';
-}
 /* Classic's voice is tracked capitals; Shelf writes in sentence case. The
    eyebrow (section headings) is the one uppercase style. */
 :root[data-design='shelf'] .uppercase:not(.k-eyebrow) {
@@ -60,33 +50,6 @@
 }
 :root[data-design='shelf'] :is(.tracking-wide, .tracking-wider, .tracking-widest, [class*='tracking-[']):not(.k-eyebrow) {
   letter-spacing: normal;
-}
-/* Teletext was legible at 9-11px; Geist is not. Caption (12px) is the floor,
-   and body text is a step up. Geist is narrower than Teletext, so rows that
-   fitted still fit. */
-:root[data-design='shelf'] :is(.text-\[8px\], .text-\[9px\], .text-\[10px\], .text-\[11px\]) {
-  font-size: var(--shelf-type-caption-size);
-  line-height: var(--shelf-type-caption-line);
-}
-:root[data-design='shelf'] .text-xs {
-  font-size: 0.8125rem;
-  line-height: 1.25rem;
-}
-/* Teletext's bold cut was its only weight above regular; Geist's 700 is for
-   the one display title. */
-:root[data-design='shelf'] :is(.font-bold, b, strong) {
-  font-weight: 600;
-}
-/* Figures line up in Geist's own tabular digits; code, keys and the app's
-   numeric readouts (`.kryo-num`) are Geist Mono. A stat that is words
-   ("Today", "45.0 hours") stays in the text face. */
-:root[data-design='shelf'] .tabular-nums {
-  font-family: var(--shelf-font-text);
-  font-variant-numeric: tabular-nums;
-}
-:root[data-design='shelf'] :is(.kryo-num, code, kbd, samp, pre) {
-  font-family: var(--shelf-font-num);
-  font-variant-numeric: tabular-nums;
 }
 :root[data-design='shelf'] .k-eyebrow {
   font-size: var(--shelf-type-eyebrow-size);
@@ -503,11 +466,34 @@
 :root[data-design='shelf'] .k-art--loading {
   background: var(--ph, var(--muted));
 }
+/* A picture seen before: its box is its own average colour (lib/art.ts
+   artTint), a shade darker so the light cells read on any of them. */
+:root[data-design='shelf'] .k-art--loading[data-tint] {
+  background: color-mix(in oklch, var(--ph) 82%, black);
+  color: oklch(1 0 0 / 0.78);
+}
 :root[data-design='shelf'] .k-art--loading > * {
   opacity: 0;
   animation: kryo-fade var(--shelf-dur-base) ease 300ms both;
 }
 :root[data-design='shelf'] .k-art--failed {
+  background: var(--muted);
+}
+/* ui/Picture.tsx: the same states for every other picture. */
+:root[data-design='shelf'] .k-pic {
+  background: var(--ph, var(--muted));
+}
+:root[data-design='shelf'] .k-pic[data-tint][data-state='loading'] {
+  background: color-mix(in oklch, var(--ph) 82%, black);
+}
+:root[data-design='shelf'] .k-pic[data-tint] .k-pic__cells {
+  color: oklch(1 0 0 / 0.78);
+}
+:root[data-design='shelf'] .k-pic__cells > * {
+  opacity: 0;
+  animation: kryo-fade var(--shelf-dur-base) ease 300ms both;
+}
+:root[data-design='shelf'] .k-pic[data-state='failed'] {
   background: var(--muted);
 }
 /* A picture arriving: a plain fade, and the unblur where the motion allows. */
@@ -567,4 +553,66 @@ img[data-failed] {
    (web/main.tsx sets data-text-size only outside Kryoto Desktop). */
 :root[data-frame='chat'][data-text-size] #root {
   zoom: var(--kryo-text-scale, 1);
+}
+
+/* ── Game page and Catalog game page: full-bleed art, floating card ── */
+
+/* The art fills the top of the page and fades into it (reference
+   screens/Shelf-Game: .head, .head__scrim); the action card floats over its
+   lower right, as the reference's Get panel does, and the page carries on
+   under both. Below 1024px (no side column) the card sits under the art. */
+:root[data-design='shelf'] .k-hero {
+  aspect-ratio: auto;
+  height: clamp(22rem, 62vh, 40rem);
+  max-height: none;
+  background: var(--background);
+}
+:root[data-design='shelf'] .k-hero__scrim {
+  background: linear-gradient(to top, var(--background) 0%, color-mix(in oklch, var(--background) 90%, transparent) 30%, color-mix(in oklch, var(--background) 25%, transparent) 70%, transparent 100%);
+}
+:root[data-design='shelf'] .k-hero__body {
+  left: 32px;
+  bottom: 40px;
+  gap: 14px;
+}
+:root[data-design='shelf'] .k-hero__body h1 {
+  font-size: var(--shelf-type-display-size, 2.75rem);
+  line-height: 1.05;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  filter: none;
+}
+:root[data-design='shelf'] .k-action {
+  border-radius: var(--shelf-radius-lg);
+  border-color: var(--border);
+  background: var(--card);
+  box-shadow: var(--shelf-shadow-3);
+  padding: 20px;
+  gap: 16px 24px;
+}
+@media (min-width: 1024px) {
+  :root[data-design='shelf'] .k-hero__body {
+    right: calc(360px + 56px);
+  }
+  :root[data-design='shelf'] .k-action {
+    width: 360px;
+    margin: -200px 24px 0 auto;
+    align-items: flex-start;
+  }
+  /* Play (or Get, or the download on its way) across the card's width. */
+  :root[data-design='shelf'] .k-action > :first-child {
+    flex: 1 1 100%;
+  }
+  :root[data-design='shelf'] .k-action > :first-child .k-btn--lg {
+    flex: 1 1 auto;
+  }
+  :root[data-design='shelf'] .k-action > .ml-auto {
+    margin-left: 0;
+  }
+  /* The column under the card lines up with it. */
+  :root[data-design='shelf'] .k-game-cols {
+    grid-template-columns: minmax(0, 1fr) 360px;
+    gap: 24px 32px;
+    padding: 24px;
+  }
 }

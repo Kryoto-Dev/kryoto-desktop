@@ -75,8 +75,8 @@ export type WhatsNewPlace = (SettingsTarget & { kind: 'settings' }) | { kind: 'l
  */
 export const WHATS_NEW: { title: string; body: string; where: string; icon: ReactNode; place: WhatsNewPlace }[] = [
   {
-    title: 'A new look: Kryoto Shelf',
-    body: "Kryoto Desktop now looks like the new kryo.to: soft, round and image-first, in black and white so the games bring the colour. Settings, Display & sound has the switch back to Classic, and Density, Contrast and Transparency beside Text size. Signed in, they follow your kryo.to account to every app. Pictures that are loading or did not load now say so, with Try again on a banner, and a game you are downloading thaws on its page and in the Library.",
+    title: 'A new look',
+    body: "Kryoto Desktop has the new Kryoto look, as kryo.to does. Settings, Display & sound has Design (New or Classic, how Kryoto looked before), with Density, Contrast and Transparency beside Text size. Signed in, they follow your kryo.to account to every app. Pictures that are loading or did not load now say so, with Try again, and a game you are downloading thaws in its art as it arrives.",
     where: 'Settings, Display & sound',
     icon: <Monitor />,
     place: { kind: 'settings', section: 'display', anchor: 'design' },

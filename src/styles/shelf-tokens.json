@@ -437,13 +437,13 @@
     "families": {
       "text": {
         "cssVar": "--shelf-font-text",
-        "value": "var(--font-geist-sans), 'Geist', 'Geist Fallback', ui-sans-serif, system-ui, sans-serif",
-        "usage": "Words: every label, title and paragraph. The \"Regular\" typeface on Shelf."
+        "value": "var(--kryo-text)",
+        "usage": "Words: Classic's own typeface (TELETEXT, or Mono when the reader picks it). Shelf adds no font."
       },
       "num": {
         "cssVar": "--shelf-font-num",
-        "value": "var(--font-geist-mono), 'Geist Mono', 'Geist Mono Fallback', ui-monospace, monospace",
-        "usage": "Numbers: sizes, speeds, counts, ranks, page numbers, the [ 404 ] labels. Tabular."
+        "value": "var(--kryo-text)",
+        "usage": "Numbers: the same typeface as the words. Shelf adds no font."
       }
     },
     "styles": [
@@ -452,7 +452,7 @@
         "size": "3rem",
         "line": "3.25rem",
         "weight": 700,
-        "tracking": "-0.03em",
+        "tracking": "normal",
         "usage": "The game title over its art; the Home hero. One per page.",
         "cssVars": [
           "--shelf-type-display-size",
@@ -466,7 +466,7 @@
         "size": "2rem",
         "line": "2.375rem",
         "weight": 700,
-        "tracking": "-0.02em",
+        "tracking": "normal",
         "usage": "Page titles: Library, Requests, a profile name.",
         "cssVars": [
           "--shelf-type-h1-size",
@@ -480,7 +480,7 @@
         "size": "1.25rem",
         "line": "1.75rem",
         "weight": 600,
-        "tracking": "-0.01em",
+        "tracking": "normal",
         "usage": "Section, dialog and empty-state titles.",
         "cssVars": [
           "--shelf-type-title-size",
@@ -579,7 +579,7 @@
         "line": "1rem",
         "weight": 500,
         "tracking": "normal",
-        "usage": "Geist Mono, tabular figures.",
+        "usage": "Counts and sizes, in the words' typeface.",
         "cssVars": [
           "--shelf-type-num-size",
           "--shelf-type-num-line",

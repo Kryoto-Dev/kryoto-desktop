@@ -36,7 +36,7 @@ export function LookSection({ signedIn }: { signedIn: boolean }) {
   const synced = signedIn ? 'Follows your kryo.to account to every app.' : 'Kept on this PC until you sign in.'
   return (
     <>
-      <Section title="Design" anchor="design" hint={`New is Kryoto Shelf: soft, round and image-first, with the games as the colour. Classic is Kryoto as it was. ${synced}`}>
+      <Section title="Design" anchor="design" hint={`New: the new Kryoto look. Default. Classic: how Kryoto looked before. ${synced}`}>
         <Segmented
           label="Design"
           value={look.design}
