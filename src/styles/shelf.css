@@ -510,8 +510,9 @@
   animation: shelf-unblur var(--shelf-dur-img) var(--shelf-ease-spring) both;
 }
 @keyframes shelf-unblur {
+  /* No end frame: the picture settles on its own filter, so an adult cover
+     keeps its blur class instead of ending sharp. */
   from { opacity: 0; filter: blur(12px); }
-  to { opacity: 1; filter: none; }
 }
 :root[data-design='shelf'][data-os='linux'] img.kryo-fade {
   animation-name: kryo-fade;

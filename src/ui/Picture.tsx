@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
+import { useState, type CSSProperties, type ReactNode } from 'react'
 import { Busy } from '@/ui/Busy'
 import { RotateCcw } from '@/ui/pixel-icons'
 import { useDesign } from '@/lib/design'
@@ -54,9 +54,14 @@ export function Picture({
   style?: CSSProperties
 }) {
   const design = useDesign()
-  const [state, setState] = useState<'loading' | 'loaded' | 'failed'>(src ? 'loading' : 'failed')
   const [attempt, setAttempt] = useState(0)
-  useEffect(() => setState(src ? 'loading' : 'failed'), [src])
+  // The state belongs to one address and attempt. Resetting it in an effect
+  // lost a picture already in memory: its load fired first, then the reset
+  // put it back on "loading" for good.
+  const key = `${src ?? ''}#${attempt}`
+  const [held, setHeld] = useState<{ key: string; state: 'loaded' | 'failed' } | null>(null)
+  const state: 'loading' | 'loaded' | 'failed' = !src ? 'failed' : held?.key === key ? held.state : 'loading'
+  const setState = (next: 'loading' | 'loaded' | 'failed') => setHeld(next === 'loading' ? null : { key, state: next })
   const failed = !src || state === 'failed'
   return (
     <span

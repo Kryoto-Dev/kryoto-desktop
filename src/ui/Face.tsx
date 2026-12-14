@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { artSrc } from '@/lib/art'
 import { cn } from '@/lib/utils'
 
@@ -12,8 +12,11 @@ import { cn } from '@/lib/utils'
  */
 export function Face({ url, name, className }: { url: string | null; name: string; className?: string }) {
   const src = url ? artSrc(url) : null
-  const [state, setState] = useState<'loading' | 'loaded' | 'failed'>(src ? 'loading' : 'failed')
-  useEffect(() => setState(src ? 'loading' : 'failed'), [src])
+  // The state belongs to one address: a picture already in memory can load
+  // before an effect would run, and a reset there left it on "loading".
+  const [held, setHeld] = useState<{ src: string; state: 'loaded' | 'failed' } | null>(null)
+  const state: 'loading' | 'loaded' | 'failed' = !src ? 'failed' : held?.src === src ? held.state : 'loading'
+  const setState = (next: 'loaded' | 'failed') => { if (src) setHeld({ src, state: next }) }
   const initial = name.slice(0, 1).toUpperCase()
   if (!src || state === 'failed') {
     return <span className={cn('k-face kryo-pill grid shrink-0 place-items-center bg-secondary font-bold text-foreground', className)}>{initial}</span>
