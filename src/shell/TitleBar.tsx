@@ -1,10 +1,10 @@
 import { NewDot } from '@/ui/FeatureNotice'
+import { Face } from '@/ui/Face'
 import { ProfileLink, TeamName } from '@/ui/TeamName'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { Bell, ChevronDown, Copy, Expand, Megaphone, Minus, Shrink, Square, X } from '@/ui/pixel-icons'
-import { artSrc } from '@/lib/art'
 import { Matrix, MenuButton, MenuList, type MenuEntry } from '@/ui'
 import { KryoMark } from '@/ui/ascii/KryoMark'
 import { DevEndpointNotice } from '@/ui/DevEndpointNotice'
@@ -120,7 +120,7 @@ export function TitleBar({
   const initial = (account.displayName || account.username || '?').slice(0, 1).toUpperCase()
 
   return (
-    <header ref={rowRef} className="relative z-50 flex h-13 shrink-0 select-none items-stretch border-b border-border bg-background">
+    <header ref={rowRef} className="k-titlebar relative z-50 flex h-13 shrink-0 select-none items-stretch border-b border-border bg-background">
       {markMenu ? (
         <>
           {/* Its own control beside the drag area, never inside it: inside one a control loses its cursor (WebView2). */}
@@ -220,11 +220,7 @@ export function TitleBar({
 
         <div className="kryo-pill flex h-7 items-center gap-1 border border-border pl-0.5 pr-1 text-[11px] text-foreground">
           <ProfileLink username={account.guest ? null : account.username} className="kryo-pill inline-flex min-w-0 items-center gap-2 hover:text-primary focus-visible:outline-2 focus-visible:outline-primary">
-              {account.avatarUrl ? (
-                <img decoding="async" src={artSrc(account.avatarUrl) ?? undefined} alt="" className="kryo-pill size-6 object-cover" />
-              ) : (
-                <span className="kryo-pill grid size-6 place-items-center bg-secondary text-[10px] font-bold">{initial}</span>
-              )}
+              <Face url={account.avatarUrl} name={initial} className="size-6 text-[10px]" />
               <span className="max-w-40 truncate"><TeamName username={account.guest ? null : account.username}>{account.displayName || account.username}</TeamName></span>
           </ProfileLink>
           <MenuButton native="account" label={t('shell.accountMenu')} align="right" items={accountMenu} className="kryo-pill p-1 text-muted-foreground hover:text-foreground" trigger={<span className="relative inline-flex"><ChevronDown className="size-3" aria-hidden />{newSettings ? <NewDot className="absolute -right-1 -top-1" /> : null}</span>} />

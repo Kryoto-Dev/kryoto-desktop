@@ -37,8 +37,19 @@ pub struct Settings {
     pub radius: String,
     /// `teletext` (the house face) or `mono`.
     pub font: String,
+    /// `shelf` (Kryoto Shelf, December 2026, the default) or `classic` (the
+    /// design before it). The device's own choice: a signed-in account's
+    /// (kryo.to, Appearance > Design) wins and is mirrored here.
+    pub design: String,
+    /// Shelf's density: `comfortable` or `compact`. Followed like `design`.
+    pub density: String,
+    /// Shelf's contrast: `standard` or `more`.
+    pub contrast: String,
+    /// Shelf's frosted surfaces: `glass` or `solid`. Always CSS inside an
+    /// opaque window, never a see-through one (KB-0006).
+    pub transparency: String,
     /// How large everything is drawn, in percent (text_size.rs): 90, 100,
-    /// 110, 125 or 150. Its own commands change it; a page save keeps it.
+    /// 112, 125 or 150. Its own commands change it; a page save keeps it.
     pub text_size: u32,
     /// Show adult games' art unblurred. Off by default, as on kryo.to.
     pub show_adult: bool,
@@ -276,6 +287,10 @@ impl Default for Settings {
             theme: "account".into(),
             radius: "pill".into(),
             font: "teletext".into(),
+            design: "shelf".into(),
+            density: "comfortable".into(),
+            contrast: "standard".into(),
+            transparency: "glass".into(),
             text_size: crate::text_size::DEFAULT,
             show_adult: false,
             follow_account: true,
@@ -548,6 +563,23 @@ fn recover_settings_file(target: &std::path::Path, current: Settings) -> Result<
     Ok(settings)
 }
 
+/// The Shelf options, each to one of its values (kryo.to's CONTRACT): anything
+/// else, an old file or a hand edit, is the default.
+fn clean_look(s: &mut Settings) {
+    if s.design != "classic" {
+        s.design = "shelf".into();
+    }
+    if s.density != "compact" {
+        s.density = "comfortable".into();
+    }
+    if s.contrast != "more" {
+        s.contrast = "standard".into();
+    }
+    if s.transparency != "solid" {
+        s.transparency = "glass".into();
+    }
+}
+
 /// Each seen notice once, none from another version's intro or lost-games
 /// look, and at most 64, the newest: every writer adds to the end, so cutting
 /// the end lost the notice just seen and it came back each start.
@@ -599,6 +631,7 @@ pub fn settings_save(app: AppHandle, mut settings: Settings) -> Result<Settings,
     if !matches!(settings.debrid.as_str(), "" | "real-debrid" | "torbox") {
         settings.debrid = String::new();
     }
+    clean_look(&mut settings);
     settings.player_name = crate::player_name::clean(&settings.player_name).unwrap_or_default();
     settings.game_language = crate::player_name::clean_language(&settings.game_language).unwrap_or_default();
     if !matches!(settings.cloud_saves_restore.as_str(), "auto" | "ask") {

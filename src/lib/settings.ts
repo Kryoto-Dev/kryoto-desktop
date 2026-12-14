@@ -1,11 +1,22 @@
 import { useEffect, useState } from 'react'
 import { call, on } from '@/lib/bridge'
+import { ACTION_FAILED_EVENT } from '@/lib/action-failed'
 import { clearCatalogEndpointCache } from '@/lib/endpoint'
 import type { ShotSettings } from '@/lib/screenshots'
 
 export type Palette = 'monochrome' | 'oled' | 'amber' | 'emerald' | 'nord' | 'sepia' | 'blossom'
 export type Radius = 'sharp' | 'soft' | 'rounded' | 'round' | 'pill'
 export type Theme = 'account' | 'system' | 'light' | 'dark'
+/** Kryoto Shelf (December 2026, the default, "New") or the design before it. */
+export type Design = 'shelf' | 'classic'
+export type Density = 'comfortable' | 'compact'
+export type Contrast = 'standard' | 'more'
+export type Transparency = 'glass' | 'solid'
+/** Design and Shelf's three options: kryo.to keeps them on the account (its CONTRACT.md). */
+export type LookOptions = { design: Design; density: Density; contrast: Contrast; transparency: Transparency }
+export const LOOK_DEFAULTS: LookOptions = { design: 'shelf', density: 'comfortable', contrast: 'standard', transparency: 'glass' }
+/** The text sizes an account keeps (kryo.to's); Desktop's 150% stays on this PC. */
+export const ACCOUNT_TEXT_SIZES = [90, 100, 112, 125] as const
 
 /** One of the two buttons Discord allows. */
 export type PresenceButton = { kind: 'desktop' | 'game' | 'donate' | 'profile' | 'custom' | 'none' | 'rotate'; label: string; url: string }
@@ -42,6 +53,13 @@ export type Settings = {
   theme?: Theme
   radius: Radius
   font: 'teletext' | 'mono'
+  /** This PC's own Design and Shelf options; a signed-in account's win and are mirrored here. */
+  design?: Design
+  density?: Density
+  contrast?: Contrast
+  transparency?: Transparency
+  /** Percent (src-tauri text_size.rs); changed only through lib/text-size.ts. */
+  textSize?: number
   showAdult: boolean
   /** Take palette, corners, typeface and the adult blur from the kryo.to account. */
   followAccount: boolean
@@ -191,7 +209,7 @@ export const RADII: { value: Radius; label: string }[] = [
   { value: 'pill', label: 'Pill' },
 ]
 
-export type Look = Pick<Settings, 'palette' | 'radius' | 'font' | 'showAdult'> & {
+export type Look = Pick<Settings, 'palette' | 'radius' | 'font' | 'showAdult'> & Partial<LookOptions> & {
   theme: 'system' | 'light' | 'dark'
   season?: string | null
   reducedMotion?: boolean
@@ -212,6 +230,12 @@ export type AccountAppearance = {
   nsfwHide?: boolean
   /** kryo.to's "reduce motion": no press, no animations. */
   motion?: string | null
+  /** Design and Shelf's options; null while the account has not picked one. */
+  design?: string | null
+  textSize?: number | null
+  density?: string | null
+  contrast?: string | null
+  transparency?: string | null
 }
 
 const PALETTE_IDS = new Set(PALETTES.map((p) => p.id as string))
@@ -229,6 +253,13 @@ export type CatalogAppearance = {
   icons?: string | null
   /** The language kryo.to is drawn in (the account's choice): Kryoto's language follows it (src/i18n). */
   language?: string | null
+  /** Design and Shelf's options as the page shows them; null from a site without them. */
+  design?: string | null
+  /** `90`, `100`, `112` or `125`, as the page's attribute says it. */
+  textSize?: string | null
+  density?: string | null
+  contrast?: string | null
+  transparency?: string | null
 }
 const SEASON_IDS = new Set(['halloween', 'christmas', 'new-year', 'valentine', 'easter', 'winter'])
 
@@ -242,7 +273,7 @@ export function effectiveLook(s: Settings, account: { appearance?: AccountAppear
   const accountTheme = a?.theme === 'light' || a?.theme === 'system' ? a.theme : 'dark'
   const theme = choice === 'account' ? catalog?.theme ?? accountTheme : choice
   const season = s.followAccount && catalog?.season && SEASON_IDS.has(catalog.season) ? catalog.season : null
-  if (!s.followAccount) return { theme, palette: s.palette, radius: s.radius, font: s.font, showAdult: s.showAdult, classicIcons: catalog?.icons === 'classic' }
+  if (!s.followAccount) return { theme, palette: s.palette, radius: s.radius, font: s.font, showAdult: s.showAdult, classicIcons: catalog?.icons === 'classic', ...lookOptions(s, null, null) }
   const palette = catalog?.palette ?? a?.palette ?? s.palette
   const radius = catalog?.radius ?? a?.radius ?? s.radius
   const font = catalog?.font ?? a?.typeface ?? s.font
@@ -256,12 +287,165 @@ export function effectiveLook(s: Settings, account: { appearance?: AccountAppear
     hideAdult: a?.nsfwHide === true,
     reducedMotion: (catalog?.motion ?? a?.motion) === 'reduced',
     classicIcons: catalog?.icons === 'classic',
+    ...lookOptions(s, a, catalog),
   }
 }
 
-/** Stamp the look on <html>, the way kryo.to does before first paint. */
-export function applyLook(s: Pick<Settings, 'palette' | 'radius' | 'font'> & { theme?: 'system' | 'light' | 'dark'; season?: string | null; reducedMotion?: boolean; classicIcons?: boolean; systemDark?: boolean | null }) {
+/* ── Design and Shelf's options ─────────────────────────── */
+
+const LOOK_VALUES: { [K in keyof LookOptions]: readonly LookOptions[K][] } = {
+  design: ['shelf', 'classic'],
+  density: ['comfortable', 'compact'],
+  contrast: ['standard', 'more'],
+  transparency: ['glass', 'solid'],
+}
+const LOOK_KEYS = Object.keys(LOOK_VALUES) as (keyof LookOptions)[]
+
+function lookValue<K extends keyof LookOptions>(key: K, value: unknown): LookOptions[K] | null {
+  return (LOOK_VALUES[key] as readonly unknown[]).includes(value) ? (value as LookOptions[K]) : null
+}
+
+/**
+ * Picked in this window and not yet reported back by kryo.to: wins until the
+ * page says the same, so a switch shows at once, also while the Store is on
+ * another site and cannot pass it on (`unsent`, tried again on its next report).
+ */
+const picked: Partial<LookOptions> = {}
+const before: Partial<LookOptions> = {}
+const unsent: Partial<LookOptions> = {}
+
+/**
+ * Each option: what was picked here just now, else kryo.to's (the page's own,
+ * then the account's) when Settings follows the account, else this PC's.
+ */
+function lookOptions(s: Settings, a: AccountAppearance | null | undefined, catalog: CatalogAppearance | null | undefined): LookOptions {
+  const out = { ...LOOK_DEFAULTS }
+  for (const key of LOOK_KEYS) {
+    const reported = lookValue(key, catalog?.[key]) ?? lookValue(key, a?.[key])
+    if (picked[key] !== undefined && reported === picked[key]) delete picked[key]
+    const value = picked[key] ?? (s.followAccount ? reported : null) ?? lookValue(key, s[key])
+    if (value) (out as Record<string, string>)[key] = value
+  }
+  return out
+}
+
+/** What kryo.to says the options are, when it says: the shell mirrors them into this PC's settings. */
+export function reportedLook(s: Settings, account: { appearance?: AccountAppearance | null } | null | undefined, catalog?: CatalogAppearance | null): Partial<LookOptions> {
+  if (!s.followAccount) return {}
+  const out: Partial<LookOptions> = {}
+  for (const key of LOOK_KEYS) {
+    if (picked[key] !== undefined) continue
+    const v = lookValue(key, catalog?.[key]) ?? lookValue(key, account?.appearance?.[key])
+    if (v && v !== (s[key] ?? LOOK_DEFAULTS[key])) (out as Record<string, string>)[key] = v
+  }
+  return out
+}
+
+/**
+ * Change Design or an option here: shown at once, kept on this PC, and passed
+ * to kryo.to in the Store (lib.rs `store_set_look`), which saves it to the
+ * signed-in account so the site and every other app follow.
+ */
+export function chooseLook(patch: Partial<LookOptions>, current: LookOptions) {
+  for (const key of LOOK_KEYS) {
+    const v = patch[key]
+    if (v === undefined) continue
+    if (picked[key] === undefined) (before as Record<string, string>)[key] = current[key]
+    ;(picked as Record<string, string>)[key] = v
+    ;(unsent as Record<string, string>)[key] = v
+  }
+  void settingsApi.change((latest) => ({ ...latest, ...patch })).catch(() => {})
+  sendUnsentLook()
+}
+
+/** Pass on what the Store could not take yet (it was on another site). */
+export function sendUnsentLook() {
+  const patch = { ...unsent }
+  if (!Object.keys(patch).length) return
+  void call<boolean>('store_set_look', { patch })
+    .then((sent) => {
+      if (!sent) return
+      for (const key of LOOK_KEYS) if (unsent[key] === patch[key]) delete unsent[key]
+    })
+    .catch(() => {})
+}
+
+/** The account refused a save (lib.rs `store-look-failed`): back to what it was, and say so. */
+export function lookSaveFailed(keys: string[]) {
+  const back: Partial<LookOptions> = {}
+  for (const key of LOOK_KEYS) {
+    if (!keys.includes(key) || before[key] === undefined) continue
+    ;(back as Record<string, string>)[key] = before[key]!
+    delete picked[key]
+    delete before[key]
+  }
+  if (!Object.keys(back).length) return
+  void settingsApi.change((latest) => ({ ...latest, ...back })).catch(() => {})
+  window.dispatchEvent(new CustomEvent(ACTION_FAILED_EVENT, { detail: 'Changed here, but not saved to your account. Try again.' }))
+}
+
+/** The keys kryo.to keeps the options under on a device (its lib/design.ts, lib/look.ts); read before first paint (main.tsx). */
+export const LOOK_STORAGE: Record<keyof LookOptions, string> = {
+  design: 'kryo-design',
+  density: 'kryo-density',
+  contrast: 'kryo-contrast',
+  transparency: 'kryo-transparency',
+}
+
+/**
+ * Stamp Design and the options on <html> as kryo.to does (`data-design`
+ * always; the others only when not the default), and keep a copy for the next
+ * start's first frame. Every window of the app shares the copy.
+ */
+export function stampLook(o: Partial<LookOptions>, keep = true) {
   const html = document.documentElement
+  html.dataset.design = o.design === 'classic' ? 'classic' : 'shelf'
+  // Shelf draws Classic's line icons (pixel-icons-motion.tsx shows them under
+  // data-icons="classic"); Classic keeps the reader's own icon choice, which
+  // applyLook stamps after this in the main window.
+  if (html.dataset.design === 'shelf') html.dataset.icons = 'classic'
+  else if (!keep) {
+    try {
+      if (localStorage.getItem('kryo-icons') !== 'classic') delete html.dataset.icons
+    } catch {
+      delete html.dataset.icons
+    }
+  }
+  for (const key of ['density', 'contrast', 'transparency'] as const) {
+    const v = o[key]
+    if (v && v !== LOOK_DEFAULTS[key]) html.dataset[key] = v
+    else delete html.dataset[key]
+  }
+  if (!keep) return
+  try {
+    for (const key of LOOK_KEYS) {
+      const v = key === 'design' ? html.dataset.design : o[key]
+      if (v && (key === 'design' || v !== LOOK_DEFAULTS[key])) localStorage.setItem(LOOK_STORAGE[key], v)
+      else localStorage.removeItem(LOOK_STORAGE[key])
+    }
+  } catch {
+    /* storage blocked: the next start draws the default first */
+  }
+}
+
+/** Before the first frame: what the last start showed (main.tsx, web/main.tsx). */
+export function stampStoredLook() {
+  const o: Partial<LookOptions> = {}
+  try {
+    for (const key of LOOK_KEYS) {
+      const v = lookValue(key, localStorage.getItem(LOOK_STORAGE[key]))
+      if (v) (o as Record<string, string>)[key] = v
+    }
+  } catch {
+    /* blocked: defaults */
+  }
+  stampLook(o, false)
+}
+
+/** Stamp the look on <html>, the way kryo.to does before first paint. */
+export function applyLook(s: Pick<Settings, 'palette' | 'radius' | 'font'> & Partial<LookOptions> & { theme?: 'system' | 'light' | 'dark'; season?: string | null; reducedMotion?: boolean; classicIcons?: boolean; systemDark?: boolean | null }, keep = true) {
+  const html = document.documentElement
+  stampLook(s, keep)
   const dark = s.theme === 'system' ? s.systemDark ?? matchMedia('(prefers-color-scheme: dark)').matches : s.theme !== 'light'
   html.classList.toggle('dark', dark)
   // Never dark on Linux: WebKitGTK 2.54 draws a see-through window's
@@ -269,7 +453,7 @@ export function applyLook(s: Pick<Settings, 'palette' | 'radius' | 'font'> & { t
   html.style.colorScheme = dark && html.dataset.os !== 'linux' ? 'dark' : 'light'
   if (s.reducedMotion) html.dataset.motion = 'reduced'
   else delete html.dataset.motion
-  if (s.classicIcons) html.dataset.icons = 'classic'
+  if (s.classicIcons || html.dataset.design === 'shelf') html.dataset.icons = 'classic'
   else delete html.dataset.icons
   html.dataset.palette = s.palette || 'monochrome'
   html.dataset.radius = s.radius || 'pill'

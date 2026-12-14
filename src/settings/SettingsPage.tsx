@@ -1,6 +1,6 @@
 import { ProfileLink, TeamName } from '@/ui/TeamName'
+import { Face } from '@/ui/Face'
 import { useEffect, useRef, useState } from 'react'
-import { artSrc } from '@/lib/art'
 import { Wand2, Bell, Cloud, Download, FolderInput, HardDrive, Heart, LogOut, MessageCircle, Monitor, Palette, Package, ScrollText, Shield, SlidersHorizontal, Smartphone, User, ChevronDown } from '@/ui/pixel-icons'
 import { AsciiBar, Button, Caption, Check, Dropdown, Section, Segmented, inputCls } from '@/ui'
 import { call, errorText, on } from '@/lib/bridge'
@@ -32,6 +32,7 @@ import { Bridge } from '@/library/Bridge'
 import { DiscordPane } from '@/settings/DiscordPane'
 import { ScreenshotsSection } from '@/settings/ScreenshotsSection'
 import { LanguageSection } from '@/settings/LanguageSection'
+import { LookSection } from '@/settings/LookSection'
 import { GameUpdatesSection } from '@/settings/GameUpdatesSection'
 import { DownloadOrderSection } from '@/settings/DownloadOrderSection'
 import { DefenderSection } from '@/settings/DefenderSection'
@@ -113,11 +114,7 @@ export function SettingsPage({
     <div className="grid min-h-0 grow grid-cols-[232px_1fr]">
       <nav aria-label="Settings" className="flex min-h-0 flex-col gap-5 overflow-auto border-r border-border bg-card/40 p-3">
         <ProfileLink username={guest ? null : account.username} className="flex items-center gap-2.5 px-2 pt-2 focus-visible:outline-2 focus-visible:outline-primary">
-          {account.avatarUrl ? (
-            <img decoding="async" src={artSrc(account.avatarUrl) ?? undefined} alt="" className="kryo-pill size-9 object-cover" />
-          ) : (
-            <span className="kryo-pill grid size-9 place-items-center bg-secondary text-xs font-bold">{name.slice(0, 1).toUpperCase()}</span>
-          )}
+          <Face url={account.avatarUrl} name={name} className="size-9 text-xs" />
           <span className="grid min-w-0">
             <b className="truncate text-xs text-foreground"><TeamName username={account.guest ? null : account.username}>{name}</TeamName></b>
             <span className="truncate text-[10px] text-muted-foreground">{guest ? 'No account' : <TeamName username={account.username}>@{account.username}</TeamName>}</span>
@@ -159,7 +156,7 @@ function Rail({ title, items, current, onSection, fresh = [] }: { title: string;
           aria-current={current === it.id ? 'page' : undefined}
           onClick={() => onSection(it.id)}
           className={cn(
-            'kryo-pill flex h-9 items-center gap-2.5 px-3 text-left text-[11px] uppercase tracking-wider [&>svg]:size-3.5',
+            'k-rail__item kryo-pill flex h-9 items-center gap-2.5 px-3 text-left text-[11px] uppercase tracking-wider [&>svg]:size-3.5',
             current === it.id ? 'bg-primary font-bold text-primary-foreground' : 'text-muted-foreground hover:bg-secondary hover:text-foreground',
           )}
         >
@@ -438,6 +435,7 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
           <>
             {/* The one place the app's theme is set; Follow kryo.to takes the
                 site's own Appearance (the setup no longer asks). */}
+            <LookSection signedIn={!account.guest} />
             <Section title="Desktop theme" hint="Applies to the library, downloads, settings and menus. Follow kryo.to uses the theme you picked on kryo.to, under Appearance.">
               <Segmented label="Desktop theme" value={s.theme ?? 'account'} options={[{ value: 'account', label: 'Follow kryo.to' }, { value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} onChange={(v) => set('theme', v)} />
             </Section>
@@ -613,7 +611,7 @@ function TextSizeSection() {
   const [size, pick] = useTextSize()
   if (size === null) return null
   return (
-    <Section title="Text size" anchor="text-size" hint={`Everything in Kryoto, the Store included. ${ZOOM_MODIFIER} + and ${ZOOM_MODIFIER} - change it anywhere, and ${ZOOM_MODIFIER} 0 goes back to 100%.`}>
+    <Section title="Text size" anchor="text-size" hint={`Everything in Kryoto, the Store included. ${ZOOM_MODIFIER} + and ${ZOOM_MODIFIER} - change it anywhere, and ${ZOOM_MODIFIER} 0 goes back to 100%. Up to 125% follows your kryo.to account; 150% stays on this PC.`}>
       <Segmented label="Text size" value={String(size)} options={TEXT_SIZES.map((v) => ({ value: String(v), label: `${v}%` }))} onChange={(v) => pick(Number(v))} />
     </Section>
   )

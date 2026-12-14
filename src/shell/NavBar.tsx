@@ -106,7 +106,7 @@ export function NavBar({
           <ArrowRight className="size-4" />
         </IconButton>
       </div>
-      <div ref={track} className="kryo-pill relative flex shrink-0 items-center gap-1 border border-border bg-card p-1">
+      <div ref={track} className="k-dock kryo-pill relative flex shrink-0 items-center gap-1 border border-border bg-card p-1">
         {pill ? (
           <span
             aria-hidden

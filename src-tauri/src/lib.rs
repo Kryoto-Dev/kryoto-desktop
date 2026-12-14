@@ -213,6 +213,10 @@ struct BrowserReport {
     /// health.rs asks (`code` 0: no answer at all).
     #[serde(default)]
     health: Option<PageHealth>,
+    /// The look options (`design`, `textSize`, ...) a save to the account
+    /// refused (`store_set_look`): the shell takes them back and says so.
+    #[serde(default)]
+    look_failed: Option<Vec<String>>,
     /// `{ version, date }` from kryo.to's `/api/changelog/latest`.
     #[serde(default)]
     news: Option<serde_json::Value>,
@@ -740,8 +744,40 @@ const BROWSER_STATE_SCRIPT: &str = r#"
       icons: root.dataset.icons === 'classic' ? 'classic' : 'pixel',
       season: root.dataset.season || null,
       // Kryoto's language on the site (the account's choice): the app follows it (src/i18n).
-      language: root.lang || null
+      language: root.lang || null,
+      // Design and Shelf's options (kryo.to lib/design.ts, lib/look.ts): only
+      // from a site that has them, which always stamps data-design. The other
+      // attributes are absent at their defaults.
+      design: shelfSite() ? (root.dataset.design === 'classic' ? 'classic' : 'shelf') : null,
+      textSize: shelfSite() ? (root.dataset.textSize || '100') : null,
+      density: shelfSite() ? (root.dataset.density || 'comfortable') : null,
+      contrast: shelfSite() ? (root.dataset.contrast || 'standard') : null,
+      transparency: shelfSite() ? (root.dataset.transparency || 'glass') : null
     } });
+  };
+  const shelfSite = () => !!document.documentElement.dataset.design;
+  // Kryoto Desktop's own Design and look options (Settings > Display & sound),
+  // passed to the site as the site itself keeps them (kryo.to lib/look.ts):
+  // the attribute and the device's copy at once, then the account. Defaults
+  // are kept as no attribute. A save the account refuses is said back
+  // (`lookFailed`), except a site too old to know them (400).
+  const LOOK_KEYS = { design: ['design', 'kryo-design', null], textSize: ['textSize', 'kryo-text-size', 100], density: ['density', 'kryo-density', 'comfortable'], contrast: ['contrast', 'kryo-contrast', 'standard'], transparency: ['transparency', 'kryo-transparency', 'glass'] };
+  window.__kryoDesktopSetLook = (patch) => {
+    if (!KRYO || !patch) return;
+    const root = document.documentElement;
+    for (const k of Object.keys(patch)) {
+      const spec = LOOK_KEYS[k];
+      if (!spec) continue;
+      const v = patch[k];
+      try {
+        if (k === 'design' || v !== spec[2]) { root.dataset[spec[0]] = String(v); localStorage.setItem(spec[1], String(v)); }
+        else { delete root.dataset[spec[0]]; localStorage.removeItem(spec[1]); }
+      } catch (_) {}
+    }
+    if (me === null) return;
+    fetch('/api/account/appearance', { method: 'PATCH', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) })
+      .then((r) => { if (!r.ok && r.status !== 401 && r.status !== 400) throw new Error(String(r.status)); })
+      .catch(() => send({ lookFailed: Object.keys(patch) }));
   };
   const who = (full) => {
     if (!KRYO) return;
@@ -786,7 +822,13 @@ const BROWSER_STATE_SCRIPT: &str = r#"
             typeface: u.appearanceTypeface || null,
             nsfwBlur: u.appearanceNsfwBlur !== false,
             nsfwHide: u.appearanceNsfwHide === true,
-            motion: u.appearanceMotion || null
+            motion: u.appearanceMotion || null,
+            // Null: never chosen on the account (kryo.to CONTRACT.md).
+            design: u.appearanceDesign === 'classic' || u.appearanceDesign === 'shelf' ? u.appearanceDesign : null,
+            textSize: [90, 100, 112, 125].indexOf(u.appearanceTextSize) >= 0 ? u.appearanceTextSize : null,
+            density: u.appearanceDensity === 'compact' || u.appearanceDensity === 'comfortable' ? u.appearanceDensity : null,
+            contrast: u.appearanceContrast === 'more' || u.appearanceContrast === 'standard' ? u.appearanceContrast : null,
+            transparency: u.appearanceTransparency === 'solid' || u.appearanceTransparency === 'glass' ? u.appearanceTransparency : null
           }
         } : null;
         if (changed || full || JSON.stringify(nextAccount) !== JSON.stringify(account)) {
@@ -844,7 +886,7 @@ const BROWSER_STATE_SCRIPT: &str = r#"
   const soon = () => { clearTimeout(whoTimer); whoTimer = setTimeout(() => who(false), 800); };
   window.__kryoDesktopRefresh = () => who(true);
   if (KRYO) new MutationObserver(reportAppearance).observe(document.documentElement, {
-    attributes: true, attributeFilter: ['class', 'lang', 'data-palette', 'data-radius', 'data-font', 'data-motion', 'data-season', 'data-icons']
+    attributes: true, attributeFilter: ['class', 'lang', 'data-palette', 'data-radius', 'data-font', 'data-motion', 'data-season', 'data-icons', 'data-design', 'data-text-size', 'data-density', 'data-contrast', 'data-transparency']
   });
   // Kryoto Desktop from the website (kryo.to lib/desktop-remote.ts, remote.rs):
   // take what was queued there, hand it to the downloader, and report the
@@ -1582,6 +1624,71 @@ fn store_library_changed(app: tauri::AppHandle, webview: tauri::Webview) {
     }
 }
 
+/// The look options kryo.to keeps on the account and Desktop passes on (`store_set_look`).
+const LOOK_FIELDS: [&str; 5] = ["design", "textSize", "density", "contrast", "transparency"];
+
+/// Design and Shelf's look options, chosen in the shell.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LookPatch {
+    design: Option<String>,
+    text_size: Option<u32>,
+    density: Option<String>,
+    contrast: Option<String>,
+    transparency: Option<String>,
+}
+
+/// Only the values kryo.to accepts (its CONTRACT.md), as the JSON its
+/// `PATCH /api/account/appearance` takes. Anything else is refused whole.
+fn look_patch_json(patch: LookPatch) -> Result<serde_json::Map<String, serde_json::Value>, String> {
+    let mut out = serde_json::Map::new();
+    let mut text = |key: &str, value: Option<String>, allowed: [&str; 2]| -> Result<(), String> {
+        if let Some(v) = value {
+            if !allowed.contains(&v.as_str()) {
+                return Err(format!("Unknown {key}."));
+            }
+            out.insert(key.into(), v.into());
+        }
+        Ok(())
+    };
+    text("design", patch.design, ["shelf", "classic"])?;
+    text("density", patch.density, ["comfortable", "compact"])?;
+    text("contrast", patch.contrast, ["standard", "more"])?;
+    text("transparency", patch.transparency, ["glass", "solid"])?;
+    if let Some(size) = patch.text_size {
+        if !matches!(size, 90 | 100 | 112 | 125) {
+            return Err("Unknown text size.".into());
+        }
+        out.insert("textSize".into(), size.into());
+    }
+    Ok(out)
+}
+
+/// Design and the look options chosen in the shell, told to kryo.to in the
+/// Store: the page applies them and keeps them as it keeps its own (a guest's
+/// on this PC), and saves them to the signed-in account, so the site and every
+/// other app follow. The page then reports its look back as usual
+/// (`catalog-appearance`), or `store-look-failed` when the account refused.
+/// False when the Store is not on kryo.to just now (the shell tries again).
+#[tauri::command]
+fn store_set_look(app: tauri::AppHandle, webview: tauri::Webview, patch: LookPatch) -> Result<bool, String> {
+    if webview.label() != "main" {
+        return Err("Not allowed here.".into());
+    }
+    let json = look_patch_json(patch)?;
+    if json.is_empty() {
+        return Ok(true);
+    }
+    let view = store(&app)?;
+    let url = view.url().map_err(|e| e.to_string())?;
+    if !is_kryoto(&url, &app) {
+        return Ok(false);
+    }
+    view.eval(format!("window.__kryoDesktopSetLook&&window.__kryoDesktopSetLook({})", serde_json::Value::Object(json)))
+        .map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
 /// Kryoto path shortcut (menus, tabs). Path-only, same origin.
 #[tauri::command]
 fn navigate_catalog(app: tauri::AppHandle, path: String) -> Result<(), String> {
@@ -1646,6 +1753,12 @@ fn take_catalog_report(app: &tauri::AppHandle, state: BrowserReport) -> Result<(
         }
         if let Some(appearance) = state.appearance.filter(|v| matches!(v["theme"].as_str(), Some("light" | "dark"))) {
             let _ = app.emit_to("main", "catalog-appearance", appearance);
+        }
+        if let Some(keys) = state.look_failed {
+            let keys: Vec<String> = keys.into_iter().filter(|k| LOOK_FIELDS.contains(&k.as_str())).collect();
+            if !keys.is_empty() {
+                let _ = app.emit_to("main", "store-look-failed", keys);
+            }
         }
         if let Some(account) = state.account {
             logging::set_account(account.as_ref().map(|a| a.username.clone()));
@@ -2803,6 +2916,7 @@ pub fn run() {
             collections::collection_later,
             collections::collection_forget,
             store_library_changed,
+            store_set_look,
             menus::menu_hover,
             menus::menu_point
         ])
@@ -2813,6 +2927,18 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_look_passed_to_the_store_is_only_kryo_tos_values() {
+        let patch = |v: serde_json::Value| look_patch_json(serde_json::from_value(v).unwrap());
+        let ok = patch(serde_json::json!({ "design": "classic", "textSize": 112, "density": "compact" })).unwrap();
+        assert_eq!(serde_json::Value::Object(ok), serde_json::json!({ "design": "classic", "textSize": 112, "density": "compact" }));
+        // Desktop's own 150% is never sent; nor is a made-up design or anything aimed at the page.
+        assert!(patch(serde_json::json!({ "textSize": 150 })).is_err());
+        assert!(patch(serde_json::json!({ "design": "kit" })).is_err());
+        assert!(patch(serde_json::json!({ "contrast": "more'});alert(1);//" })).is_err());
+        assert!(patch(serde_json::json!({})).unwrap().is_empty());
+    }
 
     /// Every command the shell can call must be allowed for its window, or
     /// Tauri refuses it at runtime with "Command not found" - which is how

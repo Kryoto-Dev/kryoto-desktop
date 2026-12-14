@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { call, isTauri, on } from '@/lib/bridge'
+import { ACCOUNT_TEXT_SIZES } from '@/lib/settings'
 import { textSizeKey, WheelSteps, type TextSizeStep } from '@/lib/text-size-keys'
 
 /**
@@ -9,7 +10,7 @@ import { textSizeKey, WheelSteps, type TextSizeStep } from '@/lib/text-size-keys
  * Ctrl with the mouse wheel.
  */
 
-export const TEXT_SIZES = [90, 100, 110, 125, 150] as const
+export const TEXT_SIZES = [90, 100, 112, 125, 150] as const
 
 export const IS_MAC = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform)
 /** The key the shortcuts are held with, as the keyboard names it. */
@@ -77,4 +78,52 @@ export function installTextSizeKeys() {
     },
     { passive: false },
   )
+}
+
+/**
+ * Text size on the kryo.to account (its Appearance > Text size: 90, 100, 112,
+ * 125), the main window only. The account's size is applied when it changes
+ * (or first arrives), so a size picked on another device follows here; a size
+ * picked here that the account can keep is passed to it through the Store
+ * (lib.rs `store_set_look`). 150% is this PC's own: it is never sent, and an
+ * account's size does not replace it until the account's size changes.
+ */
+export function useAccountTextSize(follow: boolean, reported: number | null) {
+  const last = useRef<number | null | undefined>(undefined)
+  useEffect(() => {
+    if (!isTauri() || !follow || reported === null) return
+    const first = last.current === undefined
+    if (reported === last.current) return
+    last.current = reported
+    void textSizeApi
+      .get()
+      .then((now) => {
+        if (now === reported || (first && now === 150)) return
+        return textSizeApi.set(reported)
+      })
+      .catch(() => {})
+  }, [follow, reported])
+  useEffect(() => {
+    if (!isTauri() || !follow) return
+    let timer = 0
+    const off = onTextSize((p) => {
+      window.clearTimeout(timer)
+      // Ctrl and the wheel step quickly: only where it settles goes to the account.
+      timer = window.setTimeout(() => {
+        if (p === last.current || !(ACCOUNT_TEXT_SIZES as readonly number[]).includes(p)) return
+        last.current = p
+        void call('store_set_look', { patch: { textSize: p } }).catch(() => {})
+      }, 700)
+    })
+    return () => {
+      window.clearTimeout(timer)
+      void off.then((f) => f())
+    }
+  }, [follow])
+}
+
+/** The size kryo.to reports (`textSize` on the page, else the account's), or null. */
+export function reportedTextSize(pageSize: string | null | undefined, accountSize: number | null | undefined): number | null {
+  const n = pageSize ? Number(pageSize) : accountSize ?? null
+  return n !== null && (ACCOUNT_TEXT_SIZES as readonly number[]).includes(n) ? n : null
 }

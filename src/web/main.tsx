@@ -2,6 +2,7 @@ import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from 'r
 import { createRoot } from 'react-dom/client'
 import { ArrowUpRight, Lock, LogOut, MonitorSmartphone } from '@/ui/pixel-icons'
 import '../styles.css'
+import '../styles/shelf.css'
 import { on, useWebBackend } from '@/lib/bridge'
 import type { Account } from '@/hooks/useAccount'
 import { FriendsPage } from '@/friends/FriendsPage'
@@ -10,7 +11,7 @@ import { friendName, useFriends } from '@/hooks/useFriends'
 import { useSocialBadge } from '@/hooks/useSocialBadge'
 import { accept, decline, hangUp, subscribe as onCall, toggleDeafen, toggleMute } from '@/lib/calls'
 import { startActiveBeacon, type ChatMessage } from '@/lib/chat'
-import { applyLook } from '@/lib/settings'
+import { applyLook, stampStoredLook } from '@/lib/settings'
 import { OPEN_STORE_EVENT } from '@/lib/window'
 import { I18nProvider, useI18n, type WebLanguage } from '@/i18n'
 import { LANGUAGE_COOKIE, languageInfo } from '@/i18n/languages'
@@ -428,7 +429,14 @@ function App() {
   useEffect(
     () =>
       fromSite((m) => {
-        if (m.type === 'look') applyLook({ theme: m.look.theme, palette: m.look.palette as never, radius: m.look.radius as never, font: m.look.font === 'mono' ? 'mono' : 'teletext', season: m.look.season, reducedMotion: m.look.motion === 'reduced' })
+        if (m.type === 'look') {
+          applyLook({ theme: m.look.theme, palette: m.look.palette as never, radius: m.look.radius as never, font: m.look.font === 'mono' ? 'mono' : 'teletext', season: m.look.season, reducedMotion: m.look.motion === 'reduced', design: m.look.design === 'classic' ? 'classic' : 'shelf', density: m.look.density === 'compact' ? 'compact' : 'comfortable', contrast: m.look.contrast === 'more' ? 'more' : 'standard', transparency: m.look.transparency === 'solid' ? 'solid' : 'glass' })
+          // Text size: the frame zooms itself (styles/shelf.css), except where
+          // the app around kryo.to zooms everything already (Kryoto Desktop).
+          const size = m.look.textSize
+          if ((size === '90' || size === '112' || size === '125') && m.look.client !== 'desktop') document.documentElement.dataset.textSize = size
+          else delete document.documentElement.dataset.textSize
+        }
         if (m.type === 'look' && m.look.language !== undefined) setSiteLanguage(languageInfo(m.look.language)?.code ?? null)
         // Never by itself while the other tab is in a call: that would cut it off.
         if (m.type === 'focus' && lockRef.current === 'elsewhere') void callElsewhere().then((busy) => (busy ? setBusyElsewhere(true) : takeRef.current()))
@@ -519,6 +527,9 @@ function Notice({ state, error, username, onSignedOut }: { state: 'unavailable' 
 }
 
 document.documentElement.dataset.window = EMBEDDED ? 'embed' : 'web'
+// Design and Shelf's options before the first frame; kryo.to sends its own as soon as it frames this page.
+document.documentElement.dataset.frame = 'chat'
+stampStoredLook()
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />

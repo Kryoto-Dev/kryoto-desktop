@@ -23,7 +23,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use tauri::{AppHandle, Emitter, Manager, Runtime, Webview};
 
 /// The sizes offered, in percent. Ctrl + and Ctrl - step through them.
-pub const STEPS: [u32; 5] = [90, 100, 110, 125, 150];
+/// 90, 100, 112 and 125 are kryo.to's Text size (the account's, synced to every
+/// app); 150 is Desktop's own and stays on this PC.
+pub const STEPS: [u32; 5] = [90, 100, 112, 125, 150];
 pub const DEFAULT: u32 = 100;
 
 /// The size in use, in percent; read by placement on every move, so kept here
@@ -174,19 +176,21 @@ mod tests {
     fn odd_values_become_an_offered_size() {
         assert_eq!(clean(100), 100);
         assert_eq!(clean(0), 90);
-        assert_eq!(clean(118), 125);
+        assert_eq!(clean(120), 125);
+        // 110 was a step before kryo.to's sizes: the nearest now.
+        assert_eq!(clean(110), 112);
         assert_eq!(clean(400), 150);
     }
 
     #[test]
     fn steps_stop_at_the_ends_and_zero_resets() {
-        assert_eq!(stepped(100, 1), 110);
-        assert_eq!(stepped(110, 1), 125);
+        assert_eq!(stepped(100, 1), 112);
+        assert_eq!(stepped(112, 1), 125);
         assert_eq!(stepped(150, 1), 150);
         assert_eq!(stepped(100, -1), 90);
         assert_eq!(stepped(90, -1), 90);
         assert_eq!(stepped(125, 0), 100);
-        assert_eq!(stepped(125, -5), 110);
+        assert_eq!(stepped(125, -5), 112);
     }
 
     #[test]

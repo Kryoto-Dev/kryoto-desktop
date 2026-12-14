@@ -58,6 +58,8 @@ type NewSetting = { id: string; intro?: Omit<FeatureNoticeSpec, 'id'> }
 export const NEW_IN_SETTINGS: Partial<Record<SettingsSection, NewSetting>> = {
   // Pixel icons, with a Classic choice: kryo.to's Appearance page tags it New itself.
   appearance: { id: 'icons' },
+  // Design (New or Classic), density, contrast and transparency.
+  display: { id: 'shelf-design' },
 }
 
 /** Where a row of What's new goes when it is pressed. */

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { stampLook } from '@/lib/settings'
 import { Check as CheckIcon } from '@/ui/pixel-icons'
 import { call, on } from '@/lib/bridge'
 import type { PopupItem, PopupPayload } from '@/lib/popup'
@@ -39,6 +40,8 @@ export function PopupApp() {
       else delete html.dataset.season
       if (p.look.font) html.dataset.font = p.look.font
       else delete html.dataset.font
+      // Design and Shelf's options, as the window that opened the menu has them.
+      stampLook({ design: p.look.design === 'classic' ? 'classic' : 'shelf', density: p.look.density === 'compact' ? 'compact' : undefined, contrast: p.look.contrast === 'more' ? 'more' : undefined, transparency: p.look.transparency === 'solid' ? 'solid' : undefined }, false)
       focused.current = false
       showing.current = p.menu
       asked.current += 1

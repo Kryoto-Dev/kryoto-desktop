@@ -179,4 +179,5 @@ commands.allow = [
   "menu_hover",
   "menu_point",
   "store_library_changed",
+  "store_set_look",
 ]

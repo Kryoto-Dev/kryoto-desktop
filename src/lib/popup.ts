@@ -35,7 +35,7 @@ export type MenuColors = {
   font: string
 }
 
-export type PopupLook = { palette: string; radius: string; font: string | undefined; season?: string; theme: 'light' | 'dark'; colors?: MenuColors }
+export type PopupLook = { palette: string; radius: string; font: string | undefined; season?: string; design?: string; density?: string; contrast?: string; transparency?: string; theme: 'light' | 'dark'; colors?: MenuColors }
 
 export type PopupPayload =
   | { menu: string; kind: 'menu'; items: PopupItem[]; minWidth?: number; focus?: boolean; look: PopupLook }
@@ -132,7 +132,7 @@ function menuColors(): MenuColors {
 
 function look(): PopupLook {
   const d = document.documentElement.dataset
-  return { palette: d.palette ?? 'monochrome', radius: d.radius ?? 'pill', font: d.font, season: d.season, theme: document.documentElement.classList.contains('dark') ? 'dark' : 'light', colors: menuColors() }
+  return { palette: d.palette ?? 'monochrome', radius: d.radius ?? 'pill', font: d.font, season: d.season, design: d.design, density: d.density, contrast: d.contrast, transparency: d.transparency, theme: document.documentElement.classList.contains('dark') ? 'dark' : 'light', colors: menuColors() }
 }
 
 function iconMarkup(icon: ReactNode): string | undefined {

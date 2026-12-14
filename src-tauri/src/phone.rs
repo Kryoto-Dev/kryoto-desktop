@@ -127,6 +127,16 @@ pub struct PhoneLook {
     /// Classic line icons instead of Kryoto's pixel ones (kryo.to, Appearance > Icons).
     #[serde(default)]
     pub classic_icons: bool,
+    /// `shelf` or `classic` (kryo.to, Appearance > Design). Absent from older PCs.
+    #[serde(default)]
+    pub design: Option<String>,
+    /// Shelf's options, only when not the default: `compact`, `more`, `solid`.
+    #[serde(default)]
+    pub density: Option<String>,
+    #[serde(default)]
+    pub contrast: Option<String>,
+    #[serde(default)]
+    pub transparency: Option<String>,
 }
 
 static PROFILE: Mutex<Option<PhoneProfile>> = Mutex::new(None);
@@ -174,6 +184,10 @@ pub fn phone_report_look(look: PhoneLook) {
         season: look.season.as_deref().and_then(token),
         reduced_motion: look.reduced_motion,
         classic_icons: look.classic_icons,
+        design: Some(if look.design.as_deref() == Some("classic") { "classic" } else { "shelf" }.into()),
+        density: look.density.filter(|v| v == "compact"),
+        contrast: look.contrast.filter(|v| v == "more"),
+        transparency: look.transparency.filter(|v| v == "solid"),
     };
     if let Ok(mut slot) = LOOK.lock() {
         *slot = Some(clean);
@@ -1762,11 +1776,13 @@ mod tests {
 
     #[test]
     fn the_look_a_phone_follows_is_cleaned() {
-        phone_report_look(PhoneLook { theme: "dark".into(), palette: "amber".into(), radius: "x\"><script>".into(), font: "".into(), season: Some("bad season".into()), reduced_motion: true, classic_icons: false });
+        phone_report_look(PhoneLook { theme: "dark".into(), palette: "amber".into(), radius: "x\"><script>".into(), font: "".into(), season: Some("bad season".into()), reduced_motion: true, classic_icons: false, design: Some("x".into()), density: Some("compact".into()), contrast: Some("x\"><".into()), transparency: None });
         let look = LOOK.lock().unwrap().clone().unwrap();
         assert_eq!((look.palette.as_str(), look.radius.as_str(), look.font.as_str()), ("amber", "pill", "teletext"));
         assert_eq!(look.season, None);
         assert!(look.reduced_motion);
+        assert_eq!(look.design.as_deref(), Some("shelf"));
+        assert_eq!((look.density.as_deref(), look.contrast.as_deref(), look.transparency.as_deref()), (Some("compact"), None, None));
     }
 
     #[test]

@@ -4,7 +4,8 @@ import { Splash, Welcome } from '@/boot/Boot'
 import { UpdatePrompt } from '@/shell/UpdatePrompt'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { applyWindow, browserNavigate, exitApp, isTauri, mountStore, setStoreVisible, signedOutHereRecently, STORE_HOME } from '@/lib/window'
-import { applyLook, effectiveLook, settingsApi, useSettings } from '@/lib/settings'
+import { applyLook, effectiveLook, lookSaveFailed, reportedLook, sendUnsentLook, settingsApi, useSettings } from '@/lib/settings'
+import { reportedTextSize, useAccountTextSize } from '@/lib/text-size'
 import { errorText } from '@/lib/bridge'
 import { Button } from '@/ui'
 import { setHideAdult, setShowAdult } from '@/lib/adult'
@@ -133,7 +134,7 @@ export default function App() {
         const dark = document.documentElement.classList.contains('dark')
         // The window's own corners follow the reader's corner style (system.rs).
         void call('window_corners', { radius: look.radius }).catch(() => {})
-        void call('phone_report_look', { look: { theme: dark ? 'dark' : 'light', palette: look.palette, radius: look.radius, font: look.font, season: look.season ?? null, reducedMotion: look.reducedMotion === true, classicIcons: look.classicIcons === true } }).catch(() => {})
+        void call('phone_report_look', { look: { theme: dark ? 'dark' : 'light', palette: look.palette, radius: look.radius, font: look.font, season: look.season ?? null, reducedMotion: look.reducedMotion === true, classicIcons: look.classicIcons === true, design: look.design ?? 'shelf', density: look.density ?? null, contrast: look.contrast ?? null, transparency: look.transparency ?? null } }).catch(() => {})
         // The desktop pet (src/pet) wears the same palette.
         petLook = { palette: look.palette, dark, reducedMotion: look.reducedMotion === true, profilePet }
         void emitTo('pet', 'pet-look', petLook).catch(() => {})
@@ -182,6 +183,23 @@ export default function App() {
       stopTheme?.()
     }
   }, [settings, account, catalogAppearance])
+
+  // Design and Shelf's options: kryo.to's, when it says, are this PC's too
+  // (mirrored, so the next start's first frame and a later guest keep them),
+  // and a choice made here while the Store was elsewhere goes to it now.
+  useEffect(() => {
+    if (!settings) return
+    const mirror = reportedLook(settings, account, catalogAppearance)
+    if (Object.keys(mirror).length) void settingsApi.change((latest) => ({ ...latest, ...mirror })).catch(() => {})
+  }, [settings, account, catalogAppearance])
+  useEffect(() => {
+    if (catalogAppearance) sendUnsentLook()
+  }, [catalogAppearance])
+  useEffect(() => {
+    const off = on<string[]>('store-look-failed', lookSaveFailed)
+    return () => void off.then((f) => f())
+  }, [])
+  useAccountTextSize(settings?.followAccount !== false, reportedTextSize(catalogAppearance?.textSize, account?.appearance?.textSize))
 
   // The account's own kryo.to pet, read again when it changes hands and when
   // the window comes back (the pet may have been changed on kryo.to meanwhile).

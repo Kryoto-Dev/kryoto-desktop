@@ -76,7 +76,7 @@ const RULES = [
     in: 'css',
     // An absolute length (px, rem, em) that is not one of the reader's tokens.
     // Percentages and `calc(var(--u) ...)` are proportions of a drawn shape.
-    find: /\bborder(?:-(?:top|bottom|start|end)-(?:left|right|start|end))?-radius\s*:(?![^;}]*var\(--(?:kryo-radius|radius))(?![^;}]*\b(?:9999|999)px)(?=[^;}]*\b(?:[1-9]\d*|\d*\.\d+)(?:px|rem|em)\b)[^;}]*/g,
+    find: /\bborder(?:-(?:top|bottom|start|end)-(?:left|right|start|end))?-radius\s*:(?![^;}]*var\(--(?:kryo-radius|radius|shelf-radius))(?![^;}]*\b(?:9999|999)px)(?=[^;}]*\b(?:[1-9]\d*|\d*\.\d+)(?:px|rem|em)\b)[^;}]*/g,
     why: "a fixed radius in a stylesheet ignores the reader's corners. Use `var(--kryo-radius)` (surfaces) or `var(--kryo-radius-pill)` (chips), with min()/calc() around it if a small thing needs less.",
   },
   {

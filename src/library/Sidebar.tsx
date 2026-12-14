@@ -374,14 +374,14 @@ export const Sidebar = memo(function Sidebar({
     ) : null
 
   return (
-    <aside aria-label="Your games" className="flex min-h-0 w-72 shrink-0 flex-col border-r border-border bg-card/40">
+    <aside aria-label="Your games" className="k-sidebar flex min-h-0 w-72 shrink-0 flex-col border-r border-border bg-card/40">
       <div className="grid gap-2 p-3">
         <button
           type="button"
           aria-current={homeActive ? 'page' : undefined}
           onClick={onHome}
           className={cn(
-            'kryo-pill flex h-9 items-center gap-2 px-4 text-[11px] font-bold uppercase tracking-[0.2em] transition-colors',
+            'k-rail__item kryo-pill flex h-9 items-center gap-2 px-4 text-[11px] font-bold uppercase tracking-[0.2em] transition-colors',
             homeActive ? 'bg-primary text-primary-foreground' : 'border border-border text-muted-foreground hover:text-foreground',
           )}
         >

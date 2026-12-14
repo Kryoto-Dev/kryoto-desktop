@@ -1,0 +1,1023 @@
+{
+  "name": "Kryoto Shelf (monochrome)",
+  "version": 1,
+  "generatedBy": "kryo.to scripts/shelf-tokens.mjs from design/shelf/",
+  "scope": ":root[data-design='shelf']",
+  "selectors": {
+    "monochromeLight": ":root[data-design='shelf']:where(:not(.dark)):where(:not([data-palette]), [data-palette='monochrome'], [data-palette='oled'])",
+    "monochromeDark": ":root[data-design='shelf']:where(.dark):where(:not([data-palette]), [data-palette='monochrome'])",
+    "oledDark": ":root[data-design='shelf']:where(.dark[data-palette='oled'])",
+    "monochromeLightSeason": ":root[data-design='shelf'][data-season]:where(:not(.dark)):where(:not([data-palette]), [data-palette='monochrome'], [data-palette='oled'])",
+    "monochromeDarkSeason": ":root[data-design='shelf'][data-season]:where(.dark):where(:not([data-palette]), [data-palette='monochrome'])"
+  },
+  "color": {
+    "themes": [
+      {
+        "id": "dark",
+        "name": "Night"
+      },
+      {
+        "id": "light",
+        "name": "Day"
+      }
+    ],
+    "tokens": [
+      {
+        "name": "background",
+        "cssVar": "--background",
+        "value": {
+          "dark": "oklch(0.16 0 0)",
+          "light": "oklch(0.975 0 0)"
+        },
+        "usage": "The page. Near-black at night, an off-white by day, so the cover art carries the colour."
+      },
+      {
+        "name": "foreground",
+        "cssVar": "--foreground",
+        "value": {
+          "dark": "oklch(0.97 0 0)",
+          "light": "oklch(0.17 0 0)"
+        },
+        "usage": "Body text and icons on every surface."
+      },
+      {
+        "name": "card",
+        "cssVar": "--card",
+        "value": {
+          "dark": "oklch(0.2 0 0)",
+          "light": "oklch(1 0 0)"
+        },
+        "usage": "Cards, panels, the download card, the dock (under glass). One step up from the page."
+      },
+      {
+        "name": "card-foreground",
+        "cssVar": "--card-foreground",
+        "value": {
+          "dark": "{foreground}",
+          "light": "{foreground}"
+        },
+        "usage": "Text on `card`."
+      },
+      {
+        "name": "popover",
+        "cssVar": "--popover",
+        "value": {
+          "dark": "oklch(0.23 0 0)",
+          "light": "oklch(1 0 0)"
+        },
+        "usage": "Menus, tooltips, dialogs. Always with `--shelf-shadow-3`."
+      },
+      {
+        "name": "popover-foreground",
+        "cssVar": "--popover-foreground",
+        "value": {
+          "dark": "{foreground}",
+          "light": "{foreground}"
+        },
+        "usage": "Text on `popover`."
+      },
+      {
+        "name": "primary",
+        "cssVar": "--primary",
+        "value": {
+          "dark": "oklch(0.97 0 0)",
+          "light": "oklch(0.17 0 0)"
+        },
+        "usage": "The main action: a solid pill in the ink colour. One per screen."
+      },
+      {
+        "name": "primary-foreground",
+        "cssVar": "--primary-foreground",
+        "value": {
+          "dark": "oklch(0.16 0 0)",
+          "light": "oklch(0.99 0 0)"
+        },
+        "usage": "Text on `primary`."
+      },
+      {
+        "name": "key-side",
+        "cssVar": "--key-side",
+        "value": {
+          "dark": "{primary}",
+          "light": "{primary}"
+        },
+        "usage": "Kept so markup written for the Kit resolves. Shelf draws no key side."
+      },
+      {
+        "name": "secondary",
+        "cssVar": "--secondary",
+        "value": {
+          "dark": "oklch(0.27 0 0)",
+          "light": "oklch(0.94 0 0)"
+        },
+        "usage": "Hover and pressed fills, the second button, the selected tab."
+      },
+      {
+        "name": "secondary-foreground",
+        "cssVar": "--secondary-foreground",
+        "value": {
+          "dark": "{foreground}",
+          "light": "{foreground}"
+        },
+        "usage": "Text on `secondary`."
+      },
+      {
+        "name": "muted",
+        "cssVar": "--muted",
+        "value": {
+          "dark": "oklch(0.22 0 0)",
+          "light": "oklch(0.955 0 0)"
+        },
+        "usage": "Quiet wells, tab tracks, skeletons, image boxes before a cover has a colour."
+      },
+      {
+        "name": "muted-foreground",
+        "cssVar": "--muted-foreground",
+        "value": {
+          "dark": "oklch(0.75 0 0)",
+          "light": "oklch(0.48 0 0)"
+        },
+        "usage": "Meta lines, hints, timestamps. 4.5:1 or more on every surface, hover fills included."
+      },
+      {
+        "name": "faint-foreground",
+        "cssVar": "--faint-foreground",
+        "value": {
+          "dark": "{muted-foreground}",
+          "light": "{muted-foreground}"
+        },
+        "usage": "Placeholders and timestamps. Equal to `muted-foreground`: anything fainter would fail 4.5:1."
+      },
+      {
+        "name": "accent",
+        "cssVar": "--accent",
+        "value": {
+          "dark": "oklch(0.3 0 0)",
+          "light": "oklch(0.92 0 0)"
+        },
+        "usage": "The strongest neutral fill: a pressed control, the highlighted menu row."
+      },
+      {
+        "name": "accent-foreground",
+        "cssVar": "--accent-foreground",
+        "value": {
+          "dark": "{foreground}",
+          "light": "{foreground}"
+        },
+        "usage": "Text on `accent`."
+      },
+      {
+        "name": "border",
+        "cssVar": "--border",
+        "value": {
+          "dark": "oklch(0.3 0 0)",
+          "light": "oklch(0.9 0 0)"
+        },
+        "usage": "Hairlines between sections and around cards. Decoration only, never the only edge of a control."
+      },
+      {
+        "name": "border-control",
+        "cssVar": "--border-control",
+        "value": {
+          "dark": "oklch(0.58 0 0)",
+          "light": "oklch(0.6 0 0)"
+        },
+        "usage": "The edge of anything you press or type in: fields, outline buttons, checkboxes, chips. 3:1 or more on every surface."
+      },
+      {
+        "name": "input",
+        "cssVar": "--input",
+        "value": {
+          "dark": "{border}",
+          "light": "{border}"
+        },
+        "usage": "A disabled field edge only."
+      },
+      {
+        "name": "ring",
+        "cssVar": "--ring",
+        "value": {
+          "dark": "{foreground}",
+          "light": "{foreground}"
+        },
+        "usage": "Focus ring: 2px (3px with More contrast), 2px off the control, following its radius."
+      },
+      {
+        "name": "scrim",
+        "cssVar": "--scrim",
+        "value": {
+          "dark": "oklch(0.08 0 0 / 0.72)",
+          "light": "oklch(0.15 0 0 / 0.5)"
+        },
+        "usage": "Under dialogs and the image viewer (with `--shelf-blur-scrim`), and the gradient under text on art."
+      },
+      {
+        "name": "destructive",
+        "cssVar": "--destructive",
+        "value": {
+          "dark": "oklch(0.93 0 0)",
+          "light": "oklch(0.2 0 0)"
+        },
+        "usage": "Errors and destructive actions. Ink-strong, never coloured: always with an icon and a word; a destructive button is outlined."
+      },
+      {
+        "name": "destructive-foreground",
+        "cssVar": "--destructive-foreground",
+        "value": {
+          "dark": "oklch(0.16 0 0)",
+          "light": "oklch(0.99 0 0)"
+        },
+        "usage": "Text on `destructive`."
+      },
+      {
+        "name": "warning",
+        "cssVar": "--warning",
+        "value": {
+          "dark": "oklch(0.87 0 0)",
+          "light": "oklch(0.3 0 0)"
+        },
+        "usage": "Careful: an antivirus exclusion, an unverified build. Always with an icon and a word."
+      },
+      {
+        "name": "success",
+        "cssVar": "--success",
+        "value": {
+          "dark": "oklch(0.81 0 0)",
+          "light": "oklch(0.38 0 0)"
+        },
+        "usage": "Went well: installed, verified, saved. Always with an icon and a word."
+      },
+      {
+        "name": "info",
+        "cssVar": "--info",
+        "value": {
+          "dark": "{foreground}",
+          "light": "{foreground}"
+        },
+        "usage": "Links, progress, the selected chip, the playing state. Neutral in monochrome. Text on an `info` fill is `background`."
+      },
+      {
+        "name": "chart-1",
+        "cssVar": "--chart-1",
+        "value": {
+          "dark": "{foreground}",
+          "light": "{foreground}"
+        },
+        "usage": "First data series. Label series directly or add a pattern: the ramp is grey."
+      },
+      {
+        "name": "chart-2",
+        "cssVar": "--chart-2",
+        "value": {
+          "dark": "oklch(0.8 0 0)",
+          "light": "oklch(0.34 0 0)"
+        },
+        "usage": "Second series."
+      },
+      {
+        "name": "chart-3",
+        "cssVar": "--chart-3",
+        "value": {
+          "dark": "oklch(0.66 0 0)",
+          "light": "oklch(0.48 0 0)"
+        },
+        "usage": "Third series."
+      },
+      {
+        "name": "chart-4",
+        "cssVar": "--chart-4",
+        "value": {
+          "dark": "oklch(0.52 0 0)",
+          "light": "oklch(0.62 0 0)"
+        },
+        "usage": "Fourth series."
+      },
+      {
+        "name": "chart-5",
+        "cssVar": "--chart-5",
+        "value": {
+          "dark": "oklch(0.4 0 0)",
+          "light": "oklch(0.76 0 0)"
+        },
+        "usage": "Fifth series and gridlines."
+      },
+      {
+        "name": "sidebar",
+        "cssVar": "--sidebar",
+        "value": {
+          "dark": "{card}",
+          "light": "{card}"
+        },
+        "usage": "shadcn sidebar surface, kept equal to `card`."
+      },
+      {
+        "name": "sidebar-foreground",
+        "cssVar": "--sidebar-foreground",
+        "value": {
+          "dark": "{foreground}",
+          "light": "{foreground}"
+        },
+        "usage": "Text on `sidebar`."
+      },
+      {
+        "name": "sidebar-primary",
+        "cssVar": "--sidebar-primary",
+        "value": {
+          "dark": "{primary}",
+          "light": "{primary}"
+        },
+        "usage": "shadcn sidebar action."
+      },
+      {
+        "name": "sidebar-primary-foreground",
+        "cssVar": "--sidebar-primary-foreground",
+        "value": {
+          "dark": "{primary-foreground}",
+          "light": "{primary-foreground}"
+        },
+        "usage": "Text on `sidebar-primary`."
+      },
+      {
+        "name": "sidebar-accent",
+        "cssVar": "--sidebar-accent",
+        "value": {
+          "dark": "{accent}",
+          "light": "{accent}"
+        },
+        "usage": "shadcn sidebar highlight."
+      },
+      {
+        "name": "sidebar-accent-foreground",
+        "cssVar": "--sidebar-accent-foreground",
+        "value": {
+          "dark": "{foreground}",
+          "light": "{foreground}"
+        },
+        "usage": "Text on `sidebar-accent`."
+      },
+      {
+        "name": "sidebar-border",
+        "cssVar": "--sidebar-border",
+        "value": {
+          "dark": "{border}",
+          "light": "{border}"
+        },
+        "usage": "shadcn sidebar hairline."
+      },
+      {
+        "name": "sidebar-ring",
+        "cssVar": "--sidebar-ring",
+        "value": {
+          "dark": "{ring}",
+          "light": "{ring}"
+        },
+        "usage": "shadcn sidebar focus."
+      }
+    ],
+    "contrastMore": [
+      {
+        "name": "muted-foreground",
+        "cssVar": "--muted-foreground",
+        "value": "color-mix(in oklab, var(--foreground) 82%, var(--background))",
+        "usage": "Secondary text moves most of the way to the ink."
+      },
+      {
+        "name": "border-control",
+        "cssVar": "--border-control",
+        "value": "color-mix(in oklab, var(--foreground) 64%, var(--background))",
+        "usage": "Control edges are clearly drawn."
+      },
+      {
+        "name": "border",
+        "cssVar": "--border",
+        "value": "color-mix(in oklab, var(--foreground) 54%, var(--background))",
+        "usage": "Hairlines become real edges (3:1 or more on every surface)."
+      }
+    ],
+    "paletteFallbacks": [
+      {
+        "name": "border-control",
+        "cssVar": "--border-control",
+        "value": "var(--muted-foreground)",
+        "usage": "A palette guarantees its muted text at 4.5:1, so it is a safe control edge."
+      },
+      {
+        "name": "scrim",
+        "cssVar": "--scrim",
+        "value": "oklch(0.1 0 0 / 0.62)",
+        "usage": "Neutral dark scrim."
+      },
+      {
+        "name": "info",
+        "cssVar": "--info",
+        "value": "var(--foreground)",
+        "usage": "Neutral, as in monochrome."
+      },
+      {
+        "name": "ring",
+        "cssVar": "--ring",
+        "value": "var(--foreground)",
+        "usage": "Focus ring in the ink colour."
+      },
+      {
+        "name": "key-side",
+        "cssVar": "--key-side",
+        "value": "var(--primary)",
+        "usage": "Equals `primary`."
+      },
+      {
+        "name": "faint-foreground",
+        "cssVar": "--faint-foreground",
+        "value": "var(--muted-foreground)",
+        "usage": "No fainter third grey."
+      }
+    ]
+  },
+  "type": {
+    "families": {
+      "text": {
+        "cssVar": "--shelf-font-text",
+        "value": "var(--font-geist-sans), 'Geist', 'Geist Fallback', ui-sans-serif, system-ui, sans-serif",
+        "usage": "Words: every label, title and paragraph. The \"Regular\" typeface on Shelf."
+      },
+      "num": {
+        "cssVar": "--shelf-font-num",
+        "value": "var(--font-geist-mono), 'Geist Mono', 'Geist Mono Fallback', ui-monospace, monospace",
+        "usage": "Numbers: sizes, speeds, counts, ranks, page numbers, the [ 404 ] labels. Tabular."
+      }
+    },
+    "styles": [
+      {
+        "name": "display",
+        "size": "3rem",
+        "line": "3.25rem",
+        "weight": 700,
+        "tracking": "-0.03em",
+        "usage": "The game title over its art; the Home hero. One per page.",
+        "cssVars": [
+          "--shelf-type-display-size",
+          "--shelf-type-display-line",
+          "--shelf-type-display-weight",
+          "--shelf-type-display-tracking"
+        ]
+      },
+      {
+        "name": "h1",
+        "size": "2rem",
+        "line": "2.375rem",
+        "weight": 700,
+        "tracking": "-0.02em",
+        "usage": "Page titles: Library, Requests, a profile name.",
+        "cssVars": [
+          "--shelf-type-h1-size",
+          "--shelf-type-h1-line",
+          "--shelf-type-h1-weight",
+          "--shelf-type-h1-tracking"
+        ]
+      },
+      {
+        "name": "title",
+        "size": "1.25rem",
+        "line": "1.75rem",
+        "weight": 600,
+        "tracking": "-0.01em",
+        "usage": "Section, dialog and empty-state titles.",
+        "cssVars": [
+          "--shelf-type-title-size",
+          "--shelf-type-title-line",
+          "--shelf-type-title-weight",
+          "--shelf-type-title-tracking"
+        ]
+      },
+      {
+        "name": "title-sm",
+        "size": "0.9375rem",
+        "line": "1.25rem",
+        "weight": 600,
+        "tracking": "normal",
+        "usage": "Card titles, comment authors, list rows.",
+        "cssVars": [
+          "--shelf-type-title-sm-size",
+          "--shelf-type-title-sm-line",
+          "--shelf-type-title-sm-weight",
+          "--shelf-type-title-sm-tracking"
+        ]
+      },
+      {
+        "name": "body",
+        "size": "0.9375rem",
+        "line": "1.5rem",
+        "weight": 400,
+        "tracking": "normal",
+        "usage": "Prose: descriptions, comments, write-ups, dialog bodies. Rich text renders at this size.",
+        "cssVars": [
+          "--shelf-type-body-size",
+          "--shelf-type-body-line",
+          "--shelf-type-body-weight",
+          "--shelf-type-body-tracking"
+        ]
+      },
+      {
+        "name": "body-sm",
+        "size": "0.875rem",
+        "line": "1.25rem",
+        "weight": 400,
+        "tracking": "normal",
+        "usage": "Dense UI text: menus, notices, toasts, facts.",
+        "cssVars": [
+          "--shelf-type-body-sm-size",
+          "--shelf-type-body-sm-line",
+          "--shelf-type-body-sm-weight",
+          "--shelf-type-body-sm-tracking"
+        ]
+      },
+      {
+        "name": "caption",
+        "size": "0.75rem",
+        "line": "1rem",
+        "weight": 400,
+        "tracking": "normal",
+        "usage": "Hints, meta lines, timestamps. The smallest size.",
+        "cssVars": [
+          "--shelf-type-caption-size",
+          "--shelf-type-caption-line",
+          "--shelf-type-caption-weight",
+          "--shelf-type-caption-tracking"
+        ]
+      },
+      {
+        "name": "label",
+        "size": "0.875rem",
+        "line": "1.25rem",
+        "weight": 600,
+        "tracking": "normal",
+        "usage": "Sentence case, never uppercase: buttons, tabs, nav items, chips (0.8125rem), field labels.",
+        "cssVars": [
+          "--shelf-type-label-size",
+          "--shelf-type-label-line",
+          "--shelf-type-label-weight",
+          "--shelf-type-label-tracking"
+        ]
+      },
+      {
+        "name": "eyebrow",
+        "size": "0.75rem",
+        "line": "1rem",
+        "weight": 600,
+        "tracking": "0.08em",
+        "usage": "The one uppercase style: small section headings, muted.",
+        "cssVars": [
+          "--shelf-type-eyebrow-size",
+          "--shelf-type-eyebrow-line",
+          "--shelf-type-eyebrow-weight",
+          "--shelf-type-eyebrow-tracking"
+        ]
+      },
+      {
+        "name": "num",
+        "size": "0.75rem",
+        "line": "1rem",
+        "weight": 500,
+        "tracking": "normal",
+        "usage": "Geist Mono, tabular figures.",
+        "cssVars": [
+          "--shelf-type-num-size",
+          "--shelf-type-num-line",
+          "--shelf-type-num-weight",
+          "--shelf-type-num-tracking"
+        ]
+      }
+    ]
+  },
+  "spacing": [
+    {
+      "name": "space-0-5",
+      "value": "2px",
+      "usage": "Hairline gaps.",
+      "cssVar": "--shelf-space-0-5"
+    },
+    {
+      "name": "space-1",
+      "value": "4px",
+      "usage": "Icon to count.",
+      "cssVar": "--shelf-space-1"
+    },
+    {
+      "name": "space-1-5",
+      "value": "6px",
+      "usage": "Label to field, chip gap.",
+      "cssVar": "--shelf-space-1-5"
+    },
+    {
+      "name": "space-2",
+      "value": "8px",
+      "usage": "Default gap between controls. Pills side by side keep at least this.",
+      "cssVar": "--shelf-space-2"
+    },
+    {
+      "name": "space-3",
+      "value": "12px",
+      "usage": "Card body padding, row gaps.",
+      "cssVar": "--shelf-space-3"
+    },
+    {
+      "name": "space-4",
+      "value": "16px",
+      "usage": "Panel gaps.",
+      "cssVar": "--shelf-space-4"
+    },
+    {
+      "name": "space-5",
+      "value": "20px",
+      "usage": "Panel padding.",
+      "cssVar": "--shelf-space-5"
+    },
+    {
+      "name": "space-6",
+      "value": "24px",
+      "usage": "Between groups inside a panel.",
+      "cssVar": "--shelf-space-6"
+    },
+    {
+      "name": "space-8",
+      "value": "32px",
+      "usage": "Between page sections on a phone.",
+      "cssVar": "--shelf-space-8"
+    },
+    {
+      "name": "space-10",
+      "value": "40px",
+      "usage": "Empty-state padding, sections on desktop.",
+      "cssVar": "--shelf-space-10"
+    },
+    {
+      "name": "space-12",
+      "value": "48px",
+      "usage": "Under the hero.",
+      "cssVar": "--shelf-space-12"
+    },
+    {
+      "name": "space-16",
+      "value": "64px",
+      "usage": "Hero breathing room.",
+      "cssVar": "--shelf-space-16"
+    },
+    {
+      "name": "tap",
+      "value": "44px",
+      "usage": "Minimum touch target and the default control height. Never smaller, in either density.",
+      "cssVar": "--shelf-tap"
+    },
+    {
+      "name": "content-max",
+      "value": "1200px",
+      "usage": "Widest the content goes.",
+      "cssVar": "--shelf-content-max"
+    }
+  ],
+  "radius": {
+    "scaleVar": "--shelf-corner-scale",
+    "corners": [
+      {
+        "id": "sharp",
+        "scale": 0,
+        "usage": "Square."
+      },
+      {
+        "id": "soft",
+        "scale": 0.25,
+        "usage": "2 / 3 / 4 / 5px."
+      },
+      {
+        "id": "rounded",
+        "scale": 0.5,
+        "usage": "4 / 6 / 8 / 10px."
+      },
+      {
+        "id": "round",
+        "scale": 0.75,
+        "usage": "6 / 9 / 12 / 15px."
+      },
+      {
+        "id": "pill",
+        "scale": 1,
+        "usage": "The design as drawn: 8 / 12 / 16 / 20px. Default."
+      }
+    ],
+    "ramp": [
+      {
+        "name": "radius-sm",
+        "value": "8px",
+        "usage": "Tooltips, skeleton lines, small tiles, the kbd hint.",
+        "cssVar": "--shelf-radius-sm"
+      },
+      {
+        "name": "radius",
+        "value": "12px",
+        "usage": "Fields, covers, thumbnails, menu rows.",
+        "cssVar": "--shelf-radius"
+      },
+      {
+        "name": "radius-card",
+        "value": "16px",
+        "usage": "Game cards, menus, toasts, notices. Also what plain bordered boxes get (`--kryo-radius`).",
+        "cssVar": "--shelf-radius-card"
+      },
+      {
+        "name": "radius-lg",
+        "value": "20px",
+        "usage": "Panels, dialogs, empty states.",
+        "cssVar": "--shelf-radius-lg"
+      }
+    ],
+    "pill": "--shelf-radius-pill"
+  },
+  "shadow": [
+    {
+      "name": "shadow-1",
+      "cssVar": "--shelf-shadow-1",
+      "value": {
+        "dark": "0 1px 2px oklch(0 0 0 / 0.5), inset 0 1px 0 oklch(1 0 0 / 0.04)",
+        "light": "0 1px 2px oklch(0 0 0 / 0.06), 0 1px 3px oklch(0 0 0 / 0.05)"
+      },
+      "usage": "Resting: cards, panels, the primary button, the search field."
+    },
+    {
+      "name": "shadow-2",
+      "cssVar": "--shelf-shadow-2",
+      "value": {
+        "dark": "0 14px 34px -12px oklch(0 0 0 / 0.7), inset 0 1px 0 oklch(1 0 0 / 0.05)",
+        "light": "0 10px 28px -10px oklch(0 0 0 / 0.22), 0 2px 6px oklch(0 0 0 / 0.06)"
+      },
+      "usage": "Lifted: a hovered card or tile, a hovered primary button."
+    },
+    {
+      "name": "shadow-3",
+      "cssVar": "--shelf-shadow-3",
+      "value": {
+        "dark": "0 30px 80px -20px oklch(0 0 0 / 0.85), inset 0 1px 0 oklch(1 0 0 / 0.06)",
+        "light": "0 28px 70px -18px oklch(0 0 0 / 0.38), 0 6px 16px oklch(0 0 0 / 0.1)"
+      },
+      "usage": "Floating: menus, toasts, dialogs, the dock."
+    }
+  ],
+  "focus": [
+    {
+      "name": "focus-width",
+      "value": "2px",
+      "usage": "Focus ring width (3px with More contrast).",
+      "cssVar": "--shelf-focus-width"
+    },
+    {
+      "name": "focus-offset",
+      "value": "2px",
+      "usage": "Focus ring offset from the control.",
+      "cssVar": "--shelf-focus-offset"
+    }
+  ],
+  "motion": {
+    "tokens": [
+      {
+        "name": "dur-fast",
+        "value": "160ms",
+        "usage": "Hover and press feedback.",
+        "cssVar": "--shelf-dur-fast"
+      },
+      {
+        "name": "dur-base",
+        "value": "260ms",
+        "usage": "Menus, toasts, a card lifting, the tab indicator.",
+        "cssVar": "--shelf-dur-base"
+      },
+      {
+        "name": "dur-img",
+        "value": "600ms",
+        "usage": "A picture settling from its blurred preview (a plain fade or unblur, nothing more).",
+        "cssVar": "--shelf-dur-img"
+      },
+      {
+        "name": "delay-tooltip",
+        "value": "450ms",
+        "usage": "Hover time before a tooltip shows.",
+        "cssVar": "--shelf-delay-tooltip"
+      },
+      {
+        "name": "toast-life",
+        "value": "5000ms",
+        "usage": "A toast stays 5s, paused while hovered.",
+        "cssVar": "--shelf-toast-life"
+      },
+      {
+        "name": "ease-spring",
+        "value": "cubic-bezier(0.2, 0.8, 0.2, 1)",
+        "usage": "Shelf default: fast out, soft landing. Menus, cards, dialogs, pictures.",
+        "cssVar": "--shelf-ease-spring"
+      },
+      {
+        "name": "ease",
+        "value": "ease",
+        "usage": "Colour changes.",
+        "cssVar": "--shelf-ease"
+      },
+      {
+        "name": "ease-linear",
+        "value": "linear",
+        "usage": "The ASCII busy cells only.",
+        "cssVar": "--shelf-ease-linear"
+      },
+      {
+        "name": "lift-card",
+        "value": "-3px",
+        "usage": "How far a hovered card or tile rises (translateY).",
+        "cssVar": "--shelf-lift-card"
+      },
+      {
+        "name": "lift-primary",
+        "value": "-1px",
+        "usage": "How far a hovered primary button rises.",
+        "cssVar": "--shelf-lift-primary"
+      },
+      {
+        "name": "press-scale",
+        "value": "0.97",
+        "usage": "A pressed button.",
+        "cssVar": "--shelf-press-scale"
+      },
+      {
+        "name": "press-scale-chip",
+        "value": "0.96",
+        "usage": "A pressed chip.",
+        "cssVar": "--shelf-press-scale-chip"
+      }
+    ],
+    "reduced": [
+      {
+        "name": "dur-fast",
+        "value": "0ms"
+      },
+      {
+        "name": "dur-base",
+        "value": "0ms"
+      },
+      {
+        "name": "dur-img",
+        "value": "0ms"
+      },
+      {
+        "name": "lift-card",
+        "value": "0px"
+      },
+      {
+        "name": "lift-primary",
+        "value": "0px"
+      },
+      {
+        "name": "press-scale",
+        "value": "1"
+      },
+      {
+        "name": "press-scale-chip",
+        "value": "1"
+      }
+    ]
+  },
+  "zIndex": [
+    {
+      "name": "z-chrome",
+      "value": "50",
+      "usage": "The dock.",
+      "cssVar": "--shelf-z-chrome"
+    },
+    {
+      "name": "z-sheet",
+      "value": "200",
+      "usage": "Sheets and side panels.",
+      "cssVar": "--shelf-z-sheet"
+    },
+    {
+      "name": "z-dialog",
+      "value": "300",
+      "usage": "Dialogs, the image viewer, the search palette.",
+      "cssVar": "--shelf-z-dialog"
+    },
+    {
+      "name": "z-menu",
+      "value": "350",
+      "usage": "Menus.",
+      "cssVar": "--shelf-z-menu"
+    },
+    {
+      "name": "z-tooltip",
+      "value": "360",
+      "usage": "Tooltips.",
+      "cssVar": "--shelf-z-tooltip"
+    },
+    {
+      "name": "z-toast",
+      "value": "400",
+      "usage": "Toasts.",
+      "cssVar": "--shelf-z-toast"
+    }
+  ],
+  "density": [
+    {
+      "name": "gap",
+      "cssVar": "--shelf-gap",
+      "comfortable": "8px",
+      "compact": "6px",
+      "usage": "Between controls in a row (never under 6px; pills side by side keep `--shelf-space-2`)."
+    },
+    {
+      "name": "pad-card",
+      "cssVar": "--shelf-pad-card",
+      "comfortable": "12px",
+      "compact": "8px",
+      "usage": "Card body padding."
+    },
+    {
+      "name": "pad-panel",
+      "cssVar": "--shelf-pad-panel",
+      "comfortable": "22px",
+      "compact": "14px",
+      "usage": "Panel and dialog padding."
+    },
+    {
+      "name": "grid-gap",
+      "cssVar": "--shelf-grid-gap",
+      "comfortable": "18px",
+      "compact": "12px",
+      "usage": "Gap in card grids."
+    },
+    {
+      "name": "section-gap",
+      "cssVar": "--shelf-section-gap",
+      "comfortable": "40px",
+      "compact": "28px",
+      "usage": "Between page sections."
+    },
+    {
+      "name": "card-min",
+      "cssVar": "--shelf-card-min",
+      "comfortable": "180px",
+      "compact": "148px",
+      "usage": "Smallest a game card gets in a grid (grid-template-columns minmax)."
+    },
+    {
+      "name": "row-min",
+      "cssVar": "--shelf-row-min",
+      "comfortable": "56px",
+      "compact": "44px",
+      "usage": "Height of a list row (menus, settings rows, comments meta). Never under the tap target."
+    },
+    {
+      "name": "control-pad-x",
+      "cssVar": "--shelf-control-pad-x",
+      "comfortable": "18px",
+      "compact": "14px",
+      "usage": "Horizontal padding inside a button or chip."
+    }
+  ],
+  "transparency": [
+    {
+      "name": "glass-alpha",
+      "cssVar": "--shelf-glass-alpha",
+      "glass": "78%",
+      "solid": "100%",
+      "usage": "How much of `card` the dock and sticky bars keep."
+    },
+    {
+      "name": "glass-filter",
+      "cssVar": "--shelf-glass-filter",
+      "glass": "blur(20px) saturate(1.5)",
+      "solid": "none",
+      "usage": "backdrop-filter for the dock and sticky bars."
+    },
+    {
+      "name": "blur-glass",
+      "cssVar": "--shelf-blur-glass",
+      "glass": "20px",
+      "solid": "0px",
+      "usage": "The blur behind glass, on its own."
+    },
+    {
+      "name": "blur-scrim",
+      "cssVar": "--shelf-blur-scrim",
+      "glass": "6px",
+      "solid": "0px",
+      "usage": "Behind dialogs and the image viewer."
+    },
+    {
+      "name": "blur-preview",
+      "cssVar": "--shelf-blur-preview",
+      "glass": "14px",
+      "solid": "14px",
+      "usage": "A picture's tiny preview while it loads (not a transparency, kept in Solid)."
+    }
+  ],
+  "textSizes": [
+    90,
+    100,
+    112,
+    125
+  ]
+}

@@ -3,7 +3,9 @@ import { createRoot } from 'react-dom/client'
 import { installErrorLogging } from './lib/log'
 import { installWindowDrag } from './lib/window-drag'
 import { installTextSizeKeys } from './lib/text-size'
+import { LOOK_STORAGE, stampStoredLook } from './lib/settings'
 import './styles.css'
+import './styles/shelf.css'
 
 /** The menu view (menus.rs) loads this same page; its label says which it is. */
 function windowLabel(): string {
@@ -18,6 +20,16 @@ function windowLabel(): string {
 
 const label = windowLabel()
 document.documentElement.dataset.window = label
+// Design and Shelf's options before the first frame, as the last start showed
+// them (lib/settings.ts stampLook), in every window: the tray, the pet and Big
+// Picture never draw the Classic look for a moment. Windows that are not told
+// the look (the tray) follow the main window's copy as it changes.
+stampStoredLook()
+if (label !== 'main' && label !== 'popup') {
+  window.addEventListener('storage', (e) => {
+    if (e.key && (Object.values(LOOK_STORAGE) as string[]).includes(e.key)) stampStoredLook()
+  })
+}
 // WebKitGTK (Linux) draws some effects on the CPU that WebView2 draws on the GPU;
 // styles.css trims those under `data-os='linux'`.
 if (/Linux/i.test(navigator.userAgent) && !/Android/i.test(navigator.userAgent)) document.documentElement.dataset.os = 'linux'
