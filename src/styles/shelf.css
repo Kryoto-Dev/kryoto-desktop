@@ -87,6 +87,15 @@
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }
+/* Linux keeps no backdrop blur at all, as in Classic (styles.css): the dock
+   and the scrim draw solid there, whatever Transparency says. */
+:root[data-design='shelf'][data-os='linux'] :is(.k-dock, .k-scrim) {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+:root[data-design='shelf'][data-os='linux'] .k-dock {
+  background: var(--card);
+}
 @media (prefers-reduced-transparency: reduce) {
   :root[data-design='shelf'] :is(.backdrop-blur, .backdrop-blur-sm, .backdrop-blur-md, .backdrop-blur-lg, .backdrop-blur-xl, .k-dock, .k-scrim) {
     -webkit-backdrop-filter: none !important;
