@@ -220,8 +220,6 @@
   --card-foreground: var(--foreground);
   --popover: oklch(1 0 0);
   --popover-foreground: var(--foreground);
-  --primary: oklch(0.17 0 0);
-  --primary-foreground: oklch(0.99 0 0);
   --key-side: var(--primary);
   --secondary: oklch(0.94 0 0);
   --secondary-foreground: var(--foreground);
@@ -233,7 +231,6 @@
   --border: oklch(0.9 0 0);
   --border-control: oklch(0.6 0 0);
   --input: var(--border);
-  --ring: var(--foreground);
   --scrim: oklch(0.15 0 0 / 0.5);
   --destructive: oklch(0.2 0 0);
   --destructive-foreground: oklch(0.99 0 0);
@@ -254,7 +251,6 @@
   --sidebar-border: var(--border);
   --sidebar-ring: var(--ring);
 }
-
 /* Colour: monochrome, Night. */
 
 :root[data-design='shelf']:where(.dark):where(:not([data-palette]), [data-palette='monochrome']) {
@@ -265,8 +261,6 @@
   --card-foreground: var(--foreground);
   --popover: oklch(0.23 0 0);
   --popover-foreground: var(--foreground);
-  --primary: oklch(0.97 0 0);
-  --primary-foreground: oklch(0.16 0 0);
   --key-side: var(--primary);
   --secondary: oklch(0.27 0 0);
   --secondary-foreground: var(--foreground);
@@ -278,7 +272,6 @@
   --border: oklch(0.3 0 0);
   --border-control: oklch(0.58 0 0);
   --input: var(--border);
-  --ring: var(--foreground);
   --scrim: oklch(0.08 0 0 / 0.72);
   --destructive: oklch(0.93 0 0);
   --destructive-foreground: oklch(0.16 0 0);
@@ -299,13 +292,11 @@
   --sidebar-border: var(--border);
   --sidebar-ring: var(--ring);
 }
-
 /* Black (oled) at night keeps its own surfaces; signals, accent and charts are monochrome. */
 
 :root[data-design='shelf']:where(.dark[data-palette='oled']) {
   --key-side: var(--primary);
   --border-control: oklch(0.58 0 0);
-  --ring: var(--foreground);
   --scrim: oklch(0.08 0 0 / 0.72);
   --destructive: oklch(0.93 0 0);
   --destructive-foreground: oklch(0.16 0 0);
@@ -318,7 +309,6 @@
   --chart-4: oklch(0.52 0 0);
   --chart-5: oklch(0.4 0 0);
 }
-
 /* More contrast, on every palette: mixed from the reader's own ink and page. */
 
 :root[data-design='shelf'][data-contrast='more'] {

@@ -6,9 +6,7 @@
   "selectors": {
     "monochromeLight": ":root[data-design='shelf']:where(:not(.dark)):where(:not([data-palette]), [data-palette='monochrome'], [data-palette='oled'])",
     "monochromeDark": ":root[data-design='shelf']:where(.dark):where(:not([data-palette]), [data-palette='monochrome'])",
-    "oledDark": ":root[data-design='shelf']:where(.dark[data-palette='oled'])",
-    "monochromeLightSeason": ":root[data-design='shelf'][data-season]:where(:not(.dark)):where(:not([data-palette]), [data-palette='monochrome'], [data-palette='oled'])",
-    "monochromeDarkSeason": ":root[data-design='shelf'][data-season]:where(.dark):where(:not([data-palette]), [data-palette='monochrome'])"
+    "oledDark": ":root[data-design='shelf']:where(.dark[data-palette='oled'])"
   },
   "color": {
     "themes": [
