@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useI18n } from '@/i18n'
-import { Gamepad2, Search } from '@/ui/pixel-icons'
-import { artSrc } from '@/lib/art'
+import { Search } from '@/ui/pixel-icons'
+import { artSrc, artTint } from '@/lib/art'
+import { adultBlur, useShowAdult } from '@/lib/adult'
 import { errorText } from '@/lib/bridge'
 import { chatSendInvite, onlineLobby } from '@/lib/chat'
 import { Caption, inputCls, Modal } from '@/ui'
+import { Picture, TitleCard } from '@/ui/Picture'
 
-export type InviteGame = { id: string; slug: string; title: string; cover: string | null; running: boolean }
+/** A game in your library you can invite someone to; `nsfw` is the library's own flag (Art blurs by it). */
+export type InviteGame = { id: string; slug: string; title: string; cover: string | null; nsfw: boolean; running: boolean }
 
 /**
  * Pick a game from your library to invite someone to. A game you are playing
@@ -29,6 +32,7 @@ export function InvitePicker({
   const [lobbies, setLobbies] = useState<Record<string, { lobby: string; hostSteamId: string }>>({})
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const showAdult = useShowAdult()
 
   useEffect(() => {
     for (const g of games.filter((g) => g.running)) {
@@ -88,13 +92,19 @@ export function InvitePicker({
                 onClick={() => void send(g)}
                 className="kryo-radius flex w-full items-center gap-3 px-2 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-secondary disabled:opacity-50"
               >
-                {g.cover ? (
-                  <img decoding="async" src={artSrc(g.cover) ?? undefined} alt="" className="kryo-radius h-10 w-7 shrink-0 object-cover" />
-                ) : (
-                  <span className="kryo-radius grid h-10 w-7 shrink-0 place-items-center bg-secondary">
-                    <Gamepad2 className="size-3.5 text-muted-foreground" aria-hidden />
-                  </span>
-                )}
+                <Picture
+                  src={artSrc(g.cover)}
+                  tint={artTint([g.cover])}
+                  blur={adultBlur(g.nsfw, showAdult)}
+                  cells={false}
+                  className="kryo-radius h-10 w-7 shrink-0"
+                  // Too small for the whole title (it is beside it): its initial, as Face does for people.
+                  fallback={
+                    <span aria-hidden>
+                      <TitleCard title={g.title.slice(0, 1).toUpperCase()} className="px-0" />
+                    </span>
+                  }
+                />
                 <span className="grid min-w-0">
                   <span className="truncate">{g.title}</span>
                   {g.running ? (

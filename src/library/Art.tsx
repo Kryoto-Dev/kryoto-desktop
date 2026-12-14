@@ -1,5 +1,5 @@
 import { adultBlur, useShowAdult } from '@/lib/adult'
-import { useArt, withSharpHeroes } from '@/lib/art'
+import { artTint, useArt, withSharpHeroes } from '@/lib/art'
 import { cn } from '@/lib/utils'
 import { Busy } from '@/ui'
 import { Frost } from '@/ui/ascii/FrostCover'
@@ -11,11 +11,18 @@ import { useDesign } from '@/lib/design'
  * after a beat (a picture from the cache never flashes them). Classic keeps
  * its sweep. ASCII motion only: no shimmer, sweep or glow (owner's rule).
  */
-export function ArtLoading({ className }: { className?: string }) {
+export function ArtLoading({ className, tint }: { className?: string; tint?: string }) {
   const design = useDesign()
   if (design === 'classic') return <span aria-hidden className={cn('kryo-shimmer block bg-secondary', className)} />
   return (
-    <span role="img" aria-label="Loading" aria-busy="true" className={cn('k-art k-art--loading grid place-items-center bg-secondary text-muted-foreground', className)}>
+    <span
+      role="img"
+      aria-label="Loading"
+      aria-busy="true"
+      data-tint={tint ? '' : undefined}
+      style={tint ? ({ '--ph': tint } as React.CSSProperties) : undefined}
+      className={cn('k-art k-art--loading grid place-items-center bg-secondary text-muted-foreground', className)}
+    >
       <Busy className="k-art__cells size-4" />
     </span>
   )
@@ -82,7 +89,7 @@ export function Art({
   const showAdult = useShowAdult()
   const art = useArt([src, ...fallback], where)
   const design = useDesign()
-  if (art.status === 'loading') return <ArtLoading className={className} />
+  if (art.status === 'loading') return <ArtLoading className={className} tint={artTint([src, ...fallback])} />
   if (!art.src && design === 'shelf') return <ArtFailed title={title} className={className} onRetry={retry && art.failed ? art.retry : undefined} />
   if (!art.src) {
     return (
@@ -143,15 +150,21 @@ export function GameBanner({
   const showAdult = useShowAdult()
   const design = useDesign()
   const found = useArt(pending ? [] : withSharpHeroes(banners), 'banner')
+  const heroTint = artTint(banners)
   const hero = pending ? { src: null, status: 'loading' as const, width: undefined } : found
   const mark = useArt(pending ? [] : [logo], 'logo')
   const blur = adultBlur(adult, showAdult)
   // Under 1200px wide, filling a page that is usually wider means stretching it.
   const small = !!hero.width && hero.width < 1200
   return (
-    <div className="relative aspect-[96/31] max-h-[min(52vh,36rem)] min-h-56 w-full overflow-hidden bg-card">
+    <div className="k-hero relative aspect-[96/31] max-h-[min(52vh,36rem)] min-h-56 w-full overflow-hidden bg-card">
       {hero.status === 'loading' ? (
-        <div className="k-art--loading absolute inset-0 grid place-items-center text-muted-foreground" aria-busy="true">
+        <div
+          className="k-art--loading absolute inset-0 grid place-items-center text-muted-foreground"
+          aria-busy="true"
+          data-tint={heroTint ? '' : undefined}
+          style={heroTint ? ({ '--ph': heroTint } as React.CSSProperties) : undefined}
+        >
           <Busy className="size-5" />
         </div>
       ) : hero.src && small ? (
@@ -169,7 +182,7 @@ export function GameBanner({
       ) : (
         <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_left,var(--secondary),transparent_70%)]" />
       )}
-      <div className="hero-fade absolute inset-0" />
+      <div className="hero-fade k-hero__scrim absolute inset-0" />
       {/* The banner did not load (not: the game has none): Try again, top right, clear of the title. */}
       {!pending && hero.status === 'none' && found.failed && design === 'shelf' ? (
         <button type="button" onClick={found.retry} className="k-btn k-btn--outline k-btn--sm kryo-pill absolute right-4 top-4 z-[1] inline-flex items-center gap-1.5 px-3 text-xs">
@@ -177,7 +190,7 @@ export function GameBanner({
           Banner did not load. Try again
         </button>
       ) : null}
-      <div className="absolute inset-x-8 bottom-8 grid gap-2">
+      <div className="k-hero__body absolute inset-x-8 bottom-8 grid gap-2">
         {caption}
         {pending ? (
           <div className="h-14" />

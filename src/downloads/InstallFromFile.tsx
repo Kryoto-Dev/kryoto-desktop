@@ -5,8 +5,8 @@ import { errorText } from '@/lib/bridge'
 import { downloads as api, formatBytes } from '@/lib/downloads'
 import { fileVerdict, type ArchiveLook } from '@/lib/from-file'
 import { adultBlur, useShowAdult } from '@/lib/adult'
-import { artSrc } from '@/lib/art'
-import { cn } from '@/lib/utils'
+import { artSrc, artTint } from '@/lib/art'
+import { Picture, TitleCard } from '@/ui/Picture'
 import { GameSearch } from '@/library/AddGameDialog'
 import { useT } from '@/i18n'
 import { ArchiveDrop, pickArchive } from '@/downloads/ArchiveDrop'
@@ -140,15 +140,15 @@ export function InstallFromFile({
       ) : null}
       {look && look.slug && !searching ? (
         <div className="flex gap-4">
-          {look.cover ? (
-            <img
-              decoding="async"
-              src={artSrc(look.cover) ?? undefined}
-              alt=""
-              className={cn('w-20 shrink-0 object-cover', adultBlur(look.nsfw, showAdult))}
-              style={{ aspectRatio: '2 / 3', borderRadius: 'min(var(--kryo-radius), 8px)' }}
-            />
-          ) : null}
+          <Picture
+            src={artSrc(look.cover)}
+            tint={artTint([look.cover])}
+            blur={adultBlur(look.nsfw, showAdult)}
+            retry
+            className="w-20 shrink-0"
+            style={{ aspectRatio: '2 / 3', borderRadius: 'min(var(--kryo-radius), 8px)' }}
+            fallback={<TitleCard title={look.title ?? look.slug} />}
+          />
           <div className="grid content-center gap-1">
             <b className="text-base text-foreground">{look.title ?? look.slug}</b>
             <span className="text-xs text-muted-foreground">{facts}</span>

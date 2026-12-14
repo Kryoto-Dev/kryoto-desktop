@@ -913,7 +913,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
     () =>
       lib.games
         .filter((g): g is LibraryGame & { slug: string } => !!g.slug)
-        .map((g) => ({ id: g.id, slug: g.slug, title: titleWithBranch(g.title, g.steamBranch), cover: g.cover, running: lib.running.has(g.id) })),
+        .map((g) => ({ id: g.id, slug: g.slug, title: titleWithBranch(g.title, g.steamBranch), cover: g.cover, nsfw: g.nsfw, running: lib.running.has(g.id) })),
     [lib.games, lib.running],
   )
 

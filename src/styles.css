@@ -427,6 +427,10 @@ html[data-window='tray'] #root {
 .tray-game img { transition: transform 140ms ease, filter 140ms ease; }
 .tray-game:hover img { filter: brightness(1.12); transform: translateY(-2px); }
 .tray-game-empty { color: var(--muted-foreground); }
+.tray-game img.tray-loading { background: var(--ph, var(--secondary)); }
+/* Adult art stays blurred unless shown (lib/adult.ts), clipped to its box. */
+.tray-game img.tray-adult { filter: blur(10px) saturate(0.5); clip-path: inset(0 round var(--kryo-radius)); }
+.tray-game:hover img.tray-adult { filter: blur(10px) saturate(0.5) brightness(1.12); }
 /* 24 px: the icons' large tier (pixel-icons.tsx `tierCells`); under 24 draws the 12 px picture. */
 .tray-game-empty svg { width: 24px; }
 .tray-game > span:last-child {

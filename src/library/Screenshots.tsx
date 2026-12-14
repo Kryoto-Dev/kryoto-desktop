@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Camera, ChevronLeft, ChevronRight, Copy, ExternalLink, FolderOpen, Trash2 } from '@/ui/pixel-icons'
 import { Button, Caption, Card, IconButton, Label, Modal } from '@/ui'
+import { Picture } from '@/ui/Picture'
 import { errorText, on } from '@/lib/bridge'
 import { adultBlur, useShowAdult } from '@/lib/adult'
 import { isWindowsHost, library, type LibraryGame } from '@/lib/library'
@@ -66,7 +67,13 @@ export function Thumb({ shot, blur, onOpen, className }: { shot: Shot; blur: str
       aria-label={`Screenshot from ${takenLabel(shot.taken)}`}
       className={cn('kryo-radius kryo-press group relative block aspect-video overflow-hidden border border-border bg-muted hover:border-foreground', className)}
     >
-      <img src={shotSrc(shot.token, true)} alt="" loading="lazy" decoding="async" draggable={false} className={cn('size-full object-cover transition-transform duration-150 motion-safe:group-hover:scale-[1.03]', blur)} />
+      <Picture
+        src={shotSrc(shot.token, true)}
+        lazy
+        blur={blur}
+        className="size-full bg-transparent"
+        imgClassName="transition-transform duration-150 motion-safe:group-hover:scale-[1.03]"
+      />
     </button>
   )
 }
@@ -160,7 +167,15 @@ export function ShotViewer({ title, shots, start, nsfw = false, onClose, onChang
       }
     >
       <div className="relative grid min-h-0 place-items-center overflow-hidden bg-black/40">
-        <img key={shot.token} src={shotSrc(shot.token)} alt={`${title}, ${takenLabel(shot.taken)}`} draggable={false} className={cn('max-h-full max-w-full object-contain', blurred && adultBlur(true, false))} />
+        <Picture
+          key={shot.token}
+          src={shotSrc(shot.token)}
+          alt={`${title}, ${takenLabel(shot.taken)}`}
+          retry
+          blur={blurred ? adultBlur(true, false) : undefined}
+          className="absolute inset-0 bg-transparent"
+          imgClassName="object-contain"
+        />
         {blurred ? (
           <Button size="sm" className="absolute" onClick={() => setRevealed(true)}>
             Show adult picture

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { artSrc } from '@/lib/art'
+import { artSrc, artTint } from '@/lib/art'
 import { catalogApiUrl } from '@/lib/endpoint'
 import { useStillBackgrounds } from '@/lib/settings'
 
@@ -37,7 +37,10 @@ function remembered(): string[] {
  * the screen is simply plain.
  */
 export function CoverWall() {
-  const [covers, setCovers] = useState(remembered)
+  const [all, setCovers] = useState(remembered)
+  // A cover that does not load leaves the wall instead of leaving a hole in it.
+  const [gone, setGone] = useState<ReadonlySet<string>>(() => new Set())
+  const covers = gone.size ? all.filter((c) => !gone.has(c)) : all
   const still = useStillBackgrounds()
 
   useEffect(() => {
@@ -75,7 +78,19 @@ export function CoverWall() {
               {[0, 1].map((pass) => (
                 <div key={pass} className="flex flex-col gap-3 pb-3">
                   {tiles.map((cover, row) => (
-                    <img key={row} src={artSrc(cover) ?? undefined} alt="" decoding="async" draggable={false} width={460} height={215} className="kryo-radius block h-auto w-full border border-border bg-card object-cover" />
+                    <img
+                      key={row}
+                      src={artSrc(cover) ?? undefined}
+                      alt=""
+                      decoding="async"
+                      draggable={false}
+                      width={460}
+                      height={215}
+                      onError={() => setGone((g) => new Set(g).add(cover))}
+                      // Its own colour while it loads, when this PC has seen it before.
+                      style={{ backgroundColor: artTint([cover]) }}
+                      className="kryo-radius block h-auto w-full border border-border bg-card object-cover"
+                    />
                   ))}
                 </div>
               ))}

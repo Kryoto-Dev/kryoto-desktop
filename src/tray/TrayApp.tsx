@@ -5,7 +5,8 @@ import { emitTo } from '@tauri-apps/api/event'
 import { call, errorText } from '@/lib/bridge'
 import { KryoMark } from '@/ui/ascii/KryoMark'
 import { useLibrary } from '@/hooks/useLibrary'
-import { artSrc } from '@/lib/art'
+import { artSrc, artTint } from '@/lib/art'
+import { useShowAdult } from '@/lib/adult'
 import { coverFor } from '@/lib/game-artwork'
 import { isCustomArt } from '@/lib/game-artwork'
 
@@ -22,6 +23,8 @@ export function TrayApp() {
   const { games } = useLibrary()
   const [actionError, setActionError] = useState<string | null>(null)
   const [brokenArt, setBrokenArt] = useState<Set<string>>(new Set())
+  const [readyArt, setReadyArt] = useState<Set<string>>(new Set())
+  const showAdult = useShowAdult()
   const recent = useMemo(
     () => [...games].sort((a, b) => (b.lastPlayed ?? b.addedAt) - (a.lastPlayed ?? a.addedAt)).slice(0, 3),
     [games],
@@ -93,6 +96,12 @@ export function TrayApp() {
                     <img
                       src={image}
                       alt=""
+                      decoding="async"
+                      // Loading: its box in its own colour when this PC has seen it, then the cover fades in.
+                      // Adult art is blurred unless the player shows it, as everywhere else.
+                      className={[readyArt.has(image) ? 'kryo-fade' : 'tray-loading', game.nsfw && !showAdult ? 'tray-adult' : ''].join(' ')}
+                      style={{ '--ph': artTint([cover]) } as React.CSSProperties}
+                      onLoad={() => setReadyArt((current) => new Set(current).add(image))}
                       onError={() => setBrokenArt((current) => new Set(current).add(image))}
                     />
                   ) : (

@@ -298,7 +298,7 @@ export const GamePage = memo(function GamePage({
         logo={game.customHero ? null : catalog ? catalog.logo : game.logo}
       />
 
-      <div className="kryo-radius relative z-10 mx-6 -mt-2 flex flex-wrap items-center gap-6 border border-border bg-card/90 p-4 backdrop-blur">
+      <div className="k-action kryo-radius relative z-10 mx-6 -mt-2 flex flex-wrap items-center gap-6 border border-border bg-card/90 p-4 backdrop-blur">
         {running ? (
           <div className="flex items-center gap-3">
             <Button variant="outline" size="lg" onClick={onStop} className="border-foreground text-foreground">
@@ -504,7 +504,7 @@ export const GamePage = memo(function GamePage({
 
       {!going && game.slug ? <UndoUpdate slug={game.slug} version={game.version ?? null} running={running} onDone={() => onGameChanged?.(game)} /> : null}
 
-      <div className="grid items-start gap-4 p-6 lg:grid-cols-[minmax(0,1fr)_320px] [&>*]:min-w-0">
+      <div className="k-game-cols grid items-start gap-4 p-6 lg:grid-cols-[minmax(0,1fr)_320px] [&>*]:min-w-0">
         <div className="grid gap-4">
           {game.short ? (
             <Card>

@@ -100,7 +100,7 @@ export function CatalogGamePage({
         }
       />
 
-      <div className="kryo-radius relative z-10 mx-6 -mt-2 flex flex-wrap items-center gap-6 border border-border bg-card/90 p-4 backdrop-blur">
+      <div className="k-action kryo-radius relative z-10 mx-6 -mt-2 flex flex-wrap items-center gap-6 border border-border bg-card/90 p-4 backdrop-blur">
         {going ? (
           <button type="button" onClick={onDownloads} className="kryo-square grid min-w-56 gap-1.5 text-left" title="Open Downloads">
             <Caption>{going.status === 'paused' ? 'Paused' : phaseOf(going)}</Caption>
@@ -158,7 +158,7 @@ export function CatalogGamePage({
         </Modal>
       ) : null}
 
-      <div className="grid items-start gap-4 p-6 lg:grid-cols-[minmax(0,1fr)_320px] [&>*]:min-w-0">
+      <div className="k-game-cols grid items-start gap-4 p-6 lg:grid-cols-[minmax(0,1fr)_320px] [&>*]:min-w-0">
         <div className="grid gap-4">
         <Card>
           <Label className="mb-3">About</Label>

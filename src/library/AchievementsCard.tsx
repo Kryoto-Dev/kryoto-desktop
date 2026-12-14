@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ChevronDown, Cloud, EyeOff, Trophy, Wrench } from '@/ui/pixel-icons'
 import { AsciiBar, Busy, Button, Caption, Card, Label, Modal } from '@/ui'
+import { Picture } from '@/ui/Picture'
 import { call, errorText, on } from '@/lib/bridge'
 import type { LibraryGame } from '@/lib/library'
 import { cn } from '@/lib/utils'
@@ -264,10 +265,14 @@ function Row({ a }: { a: GameAchievement }) {
       <span className="grid size-10 place-items-center overflow-hidden border border-border bg-background">
         {secret ? (
           <EyeOff className="size-4 text-muted-foreground" aria-hidden />
-        ) : picture ? (
-          <img decoding="async" src={artSrc(picture) ?? undefined} alt="" className={cn('size-full object-cover', !a.unlocked && !a.iconGray && 'grayscale')} />
         ) : (
-          <Trophy className="size-4 text-muted-foreground" aria-hidden />
+          <Picture
+            src={artSrc(picture)}
+            cells={false}
+            className="size-full bg-transparent"
+            imgClassName={cn(!a.unlocked && !a.iconGray && 'grayscale')}
+            fallback={<Trophy className="size-4 text-muted-foreground" aria-hidden />}
+          />
         )}
       </span>
       <span className="min-w-0">

@@ -72,7 +72,10 @@ import { ReportDialog } from './ReportDialog'
 import { startCall } from '@/lib/calls'
 import { Button, Caption, ContextMenu, IconButton, Modal, type MenuEntry } from '@/ui'
 import { cn } from '@/lib/utils'
-import { artSrc } from '@/lib/art'
+import { artSrc, artTint } from '@/lib/art'
+import { adultBlur, useShowAdult } from '@/lib/adult'
+import { Picture, TitleCard } from '@/ui/Picture'
+import { ArtLoading } from '@/library/Art'
 import { call } from '@/lib/bridge'
 import { RichText } from '@/rich/RichText'
 import { EmojiGlyph } from '@/rich/EmojiGlyph'
@@ -143,7 +146,17 @@ function GifView({ gif, auto }: { gif: Gif; auto: boolean }) {
       </button>
     )
   }
-  return <img decoding="async" src={artSrc(gif.url) ?? undefined} alt={gif.title || 'GIF'} width={w} height={h} style={{ width: `min(${w}px, 62vw)`, aspectRatio: `${w} / ${h}` }} className="kryo-radius h-auto object-contain" loading="lazy" />
+  return (
+    <Picture
+      src={artSrc(gif.url)}
+      alt={gif.title || 'GIF'}
+      lazy
+      retry
+      style={{ width: `min(${w}px, 62vw)`, aspectRatio: `${w} / ${h}` }}
+      className="kryo-radius"
+      imgClassName="object-contain"
+    />
+  )
 }
 
 /** A picture in a chat bubble is held to this, whole and at its own shape. */
@@ -170,12 +183,20 @@ function FileCard({ msgId, file }: { msgId: string; file: FileInfo }) {
     if (!image) return
     let alive = true
     void chatFilePreview(msgId)
-      .then((s) => alive && setSrc(s))
+      .then((s) => {
+        if (!alive) return
+        setSrc(s)
+        // Older messages carry no size: learn it from the picture itself.
+        if (file.width) return
+        const probe = new Image()
+        probe.onload = () => alive && setLearnt({ width: probe.naturalWidth, height: probe.naturalHeight })
+        probe.src = s
+      })
       .catch((e) => alive && setError(errorText(e)))
     return () => {
       alive = false
     }
-  }, [msgId, image])
+  }, [msgId, image, file.width])
   return (
     <span className="grid gap-2">
       {image && !error ? (
@@ -187,20 +208,25 @@ function FileCard({ msgId, file }: { msgId: string; file: FileInfo }) {
           style={{ width: `min(${singleMediaWidth(shape, BUBBLE_LIMITS)}px, 62vw)`, aspectRatio: String(mediaRatio(shape)) }}
           aria-label={t('chat.file.open', { name: file.name })}
         >
+          {/* Decrypting first, then the picture: one loading box throughout; a picture that will not draw says so in its own place. */}
           {src ? (
-            <img
-              decoding="async"
-              src={src}
-              alt={file.name}
-              onLoad={(e) => setLearnt({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })}
-              onError={() => setError(t('chat.file.didNotLoad'))}
-            />
-          ) : null}
+            <Picture src={src} alt={file.name} className="size-full bg-transparent" imgClassName="object-contain" fallback={<span>{t('chat.file.didNotLoad')}</span>} />
+          ) : (
+            <ArtLoading className="size-full" />
+          )}
         </button>
       ) : null}
       {src && open ? (
         <Modal onClose={() => setOpen(false)} title={file.name} wide>
-          <img decoding="async" src={src} alt={file.name} className="mx-auto max-h-[75svh] w-auto max-w-full" />
+          <Picture
+            src={src}
+            alt={file.name}
+            retry
+            fallback={<span>{t('chat.file.didNotLoad')}</span>}
+            style={{ aspectRatio: String(mediaRatio(shape)) }}
+            className="mx-auto grid max-h-[75svh] w-full place-items-center bg-transparent"
+            imgClassName="size-auto max-h-full max-w-full object-contain"
+          />
         </Modal>
       ) : null}
       <span className="flex items-center gap-3">
@@ -228,27 +254,36 @@ function InviteCard({
   invite,
   outgoing,
   name,
-  cover,
+  game,
   onJoin,
 }: {
   invite: Invite
   outgoing: boolean
   name: string
-  cover: string | null
+  /** The invited game in your library, when you have it: its cover and adult flag. */
+  game: InviteGame | undefined
   onJoin?: (invite: Invite) => void
 }) {
   const { t } = useI18n()
+  const showAdult = useShowAdult()
   const expired = invite.expiresAt > 0 && Date.now() > invite.expiresAt
   return (
     <span className="grid min-w-52 gap-2">
       <span className="flex items-center gap-3">
-        {cover ? (
-          <img decoding="async" src={artSrc(cover) ?? undefined} alt="" className="kryo-radius h-14 w-10 object-cover" />
-        ) : (
-          <span className="kryo-radius grid h-14 w-10 place-items-center bg-secondary">
-            <Gamepad2 className="size-4 text-muted-foreground" aria-hidden />
-          </span>
-        )}
+        {/* The invite carries no adult flag: a game not in your library has no cover here, and one that is follows the library's flag. */}
+        <Picture
+          src={artSrc(game?.cover)}
+          tint={artTint([game?.cover])}
+          blur={adultBlur(game?.nsfw ?? true, showAdult)}
+          cells={false}
+          className="kryo-radius h-14 w-10 shrink-0"
+          // Too small for the whole title (it is beside it): its initial, as Face does for people.
+          fallback={
+            <span aria-hidden>
+              <TitleCard title={invite.title.slice(0, 1).toUpperCase()} className="px-0 text-sm" />
+            </span>
+          }
+        />
         <span className="grid min-w-0">
           <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
             {outgoing ? t('chat.invite.youInvited', { name }) : t('chat.invite.invitesYou')}
@@ -701,7 +736,7 @@ export function ChatPane({
                   ) : file ? (
                     <FileCard msgId={m.msgId} file={file} />
                   ) : invite ? (
-                    <InviteCard invite={invite} outgoing={m.outgoing} name={peer.name} cover={games.find((g) => g.slug === invite.slug)?.cover ?? null} onJoin={onJoinInvite} />
+                    <InviteCard invite={invite} outgoing={m.outgoing} name={peer.name} game={games.find((g) => g.slug === invite.slug)} onJoin={onJoinInvite} />
                   ) : (
                     // Effects only from supporters: nobody's server can strip them from
                     // an encrypted message, so the sender's standing decides (as for GIFs).
@@ -1105,7 +1140,7 @@ function GifPicker({ onClose, onPick }: { onClose: () => void; onPick: (g: Gif) 
       <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
         {gifs.map((g) => (
           <button key={g.id} type="button" onClick={() => onPick(g)} className="kryo-radius overflow-hidden border border-border" title={g.title}>
-            <img decoding="async" src={artSrc(g.url) ?? undefined} alt={g.title || 'GIF'} loading="lazy" className="aspect-square w-full object-cover" />
+            <Picture src={artSrc(g.url)} alt={g.title || 'GIF'} lazy className="aspect-square w-full" />
           </button>
         ))}
       </div>

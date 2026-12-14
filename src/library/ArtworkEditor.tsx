@@ -8,6 +8,8 @@ import { coverFor, fetchArtwork, heroFor, importArtwork, searchArtwork, titleKey
 import { iconsFor } from '@/lib/game-icon'
 import { cn } from '@/lib/utils'
 import { Art } from '@/library/Art'
+import { adultBlur, useShowAdult } from '@/lib/adult'
+import { Picture, TitleCard } from '@/ui/Picture'
 
 type Slot = 'customCover' | 'customHero' | 'customIcon'
 
@@ -44,6 +46,7 @@ export function ArtworkEditor({ title, value, adult = false, onChange, onBusy }:
   const [error, setError] = useState<string | null>(null)
   const [note, setNote] = useState<string | null>(null)
   const active = useRef<AbortController | null>(null)
+  const showAdult = useShowAdult()
   useEffect(() => { setQuery(title); setMatches(null); setNote(null) }, [title])
   useEffect(() => { onBusy?.(busy) }, [busy, onBusy])
   useEffect(() => () => { active.current?.abort(); onBusy?.(false) }, [onBusy])
@@ -119,7 +122,19 @@ export function ArtworkEditor({ title, value, adult = false, onChange, onBusy }:
       </div>
       {matches?.length ? <ul className="grid gap-1">
         {matches.map((match) => <li key={match.appid}><button type="button" disabled={busy} onClick={() => void run((signal) => useSteam(match, signal))} className="kryo-radius flex w-full items-center gap-3 p-2 text-left text-xs text-foreground hover:bg-secondary disabled:opacity-40">
-          {match.cover ? <img decoding="async" src={artSrc(match.cover) ?? undefined} alt="" className="h-10 w-20 object-cover blur-sm" /> : null}
+          {/* Steam says nothing about adult art: a match is blurred when the game it is for is. */}
+          <Picture
+            src={artSrc(match.cover)}
+            blur={adultBlur(adult, showAdult)}
+            cells={false}
+            className="h-10 w-20 shrink-0"
+            // Too small for the whole title (it is beside it): its initial, as Face does for people.
+            fallback={
+              <span aria-hidden>
+                <TitleCard title={match.title.slice(0, 1).toUpperCase()} className="px-0" />
+              </span>
+            }
+          />
           <span>{match.title}</span>
         </button></li>)}
       </ul> : null}

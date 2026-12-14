@@ -65,6 +65,82 @@ if (typeof window !== 'undefined') {
   })
 }
 
+/**
+ * Each picture's average colour, kept on this device: next time the same
+ * picture loads, its box is already its colour, with the busy cells over it
+ * (ArtLoading), and the picture fades in over its own colour instead of a
+ * grey square. Learned after a picture has loaded, when the window is idle,
+ * from a 1x1 draw of it (the frost's sampling, ui/ascii/frost.ts); a host
+ * that does not allow reading its pixels simply has none. At most `TINT_MAX`
+ * addresses, the oldest forgotten first.
+ */
+const TINT_KEY = 'kryo-art-tints'
+const TINT_MAX = 600
+let tints: Map<string, string> | null = null
+function tintMap(): Map<string, string> {
+  if (tints) return tints
+  tints = new Map()
+  try {
+    const raw = JSON.parse(localStorage.getItem(TINT_KEY) ?? '[]') as unknown
+    if (Array.isArray(raw)) for (const e of raw) if (Array.isArray(e) && typeof e[0] === 'string' && typeof e[1] === 'string') tints.set(e[0], e[1])
+  } catch {
+    // A broken copy: start again.
+  }
+  return tints
+}
+let tintSave = 0
+function saveTints() {
+  window.clearTimeout(tintSave)
+  tintSave = window.setTimeout(() => {
+    try {
+      localStorage.setItem(TINT_KEY, JSON.stringify([...tintMap()].slice(-TINT_MAX)))
+    } catch {
+      // Storage full or refused: the colours are a nicety.
+    }
+  }, 2000)
+}
+const learning = new Set<string>()
+function learnTint(src: string) {
+  if (typeof document === 'undefined' || tintMap().has(src) || learning.has(src)) return
+  learning.add(src)
+  const idle = (fn: () => void) => (typeof window.requestIdleCallback === 'function' ? window.requestIdleCallback(fn, { timeout: 4000 }) : setTimeout(fn, 500))
+  idle(() => {
+    const img = new Image()
+    img.crossOrigin = 'anonymous'
+    img.decoding = 'async'
+    img.onload = () => {
+      try {
+        const c = document.createElement('canvas')
+        c.width = c.height = 1
+        const g = c.getContext('2d', { willReadFrequently: true })
+        if (!g) return
+        g.drawImage(img, 0, 0, 1, 1)
+        const [r, gr, b] = g.getImageData(0, 0, 1, 1).data
+        const map = tintMap()
+        map.delete(src)
+        map.set(src, `rgb(${r} ${gr} ${b})`)
+        while (map.size > TINT_MAX) map.delete(map.keys().next().value as string)
+        saveTints()
+      } catch {
+        // Pixels not readable from this host.
+      } finally {
+        learning.delete(src)
+      }
+    }
+    img.onerror = () => learning.delete(src)
+    img.src = src
+  })
+}
+/** The average colour of the first of these pictures this device has seen, if any (for a loading box). */
+export function artTint(candidates: (string | null | undefined)[]): string | undefined {
+  for (const c of candidates) {
+    const src = artSrc(c)
+    const t = src ? tintMap().get(src) : undefined
+    if (t) return t
+  }
+  return undefined
+}
+
 function probe(src: string): Promise<boolean> {
   if (loaded.has(src)) return Promise.resolve(true)
   if (isBroken(src)) return Promise.resolve(false)
@@ -74,6 +150,7 @@ function probe(src: string): Promise<boolean> {
     img.onload = () => {
       loaded.add(src)
       sizes.set(src, { width: img.naturalWidth, height: img.naturalHeight })
+      learnTint(src)
       resolve(true)
     }
     img.onerror = () => {

@@ -417,7 +417,7 @@ export const RowSearch = memo(function RowSearch({
         label: h.title,
         group: 'kryo.to',
         hint: [h.developer, h.year ? String(h.year) : null].filter(Boolean).join(' · ') || t('shell.search.catalogue'),
-        cover: h.cover_vertical || h.cover,
+        cover: h.cover_vertical || h.cover || null,
         // An adult game's art is blurred, exactly as Add a game draws it.
         coverClass: adultBlur(h.nsfw, showAdult),
         pick: { label: h.title, group: 'kryo.to', kind: 'hit', id: h.slug },
@@ -482,7 +482,8 @@ export const RowSearch = memo(function RowSearch({
         heading: i === 0 || rows[i - 1]?.group !== row.group ? groupName(row.group) : undefined,
         headingNote: row.group === 'kryo.to' && busy ? t('shell.search.searching') : undefined,
         hint: row.hint,
-        cover: row.cover ? artSrc(row.cover) : null,
+        // Absent for rows that are not games; null draws a game's initial in place of a cover.
+        cover: row.cover === undefined ? undefined : artSrc(row.cover),
         coverClass: row.coverClass,
       })),
       active,

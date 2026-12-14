@@ -5,9 +5,9 @@ import { AsciiBar, Button, Modal, Section, inputCls } from '@/ui'
 import { errorText, isTauri } from '@/lib/bridge'
 import { fetchCatalogGame, library, slugFrom, type CatalogGame, type LibraryGame } from '@/lib/library'
 import { adultBlur, useHideAdult, useShowAdult, withoutAdult } from '@/lib/adult'
-import { cn } from '@/lib/utils'
 import { searchCatalog, type CatalogHit } from '@/lib/catalog-search'
-import { artSrc } from '@/lib/art'
+import { artSrc, artTint } from '@/lib/art'
+import { Picture, TitleCard } from '@/ui/Picture'
 import { ArtworkEditor } from '@/library/ArtworkEditor'
 import { type Artwork } from '@/lib/game-artwork'
 
@@ -131,15 +131,15 @@ export function AddGameDialog({
       {found ? (
         <>
           <div className="flex gap-4">
-            {found.cover ? (
-              <img
-                decoding="async"
-                src={artSrc(found.cover) ?? undefined}
-                alt=""
-                className={cn('w-20 shrink-0 object-cover', adultBlur(found.nsfw, showAdult))}
-                style={{ aspectRatio: '2 / 3', borderRadius: 'min(var(--kryo-radius), 8px)' }}
-              />
-            ) : null}
+            <Picture
+              src={artSrc(found.cover)}
+              tint={artTint([found.cover])}
+              blur={adultBlur(found.nsfw, showAdult)}
+              retry
+              className="w-20 shrink-0"
+              style={{ aspectRatio: '2 / 3', borderRadius: 'min(var(--kryo-radius), 8px)' }}
+              fallback={<TitleCard title={found.title} />}
+            />
             <div className="grid content-center gap-1">
               <b className="text-base text-foreground">{found.title}</b>
               {found.developer ? <span className="text-xs text-muted-foreground">{found.developer}</span> : null}
@@ -299,17 +299,20 @@ export function GameSearch({
                 onClick={() => onPick(h.slug)}
                 className="kryo-radius flex w-full items-center gap-3 p-2 text-left hover:bg-secondary"
               >
-                {h.cover_vertical || h.cover ? (
-                  <img
-                    decoding="async"
-                    src={artSrc(h.cover_vertical || h.cover) ?? undefined}
-                    alt=""
-                    className={cn('h-12 w-8 shrink-0 object-cover', adultBlur(h.nsfw, showAdult))}
-                    style={{ borderRadius: 'min(var(--kryo-radius), 4px)' }}
-                  />
-                ) : (
-                  <span className="h-12 w-8 shrink-0 bg-secondary" style={{ borderRadius: 'min(var(--kryo-radius), 4px)' }} />
-                )}
+                <Picture
+                  src={artSrc(h.cover_vertical || h.cover)}
+                  tint={artTint([h.cover_vertical, h.cover])}
+                  blur={adultBlur(h.nsfw, showAdult)}
+                  cells={false}
+                  className="h-12 w-8 shrink-0"
+                  style={{ borderRadius: 'min(var(--kryo-radius), 4px)' }}
+                  // Too small for the whole title (it is beside it): its initial, as Face does for people.
+                  fallback={
+                    <span aria-hidden>
+                      <TitleCard title={h.title.slice(0, 1).toUpperCase()} className="px-0" />
+                    </span>
+                  }
+                />
                 <span className="grid min-w-0">
                   <span className="truncate text-sm text-foreground">{h.title}</span>
                   <span className="truncate text-[11px] text-muted-foreground">{[h.developer, h.year].filter(Boolean).join(' · ')}</span>
