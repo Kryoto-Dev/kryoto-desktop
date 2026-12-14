@@ -2238,6 +2238,9 @@ pub fn run() {
                     display_env::watch_crashes(&view);
                 }
                 system::round_corners(&main, false);
+                // Behind other windows, all of it, the views rest (KB-0469).
+                #[cfg(windows)]
+                system::watch_cover(&main);
                 // The window's name is in tauri.conf.json per platform; the preview
                 // app says it is the preview in the taskbar too (src/channel.rs).
                 if channel::PREVIEW {

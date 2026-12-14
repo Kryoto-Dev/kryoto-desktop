@@ -283,6 +283,7 @@ pub fn rest_views<R: Runtime>(window: &tauri::Window<R>, rest: bool) {
             });
         }
     } else {
+        COVERED.store(false, Ordering::Relaxed);
         let labels = RESTING.lock().map(|mut r| std::mem::take(&mut *r)).unwrap_or_default();
         for view in window.webviews().into_iter().filter(|v| labels.iter().any(|l| l == v.label())) {
             let _ = view.with_webview(|w| unsafe {
@@ -294,6 +295,141 @@ pub fn rest_views<R: Runtime>(window: &tauri::Window<R>, rest: bool) {
 
 #[cfg(not(windows))]
 pub fn rest_views<R: Runtime>(_window: &tauri::Window<R>, _rest: bool) {}
+
+/// The views are at rest because other windows cover the whole window.
+#[cfg(windows)]
+static COVERED: AtomicBool = AtomicBool::new(false);
+
+/// A window left open behind others (a game in front, a maximized browser)
+/// kept drawing: WebView2 does not notice that nobody can see it, so the
+/// page still reads `visible` and kryo.to's moving covers in the Store kept
+/// the graphics card busy (KB-0469: 7-9% here, 25.6% on a player's PC).
+/// While the window is not the one in use, this looks every 1.5 s whether
+/// any of it can be seen, and rests the views as minimizing does until it
+/// can. Started with the main window, for the app's life.
+#[cfg(windows)]
+pub fn watch_cover<R: Runtime>(window: &tauri::Window<R>) {
+    static STARTED: AtomicBool = AtomicBool::new(false);
+    if STARTED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let Ok(hwnd) = window.hwnd() else {
+        STARTED.store(false, Ordering::SeqCst);
+        return;
+    };
+    let main = hwnd.0 as isize;
+    let w = window.clone();
+    let _ = std::thread::Builder::new().name("cover-watch".into()).spawn(move || loop {
+        std::thread::sleep(Duration::from_millis(1500));
+        if EXITING.load(Ordering::SeqCst) {
+            return;
+        }
+        // In use, minimized or in the tray: focus, resize and close rest and
+        // wake the views themselves.
+        if MAIN_FOCUSED.load(Ordering::Relaxed) || !MAIN_UP.load(Ordering::Relaxed) {
+            continue;
+        }
+        let covered = cover::fully_covered(main);
+        if covered != COVERED.load(Ordering::Relaxed) {
+            COVERED.store(covered, Ordering::Relaxed);
+            crate::logging::info("window", if covered { "covered by other windows: views at rest" } else { "seen again: views wake" });
+            let w2 = w.clone();
+            later(w.app_handle(), move || rest_views(&w2, covered));
+        }
+    });
+}
+
+#[cfg(windows)]
+mod cover {
+    use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM, RECT};
+    use windows_sys::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS};
+    use windows_sys::Win32::Graphics::Gdi::{CombineRgn, CreateRectRgn, DeleteObject, EnumDisplayMonitors, HDC, HMONITOR, HRGN, NULLREGION, RGN_AND, RGN_DIFF, RGN_OR};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetLayeredWindowAttributes, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible, GWL_EXSTYLE, GW_HWNDPREV,
+        LWA_ALPHA, LWA_COLORKEY, WS_EX_LAYERED, WS_EX_TRANSPARENT,
+    };
+
+    /// The window's frame as drawn, without the invisible resize border.
+    unsafe fn bounds(w: HWND) -> Option<RECT> {
+        let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        let drawn = DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS as u32, (&mut r as *mut RECT).cast(), std::mem::size_of::<RECT>() as u32) == 0;
+        (drawn || GetWindowRect(w, &mut r) != 0).then_some(r)
+    }
+
+    /// Whether `w` hides what is under it: shown, not on another virtual
+    /// desktop, not see-through or click-through, not one of Kryoto's own.
+    unsafe fn hides(w: HWND, own: u32) -> bool {
+        if IsWindowVisible(w) == 0 || IsIconic(w) != 0 {
+            return false;
+        }
+        let mut cloaked = 0u32;
+        if DwmGetWindowAttribute(w, DWMWA_CLOAKED as u32, (&mut cloaked as *mut u32).cast(), 4) == 0 && cloaked != 0 {
+            return false;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(w, &mut pid);
+        if pid == own {
+            return false;
+        }
+        let ex = GetWindowLongPtrW(w, GWL_EXSTYLE) as u32;
+        if ex & WS_EX_TRANSPARENT != 0 {
+            return false;
+        }
+        if ex & WS_EX_LAYERED != 0 {
+            // Only a layered window with one opaque alpha hides; per-pixel
+            // alpha (UpdateLayeredWindow) answers nothing here and may be clear.
+            let (mut key, mut alpha, mut flags) = (0u32, 0u8, 0u32);
+            if GetLayeredWindowAttributes(w, &mut key, &mut alpha, &mut flags) == 0 || flags & LWA_COLORKEY != 0 || (flags & LWA_ALPHA != 0 && alpha != 255) {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Adds one screen to the region `data` points at (EnumDisplayMonitors).
+    unsafe extern "system" fn add_screen(_: HMONITOR, _: HDC, r: *mut RECT, data: LPARAM) -> BOOL {
+        let r = &*r;
+        let one = CreateRectRgn(r.left, r.top, r.right, r.bottom);
+        let all = *(data as *const HRGN);
+        CombineRgn(all, all, one, RGN_OR);
+        DeleteObject(one);
+        1
+    }
+
+    /// Whether no part of the window can be seen: every piece of it that is
+    /// on a screen lies under windows above it. When unsure, it is seen.
+    pub fn fully_covered(main: isize) -> bool {
+        let main = main as HWND;
+        // SAFETY: plain Win32 queries on window handles (a handle gone in the
+        // meantime only fails the call); each region made here is deleted.
+        unsafe {
+            let Some(r) = bounds(main) else { return false };
+            // The screens themselves, not the box around them: a part of the
+            // window beside a smaller screen is on none.
+            let screen = CreateRectRgn(0, 0, 0, 0);
+            EnumDisplayMonitors(std::ptr::null_mut(), std::ptr::null(), Some(add_screen), &screen as *const HRGN as LPARAM);
+            let seen: HRGN = CreateRectRgn(r.left, r.top, r.right, r.bottom);
+            let mut left_over = CombineRgn(seen, seen, screen, RGN_AND);
+            DeleteObject(screen);
+            let own = std::process::id();
+            let mut w = GetWindow(main, GW_HWNDPREV);
+            let mut steps = 0;
+            while !w.is_null() && left_over != NULLREGION && steps < 4096 {
+                if hides(w, own) {
+                    if let Some(b) = bounds(w) {
+                        let above = CreateRectRgn(b.left, b.top, b.right, b.bottom);
+                        left_over = CombineRgn(seen, seen, above, RGN_DIFF);
+                        DeleteObject(above);
+                    }
+                }
+                w = GetWindow(w, GW_HWNDPREV);
+                steps += 1;
+            }
+            DeleteObject(seen);
+            left_over == NULLREGION
+        }
+    }
+}
 
 /* ── Tray, and closing to it ──────────────────────────────── */
 
