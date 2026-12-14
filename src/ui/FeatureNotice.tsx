@@ -74,7 +74,7 @@ export type WhatsNewPlace = (SettingsTarget & { kind: 'settings' }) | { kind: 'l
 export const WHATS_NEW: { title: string; body: string; where: string; icon: ReactNode; place: WhatsNewPlace }[] = [
   {
     title: 'Covers thaw as your games arrive',
-    body: "In Downloads, each game's cover starts frozen in ice, the way Permafrost's setups show it, and thaws from the bottom up with the real progress. It holds still while a download waits, is paused or Reduce motion is on, and stops drawing when Kryoto is minimised. The search in the top row now opens over a kryo.to page instead of turning the page black.",
+    body: "In Downloads, each game's cover starts frozen in ice, the way Permafrost's setups show it, and thaws from the bottom up with the real progress. It holds still while a download waits, is paused or Reduce motion is on, and stops drawing when Kryoto is minimised. The search in the top row now opens over a kryo.to page instead of turning the page black. On Windows, Kryoto left behind other windows (a game in front) now rests its pages like a minimised one, so the Store's moving covers no longer keep the graphics card busy.",
     where: 'Downloads',
     icon: <Snowflake />,
     place: { kind: 'downloads' },
