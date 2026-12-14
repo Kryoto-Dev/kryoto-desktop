@@ -616,3 +616,26 @@ img[data-failed] {
     padding: 24px;
   }
 }
+
+/* ── Tap size: 44px to press, whatever the drawn size ───── */
+
+/* Small buttons, icon buttons and segment options are drawn at 36px in dense
+   rows (icon buttons at 32px); their hit area is 44px, by invisible edge
+   round them. The one exception is dense chrome, where the drawn box is the hit
+   area as it always was: the title bar (nav pill, window controls) and the
+   rails (Settings, Properties, the Library sidebar). */
+:root[data-design='shelf'] :is(.k-btn--sm, .k-iconbtn, .k-seg__opt):not(.absolute, .fixed, .sticky) {
+  position: relative;
+}
+:root[data-design='shelf'] :is(.k-btn--sm, .k-iconbtn, .k-seg__opt)::before {
+  content: '';
+  position: absolute;
+  inset: -4px 0;
+}
+/* Icon buttons are drawn at 32px: 6px of edge each way. */
+:root[data-design='shelf'] .k-iconbtn::before {
+  inset: -6px;
+}
+:root[data-design='shelf'] :is(.k-titlebar, .k-rail, .k-sidebar) :is(.k-btn--sm, .k-iconbtn, .k-seg__opt)::before {
+  content: none;
+}
