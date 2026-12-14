@@ -277,11 +277,9 @@ function InviteCard({
           blur={adultBlur(game?.nsfw ?? true, showAdult)}
           cells={false}
           className="kryo-radius h-14 w-10 shrink-0"
-          // Too small for the whole title (it is beside it): its initial, as Face does for people.
+          // No cover: the game's title set in the box, never an empty one.
           fallback={
-            <span aria-hidden>
-              <TitleCard title={invite.title.slice(0, 1).toUpperCase()} className="px-0 text-sm" />
-            </span>
+            <TitleCard small title={invite.title} />
           }
         />
         <span className="grid min-w-0">

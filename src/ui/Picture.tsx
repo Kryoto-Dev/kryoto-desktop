@@ -90,7 +90,7 @@ export function Picture({
         </span>
       ) : null}
       {failed ? (
-        <span className="k-pic__failed absolute inset-0 grid place-content-center justify-items-center gap-2 p-2 text-center text-xs text-muted-foreground">
+        <span className="k-pic__failed absolute inset-0 grid place-content-center justify-items-center gap-2 p-1 text-center text-xs text-muted-foreground">
           {fallback ?? (src ? <span>Did not load</span> : null)}
           {retry && src ? (
             <button
@@ -113,6 +113,17 @@ export function Picture({
 }
 
 /** A missing or failed game cover: the game's title set in the card, as Art does. Never an empty grey square. */
-export function TitleCard({ title, className }: { title: string; className?: string }) {
-  return <span className={cn('k-title-card line-clamp-3 px-2 text-center text-xs font-semibold text-foreground', className)}>{title}</span>
+export function TitleCard({ title, small = false, className }: { title: string; /** A cover only a few cells wide (a list's thumbnail): the title in the smallest size, broken where it must. */ small?: boolean; className?: string }) {
+  return (
+    <span
+      title={title}
+      className={cn(
+        'k-title-card text-center font-semibold text-foreground',
+        small ? 'line-clamp-4 break-words px-0.5 text-[7px] leading-[1.15] [hyphens:auto]' : 'line-clamp-3 px-2 text-xs',
+        className,
+      )}
+    >
+      {title}
+    </span>
+  )
 }

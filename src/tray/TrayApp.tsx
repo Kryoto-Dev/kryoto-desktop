@@ -105,7 +105,7 @@ export function TrayApp() {
                       onError={() => setBrokenArt((current) => new Set(current).add(image))}
                     />
                   ) : (
-                    <span className="tray-game-empty"><KryoMark className="h-3.5" /></span>
+                    <span className="tray-game-empty"><span className="tray-game-title">{game.title}</span></span>
                   )}
                   <span>{game.title}</span>
                 </button>

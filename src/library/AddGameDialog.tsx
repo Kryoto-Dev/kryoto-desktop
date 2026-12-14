@@ -306,11 +306,9 @@ export function GameSearch({
                   cells={false}
                   className="h-12 w-8 shrink-0"
                   style={{ borderRadius: 'min(var(--kryo-radius), 4px)' }}
-                  // Too small for the whole title (it is beside it): its initial, as Face does for people.
+                  // No cover: the game's title set in the box, never an empty one.
                   fallback={
-                    <span aria-hidden>
-                      <TitleCard title={h.title.slice(0, 1).toUpperCase()} className="px-0" />
-                    </span>
+                    <TitleCard small title={h.title} />
                   }
                 />
                 <span className="grid min-w-0">

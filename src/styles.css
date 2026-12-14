@@ -433,6 +433,8 @@ html[data-window='tray'] #root {
 .tray-game:hover img.tray-adult { filter: blur(10px) saturate(0.5) brightness(1.12); }
 /* 24 px: the icons' large tier (pixel-icons.tsx `tierCells`); under 24 draws the 12 px picture. */
 .tray-game-empty svg { width: 24px; }
+/* No cover (or it did not load): the game's title set in the box. */
+.tray-game-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; padding: 0 4px; font-size: 9px; line-height: 1.2; text-align: center; overflow-wrap: anywhere; color: var(--foreground); }
 .tray-game > span:last-child {
   overflow: hidden;
   font-size: 10px;

@@ -98,11 +98,9 @@ export function InvitePicker({
                   blur={adultBlur(g.nsfw, showAdult)}
                   cells={false}
                   className="kryo-radius h-10 w-7 shrink-0"
-                  // Too small for the whole title (it is beside it): its initial, as Face does for people.
+                  // No cover: the game's title set in the box, never an empty one.
                   fallback={
-                    <span aria-hidden>
-                      <TitleCard title={g.title.slice(0, 1).toUpperCase()} className="px-0" />
-                    </span>
+                    <TitleCard small title={g.title} />
                   }
                 />
                 <span className="grid min-w-0">
