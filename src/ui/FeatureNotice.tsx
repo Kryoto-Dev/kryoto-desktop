@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowUpRight, BookOpen, Camera, MessageCircle, CircleHelp, Download, FileArchive, FileWarning, FolderInput, Layers, LayoutGrid, Maximize2, Monitor, Search, Settings, Trash2, X } from '@/ui/pixel-icons'
+import { ArrowUpRight, BookOpen, Camera, MessageCircle, CircleHelp, Download, FileArchive, FileWarning, FolderInput, Layers, LayoutGrid, Maximize2, Monitor, Search, Settings, Snowflake, Trash2, X } from '@/ui/pixel-icons'
 import { Button, Caption, IconButton } from '@/ui'
 import { SceneMotion, type AnyScene } from '@/ui/ascii/SceneMotion'
 import { HATCH } from '@/ui/ascii/motion'
@@ -72,6 +72,13 @@ export type WhatsNewPlace = (SettingsTarget & { kind: 'settings' }) | { kind: 'l
  * 0.4.1 brought, and the update after them.
  */
 export const WHATS_NEW: { title: string; body: string; where: string; icon: ReactNode; place: WhatsNewPlace }[] = [
+  {
+    title: 'Covers thaw as your games arrive',
+    body: "In Downloads, each game's cover starts frozen in ice, the way Permafrost's setups show it, and thaws from the bottom up with the real progress. It holds still while a download waits, is paused or Reduce motion is on, and stops drawing when Kryoto is minimised. The search in the top row now opens over a kryo.to page instead of turning the page black.",
+    where: 'Downloads',
+    icon: <Snowflake />,
+    place: { kind: 'downloads' },
+  },
   {
     title: 'Fixes from your reports',
     body: 'A tab pressed while kryo.to is slow now says it is opening and offers the Library, never the page before. On Linux the desktop pet no longer leaves copies of itself behind, and Kryoto Preview uses the Proton that Kryoto Desktop downloaded. On Windows, screenshots that came out with red and blue swapped are taken again from the screen.',
