@@ -7,8 +7,8 @@ import { downloads, formatBytes, isActive, phaseOf, progressOf, useDownloads, ty
 import { GameRepair } from './GameRepair'
 import { useSettings } from '@/lib/settings'
 import { isLanguagePack, languageAfterRemoving, orderPacks, packLanguage, packName, preferredLanguage } from '@/lib/language-packs'
+import { isKryotoOnlineAddon as isOnline } from '@/lib/online-addon'
 
-const isOnline = (a: { label: string | null; source: string | null }) => /online/i.test(`${a.label ?? ''} ${a.source ?? ''}`)
 /** A DLC packed on its own, filed on kryo.to as `DLC: <name>` (kryo.to lib/dlc-addons.ts). */
 const isDlc = (a: { label: string | null }) => /^dlc:\s*/i.test(a.label ?? '')
 const dlcName = (label: string | null) => (label ?? '').replace(/^dlc:\s*/i, '').trim() || 'DLC'

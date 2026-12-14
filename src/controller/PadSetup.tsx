@@ -7,6 +7,8 @@ import { PadArtView, type Pointer } from '@/controller/PadArtView'
 import { savePadConfig } from '@/hooks/usePads'
 import { cn } from '@/lib/utils'
 import { PixelSplash } from '@/ui/pixel-icons-motion'
+import { useT } from '@/i18n'
+import type { Translator } from '@/i18n/core'
 
 /**
  * Setting up a controller, one control at a time.
@@ -49,46 +51,75 @@ const STEPS: Step[] = [
   { key: 'guide', control: 'guide', kind: 'press', optional: true },
 ]
 
-const WHERE: Partial<Record<string, string>> = {
-  a: 'The bottom face button',
-  b: 'The right face button',
-  x: 'The left face button',
-  y: 'The top face button',
-  back: 'The small button left of the middle',
-  start: 'The small button right of the middle',
-  guide: 'The logo button in the middle. Skip it if yours has none.',
-  lefttrigger: 'All the way',
-  righttrigger: 'All the way',
+const WHERE_KEY: Partial<Record<string, string>> = {
+  a: 'bigpicture.setup.where.a',
+  b: 'bigpicture.setup.where.b',
+  x: 'bigpicture.setup.where.x',
+  y: 'bigpicture.setup.where.y',
+  back: 'bigpicture.setup.where.back',
+  start: 'bigpicture.setup.where.start',
+  guide: 'bigpicture.setup.where.guide',
+  lefttrigger: 'bigpicture.setup.where.trigger',
+  righttrigger: 'bigpicture.setup.where.trigger',
 }
 
-function prompt(step: Step, family: PadFamily): string {
+const lowerFirst = (s: string) => `${s.charAt(0).toLowerCase()}${s.slice(1)}`
+
+function prompt(step: Step, family: PadFamily, t: Translator['t']): string {
   const label = padLabel(family, step.control)
-  const the = (s: string) => `the ${s.charAt(0).toLowerCase()}${s.slice(1)}`
   switch (step.key) {
     case 'dpup':
-      return 'Press up on the d-pad'
+      return t('bigpicture.setup.prompt.dpup')
     case 'dpdown':
-      return 'Press down on the d-pad'
+      return t('bigpicture.setup.prompt.dpdown')
     case 'dpleft':
-      return 'Press left on the d-pad'
+      return t('bigpicture.setup.prompt.dpleft')
     case 'dpright':
-      return 'Press right on the d-pad'
+      return t('bigpicture.setup.prompt.dpright')
     case 'leftx':
-      return 'Push the left stick right'
+      return t('bigpicture.setup.prompt.leftx')
     case 'lefty':
-      return 'Push the left stick down'
+      return t('bigpicture.setup.prompt.lefty')
     case 'rightx':
-      return 'Push the right stick right'
+      return t('bigpicture.setup.prompt.rightx')
     case 'righty':
-      return 'Push the right stick down'
+      return t('bigpicture.setup.prompt.righty')
     case 'leftstick':
-      return 'Click the left stick in'
+      return t('bigpicture.setup.prompt.leftstick')
     case 'rightstick':
-      return 'Click the right stick in'
+      return t('bigpicture.setup.prompt.rightstick')
   }
-  if (step.kind === 'trigger') return `Pull ${the(label.long)}`
-  if (['a', 'b', 'x', 'y', 'back', 'start', 'guide'].includes(step.key)) return `Press ${label.short}`
-  return `Press ${the(label.long)}`
+  if (step.kind === 'trigger') return t('bigpicture.setup.prompt.pull', { control: lowerFirst(label.long) })
+  if (['a', 'b', 'x', 'y', 'back', 'start', 'guide'].includes(step.key)) return t('bigpicture.setup.prompt.pressShort', { control: label.short })
+  return t('bigpicture.setup.prompt.pressLong', { control: lowerFirst(label.long) })
+}
+
+function controlName(step: Step, family: PadFamily, t: Translator['t']): string {
+  const label = padLabel(family, step.control)
+  switch (step.key) {
+    case 'dpup':
+      return t('bigpicture.setup.name.dpup')
+    case 'dpdown':
+      return t('bigpicture.setup.name.dpdown')
+    case 'dpleft':
+      return t('bigpicture.setup.name.dpleft')
+    case 'dpright':
+      return t('bigpicture.setup.name.dpright')
+    case 'leftx':
+      return t('bigpicture.setup.name.leftx')
+    case 'lefty':
+      return t('bigpicture.setup.name.lefty')
+    case 'rightx':
+      return t('bigpicture.setup.name.rightx')
+    case 'righty':
+      return t('bigpicture.setup.name.righty')
+    case 'leftstick':
+      return t('bigpicture.setup.name.leftstick')
+    case 'rightstick':
+      return t('bigpicture.setup.name.rightstick')
+  }
+  if (['a', 'b', 'x', 'y', 'back', 'start', 'guide'].includes(step.key)) return label.short
+  return t('bigpicture.setup.name.theControl', { control: lowerFirst(label.long) })
 }
 
 /** What a source claims: a whole axis, half of one, a button or a hat direction. */
@@ -102,6 +133,7 @@ const clash = (a: string, b: string) => claims(a).some((c) => claims(b).includes
 type Phase = 'intro' | 'step' | 'done' | 'saving'
 
 export function PadSetup({ pad, family, onClose }: { pad: PadInfo; family: PadFamily; onClose: (saved: boolean) => void }) {
+  const t = useT()
   const [phase, setPhase] = useState<Phase>('intro')
   const [index, setIndex] = useState(0)
   const [bound, setBound] = useState<Record<string, string>>({})
@@ -150,7 +182,7 @@ export function PadSetup({ pad, family, onClose }: { pad: PadInfo; family: PadFa
     const other = Object.entries(b).find(([k, v]) => k !== s.key && clash(v, src))
     if (other) {
       const owner = STEPS.find((x) => x.key === other[0])
-      setNote(`That one is already ${owner ? prompt(owner, family).replace(/^(Press|Pull|Push|Click) /, '') : other[0]}. Try another, or skip.`)
+      setNote(t('bigpicture.setup.alreadyBound', { control: owner ? controlName(owner, family, t) : other[0] }))
       return
     }
     setNote(null)
@@ -165,7 +197,7 @@ export function PadSetup({ pad, family, onClose }: { pad: PadInfo; family: PadFa
       if (i + 1 < STEPS.length) setIndex(i + 1)
       else setPhase('done')
     }, 380)
-  }, [family, pad.id])
+  }, [family, pad.id, t])
 
   /** What a raw input means for the step being asked, if anything. */
   const read = useCallback((ev: PadRawEvent): string | null => {
@@ -280,7 +312,7 @@ export function PadSetup({ pad, family, onClose }: { pad: PadInfo; family: PadFa
       void padApi.haptic(pad.id, 'select').catch(() => {})
       onClose(true)
     } catch (e) {
-      setError(typeof e === 'string' ? e : e instanceof Error ? e.message : 'The setup could not be saved.')
+      setError(typeof e === 'string' ? e : e instanceof Error ? e.message : t('bigpicture.setup.saveFailed'))
       setPhase('done')
     }
   }
@@ -307,7 +339,8 @@ export function PadSetup({ pad, family, onClose }: { pad: PadInfo; family: PadFa
   }, [phase, step, blink, beat, got, pad.id])
 
   const count = Object.keys(bound).length
-  const title = `Set up ${pad.name}`
+  const title = t('bigpicture.setup.title', { name: pad.name })
+  const whereKey = WHERE_KEY[step.key]
 
   return (
     <Modal
@@ -317,27 +350,27 @@ export function PadSetup({ pad, family, onClose }: { pad: PadInfo; family: PadFa
       footer={
         phase === 'intro' ? (
           <div className="flex w-full items-center justify-between gap-3">
-            <span className="text-[11px] text-muted-foreground">About a minute. Nothing changes until you save.</span>
+            <span className="text-[11px] text-muted-foreground">{t('bigpicture.setup.introTime')}</span>
             <Button variant="primary" onClick={begin} disabled={!ready}>
-              {ready || error ? 'Start setup' : 'Connecting…'}
+              {ready || error ? t('bigpicture.setup.start') : t('bigpicture.setup.connecting')}
             </Button>
           </div>
         ) : phase === 'step' ? (
           <div className="flex w-full items-center justify-between gap-3">
             <Button variant="ghost" size="sm" onClick={back}>
-              Back
+              {t('bigpicture.back')}
             </Button>
-            <Button size="sm" onClick={skip} disabled={step.key === 'a'} title={step.key === 'a' ? 'Every controller needs this one.' : undefined}>
-              {step.optional ? 'My controller has none' : 'Skip'}
+            <Button size="sm" onClick={skip} disabled={step.key === 'a'} title={step.key === 'a' ? t('bigpicture.setup.needConfirm') : undefined}>
+              {step.optional ? t('bigpicture.setup.hasNone') : t('bigpicture.setup.skip')}
             </Button>
           </div>
         ) : (
           <div className="flex w-full items-center justify-between gap-3">
             <Button variant="ghost" size="sm" onClick={begin} disabled={phase === 'saving'}>
-              Start over
+              {t('bigpicture.setup.startOver')}
             </Button>
             <Button variant="primary" onClick={() => void save()} disabled={phase === 'saving' || !bound.a}>
-              {phase === 'saving' ? 'Saving' : 'Save and test'}
+              {phase === 'saving' ? t('bigpicture.setup.saving') : t('bigpicture.setup.saveAndTest')}
             </Button>
           </div>
         )
@@ -352,7 +385,7 @@ export function PadSetup({ pad, family, onClose }: { pad: PadInfo; family: PadFa
               {phase === 'saving' ? (
                 <Matrix state="busy" className="size-20 text-muted-foreground" announce />
               ) : (
-                <PixelSplash icon={error ? 'X' : 'Check'} className={cn('size-32', error ? 'text-destructive' : 'text-success')} label={error ? 'Failed' : 'Done'} />
+                <PixelSplash icon={error ? 'X' : 'Check'} className={cn('size-32', error ? 'text-destructive' : 'text-success')} label={error ? t('bigpicture.setup.failed') : t('bigpicture.setup.done')} />
               )}
             </div>
           ) : (
@@ -363,12 +396,12 @@ export function PadSetup({ pad, family, onClose }: { pad: PadInfo; family: PadFa
         <div className="grid min-h-20 justify-items-center gap-1.5 text-center" aria-live="polite">
           {phase === 'intro' ? (
             <>
-              <p className="text-lg font-bold text-foreground">{error ? 'Kryoto cannot listen to this controller' : 'Follow the highlighted button'}</p>
+              <p className="text-lg font-bold text-foreground">{error ? t('bigpicture.setup.cannotListen') : t('bigpicture.setup.followHighlighted')}</p>
               {error ? (
                 <p role="alert" className="max-w-md text-xs leading-relaxed text-destructive">{error}</p>
               ) : (
                 <p className="max-w-md text-xs leading-relaxed text-muted-foreground">
-                  Put the controller down so the sticks and triggers rest. Press Start setup, then press each highlighted button once and let go. Skip controls your controller does not have. Save and test when finished.
+                  {t('bigpicture.setup.introBody')}
                 </p>
               )}
             </>
@@ -376,20 +409,24 @@ export function PadSetup({ pad, family, onClose }: { pad: PadInfo; family: PadFa
             <>
               <p className={cn('flex items-center gap-2 text-lg font-bold', got === step.key ? 'text-success' : 'text-foreground')}>
                 {got === step.key ? <Matrix key={step.key} state="success" className="size-4" /> : null}
-                {got === step.key ? 'Got it' : prompt(step, family)}
+                {got === step.key ? t('bigpicture.setup.gotIt') : prompt(step, family, t)}
               </p>
-              <p className={cn('text-xs', note ? 'text-warning' : 'text-muted-foreground')}>{note ?? (releasing ? 'Let go of the buttons and centre both sticks to continue.' : WHERE[step.key] ?? 'Press once, then let go.')}</p>
+              <p className={cn('text-xs', note ? 'text-warning' : 'text-muted-foreground')}>
+                {note ?? (releasing ? t('bigpicture.setup.release') : whereKey ? t(whereKey) : t('bigpicture.setup.pressOnce'))}
+              </p>
               <p className="mt-1 flex items-center gap-2 text-[10px] uppercase tracking-wider text-muted-foreground">
                 <Matrix state="scan" className="size-3 text-primary" />
-                Listening to your controller
+                {t('bigpicture.setup.listening')}
               </p>
             </>
           ) : (
             <>
-              <p className="text-lg font-bold text-foreground">{error ? 'Not saved' : 'All set'}</p>
+              <p className="text-lg font-bold text-foreground">{error ? t('bigpicture.setup.notSaved') : t('bigpicture.setup.allSet')}</p>
               <p className="max-w-md text-xs text-muted-foreground">
                 {error ??
-                  `${count} controls ready${skipped.size ? `, ${skipped.size} skipped` : ''}. Press Save and test, then try the buttons on the controller drawing.`}
+                  (skipped.size
+                    ? t('bigpicture.setup.readySummarySkipped', { count, skipped: skipped.size })
+                    : t('bigpicture.setup.readySummary', { count }))}
               </p>
             </>
           )}
@@ -405,6 +442,7 @@ export function PadSetup({ pad, family, onClose }: { pad: PadInfo; family: PadFa
  * wait empty. Beside it, the whole setup as a filling matrix.
  */
 function Progress({ total, index, bound, skipped }: { total: number; index: number; bound: Record<string, string>; skipped: Set<string> }) {
+  const t = useT()
   const done = Math.max(0, Math.min(index, total))
   return (
     <div className="grid justify-items-center gap-2.5">
@@ -418,8 +456,8 @@ function Progress({ total, index, bound, skipped }: { total: number; index: numb
         ))}
       </div>
       <span className="flex items-center gap-2 text-[10px] uppercase tracking-wider text-muted-foreground">
-        <Matrix progress={done / total} className="size-3 text-foreground" label={`${done} of ${total}`} />
-        {index < 0 ? `${total} steps` : index >= total ? 'Done' : `Step ${index + 1} of ${total}`}
+        <Matrix progress={done / total} className="size-3 text-foreground" label={t('bigpicture.setup.progressOf', { done, total })} />
+        {index < 0 ? t('bigpicture.setup.totalSteps', { total }) : index >= total ? t('bigpicture.setup.done') : t('bigpicture.setup.stepOf', { step: index + 1, total })}
       </span>
     </div>
   )

@@ -40,14 +40,51 @@ function colors(t: StageTheme) {
 }
 
 const stages = new Set<Stage>()
-let looping = false
-function loop(now: number) {
-  if (!stages.size) {
-    looping = false
-    return
+const FRAME_MS = Math.max(16, Math.round(1000 / FPS))
+let loopTimer: ReturnType<typeof setTimeout> | null = null
+let visibilityHooked = false
+
+function needsLoop(): boolean {
+  if (!stages.size || (typeof document !== 'undefined' && document.hidden)) return false
+  const still = reducedMotion()
+  for (const s of stages) {
+    if (!s.visible) continue
+    if (!still || s.needsPaint()) return true
   }
-  if (!document.hidden) for (const s of stages) if (s.visible) s.tick(now / 1000)
-  requestAnimationFrame(loop)
+  return false
+}
+
+function scheduleLoop(delay = FRAME_MS) {
+  if (loopTimer !== null) return
+  if (!needsLoop()) return
+  loopTimer = setTimeout(stepLoop, delay)
+}
+
+function wakeLoop() {
+  if (loopTimer !== null) {
+    clearTimeout(loopTimer)
+    loopTimer = null
+  }
+  scheduleLoop(0)
+}
+
+function stepLoop() {
+  loopTimer = null
+  if (!stages.size || (typeof document !== 'undefined' && document.hidden)) return
+  const now = performance.now() / 1000
+  for (const s of stages) if (s.visible) s.tick(now)
+  scheduleLoop(FRAME_MS)
+}
+
+function onVisibilityChange() {
+  if (document.hidden) {
+    if (loopTimer !== null) {
+      clearTimeout(loopTimer)
+      loopTimer = null
+    }
+  } else {
+    wakeLoop()
+  }
 }
 
 // Things to do when nobody is touching it.
@@ -61,6 +98,13 @@ const POKES = ['poke', 'laugh', 'surprised', 'happy', 'wink', 'hiccup', 'tickle'
 const GOLDEN = Object.values(ANIMS).filter((a) => a.sponsor).map((a) => a.id)
 const GOLDEN_POKES = GOLDEN.filter((id) => id !== 'taconap')
 const any = (list: string[]) => list[Math.floor(Math.random() * list.length)]!
+
+/**
+ * A kryo.to profile pet set to one of these wears the sponsor's gold (kryo.to
+ * lib/profile-layout.ts `isSponsorPetAnim`; the site keeps them for the
+ * sponsor's account alone). `golden` is all of them in turn.
+ */
+export const isSponsorPetAnim = (anim: string | null | undefined) => Boolean(anim && (anim === 'golden' || GOLDEN.includes(anim)))
 
 /**
  * A pinned routine instead of the idle director (a profile pet the owner set):
@@ -87,11 +131,15 @@ export class Stage {
   mascot: MascotId
   visible = true
   override: Pose = {}
+  /** Worn through everything it plays, whatever is pinned (the desktop pet's sponsor gold). */
+  hold: Pose = {}
   /** Plays animations by itself after a while idle, and falls asleep. */
   autoIdle: boolean
   /** Fixed theme; follows the page when unset. */
   theme: StageTheme | null
   onState?: (anim: string) => void
+  /** After each frame it has drawn: the desktop pet cuts its window to it (pet/shape.ts). */
+  onFrame?: () => void
   anim = 'idle'
   /** While true the idle director keeps its hands off (dragging, a transfer). */
   busy = false
@@ -138,20 +186,36 @@ export class Stage {
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-palette', 'data-motion'] })
     this.cleanup.push(() => mo.disconnect())
     stages.add(this)
-    if (!looping) {
-      looping = true
-      requestAnimationFrame(loop)
+    if (!visibilityHooked && typeof document !== 'undefined') {
+      visibilityHooked = true
+      document.addEventListener('visibilitychange', onVisibilityChange)
     }
+    wakeLoop()
   }
 
   destroy() {
     stages.delete(this)
     this.io?.disconnect()
     this.cleanup.forEach((f) => f())
+    if (!stages.size) {
+      if (loopTimer !== null) {
+        clearTimeout(loopTimer)
+        loopTimer = null
+      }
+      if (visibilityHooked && typeof document !== 'undefined') {
+        visibilityHooked = false
+        document.removeEventListener('visibilitychange', onVisibilityChange)
+      }
+    }
+  }
+
+  needsPaint() {
+    return this.lastFrame === -1
   }
 
   redraw() {
     this.lastFrame = -1
+    wakeLoop()
   }
 
   setMascot(id: MascotId) {
@@ -212,7 +276,7 @@ export class Stage {
     this.lastFrame = frame
     const raw = this.opts.progress
     const progress = typeof raw === 'function' ? raw() : raw
-    const override: Pose = { ...this.pin?.hold, ...this.opts.pose?.(), ...this.override }
+    const override: Pose = { ...this.hold, ...this.pin?.hold, ...this.opts.pose?.(), ...this.override }
     if (this.look && LOOKABLE.has(this.anim) && !override.look) override.look = this.look
     const at = still ? (a.still ?? 0) : a.once ? Math.min(t, a.dur) : t
     const theme = this.theme ?? pageTheme()
@@ -222,6 +286,13 @@ export class Stage {
     this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height)
     this.ctx.imageSmoothingEnabled = false
     this.ctx.drawImage(this.scratch, 0, 0, this.canvas.width, this.canvas.height)
+    this.onFrame?.()
+  }
+
+  /** Is this cell of the frame on the canvas drawn? */
+  drawn(x: number, y: number) {
+    const k = this.grid?.get(x, y)
+    return !!k && k !== 'x'
   }
 
   private idle(now: number) {

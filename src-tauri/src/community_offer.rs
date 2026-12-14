@@ -224,9 +224,7 @@ impl Kryo {
     pub(crate) fn new<R: Runtime>(app: &AppHandle<R>) -> Result<Kryo, String> {
         let base = crate::settings::catalog_endpoint(&crate::settings::load(app));
         let url = url::Url::parse(&base).map_err(|e| e.to_string())?;
-        let cookie = app
-            .get_webview(crate::STORE)
-            .and_then(|view| view.cookies_for_url(url).ok())
+        let cookie = crate::system::store_cookies(app, url)
             .map(|jar| jar.iter().map(|c| format!("{}={}", c.name(), c.value())).collect::<Vec<_>>().join("; "))
             .filter(|c| !c.is_empty())
             .ok_or("Sign in to kryo.to in Kryoto Desktop first.")?;

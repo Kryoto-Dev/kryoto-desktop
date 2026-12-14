@@ -24,3 +24,24 @@ export function fitWindow(size: Size, min: Size, room: Size | null): { size: Siz
     min: fitMin,
   }
 }
+
+/** A screen's work area, in physical pixels (one space across all monitors). */
+export type Area = { x: number; y: number; width: number; height: number; scale: number }
+
+/**
+ * Where a saved window goes back to: on the screen its title bar was on,
+ * moved in so all of it is on that screen. Null when that screen is gone
+ * (unplugged, or the layout changed): the window is centred instead. `x`/`y`
+ * are the outer top-left in physical pixels, `size` the inner size in logical
+ * pixels. A maximized window's corner sits a few pixels off its screen, so a
+ * point inside the title bar decides, not the corner.
+ */
+export function placeOnScreen(at: { x: number; y: number }, size: Size, areas: Area[]): { x: number; y: number; area: Area } | null {
+  const probe = { x: at.x + 100, y: at.y + 20 }
+  const area = areas.find((a) => probe.x >= a.x && probe.x < a.x + a.width && probe.y >= a.y && probe.y < a.y + a.height)
+  if (!area) return null
+  const w = Math.min(size.width * area.scale, area.width)
+  const h = Math.min(size.height * area.scale, area.height)
+  const clamp = (v: number, lo: number, hi: number) => Math.round(Math.max(lo, Math.min(v, hi)))
+  return { x: clamp(at.x, area.x, area.x + area.width - w), y: clamp(at.y, area.y, area.y + area.height - h), area }
+}

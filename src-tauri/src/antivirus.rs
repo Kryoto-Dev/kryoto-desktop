@@ -95,19 +95,26 @@ pub fn was_installed(dir: &Path, rel: &str) -> bool {
 /// The programs in a .7z that did not arrive in `dest` after unpacking, relative
 /// to it, with their sizes. An archive that wraps everything in one folder was
 /// unpacked without it (downloads.rs `single_child_dir`), so that folder is cut
-/// off. Other archives, and one already gone (unpacked in place), say nothing.
+/// off. Other archives, and one already gone (unpacked in place), say nothing
+/// unless their entries were read beforehand (`unpack_losses_from_entries`).
 pub fn unpack_losses(archive: &Path, dest: &Path) -> Vec<(String, u64)> {
     if !archive.extension().is_some_and(|e| e.eq_ignore_ascii_case("7z")) {
         return Vec::new();
     }
     let Ok(a) = sevenz_rust::Archive::open(archive) else { return Vec::new() };
     let files: Vec<(String, u64)> = a.files.iter().filter(|f| !f.is_directory()).map(|f| (f.name().replace('\\', "/"), f.size())).collect();
+    unpack_losses_from_entries(&files, dest)
+}
+
+/// `unpack_losses` from archive entries already read before unpacking (used for
+/// HatchZip, which deletes the archive as it unpacks so it is gone afterwards).
+pub fn unpack_losses_from_entries(files: &[(String, u64)], dest: &Path) -> Vec<(String, u64)> {
     let top = |n: &str| n.split('/').next().unwrap_or_default().to_string();
     let first = files.first().map(|(n, _)| top(n)).unwrap_or_default();
     let wrapped = !first.is_empty() && files.iter().all(|(n, _)| n.contains('/') && top(n) == first);
     files
-        .into_iter()
-        .map(|(n, size)| (if wrapped { n[first.len() + 1..].to_string() } else { n }, size))
+        .iter()
+        .map(|(n, size)| (if wrapped { n[first.len() + 1..].to_string() } else { n.clone() }, *size))
         .filter(|(rel, _)| watched(rel) && kryoto_repair::community::safe_path(rel) && !dest.join(rel).is_file())
         .collect()
 }

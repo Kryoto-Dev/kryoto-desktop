@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Shell } from '@/shell/Shell'
 import { Splash, Welcome } from '@/boot/Boot'
-import { FirstStart } from '@/setup/FirstStart'
-import { applyWindow, browserNavigate, exitApp, isTauri, mountStore, rememberWindowSize, setStoreVisible, STORE_HOME } from '@/lib/window'
+import { UpdatePrompt } from '@/shell/UpdatePrompt'
+import { getCurrentWindow } from '@tauri-apps/api/window'
+import { applyWindow, browserNavigate, exitApp, isTauri, mountStore, setStoreVisible, signedOutHereRecently, STORE_HOME } from '@/lib/window'
 import { applyLook, effectiveLook, settingsApi, useSettings } from '@/lib/settings'
 import { errorText } from '@/lib/bridge'
 import { Button } from '@/ui'
@@ -16,9 +17,19 @@ import { logInfo } from '@/lib/log'
 import { useOnline } from '@/lib/online'
 import { useRequiredUpdate } from '@/lib/required'
 import { RequiredUpdate } from '@/shell/RequiredUpdate'
+import { useI18n } from '@/i18n'
+import { accountFetch } from '@/lib/friends'
+
+const FirstStart = lazy(() => import('@/setup/FirstStart').then((m) => ({ default: m.FirstStart })))
 
 /** The look last sent to the desktop pet, for when it opens later. */
-let petLook: { palette: string; dark: boolean; reducedMotion: boolean } | null = null
+let petLook: { palette: string; dark: boolean; reducedMotion: boolean; profilePet: string | null } | null = null
+/**
+ * What the signed-in account's kryo.to profile pet does (its `anim`): the
+ * desktop pet wears the sponsor's gold when that one does (src/pet/PetApp.tsx,
+ * KB-0437: it stayed white beside his golden one).
+ */
+let profilePet: string | null = null
 
 type Phase = 'splash' | 'welcome' | 'main'
 
@@ -73,7 +84,11 @@ function shellColor(): [number, number, number] | null {
  * turns the guest into that account; signing out of an account brings the
  * welcome screen back.
  */
+/** On the sign-in screen nothing can be running. */
+const NOT_BUSY = { games: 0, downloads: 0 }
+
 export default function App() {
+  const { t } = useI18n()
   const [recoveryFailure, setRecoveryFailure] = useState<string | null>(null)
   const [phase, setPhase] = useState<Phase>('splash')
   const settings = useSettings()
@@ -103,10 +118,16 @@ export default function App() {
     // prefers-color-scheme can't say: it reports the window's theme, which
     // follows this page (shell_theme), so it would only ever echo back the
     // last theme shown. Null until the native side answers, or outside it.
+    let alive = true
     let systemDark: boolean | null = null
+    let asking = false
+    let selfThemeAt = 0
     const apply = () => {
       applyLook({ ...look, systemDark })
-      if (isTauri()) void call('shell_theme', { dark: document.documentElement.classList.contains('dark'), shell: shellColor() }).catch(() => {})
+      if (isTauri()) {
+        selfThemeAt = Date.now()
+        void call('shell_theme', { dark: document.documentElement.classList.contains('dark'), shell: shellColor() }).catch(() => {})
+      }
       // A phone linked to this PC follows the same look.
       if (isTauri()) {
         const dark = document.documentElement.classList.contains('dark')
@@ -114,41 +135,89 @@ export default function App() {
         void call('window_corners', { radius: look.radius }).catch(() => {})
         void call('phone_report_look', { look: { theme: dark ? 'dark' : 'light', palette: look.palette, radius: look.radius, font: look.font, season: look.season ?? null, reducedMotion: look.reducedMotion === true, classicIcons: look.classicIcons === true } }).catch(() => {})
         // The desktop pet (src/pet) wears the same palette.
-        petLook = { palette: look.palette, dark, reducedMotion: look.reducedMotion === true }
+        petLook = { palette: look.palette, dark, reducedMotion: look.reducedMotion === true, profilePet }
         void emitTo('pet', 'pet-look', petLook).catch(() => {})
       }
     }
     apply()
     const system = matchMedia('(prefers-color-scheme: dark)')
     const following = look.theme === 'system'
-    // The computer's setting, read again when the window comes back and every
-    // few seconds while it is open: a switch in Windows' Settings shows here.
-    const askSystem = () =>
+    // The computer's setting, read on focus and OS theme changes — never on a
+    // background polling interval (which forks `gsettings` on Linux).
+    const askSystem = () => {
+      if (document.hidden || asking) return
+      asking = true
       void call<boolean | null>('system_dark')
         .then((dark) => {
-          if (dark !== null && dark !== systemDark) {
+          if (alive && dark !== null && dark !== systemDark) {
             systemDark = dark
             apply()
           }
         })
         .catch(() => {})
-    let timer: ReturnType<typeof setInterval> | undefined
+        .finally(() => {
+          asking = false
+        })
+    }
+    let stopTheme: (() => void) | undefined
     if (following) {
       system.addEventListener('change', apply)
       if (isTauri()) {
         askSystem()
-        timer = setInterval(askSystem, 4000)
         window.addEventListener('focus', askSystem)
+        void getCurrentWindow()
+          .onThemeChanged(() => {
+            if (Date.now() - selfThemeAt > 300) askSystem()
+          })
+          .then((fn) => (alive ? (stopTheme = fn) : fn()))
+          .catch(() => {})
       }
     }
     setShowAdult(look.showAdult)
     setHideAdult(look.hideAdult === true)
     return () => {
+      alive = false
       system.removeEventListener('change', apply)
       window.removeEventListener('focus', askSystem)
-      if (timer) clearInterval(timer)
+      stopTheme?.()
     }
   }, [settings, account, catalogAppearance])
+
+  // The account's own kryo.to pet, read again when it changes hands and when
+  // the window comes back (the pet may have been changed on kryo.to meanwhile).
+  // kryo.to only lets the sponsor keep a golden one (profileLayoutOf).
+  const petOwner = account && !account.guest ? account.username : null
+  useEffect(() => {
+    if (!isTauri()) return
+    let alive = true
+    let asked = 0
+    const wear = (anim: string | null) => {
+      if (!alive || anim === profilePet) return
+      profilePet = anim
+      if (petLook) {
+        petLook = { ...petLook, profilePet: anim }
+        void emitTo('pet', 'pet-look', petLook).catch(() => {})
+      }
+    }
+    const ask = () => {
+      if (!petOwner) return wear(null)
+      if (Date.now() - asked < 60_000) return
+      asked = Date.now()
+      void accountFetch({ method: 'GET', path: '/api/account/profile-layout' })
+        .then((d) => {
+          const pet = (d?.layout as { pet?: { mascot?: string | null; anim?: string | null } | null } | undefined)?.pet
+          // A picture or GIF pet has no gold to share.
+          wear(pet?.mascot ? (pet.anim ?? null) : null)
+        })
+        .catch(() => {})
+    }
+    ask()
+    window.addEventListener('focus', ask)
+    return () => {
+      alive = false
+      window.removeEventListener('focus', ask)
+    }
+  }, [petOwner])
 
   // The pet asks for the look when it opens, which can be after the look was sent.
   useEffect(() => {
@@ -197,9 +266,16 @@ export default function App() {
     void applyWindow('welcome').then(() => setPhase('welcome'))
   }, [])
 
-  // Signed out while in the client: back to the welcome screen.
+  // Signed out while in the client: back to the welcome screen. Not signed
+  // out here (the sign-in ran out, or ended on kryo.to): straight to the
+  // sign-in box, saying so, never a dead end (KB-0409).
+  const [ended, setEnded] = useState(false)
   useEffect(() => {
-    if (phase === 'main' && account === null && !guest) toWelcome()
+    if (phase === 'main' && account === null && !guest) {
+      setEnded(!signedOutHereRecently())
+      toWelcome()
+    }
+    if (account) setEnded(false)
   }, [phase, account, guest, toWelcome])
 
   const continueAsGuest = useCallback(() => {
@@ -218,49 +294,49 @@ export default function App() {
   const leftSplash = useRef(false)
   useEffect(() => {
     if (phase !== 'splash' || leftSplash.current || !settings || !revealed) return
-    if (account === undefined && !waited) return
+    if (!guest && account === undefined && !waited) return
     leftSplash.current = true
     if (account || guest) enterMain()
     else toWelcome()
   }, [phase, settings, revealed, account, waited, guest, enterMain, toWelcome])
-
-  useEffect(() => {
-    if (phase !== 'main') return
-    let t: number | undefined
-    const onResize = () => {
-      window.clearTimeout(t)
-      t = window.setTimeout(() => rememberWindowSize(window.innerWidth, window.innerHeight), 400)
-    }
-    window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
-  }, [phase])
 
   if (phase === 'splash') return <Splash onRevealed={() => setRevealed(true)} />
   // A version kryo.to no longer allows: only updating, quitting and playing (src-tauri required.rs).
   if (required?.blocked) return <RequiredUpdate required={required} />
   if (settings?.recoveryError) return <main className="grid h-screen place-items-center bg-background p-6 text-foreground">
     <section role="alert" className="kryo-radius grid max-w-lg gap-4 border border-border bg-card p-6 text-sm">
-      <h1 className="text-lg font-bold">Recover your settings</h1>
-      <p>Your settings could not be read. The original file has been kept. Error reporting and playtime sharing are off.</p>
-      <p>Use defaults to save a backup of the original and choose fresh settings. To restore your own copy instead, close Kryoto and restore settings.json in its app data folder.</p>
+      <h1 className="text-lg font-bold">{t('shell.recover.title')}</h1>
+      <p>{t('shell.recover.unreadable')}</p>
+      <p>{t('shell.recover.how')}</p>
       {recoveryFailure ? <p className="text-destructive">{recoveryFailure}</p> : null}
-      <Button className="w-fit" onClick={() => { void settingsApi.recover().catch(e => setRecoveryFailure(errorText(e))) }}>Use defaults</Button>
-      <Button variant="outline" className="w-fit" onClick={() => exitApp()}>Quit Kryoto</Button>
+      <Button className="w-fit" onClick={() => { void settingsApi.recover().catch(e => setRecoveryFailure(errorText(e))) }}>{t('shell.recover.useDefaults')}</Button>
+      <Button variant="outline" className="w-fit" onClick={() => exitApp()}>{t('shell.recover.quit')}</Button>
     </section>
   </main>
   if (phase === 'welcome' || (!account && !guest)) {
     return (
-      <Welcome
-        account={account}
-        page={browser.state}
-        onContinue={enterMain}
-        onGuest={continueAsGuest}
-        onRetry={browser.actions.retry}
-      />
+      <>
+        <Welcome
+          ended={ended}
+          account={account}
+          page={browser.state}
+          onContinue={enterMain}
+          onGuest={continueAsGuest}
+          onRetry={browser.actions.retry}
+        />
+        {/* Updates reach someone who cannot sign in too: a sign-in fix comes as one. */}
+        <UpdatePrompt busy={NOT_BUSY} />
+      </>
     )
   }
   // A fresh install: the first-start setup, once, before the client itself.
-  if (settings && !settings.welcomed) return <FirstStart onDone={() => logInfo('app', 'first-start setup done')} />
+  if (settings && !settings.welcomed) {
+    return (
+      <Suspense fallback={null}>
+        <FirstStart username={account && !account.guest ? account.username : null} onDone={() => logInfo('app', 'first-start setup done')} />
+      </Suspense>
+    )
+  }
   return (
     <>
     <Shell

@@ -22,7 +22,8 @@ export type ChatStatus =
   | { state: 'connecting' }
   | { state: 'online'; userId: string; deviceId: string }
   | { state: 'offline'; retryInSecs: number }
-  | { state: 'signInNeeded' }
+  /** `why` since 0.4.2 (src-tauri chat/types.rs); older engines send none. */
+  | { state: 'signInNeeded'; why?: 'expired' | 'signedOut' | 'storeSignedOut' | 'otherAccount' | null }
   | { state: 'anonymousMode' }
   | { state: 'disabled' }
   | { state: 'needsLink' }
@@ -65,7 +66,16 @@ export function chatStatusText(s: ChatStatus): string {
     case 'offline':
       return `Offline. Trying again in ${s.retryInSecs}s.`
     case 'signInNeeded':
-      return 'Your chat sign-in expired. Turn chat on again to reconnect.'
+      switch (s.why) {
+        case 'signedOut':
+          return 'You were signed out of chat on this device (signed out on another device, or your password changed). Sign back in to carry on.'
+        case 'storeSignedOut':
+          return 'Chat is paused while nobody is signed in to kryo.to here. Sign in and it carries on by itself.'
+        case 'otherAccount':
+          return 'Chat is paused: another account is signed in to kryo.to here. It carries on when yours is back.'
+        default:
+          return 'Your chat sign-in expired. Sign back in to carry on; your messages are kept.'
+      }
     case 'anonymousMode':
       return 'You need to turn off anonymous mode to use this feature.'
     case 'disabled':

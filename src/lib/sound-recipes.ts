@@ -103,6 +103,12 @@ export const SOUNDS = {
     ],
     room: { mix: 0.26, size: 1.2 },
   },
+  screenshot: {
+    label: 'A screenshot is saved',
+    // A shutter: the mallet's knock alone, twice, quick and quiet.
+    voices: [...bar(D4, 0, 0.06, 0.05), ...bar(G4, 0.05, 0.05, 0.06)],
+    room: { mix: 0.08 },
+  },
   notify: {
     label: 'A notification',
     voices: [...bar(D4, 0, 0.09, 0.24), ...bar(G4, 0.1, 0.07, 0.34)],

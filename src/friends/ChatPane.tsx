@@ -1,5 +1,6 @@
 import { ProfileLink, TeamName } from '@/ui/TeamName'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useI18n } from '@/i18n'
 import {
   AlertCircle,
   ArrowLeft,
@@ -95,34 +96,36 @@ function time(ms: number): string {
 }
 
 /** The divider over a new day's messages: Today, Yesterday, or the date. */
-function dayLabel(ms: number): string {
+function dayLabel(ms: number, t: ReturnType<typeof useI18n>['t']): string {
   const d = new Date(ms)
   const start = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
   const days = Math.round((start(new Date()) - start(d)) / 86_400_000)
-  if (days === 0) return 'Today'
-  if (days === 1) return 'Yesterday'
+  if (days === 0) return t('chat.pane.today')
+  if (days === 1) return t('chat.pane.yesterday')
   return d.toLocaleDateString(undefined, { weekday: days < 7 ? 'long' : undefined, day: 'numeric', month: 'long', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' })
 }
 
 function StatusIcon({ status }: { status: ChatMessage['status'] }) {
+  const { t } = useI18n()
   const cls = 'size-3'
   switch (status) {
     case 'sending':
-      return <Clock className={cls} aria-label="Sending" />
+      return <Clock className={cls} aria-label={t('chat.status.sending')} />
     case 'sent':
-      return <Check className={cls} aria-label="Sent" />
+      return <Check className={cls} aria-label={t('chat.status.sent')} />
     case 'delivered':
-      return <CheckCheck className={cls} aria-label="Delivered" />
+      return <CheckCheck className={cls} aria-label={t('chat.status.delivered')} />
     case 'read':
-      return <CheckCheck className={cn(cls, 'text-primary')} aria-label="Read" />
+      return <CheckCheck className={cn(cls, 'text-primary')} aria-label={t('chat.status.read')} />
     case 'failed':
-      return <AlertCircle className={cn(cls, 'text-destructive')} aria-label="Not sent" />
+      return <AlertCircle className={cn(cls, 'text-destructive')} aria-label={t('chat.status.notSent')} />
     default:
       return null
   }
 }
 
 function GifView({ gif, auto }: { gif: Gif; auto: boolean }) {
+  const { t } = useI18n()
   const [load, setLoad] = useState(auto)
   const w = Math.min(gif.width || 240, 260)
   const h = gif.width ? Math.round((gif.height / gif.width) * w) : 180
@@ -133,9 +136,9 @@ function GifView({ gif, auto }: { gif: Gif; auto: boolean }) {
         onClick={() => setLoad(true)}
         className="kryo-radius grid place-items-center border border-dashed border-border text-[11px] text-muted-foreground"
         style={{ width: w, height: h }}
-        title="Load it from the GIF provider (they see your IP address)"
+        title={t('chat.gif.loadTitle')}
       >
-        GIF: {gif.title || 'tap to load'}
+        {t('chat.gif.placeholder', { title: gif.title || t('chat.gif.tapToLoad') })}
       </button>
     )
   }
@@ -153,6 +156,7 @@ function size(n: number): string {
 
 /** A file in a message: images show inline (decrypted here), anything can be saved. */
 function FileCard({ msgId, file }: { msgId: string; file: FileInfo }) {
+  const { t } = useI18n()
   const image = file.mime.startsWith('image/') && file.size <= 10 * 1024 * 1024
   const [src, setSrc] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -180,7 +184,7 @@ function FileCard({ msgId, file }: { msgId: string; file: FileInfo }) {
           className="kryo-media-cell"
           // A bubble sizes itself to its content, so a percentage cannot hold this in on a phone.
           style={{ width: `min(${singleMediaWidth(shape, BUBBLE_LIMITS)}px, 62vw)`, aspectRatio: String(mediaRatio(shape)) }}
-          aria-label={`Open ${file.name}`}
+          aria-label={t('chat.file.open', { name: file.name })}
         >
           {src ? (
             <img
@@ -188,7 +192,7 @@ function FileCard({ msgId, file }: { msgId: string; file: FileInfo }) {
               src={src}
               alt={file.name}
               onLoad={(e) => setLearnt({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })}
-              onError={() => setError('This picture did not load. Save it instead.')}
+              onError={() => setError(t('chat.file.didNotLoad'))}
             />
           ) : null}
         </button>
@@ -201,7 +205,7 @@ function FileCard({ msgId, file }: { msgId: string; file: FileInfo }) {
       <span className="flex items-center gap-3">
         <span className="grid min-w-0">
           <b className="truncate text-xs">{file.name}</b>
-          <span className="text-[10px] text-muted-foreground">{size(file.size)}{saved ? ' - saved' : ''}</span>
+          <span className="text-[10px] text-muted-foreground">{saved ? t('chat.file.sizeSaved', { size: size(file.size) }) : size(file.size)}</span>
         </span>
         <Button
           size="sm"
@@ -211,7 +215,7 @@ function FileCard({ msgId, file }: { msgId: string; file: FileInfo }) {
               .catch((e) => setError(errorText(e)))
           }
         >
-          <Download className="size-3" aria-hidden /> Save
+          <Download className="size-3" aria-hidden /> {t('chat.file.save')}
         </Button>
       </span>
       {error ? <span className="text-[11px] text-destructive">{error}</span> : null}
@@ -232,6 +236,7 @@ function InviteCard({
   cover: string | null
   onJoin?: (invite: Invite) => void
 }) {
+  const { t } = useI18n()
   const expired = invite.expiresAt > 0 && Date.now() > invite.expiresAt
   return (
     <span className="grid min-w-52 gap-2">
@@ -245,17 +250,17 @@ function InviteCard({
         )}
         <span className="grid min-w-0">
           <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
-            {outgoing ? `You invited ${name}` : 'Invites you to play'}
+            {outgoing ? t('chat.invite.youInvited', { name }) : t('chat.invite.invitesYou')}
           </span>
           <b className="truncate text-sm">{invite.title}</b>
-          {invite.steamLobby ? <span className="text-[10px] text-muted-foreground">Straight into their lobby</span> : null}
+          {invite.steamLobby ? <span className="text-[10px] text-muted-foreground">{t('chat.invite.lobby')}</span> : null}
         </span>
       </span>
       {outgoing ? null : expired ? (
-        <span className="text-[11px] text-muted-foreground">This invite expired.</span>
+        <span className="text-[11px] text-muted-foreground">{t('chat.invite.expired')}</span>
       ) : (
         <Button variant="primary" size="sm" onClick={() => onJoin?.(invite)}>
-          Join
+          {t('chat.invite.join')}
         </Button>
       )}
     </span>
@@ -312,6 +317,7 @@ export function ChatPane({
   /** Voice calls are rolled out to this account. */
   canCall?: boolean
 }) {
+  const { t } = useI18n()
   const conversationId = useMemo(() => (group ? groupConversationId(group.id) : dmConversationId(myId, peer.id)), [group, myId, peer.id])
   // Who can be @mentioned here: the person, or the group's members. Their names
   // come from kryo.to's chat people (anonymous accounts are never among them).
@@ -357,19 +363,19 @@ export function ChatPane({
   const [notice, setNotice] = useState<string | null>(null)
   // Right-click on a message: what its hover buttons do, and copying it.
   const messageMenu = (m: ChatMessage, canChange: boolean): MenuEntry[] => [
-    { label: 'Reply', icon: <Reply />, onSelect: () => setReplyTo(m) },
-    { label: 'React', icon: <SmilePlus />, onSelect: () => setReactingTo(m.msgId) },
-    ...(m.kind === 'text' ? [{ label: 'Copy text', icon: <Copy />, onSelect: () => void navigator.clipboard?.writeText(editableMentions(m.body, known)).catch(() => {}) }] : []),
+    { label: t('chat.pane.reply'), icon: <Reply />, onSelect: () => setReplyTo(m) },
+    { label: t('chat.pane.react'), icon: <SmilePlus />, onSelect: () => setReactingTo(m.msgId) },
+    ...(m.kind === 'text' ? [{ label: t('chat.pane.copyText'), icon: <Copy />, onSelect: () => void navigator.clipboard?.writeText(editableMentions(m.body, known)).catch(() => {}) }] : []),
     ...(canChange && m.kind === 'text'
-      ? [{ label: 'Edit', icon: <Pencil />, onSelect: () => {
+      ? [{ label: t('chat.pane.edit'), icon: <Pencil />, onSelect: () => {
           setEditing(m)
           setReplyTo(null)
           setText(editableMentions(m.body, known))
         } }]
       : []),
     ...(canChange || !m.outgoing ? [{ separator: true } as const] : []),
-    ...(canChange ? [{ label: 'Delete for everyone', icon: <Trash2 />, danger: true, onSelect: () => setDeleting(m) }] : []),
-    ...(!m.outgoing ? [{ label: 'Report to Kryoto staff', icon: <Flag />, danger: true, onSelect: () => setReporting(m.msgId) }] : []),
+    ...(canChange ? [{ label: t('chat.pane.deleteForEveryone'), icon: <Trash2 />, danger: true, onSelect: () => setDeleting(m) }] : []),
+    ...(!m.outgoing ? [{ label: t('chat.pane.report'), icon: <Flag />, danger: true, onSelect: () => setReporting(m.msgId) }] : []),
   ]
   const waiting = request === 'incoming'
   const bottom = useRef<HTMLDivElement>(null)
@@ -484,9 +490,9 @@ export function ChatPane({
     q.kind === 'gif'
       ? 'GIF'
       : q.kind === 'file'
-        ? `File: ${parseFile(q.body)?.name ?? ''}`
+        ? t('chat.pane.quoteFile', { name: parseFile(q.body)?.name ?? '' })
         : q.kind === 'invite'
-          ? `Game invite: ${parseInvite(q.body)?.title ?? ''}`
+          ? t('chat.pane.quoteInvite', { title: parseInvite(q.body)?.title ?? '' })
           : plainRich(editableMentions(q.body, known)).replace(/\s+/g, ' ').slice(0, 120)
 
   /**
@@ -551,7 +557,7 @@ export function ChatPane({
       <header className={cn('flex items-center justify-between gap-3 border-b border-border py-3', onBack ? 'px-3' : 'px-5')}>
         <div className="flex min-w-0 items-center gap-3">
           {onBack ? (
-            <IconButton label="Back to the list" onClick={onBack}>
+            <IconButton label={t('chat.pane.back')} onClick={onBack}>
               <ArrowLeft className="size-4" />
             </IconButton>
           ) : null}
@@ -560,7 +566,7 @@ export function ChatPane({
               <Users className="size-4 text-muted-foreground" aria-hidden />
             </span>
           ) : (
-            <button type="button" onClick={onProfile} className="kryo-pill relative shrink-0" title={`${peer.name}'s profile`} aria-label={`${peer.name}'s profile`}>
+            <button type="button" onClick={onProfile} className="kryo-pill relative shrink-0" title={t('chat.pane.profileOf', { name: peer.name })} aria-label={t('chat.pane.profileOf', { name: peer.name })}>
               {face?.avatarUrl ? (
                 <img decoding="async" src={artSrc(face.avatarUrl) ?? undefined} alt="" className="kryo-pill size-8 object-cover" />
               ) : (
@@ -575,11 +581,11 @@ export function ChatPane({
             <ProfileLink username={group ? null : face?.username} onProfile={onProfile} className="truncate text-sm font-bold text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-primary"><TeamName username={group ? null : face?.username}>{peer.name}</TeamName></ProfileLink>
             <span className="flex min-w-0 items-center gap-1 text-[10px] uppercase tracking-wider text-muted-foreground">
               {face?.playing ? (
-                <span className="truncate normal-case tracking-normal text-foreground/80">Playing {face.playing.title}</span>
+                <span className="truncate normal-case tracking-normal text-foreground/80">{t('chat.pane.playing', { title: face.playing.title })}</span>
               ) : (
                 <>
                   <Lock className="size-3 shrink-0" aria-hidden />
-                  <span className="truncate">{group ? `${group.members.length} people · end-to-end encrypted` : 'End-to-end encrypted'}</span>
+                  <span className="truncate">{group ? t('chat.pane.groupEncrypted', { count: String(group.members.length) }) : t('chat.pane.encrypted')}</span>
                 </>
               )}
             </span>
@@ -587,17 +593,17 @@ export function ChatPane({
         </div>
         <div className="flex gap-1">
           {group ? (
-            <IconButton label={`Members (${group.members.length})`} onClick={() => onMembers?.()}>
+            <IconButton label={t('chat.pane.members', { count: String(group.members.length) })} onClick={() => onMembers?.()}>
               <Users className="size-4" />
             </IconButton>
           ) : (
             <>
               {canCall && !request ? (
-                <IconButton label={`Call ${peer.name}`} onClick={() => void startCall(peer.id).catch((e) => setError(errorText(e)))}>
+                <IconButton label={t('chat.pane.call', { name: peer.name })} onClick={() => void startCall(peer.id).catch((e) => setError(errorText(e)))}>
                   <Phone className="size-4" />
                 </IconButton>
               ) : null}
-              <IconButton label={verify?.verified ? `${peer.name} is verified` : `Verify ${peer.name}`} onClick={() => setVerifyOpen(true)}>
+              <IconButton label={verify?.verified ? t('chat.pane.isVerified', { name: peer.name }) : t('chat.pane.verify', { name: peer.name })} onClick={() => setVerifyOpen(true)}>
                 {keyChanged ? (
                   <ShieldAlert className="size-4 text-destructive" />
                 ) : verify?.verified ? (
@@ -608,7 +614,7 @@ export function ChatPane({
               </IconButton>
             </>
           )}
-          <IconButton label="Chat settings" onClick={() => setSettingsOpen(true)}>
+          <IconButton label={t('chat.pane.settings')} onClick={() => setSettingsOpen(true)}>
             <Settings2 className="size-4" />
           </IconButton>
         </div>
@@ -617,11 +623,11 @@ export function ChatPane({
       <div className="grid min-h-0 content-start gap-2 overflow-auto px-5 py-4" aria-live="polite">
         {messages.length === 0 ? (
           <p className="py-10 text-center text-xs text-muted-foreground">
-            {group ? 'Say hi. Only the people in this group can read it.' : `Say hi. Only you and ${peer.name} can read this conversation.`}
+            {group ? t('chat.pane.emptyGroup') : t('chat.pane.empty', { name: peer.name })}
           </p>
         ) : null}
         {messages.map((m, i) => {
-          const newDay = i === 0 || dayLabel(messages[i - 1]!.sentAt) !== dayLabel(m.sentAt)
+          const newDay = i === 0 || dayLabel(messages[i - 1]!.sentAt, t) !== dayLabel(m.sentAt, t)
           const quoted = m.replyTo ? byId.get(m.replyTo) : null
           const gif = m.kind === 'gif' && !m.deleted ? parseGif(m.body) : null
           const invite = m.kind === 'invite' && !m.deleted ? parseInvite(m.body) : null
@@ -630,9 +636,9 @@ export function ChatPane({
           return (
             <Fragment key={m.msgId}>
             {newDay ? (
-              <div className="flex items-center gap-3 py-1 text-[10px] uppercase tracking-wider text-muted-foreground" role="separator" aria-label={dayLabel(m.sentAt)}>
+              <div className="flex items-center gap-3 py-1 text-[10px] uppercase tracking-wider text-muted-foreground" role="separator" aria-label={dayLabel(m.sentAt, t)}>
                 <span className="h-px grow bg-border" aria-hidden />
-                {dayLabel(m.sentAt)}
+                {dayLabel(m.sentAt, t)}
                 <span className="h-px grow bg-border" aria-hidden />
               </div>
             ) : null}
@@ -640,7 +646,7 @@ export function ChatPane({
               // A finished call: who called and how it went, between the messages.
               <div className="flex items-center justify-center gap-1.5 py-1 text-[11px] text-muted-foreground">
                 {parseCall(m.body)?.answered ? <Phone className="size-3" aria-hidden /> : <PhoneMissed className="size-3 text-destructive" aria-hidden />}
-                <span>{(() => { const c = parseCall(m.body); return c ? callLine(c, myId, peer.name) : 'Call' })()}</span>
+                <span>{(() => { const c = parseCall(m.body); return c ? callLine(c, myId, peer.name) : t('chat.pane.callFallback') })()}</span>
                 <span aria-hidden>·</span>
                 <span>{time(m.sentAt)}</span>
               </div>
@@ -660,19 +666,19 @@ export function ChatPane({
                 {quoted ? (
                   <span className="kryo-reply-quote max-w-full">
                     <Reply className="size-3 shrink-0" aria-hidden />
-                    <span className="sr-only">Replying to</span>
+                    <span className="sr-only">{t('chat.pane.replyingToSr')}</span>
                     {quoted.deleted ? (
-                      <span className="italic">Message deleted</span>
+                      <span className="italic">{t('chat.pane.messageDeleted')}</span>
                     ) : (
                       <>
                         {quoted.outgoing ? (
-                          <b className="shrink-0 text-foreground">You</b>
+                          <b className="shrink-0 text-foreground">{t('chat.pane.you')}</b>
                         ) : (
                           <ProfileLink username={group ? usernameOf(quoted.senderUser) : (face?.username ?? usernameOf(quoted.senderUser))} className="shrink-0 font-bold text-foreground hover:underline">
                             {group ? nameOf(quoted.senderUser) : peer.name}
                           </ProfileLink>
                         )}
-                        <button type="button" onClick={() => jumpToMessage(quoted.msgId)} className="min-w-0 truncate text-left hover:text-foreground" aria-label="Go to the message this answers">
+                        <button type="button" onClick={() => jumpToMessage(quoted.msgId)} className="min-w-0 truncate text-left hover:text-foreground" aria-label={t('chat.pane.goToQuoted')}>
                           <RichText text={quoteLine(quoted)} effects={false} people={identityOf} />
                         </button>
                       </>
@@ -681,7 +687,7 @@ export function ChatPane({
                 ) : m.replyTo ? (
                   <span className="kryo-reply-quote">
                     <Reply className="size-3 shrink-0" aria-hidden />
-                    <span className="italic">Replying to an earlier message</span>
+                    <span className="italic">{t('chat.pane.replyingToEarlier')}</span>
                   </span>
                 ) : null}
                 <div
@@ -692,7 +698,7 @@ export function ChatPane({
                   )}
                 >
                   {m.deleted ? (
-                    'Message deleted'
+                    t('chat.pane.messageDeleted')
                   ) : gif ? (
                     <GifView gif={gif} auto={settings?.gifsAuto ?? true} />
                   ) : file ? (
@@ -712,7 +718,7 @@ export function ChatPane({
                 </div>
                 <span className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
                   {time(m.sentAt)}
-                  {m.editedAt && !m.deleted ? <span>(edited)</span> : null}
+                  {m.editedAt && !m.deleted ? <span>{t('chat.pane.edited')}</span> : null}
                   {m.outgoing && !(group && ['sent', 'delivered', 'read'].includes(m.status)) ? <StatusIcon status={m.status} /> : null}
                 </span>
                 {m.reactions.length > 0 ? (
@@ -736,15 +742,15 @@ export function ChatPane({
                 ) : null}
                 {!m.deleted && !waiting ? (
                   <span className="flex gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
-                    <IconButton label="Reply" className="size-6" onClick={() => setReplyTo(m)}>
+                    <IconButton label={t('chat.pane.reply')} className="size-6" onClick={() => setReplyTo(m)}>
                       <Reply className="size-3" />
                     </IconButton>
-                    <IconButton label="React" className="size-6" onClick={() => setReactingTo(reactingTo === m.msgId ? null : m.msgId)}>
+                    <IconButton label={t('chat.pane.react')} className="size-6" onClick={() => setReactingTo(reactingTo === m.msgId ? null : m.msgId)}>
                       <SmilePlus className="size-3" />
                     </IconButton>
                     {canChange && m.kind === 'text' ? (
                       <IconButton
-                        label="Edit"
+                        label={t('chat.pane.edit')}
                         className="size-6"
                         onClick={() => {
                           setEditing(m)
@@ -756,12 +762,12 @@ export function ChatPane({
                       </IconButton>
                     ) : null}
                     {canChange ? (
-                      <IconButton label="Delete for everyone" className="size-6" onClick={() => setDeleting(m)}>
+                      <IconButton label={t('chat.pane.deleteForEveryone')} className="size-6" onClick={() => setDeleting(m)}>
                         <Trash2 className="size-3" />
                       </IconButton>
                     ) : null}
                     {!m.outgoing ? (
-                      <IconButton label="Report to Kryoto staff" className="size-6" onClick={() => setReporting(m.msgId)}>
+                      <IconButton label={t('chat.pane.report')} className="size-6" onClick={() => setReporting(m.msgId)}>
                         <Flag className="size-3" />
                       </IconButton>
                     ) : null}
@@ -770,7 +776,7 @@ export function ChatPane({
                 {reactingTo === m.msgId ? (
                   <span className="kryo-pill flex gap-1 border border-border bg-card px-2 py-1">
                     {QUICK_REACTIONS.map((e) => (
-                      <button key={e} type="button" className="kryo-radius inline-flex size-8 items-center justify-center text-lg hover:bg-secondary" onClick={() => toggleReaction(m, e)} aria-label={`React ${e}`}>
+                      <button key={e} type="button" className="kryo-radius inline-flex size-8 items-center justify-center text-lg hover:bg-secondary" onClick={() => toggleReaction(m, e)} aria-label={t('chat.pane.reactWith', { emoji: e })}>
                         <span className="kryo-emoji-char">{e}</span>
                       </button>
                     ))}
@@ -784,7 +790,7 @@ export function ChatPane({
             </Fragment>
           )
         })}
-        {typing ? <p className="text-[11px] text-muted-foreground">{group ? 'Someone' : peer.name} is typing...</p> : null}
+        {typing ? <p className="text-[11px] text-muted-foreground">{group ? t('chat.pane.someoneTyping') : t('chat.pane.typing', { name: peer.name })}</p> : null}
         {notice ? <p className="text-center text-[11px] text-muted-foreground">{notice}</p> : null}
         <div ref={bottom} />
       </div>
@@ -793,9 +799,9 @@ export function ChatPane({
         <footer className="grid gap-3 border-t border-border px-5 py-4">
           {error ? <p className="text-xs text-destructive">{error}</p> : null}
           <div className="grid gap-1">
-            <b className="text-sm text-foreground">{peer.name} wants to message you</b>
+            <b className="text-sm text-foreground">{t('chat.pane.wantsToMessage', { name: peer.name })}</b>
             <p className="text-xs text-muted-foreground">
-              You are not friends. They will not see that you read anything, and cannot see you typing, unless you accept.
+              {t('chat.pane.requestAbout')}
             </p>
           </div>
           <div className="flex gap-2">
@@ -811,7 +817,7 @@ export function ChatPane({
                   .finally(() => setAnswering(false))
               }}
             >
-              Accept
+              {t('chat.pane.accept')}
             </Button>
             <Button
               size="sm"
@@ -824,7 +830,7 @@ export function ChatPane({
                   .finally(() => setAnswering(false))
               }}
             >
-              Decline
+              {t('chat.pane.decline')}
             </Button>
           </div>
         </footer>
@@ -832,11 +838,10 @@ export function ChatPane({
         <footer className="grid gap-3 border-t border-destructive/60 bg-destructive/10 px-5 py-4">
           <div className="grid gap-1">
             <b className="flex items-center gap-2 text-sm text-foreground">
-              <ShieldAlert className="size-4 text-destructive" aria-hidden /> {peer.name}'s security key changed
+              <ShieldAlert className="size-4 text-destructive" aria-hidden /> {t('chat.pane.keyChanged', { name: peer.name })}
             </b>
             <p className="text-xs text-muted-foreground">
-              They may have reinstalled or started a new chat identity. If you did not expect this, check with them
-              another way before you go on. Nothing is sent until you choose.
+              {t('chat.pane.keyChangedAbout')}
             </p>
           </div>
           {error ? <p className="text-xs text-destructive">{error}</p> : null}
@@ -850,10 +855,10 @@ export function ChatPane({
                   .catch((e) => setError(errorText(e)))
               }
             >
-              I understand, continue
+              {t('chat.pane.understand')}
             </Button>
             <Button size="sm" onClick={() => setVerifyOpen(true)}>
-              About verifying
+              {t('chat.pane.aboutVerifying')}
             </Button>
           </div>
         </footer>
@@ -862,16 +867,16 @@ export function ChatPane({
         {error ? <p className="text-xs text-destructive">{error}</p> : null}
         {request === 'outgoing' ? (
           <p className="text-[11px] text-muted-foreground">
-            You are not friends: {peer.name} sees this as a message request until they accept.
+            {t('chat.pane.requestSent', { name: peer.name })}
           </p>
         ) : null}
         {replyTo || editing ? (
           <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
             <span className="truncate">
-              {editing ? 'Editing your message' : `Replying to ${replyTo?.outgoing ? 'yourself' : group ? nameOf(replyTo?.senderUser ?? '') : peer.name}: ${replyTo ? quoteLine(replyTo) : ''}`}
+              {editing ? t('chat.pane.editing') : replyTo?.outgoing ? t('chat.pane.replyingToYourself', { quote: replyTo ? quoteLine(replyTo) : '' }) : t('chat.pane.replyingTo', { name: group ? nameOf(replyTo?.senderUser ?? '') : peer.name, quote: replyTo ? quoteLine(replyTo) : '' })}
             </span>
             <IconButton
-              label="Cancel"
+              label={t('chat.pane.cancel')}
               className="size-6"
               onClick={() => {
                 setReplyTo(null)
@@ -899,14 +904,14 @@ export function ChatPane({
               }
             }}
             rows={Math.min(6, Math.max(1, text.split('\n').length))}
-            placeholder="Write a message"
-            aria-label="Write a message"
+            placeholder={t('chat.pane.writeMessage')}
+            aria-label={t('chat.pane.writeMessage')}
             className="kryo-radius block max-h-40 min-h-9 w-full resize-none overflow-y-auto border border-border bg-background px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:border-foreground"
           />
           <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-end justify-end gap-2">
             <EmojiButton rank={meRank} target={box} value={text} onValueChange={onType} onPick={(token) => void sendSticker(token)} />
             <IconButton
-              label="Send a file (up to 25 MB)"
+              label={t('chat.pane.sendFile')}
               onClick={() =>
                 void chatSendFile(peer.id)
                   .then((m) => m && setMessages((list) => (list.some((x) => x.msgId === m.msgId) ? list : [...list, m])))
@@ -915,22 +920,22 @@ export function ChatPane({
             >
               <Paperclip className="size-4" />
             </IconButton>
-            <IconButton label="Invite to a game" onClick={() => setInviting(true)}>
+            <IconButton label={t('chat.pane.inviteToGame')} onClick={() => setInviting(true)}>
               <Gamepad2 className="size-4" />
             </IconButton>
             {meSupporter ? (
-              <IconButton label="Send a GIF" onClick={() => setGifOpen(true)}>
+              <IconButton label={t('chat.pane.sendGif')} onClick={() => setGifOpen(true)}>
                 <ImagePlay className="size-4" />
               </IconButton>
             ) : null}
-            <Button variant="primary" size="sm" disabled={!text.trim() || counter < 0} onClick={() => submit()} aria-label="Send">
+            <Button variant="primary" size="sm" disabled={!text.trim() || counter < 0} onClick={() => submit()} aria-label={t('chat.pane.send')}>
               <Send className="size-3" />
             </Button>
           </div>
         </div>
         {counter < 200 ? (
           <Caption className={cn('text-right', counter < 0 && 'text-destructive')}>
-            {counter} characters left{meSupporter ? '' : ' (supporters get 8,000)'}
+            {meSupporter ? t('chat.pane.charsLeft', { count: String(counter) }) : t('chat.pane.charsLeftSupporters', { count: String(counter) })}
           </Caption>
         ) : null}
       </footer>
@@ -953,7 +958,7 @@ export function ChatPane({
           onClose={() => setReporting(null)}
           onDone={(blocked) => {
             setReporting(null)
-            setNotice(blocked ? `Report sent and ${peer.name} is blocked.` : 'Report sent. Staff will reply in your notifications.')
+            setNotice(blocked ? t('chat.pane.reportedBlocked', { name: peer.name }) : t('chat.pane.reported'))
           }}
         />
       ) : null}
@@ -969,7 +974,7 @@ export function ChatPane({
 
       {verifyOpen ? (
         <Modal
-          title={`Verify ${peer.name}`}
+          title={t('chat.pane.verify', { name: peer.name })}
           onClose={() => setVerifyOpen(false)}
           footer={
             verify && verify.safetyNumber.length > 0 && !keyChanged ? (
@@ -981,22 +986,21 @@ export function ChatPane({
                     .catch((e) => setError(errorText(e)))
                 }
               >
-                {verify.verified ? 'Remove verification' : 'Mark as verified'}
+                {verify.verified ? t('chat.pane.removeVerification') : t('chat.pane.markVerified')}
               </Button>
             ) : (
-              <Button onClick={() => setVerifyOpen(false)}>Close</Button>
+              <Button onClick={() => setVerifyOpen(false)}>{t('chat.pane.close')}</Button>
             )
           }
         >
           {keyChanged ? (
             <p className="text-sm text-foreground">
-              Accept the new key first (in the conversation), then compare the new safety number with {peer.name}.
+              {t('chat.pane.verifyAfterChange', { name: peer.name })}
             </p>
           ) : verify && verify.safetyNumber.length > 0 ? (
             <>
               <p className="text-sm text-foreground">
-                Compare these numbers with {peer.name}, in person or on a call. If they match on both screens, nobody
-                is listening in between.
+                {t('chat.pane.compareNumbers', { name: peer.name })}
               </p>
               <div className="kryo-radius grid grid-cols-4 gap-x-4 gap-y-2 border border-border bg-background p-4 font-mono text-base tracking-wider text-foreground">
                 {verify.safetyNumber.map((g, i) => (
@@ -1006,17 +1010,16 @@ export function ChatPane({
               <p className="flex items-center gap-2 text-xs text-muted-foreground">
                 {verify.verified ? (
                   <>
-                    <ShieldCheck className="size-3.5 text-success" aria-hidden /> You verified {peer.name}. If their key
-                    ever changes, you will be told and this is cleared.
+                    <ShieldCheck className="size-3.5 text-success" aria-hidden /> {t('chat.pane.youVerified', { name: peer.name })}
                   </>
                 ) : (
-                  'Not verified yet. Messages are encrypted either way; verifying proves it is really them.'
+                  t('chat.pane.notVerified')
                 )}
               </p>
             </>
           ) : (
             <p className="text-sm text-foreground">
-              Their key is not known yet. It appears once {peer.name} has chat turned on and you have exchanged a message.
+              {t('chat.pane.keyUnknown', { name: peer.name })}
             </p>
           )}
         </Modal>
@@ -1024,11 +1027,11 @@ export function ChatPane({
 
       {deleting ? (
         <Modal
-          title="Delete for everyone?"
+          title={t('chat.pane.deleteTitle')}
           onClose={() => setDeleting(null)}
           footer={
             <>
-              <Button onClick={() => setDeleting(null)}>Cancel</Button>
+              <Button onClick={() => setDeleting(null)}>{t('chat.pane.cancel')}</Button>
               <Button
                 variant="danger"
                 onClick={() => {
@@ -1037,12 +1040,12 @@ export function ChatPane({
                   void chatDelete(m.msgId).catch((e) => setError(errorText(e)))
                 }}
               >
-                Delete
+                {t('chat.pane.delete')}
               </Button>
             </>
           }
         >
-          <p className="text-sm text-foreground">It disappears for {peer.name} too, on every device.</p>
+          <p className="text-sm text-foreground">{t('chat.pane.deleteBody', { name: peer.name })}</p>
         </Modal>
       ) : null}
 
@@ -1073,6 +1076,7 @@ export function ChatPane({
 
 /** GIF search through kryo.to (supporters only, decided there). */
 function GifPicker({ onClose, onPick }: { onClose: () => void; onPick: (g: Gif) => void }) {
+  const { t } = useI18n()
   const [query, setQuery] = useState('')
   const [gifs, setGifs] = useState<Gif[]>([])
   const [attribution, setAttribution] = useState<string | undefined>()
@@ -1091,13 +1095,13 @@ function GifPicker({ onClose, onPick }: { onClose: () => void; onPick: (g: Gif) 
     return () => window.clearTimeout(t)
   }, [query])
   return (
-    <Modal title="Send a GIF" onClose={onClose} wide>
+    <Modal title={t('chat.pane.sendGif')} onClose={onClose} wide>
       <input
         autoFocus
         value={query}
         onChange={(e) => setQuery(e.target.value)}
-        placeholder="Search GIFs"
-        aria-label="Search GIFs"
+        placeholder={t('chat.gif.search')}
+        aria-label={t('chat.gif.search')}
         className="kryo-pill h-9 w-full border border-border bg-background px-4 text-xs text-foreground outline-none placeholder:text-muted-foreground focus:border-foreground"
       />
       {error ? <p className="text-xs text-destructive">{error}</p> : null}

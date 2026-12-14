@@ -3,7 +3,7 @@ name = "kryoto-import"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-description = "Reading other launchers' libraries (Hydra, Steam, Playnite, Lutris) without changing them, matching their games to Kryoto's catalog, and adding games to Lutris."
+description = "Reading other launchers' libraries (Hydra, Steam, Playnite, Lutris, Epic Games, GOG) without changing them, matching their games to Kryoto's catalog, and adding games to Lutris."
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

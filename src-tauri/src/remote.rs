@@ -32,6 +32,29 @@ pub const PROTOCOL: u8 = 3;
 
 /// How often the Store page is asked to take what kryo.to queued and report back.
 const BEAT: std::time::Duration = std::time::Duration::from_secs(3);
+const MAX_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// When the next Remote take is due (set by kryo.to's `next` interval), so
+/// `remote::start` sleeps natively instead of waking the hidden Store WebView
+/// every 3 s while unwatched.
+static NEXT_TICK: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+static WAKE: std::sync::LazyLock<tokio::sync::Notify> = std::sync::LazyLock::new(tokio::sync::Notify::new);
+
+fn set_next_delay(ms: u64) {
+    let wait = std::time::Duration::from_millis(ms.saturating_sub(500)).clamp(BEAT, MAX_WAIT);
+    if let Ok(mut next) = NEXT_TICK.lock() {
+        *next = Some(std::time::Instant::now() + wait);
+    }
+}
+
+fn next_sleep() -> std::time::Duration {
+    let now = std::time::Instant::now();
+    let due = NEXT_TICK.lock().ok().and_then(|mut n| n.take());
+    match due {
+        Some(at) if at > now => (at - now).clamp(BEAT, MAX_WAIT),
+        _ => BEAT,
+    }
+}
 
 /// Remote is on for the account signed in to the Store's kryo.to page. Off
 /// until kryo.to says otherwise, so a start, a sign-in or a wake from sleep
@@ -76,6 +99,11 @@ fn store_consent(account: Option<(bool, bool)>) {
         crate::logging::info("remote", if enabled { "Remote is on for this account" } else { "Remote is off" });
         if !enabled {
             *PHONE_SEEN.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            if let Ok(mut next) = NEXT_TICK.lock() {
+                *next = None;
+            }
+        } else {
+            WAKE.notify_one();
         }
     }
 }
@@ -142,13 +170,20 @@ pub fn remote_consent_done(app: AppHandle, webview: Webview, result: serde_json:
 pub fn start<R: tauri::Runtime>(app: AppHandle<R>) {
     tauri::async_runtime::spawn(async move {
         loop {
-            tokio::time::sleep(BEAT).await;
+            let wait = if allowed() { next_sleep() } else { BEAT };
+            tokio::select! {
+                _ = tokio::time::sleep(wait) => {}
+                _ = WAKE.notified() => {}
+            }
+            if crate::system::EXITING.load(Ordering::SeqCst) {
+                return;
+            }
             // Off: nothing is asked of the page, so nothing goes to kryo.to.
             if !allowed() {
                 continue;
             }
             let Ok(view) = crate::store(&app) else { continue };
-            if view.url().is_ok_and(|u| crate::is_kryoto(&u, &app)) {
+            if crate::system::view_url(&view).is_some_and(|u| crate::is_kryoto(&u, &app)) {
                 let _ = view.eval("window.__kryoRemoteTick&&window.__kryoRemoteTick()");
             }
         }
@@ -212,10 +247,17 @@ pub(crate) fn from_store(app: &AppHandle, webview: &Webview) -> Result<(), Strin
 pub static PHONE_SEEN: std::sync::Mutex<Option<u64>> = std::sync::Mutex::new(None);
 
 /// The Store page passing on kryo.to's answer about a phone (see the report in
-/// lib.rs). Only from the Store's own kryo.to page.
+/// lib.rs) and/or kryo.to's requested `next` poll interval. Only from the
+/// Store's own kryo.to page.
 #[tauri::command(async)]
-pub fn remote_phone_seen(app: AppHandle, webview: Webview, seen_at: Option<f64>) -> Result<(), String> {
+pub fn remote_phone_seen(app: AppHandle, webview: Webview, seen_at: Option<f64>, next_ms: Option<f64>) -> Result<(), String> {
     remote_from_store(&app, &webview)?;
+    if let Some(ms) = next_ms.filter(|t| t.is_finite() && *t > 0.0) {
+        set_next_delay(ms as u64);
+        if seen_at.is_none() {
+            return Ok(());
+        }
+    }
     let seen = seen_at.filter(|t| t.is_finite() && *t > 0.0).map(|t| t as u64);
     *PHONE_SEEN.lock().unwrap_or_else(|e| e.into_inner()) = seen;
     Ok(())

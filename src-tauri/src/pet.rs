@@ -24,6 +24,17 @@
 //! - it steps below another app's full screen window (Windows);
 //! - "Hide the pet" is in the tray too, which opens when nothing else can be
 //!   clicked.
+//!
+//! On Linux its window is cut to the pet's drawn cells, frame by frame
+//! (`pet_shape`): WebKitGTK does not always wipe a see-through window between
+//! frames, and every earlier frame stayed on screen as a dark smeared square
+//! around the pet (KB-0438, Preview report #19). Nothing outside the cut is
+//! shown, whatever is left there, and clicks beside the pet reach what is
+//! under it. That is X11's window shape, which XWayland has too; the app runs
+//! through XWayland on a Wayland desktop unless it is told otherwise
+//! (display_env.rs). Told to be a Wayland app (`GDK_BACKEND=wayland`), it may
+//! not place a window or keep it on top, so the pet is an ordinary window
+//! there and Settings says so (`wayland_note`).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -105,7 +116,13 @@ fn create<R: Runtime>(app: &AppHandle<R>, saved: Option<[i32; 2]>) -> Result<(),
     }
     keep_in(&window);
     let handle = app.clone();
-    window.on_menu_event(move |_, event| on_menu(&handle, event.id().as_ref()));
+    // After the menu's event, not inside it: showing the main window or
+    // putting the pet away there ran Windows' message loop inside tao's
+    // handler (KB-0370, breadcrumb 'menu pick').
+    window.on_menu_event(move |_, event| {
+        let (app, id) = (handle.clone(), event.id().as_ref().to_string());
+        crate::system::later(&handle, move || on_menu(&app, &id));
+    });
     watch_memory(app);
     Ok(())
 }
@@ -152,11 +169,14 @@ fn watch_memory<R: Runtime>(app: &AppHandle<R>) {
         let mut fed: Option<Instant> = None;
         let mut read_at: Option<Instant> = None;
         let mut on_top = true;
-        while let Some(w) = app.get_webview_window(LABEL) {
+        while !crate::system::EXITING.load(Ordering::SeqCst) {
+            let Some(w) = app.get_webview_window(LABEL) else { break };
             let top = !someone_else_full_screen();
             if top != on_top {
                 on_top = top;
-                let _ = w.set_always_on_top(top);
+                let _ = crate::logging::quietly(|| {
+                    let _ = w.set_always_on_top(top);
+                });
             }
             if read_at.is_none_or(|at| at.elapsed() >= MEMORY_EVERY) {
                 read_at = Some(Instant::now());
@@ -298,9 +318,14 @@ pub fn on_window_event<R: Runtime>(window: &tauri::Window<R>, event: &WindowEven
         });
         if stretched && due.unwrap_or(false) {
             crate::logging::warn("pet", &format!("its window was made {}x{}; put back to {want}x{want}", size.width, size.height));
-            if let Some(w) = window.app_handle().get_webview_window(LABEL) {
-                keep_in(&w);
-            }
+            // After the resize event, not inside it (KB-0370): set_size / set_position
+            // pumps Windows' message loop inside tao's handler.
+            let app = window.app_handle().clone();
+            crate::system::later(&app.clone(), move || {
+                if let Some(w) = app.get_webview_window(LABEL) {
+                    keep_in(&w);
+                }
+            });
         }
         return;
     }
@@ -385,7 +410,9 @@ pub fn pet_hit(window: tauri::WebviewWindow, over: bool) -> Result<(), String> {
 }
 
 /// The right-click menu: which mascot, open Kryoto, or put the pet away.
-#[tauri::command]
+/// Off the main thread: the menu's own message loop then runs from the event
+/// loop's queue, not inside this call's handler (KB-0370).
+#[tauri::command(async)]
 pub fn pet_menu(app: AppHandle) -> Result<(), String> {
     let window = app.get_webview_window(LABEL).ok_or("The pet is not out.")?;
     let current = crate::settings::load(&app).pet_mascot;
@@ -411,11 +438,18 @@ pub fn pet_drag(window: tauri::WebviewWindow) -> Result<(), String> {
     let app = window.app_handle().clone();
     std::thread::spawn(move || {
         wait_for_release();
-        let _ = app.emit_to(LABEL, "pet-dropped", ());
-        // Dropped half off the screen: back inside it.
-        if let Some(w) = app.get_webview_window(LABEL) {
-            keep_in(&w);
+        if crate::system::EXITING.load(Ordering::SeqCst) {
+            return;
         }
+        let _ = app.emit_to(LABEL, "pet-dropped", ());
+        // Dropped half off the screen: back inside it (on the main thread,
+        // guarded against shutdown RecvError, KB-0419).
+        let a = app.clone();
+        crate::system::later(&app, move || {
+            if let Some(w) = a.get_webview_window(LABEL) {
+                let _ = crate::logging::quietly(|| keep_in(&w));
+            }
+        });
     });
     Ok(())
 }
@@ -447,6 +481,70 @@ fn wait_for_release() {
     }
 }
 
+/// The rectangles the page sent, kept inside the window. A frame with nothing
+/// drawn keeps one pixel, so the window is still there for the next one.
+pub fn shape_rects(rects: &[[i32; 4]]) -> Vec<[i32; 4]> {
+    let size = SIZE as i32;
+    let mut out: Vec<[i32; 4]> = rects
+        .iter()
+        // 48 rows of at most 24 runs each: more is not a pet.
+        .take(48 * 24)
+        .filter_map(|&[x, y, w, h]| {
+            let (x0, y0) = (x.clamp(0, size), y.clamp(0, size));
+            let (x1, y1) = (x.saturating_add(w).clamp(0, size), y.saturating_add(h).clamp(0, size));
+            (x1 > x0 && y1 > y0).then_some([x0, y0, x1 - x0, y1 - y0])
+        })
+        .collect();
+    if out.is_empty() {
+        out.push([size / 2, size - 1, 1, 1]);
+    }
+    out
+}
+
+/// The pet as its page has just drawn it, as rectangles in the window's own
+/// pixels: on Linux the window is cut to them, for what is shown (X11 and
+/// XWayland) and for what takes the pointer (Wayland too).
+#[tauri::command]
+pub fn pet_shape(window: tauri::WebviewWindow, rects: Vec<[i32; 4]>) {
+    if window.label() != LABEL {
+        return;
+    }
+    let rects = shape_rects(&rects);
+    #[cfg(target_os = "linux")]
+    let _ = window.with_webview(move |w| {
+        use gtk::prelude::*;
+        if let Some(top) = w.inner().toplevel().and_then(|t| t.downcast::<gtk::Window>().ok()) {
+            let list: Vec<gtk::cairo::RectangleInt> = rects.iter().map(|r| gtk::cairo::RectangleInt::new(r[0], r[1], r[2], r[3])).collect();
+            let region = gtk::cairo::Region::create_rectangles(&list);
+            top.shape_combine_region(Some(&region));
+            top.input_shape_combine_region(Some(&region));
+        }
+    });
+    #[cfg(not(target_os = "linux"))]
+    let _ = rects;
+}
+
+/// The app was started as a Wayland app on a Wayland desktop: `GDK_BACKEND`
+/// names wayland first (display_env.rs sets x11 unless the player set it).
+pub fn native_wayland(gdk_backend: Option<&str>, wayland_display: Option<&str>) -> bool {
+    if wayland_display.is_none_or(|d| d.trim().is_empty()) {
+        return false;
+    }
+    match gdk_backend.map(str::trim).filter(|b| !b.is_empty()) {
+        Some(b) => b.split(',').next().is_some_and(|first| first.trim().eq_ignore_ascii_case("wayland")),
+        // GTK picks Wayland by itself when nothing says otherwise.
+        None => true,
+    }
+}
+
+/// What Settings says about the pet when the app runs as a Wayland app.
+pub fn wayland_note() -> Option<String> {
+    let var = |k: &str| std::env::var(k).ok();
+    (cfg!(target_os = "linux") && native_wayland(var("GDK_BACKEND").as_deref(), var("WAYLAND_DISPLAY").as_deref())).then(|| {
+        "Kryoto is running as a Wayland app here (GDK_BACKEND is set to wayland). A Wayland app may not place a window or keep it above the others, so the pet is an ordinary window: it cannot stay on top or remember where it stood. Start Kryoto without GDK_BACKEND and the pet stands on your desktop.".to_string()
+    })
+}
+
 /// Which mascot to draw, for the pet's page when it starts.
 #[tauri::command]
 pub fn pet_mascot(app: AppHandle) -> String {
@@ -464,7 +562,35 @@ pub fn pet_size(app: AppHandle) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{clamped, full_now};
+    use super::{clamped, full_now, native_wayland, shape_rects};
+
+    /// KB-0438: the window is cut to the pet; nothing the page sends can cut
+    /// it away altogether or reach outside it.
+    #[test]
+    fn the_window_shape_stays_inside_the_window() {
+        assert_eq!(shape_rects(&[[6, 0, 3, 6], [3, 6, 138, 120]]), [[6, 0, 3, 6], [3, 6, 138, 120]]);
+        // Over the edge, behind it, empty and inside-out ones.
+        assert_eq!(shape_rects(&[[-10, 100, 30, 100], [140, 140, 50, 50], [200, 0, 5, 5], [5, 5, 0, 9], [9, 9, -4, 4]]), [[0, 100, 20, 44], [140, 140, 4, 4]]);
+        assert_eq!(shape_rects(&[[i32::MAX, 0, i32::MAX, 5]]), [[72, 143, 1, 1]]);
+        // A frame with nothing drawn: one pixel at its feet, never no window.
+        assert_eq!(shape_rects(&[]), [[72, 143, 1, 1]]);
+        assert!(shape_rects(&vec![[0, 0, 1, 1]; 5000]).len() <= 48 * 24);
+    }
+
+    /// Preview report #19: only an app told to be a Wayland app has the pet as
+    /// an ordinary window; through XWayland (the default) it is not.
+    #[test]
+    fn a_wayland_app_is_told_from_one_run_through_xwayland() {
+        assert!(!native_wayland(Some("x11"), Some("wayland-0")));
+        assert!(native_wayland(Some("wayland"), Some("wayland-0")));
+        assert!(native_wayland(Some("wayland,x11"), Some("wayland-0")));
+        assert!(!native_wayland(Some("x11,wayland"), Some("wayland-0")));
+        assert!(native_wayland(None, Some("wayland-0")));
+        assert!(native_wayland(Some(" "), Some("wayland-0")));
+        // An X11 desktop, whatever GDK_BACKEND says.
+        assert!(!native_wayland(Some("wayland"), None));
+        assert!(!native_wayland(None, Some("")));
+    }
 
     /// KB-0369: wherever it was put or found, it stands inside the work area.
     #[test]

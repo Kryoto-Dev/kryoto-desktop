@@ -13,14 +13,19 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
-/// Total and free bytes on the drive holding `path` (or its nearest existing
-/// parent, for a folder that is not made yet).
-pub fn disk_space(path: &Path) -> Option<(u64, u64)> {
+/// Nearest existing path at or above `path` (for folders not created yet).
+fn nearest_existing(path: &Path) -> Option<PathBuf> {
     let mut p = path.to_path_buf();
     while !p.exists() {
         p = p.parent()?.to_path_buf();
     }
-    disk_space_of(&p)
+    Some(p)
+}
+
+/// Total and free bytes on the drive holding `path` (or its nearest existing
+/// parent, for a folder that is not made yet).
+pub fn disk_space(path: &Path) -> Option<(u64, u64)> {
+    disk_space_of(&nearest_existing(path)?)
 }
 
 #[cfg(windows)]
@@ -51,14 +56,24 @@ fn disk_space_of(path: &Path) -> Option<(u64, u64)> {
     Some((s.f_blocks as u64 * block, s.f_bavail as u64 * block))
 }
 
-/// The drive a path is on, as the player knows it: `C:` on Windows, the
-/// mount point it lives under elsewhere (`/`, `/home`, `/mnt/games`).
+/// The drive a path is on, as the player knows it: `C:` (or a folder-mounted
+/// volume path) on Windows, the mount point it lives under elsewhere (`/`,
+/// `/home`, `/mnt/games`). Walks up to the nearest existing parent first so a
+/// not-yet-created folder inside a symlinked library folder still resolves to
+/// the real mount point.
 fn drive_of(path: &Path) -> String {
+    #[cfg(windows)]
+    {
+        if let Some(vol) = windows_volume_mount(path) {
+            return vol;
+        }
+    }
     if let Some(Component::Prefix(p)) = path.components().next() {
         // A canonical path spells its drive \\?\C:, which is no name for a person.
         return p.as_os_str().to_string_lossy().trim_start_matches(r"\\?\").trim_end_matches('\\').to_uppercase();
     }
-    let full = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let existing = nearest_existing(path).unwrap_or_else(|| path.to_path_buf());
+    let full = existing.canonicalize().unwrap_or(existing);
     let mounts = std::fs::read_to_string("/proc/mounts").unwrap_or_default();
     mounts
         .lines()
@@ -68,6 +83,31 @@ fn drive_of(path: &Path) -> String {
         .filter(|m| full.starts_with(m))
         .max_by_key(|m| m.len())
         .unwrap_or_else(|| "/".into())
+}
+
+#[cfg(windows)]
+fn windows_volume_mount(path: &Path) -> Option<String> {
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    use windows_sys::Win32::Storage::FileSystem::GetVolumePathNameW;
+    let target = nearest_existing(path)?;
+    let target = dunce::canonicalize(&target).unwrap_or(target);
+    let wide: Vec<u16> = target.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    let mut buf = vec![0u16; wide.len().max(260) + 1];
+    // SAFETY: NUL-terminated input path and writable UTF-16 output buffer of `buf.len()`.
+    let ok = unsafe { GetVolumePathNameW(wide.as_ptr(), buf.as_mut_ptr(), buf.len() as u32) };
+    if ok == 0 {
+        return None;
+    }
+    let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    let s = std::ffi::OsString::from_wide(&buf[..len]).to_string_lossy().into_owned();
+    let trimmed = s.trim_start_matches(r"\\?\").trim_end_matches('\\');
+    if trimmed.len() == 2 && trimmed.ends_with(':') {
+        Some(trimmed.to_uppercase())
+    } else if !trimmed.is_empty() {
+        Some(trimmed.to_string())
+    } else {
+        None
+    }
 }
 
 /// The game's own folder inside the innermost library folder that holds it:
@@ -917,9 +957,25 @@ pub fn human_size(bytes: u64) -> String {
     human(bytes)
 }
 
-/// Both folders are on one drive.
+/// Both folders are on one drive (or mounted volume).
 pub fn same_drive(a: &Path, b: &Path) -> bool {
-    drive_of(a) == drive_of(b)
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if let (Some(ea), Some(eb)) = (nearest_existing(a), nearest_existing(b)) {
+            if let (Ok(ma), Ok(mb)) = (std::fs::metadata(&ea), std::fs::metadata(&eb)) {
+                return ma.dev() == mb.dev();
+            }
+        }
+    }
+    #[cfg(windows)]
+    {
+        drive_of(a).eq_ignore_ascii_case(&drive_of(b))
+    }
+    #[cfg(not(windows))]
+    {
+        drive_of(a) == drive_of(b)
+    }
 }
 
 /// Before a download starts: room for what is left of the archive where it is
@@ -1541,5 +1597,14 @@ mod tests {
     fn the_drive_has_a_size() {
         let (total, free) = disk_space(&std::env::temp_dir()).unwrap();
         assert!(total > 0 && free <= total);
+    }
+
+    #[test]
+    fn same_drive_resolves_missing_children_to_their_parent_volume() {
+        let base = std::env::temp_dir();
+        let a = base.join("kryoto-nonexistent-child-a").join("_downloads");
+        let b = base.join("kryoto-nonexistent-child-b");
+        assert!(same_drive(&a, &b));
+        assert!(!drive_of(&a).is_empty());
     }
 }

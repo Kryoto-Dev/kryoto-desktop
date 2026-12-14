@@ -11,6 +11,7 @@ import { ListStatusMenu } from '@/library/GamePage'
 import type { SavedStatus } from '@/hooks/useSaved'
 import { InstallButton, VersionsList, type GetOurs } from '@/library/Versions'
 import { VrTag } from '@/library/VrTag'
+import { PlayersHere } from '@/library/PlayersHere'
 
 /**
  * A kryo.to game that is on one of your lists but not on this PC, opened in
@@ -32,6 +33,8 @@ export function CatalogGamePage({
   onContext,
   onHaveIt,
   onInstallFile,
+  onWeb,
+  onChat,
 }: {
   slug: string
   /** What the list already knows, drawn while kryo.to answers. */
@@ -49,6 +52,10 @@ export function CatalogGamePage({
   onHaveIt?: () => void
   /** Its .7z is already downloaded (kryo.to in a browser, a mirror): install from that file. */
   onInstallFile?: () => void
+  /** Opens a kryo.to page (a path) in the Store view: profiles from Players. */
+  onWeb?: (path: string) => void
+  /** Opens a chat with this account on the Friends page. */
+  onChat?: (username: string) => void
 }) {
   const [game, setGame] = useState<CatalogGame | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -150,6 +157,7 @@ export function CatalogGamePage({
       ) : null}
 
       <div className="grid items-start gap-4 p-6 lg:grid-cols-[minmax(0,1fr)_320px] [&>*]:min-w-0">
+        <div className="grid gap-4">
         <Card>
           <Label className="mb-3">About</Label>
           {error ? (
@@ -162,6 +170,8 @@ export function CatalogGamePage({
             </p>
           )}
         </Card>
+        {onWeb ? <PlayersHere slug={slug} onWeb={onWeb} onChat={onChat} /> : null}
+        </div>
         <Card className="grid gap-3">
           <Label>Info</Label>
           {game ? (

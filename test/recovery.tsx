@@ -8,7 +8,7 @@ const settings: Settings = {
   recoveryError: 'Synthetic damaged file', libraryDir: 'fixture', libraryFolders: [], deleteArchives: true,
   startPage: 'library', defaultCompatTool: null, minimizeOnPlay: false, notifyDownloads: true,
   palette: 'monochrome', radius: 'sharp', font: 'mono', showAdult: false, followAccount: false,
-  sendReports: false, sharePlaytime: false, closeToTray: false, startWithSystem: false, pressEffect: false,
+  sendReports: false, sharePlaytime: false, closeToTray: false, startWithSystem: false, autoShortcut: true, pressEffect: false,
   connections: 16, speedLimitMb: 0, catalogEndpoint: '', linuxMangohud: false, linuxGamemode: false,
   linuxFsr: false, playerNameMode: 'account', playerName: '',
 }

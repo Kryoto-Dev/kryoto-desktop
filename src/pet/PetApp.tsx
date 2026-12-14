@@ -5,12 +5,15 @@ import { call, on } from '@/lib/bridge'
 import { progressOf, type Download, type Notice } from '@/lib/downloads'
 import { isOnline, onOnlineChange } from '@/lib/online'
 import type { MascotId, ThemeId } from '@/pet/engine'
-import { Stage, petDetector } from '@/pet/stage'
+import { Stage, isSponsorPetAnim, petDetector } from '@/pet/stage'
 import { workingPose } from '@/pet/working-pose'
 import { pointerWatch } from '@/pet/pointer-watch'
+import { cellRects, windowRects } from '@/pet/shape'
+import { H, W } from '@/pet/engine'
 import { PET_SIZES, type PetSize } from '@/lib/settings'
 
-type Look = { palette: string; dark: boolean; reducedMotion: boolean }
+/** `profilePet`: what the account's kryo.to profile pet does (App.tsx, KB-0437). */
+type Look = { palette: string; dark: boolean; reducedMotion: boolean; profilePet?: string | null }
 
 const ACTIVE = new Set(['resolving', 'downloading', 'verifying', 'extracting'])
 
@@ -58,6 +61,26 @@ export function PetApp() {
       void quiet(win.show())
     }
 
+    // Linux: the window is cut to the drawn pet, frame by frame, so what
+    // WebKitGTK leaves in the see-through rest of it is never on screen
+    // (pet/shape.ts, KB-0438) and clicks beside the pet go to what is under it.
+    let stopShape = () => {}
+    if (/Linux/i.test(navigator.userAgent) && !/Android/i.test(navigator.userAgent)) {
+      let sent = ''
+      // Another size (Settings > Desktop pet): the same frame, somewhere else.
+      const resized = new ResizeObserver(() => stage.redraw())
+      resized.observe(canvas)
+      stopShape = () => resized.disconnect()
+      stage.onFrame = () => {
+        const r = canvas.getBoundingClientRect()
+        const rects = windowRects(cellRects((x, y) => stage.drawn(x, y), W, H), W, H, r.left, r.top, r.width)
+        const key = rects.join(';')
+        if (key === sent) return
+        sent = key
+        void quiet(call('pet_shape', { rects }))
+      }
+    }
+
     void call<string>('pet_mascot')
       .then((m) => stage.setMascot(m as MascotId))
       .catch(() => {})
@@ -72,6 +95,8 @@ export function PetApp() {
     offs.push(
       on<Look>('pet-look', (look) => {
         stage.theme = { theme: look.palette as ThemeId, mode: look.dark ? 'dark' : 'light' }
+        // As on the sponsor's kryo.to profile: the gold stays on between tricks.
+        stage.hold = isSponsorPetAnim(look.profilePet) ? { gold: 1 } : {}
         if (look.reducedMotion) document.documentElement.setAttribute('data-motion', 'reduced')
         else document.documentElement.removeAttribute('data-motion')
         stage.redraw()
@@ -289,6 +314,7 @@ export function PetApp() {
 
     return () => {
       window.clearInterval(follow)
+      stopShape()
       stopOnline()
       stage.destroy()
       offs.forEach((off) => void quiet(off.then((f) => f())))

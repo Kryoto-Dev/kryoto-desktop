@@ -15,7 +15,7 @@ export function DiscordChip({ id, named = false, stat = false }: { id: string; n
   const { text, tip } = discordWords(g, d.open)
   const action =
     g.why === 'off' ? (
-      <button type="button" className={LINK} onClick={() => openSettingsSection('general', 'discord')}>
+      <button type="button" className={LINK} onClick={() => openSettingsSection('runtimes', 'discord')}>
         Settings
       </button>
     ) : (

@@ -4,6 +4,7 @@ import { PadArtView, PadBadge } from '@/controller/PadArtView'
 import { usePadStore } from '@/hooks/usePads'
 import { backOf, confirmOf, familyOf, padLabel } from '@/lib/pad'
 import type { PadControl } from '@/lib/pad-art'
+import { useT } from '@/i18n'
 
 /**
  * The first time controller support is on for an account: a card at the top
@@ -17,6 +18,7 @@ const SEEN = 'kryoto.pad-welcome'
 const TOUR: PadControl[] = ['dpup', 'dpright', 'dpdown', 'dpleft', 'a', 'b', 'leftshoulder', 'rightshoulder', 'leftstick', 'rightstick']
 
 export function ControllerWelcome({ onBigPicture }: { onBigPicture: () => void }) {
+  const t = useT()
   const { on, pads, config } = usePadStore()
   const [seen, setSeen] = useState(() => {
     try {
@@ -49,7 +51,7 @@ export function ControllerWelcome({ onBigPicture }: { onBigPicture: () => void }
 
   return (
     <section
-      aria-label="Controller support"
+      aria-label={t('bigpicture.welcome.ariaLabel')}
       className="kryo-radius kryo-in grid items-center gap-6 border border-border bg-card/60 p-5 md:grid-cols-[minmax(0,320px)_1fr]"
       style={{ backgroundImage: 'radial-gradient(closest-side at 22% 50%, color-mix(in oklab, var(--foreground) 8%, transparent), transparent)' }}
     >
@@ -57,29 +59,29 @@ export function ControllerWelcome({ onBigPicture }: { onBigPicture: () => void }
       <div className="grid gap-3">
         <Caption className="flex items-center gap-2">
           <Matrix state={pad ? 'online' : 'wait'} className="size-3 text-primary" />
-          {pad ? `${pad.name} is connected` : 'Early beta'}
+          {pad ? t('bigpicture.welcome.connected', { name: pad.name }) : t('bigpicture.welcome.earlyBeta')}
         </Caption>
-        <h2 className="text-xl font-bold text-foreground">Controller support is on</h2>
+        <h2 className="text-xl font-bold text-foreground">{t('bigpicture.welcome.heading')}</h2>
         <p className="max-w-xl text-xs leading-relaxed text-muted-foreground">
-          Play and move around Kryoto with a controller. Big Picture is Kryoto for the couch: your games big and a press away.
+          {t('bigpicture.welcome.body')}
         </p>
         <ul className="flex flex-wrap gap-x-5 gap-y-2 text-[11px] text-muted-foreground">
-          <li className="flex items-center gap-1.5">{key('dpup')}Move</li>
-          <li className="flex items-center gap-1.5">{key(confirmOf(family))}Select</li>
-          <li className="flex items-center gap-1.5">{key(backOf(family))}Back</li>
+          <li className="flex items-center gap-1.5">{key('dpup')}{t('bigpicture.hints.move')}</li>
+          <li className="flex items-center gap-1.5">{key(confirmOf(family))}{t('bigpicture.hints.select')}</li>
+          <li className="flex items-center gap-1.5">{key(backOf(family))}{t('bigpicture.back')}</li>
           <li className="flex items-center gap-1.5">
             {key('leftshoulder')}
             {key('rightshoulder')}
-            Pages
+            {t('bigpicture.hints.pages')}
           </li>
-          <li className="flex items-center gap-1.5">{key('guide')}Big Picture</li>
+          <li className="flex items-center gap-1.5">{key('guide')}{t('bigpicture.title')}</li>
         </ul>
         <div className="flex flex-wrap gap-2 pt-1">
           <Button variant="primary" onClick={onBigPicture}>
-            Open Big Picture
+            {t('bigpicture.welcome.openBigPicture')}
           </Button>
           <Button variant="ghost" onClick={dismiss}>
-            Got it
+            {t('bigpicture.welcome.gotIt')}
           </Button>
         </div>
       </div>

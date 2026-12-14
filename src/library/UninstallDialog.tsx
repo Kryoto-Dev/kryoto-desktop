@@ -5,6 +5,7 @@ import { errorText, on } from '@/lib/bridge'
 import { formatBytes } from '@/lib/downloads'
 import { launcherName } from '@/lib/launchers'
 import { gameLogs, isWindowsHost, library, type LibraryGame, type UninstallPlan } from '@/lib/library'
+import { screenshots } from '@/lib/screenshots'
 
 /** What the dialog needs of a game: a Library row, or a row of Settings > Storage. */
 export type UninstallTarget = Pick<LibraryGame, 'id' | 'title' | 'installDir'> & { launcher?: string | null }
@@ -58,6 +59,23 @@ export function UninstallDialog({
   const [plans, setPlans] = useState<Record<string, UninstallPlan>>({})
   /** The Recycle Bin refused these after all: the player may delete them for good. */
   const [forGood, setForGood] = useState<string[]>([])
+  /** Each game's screenshots (library/Screenshots.tsx): they stay unless the player says. */
+  const [shots, setShots] = useState<Record<string, { count: number; folder: string }>>({})
+  const [deleteShots, setDeleteShots] = useState(false)
+  const allIds = games.map((g) => g.id).join('\n')
+  useEffect(() => {
+    let off = false
+    for (const id of allIds.split('\n').filter(Boolean)) {
+      screenshots
+        .list(id)
+        .then((r) => !off && r.shots.length && setShots((s) => ({ ...s, [id]: { count: r.shots.length, folder: r.folder } })))
+        .catch(() => {})
+    }
+    return () => {
+      off = true
+    }
+  }, [allIds])
+  const shotTotal = Object.values(shots).reduce((n, s) => n + s.count, 0)
   const oneId = one?.id ?? null
   const ids = ours.map((g) => g.id).join('\n')
   useEffect(() => {
@@ -126,6 +144,11 @@ export function UninstallDialog({
           throw e
         }
         gone.push(g.id)
+        if (deleteShots && shots[g.id]) {
+          await screenshots.forgetGame(g.id).catch((e: unknown) => {
+            throw new Error(`${g.title} is uninstalled, but its screenshots did not go: ${errorText(e)}`)
+          })
+        }
       }
       onDone(deleted, gone)
     } catch (e) {
@@ -200,6 +223,23 @@ export function UninstallDialog({
           onChange={setDeletePrefix}
           label="Also delete its Wine prefix (its settings, and any saves it keeps there)"
         />
+      ) : null}
+      {shotTotal ? (
+        <div className="grid gap-1">
+          <Check
+            checked={deleteShots}
+            disabled={busy}
+            onChange={setDeleteShots}
+            label={`Also delete ${one ? 'its' : 'their'} ${shotTotal} screenshot${shotTotal === 1 ? '' : 's'}`}
+          />
+          <p className="select-text break-words text-[11px] text-muted-foreground">
+            {deleteShots
+              ? `${one ? 'Its folder goes' : 'Their folders go'} to the ${BIN}.`
+              : one && shots[one.id]
+                ? `They stay in ${shots[one.id]!.folder}, and under Library, Screenshots.`
+                : 'They stay in the screenshots folder, and under Library, Screenshots.'}
+          </p>
+        </div>
       ) : null}
       {keeper || !planned ? null : (
         <p className="text-xs leading-relaxed text-muted-foreground">

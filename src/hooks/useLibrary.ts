@@ -25,6 +25,27 @@ export function useLibrary() {
    * `game-state` takes over when it comes.
    */
   const [starting, setStarting] = useState<Set<string>>(new Set())
+  /**
+   * Games another launcher keeps (Steam...), handed to it by Play: that launcher
+   * can take a minute or two to bring one up and Kryoto never sees it run, so
+   * they are neither "running" (no Stop to flash) nor done at once: shown as
+   * starting through that launcher for up to HANDOFF_MS (Preview report #17).
+   */
+  const [handingOff, setHandingOff] = useState<Set<string>>(new Set())
+  const handoffTimers = useRef<Map<string, number>>(new Map())
+  const handOff = useCallback((id: string, on: boolean) => {
+    window.clearTimeout(handoffTimers.current.get(id))
+    handoffTimers.current.delete(id)
+    if (on) handoffTimers.current.set(id, window.setTimeout(() => handOff(id, false), HANDOFF_MS))
+    setHandingOff((current) => {
+      if (on === current.has(id)) return current
+      const next = new Set(current)
+      if (on) next.add(id)
+      else next.delete(id)
+      return next
+    })
+  }, [])
+  useEffect(() => () => handoffTimers.current.forEach((t) => window.clearTimeout(t)), [])
   /** Stop was pressed before the process existed: stop it as soon as it does. */
   const stopWhenUp = useRef<Set<string>>(new Set())
   const pendingLaunches = useRef<Map<string, { cancelled: boolean; stopped: boolean }>>(new Map())
@@ -133,6 +154,18 @@ export function useLibrary() {
   /** `vr`: "Play in VR", the headset's runtime made ready first. */
   const play = useCallback(async (id: string, entry: number | null, joinLobby?: string, vr = false) => {
     if (pendingLaunches.current.has(id)) return
+    if (gamesRef.current.find((g) => g.id === id)?.launcher) {
+      setError(null)
+      handOff(id, true)
+      try {
+        await library.launch(id, entry, joinLobby)
+        void reload()
+      } catch (e) {
+        handOff(id, false)
+        setError(errorText(e), false, id)
+      }
+      return
+    }
     const request = { cancelled: false, stopped: false }
     pendingLaunches.current.set(id, request)
     stopWhenUp.current.delete(id)
@@ -164,7 +197,7 @@ export function useLibrary() {
       if (pendingLaunches.current.get(id) === request) pendingLaunches.current.delete(id)
       if (!pendingLaunches.current.has(id)) stopWhenUp.current.delete(id)
     }
-  }, [reload])
+  }, [reload, handOff, setError])
 
   const stopGame = useCallback(async (id: string) => {
     stopWhenUp.current.add(id)
@@ -246,7 +279,7 @@ export function useLibrary() {
     return () => window.clearInterval(timer)
   }, [live.size, confirmRunning])
 
-  return { games, running: live, loaded, error: error ?? refreshError, errorQuiet: error ? errorQuiet : false, errorGame: error ? errorGame : null, errorSlug: error ? errorSlug : null, setError, reload, play, stop: stopGame, upsert, drop }
+  return { games, running: live, handingOff, loaded, error: error ?? refreshError, errorQuiet: error ? errorQuiet : false, errorGame: error ? errorGame : null, errorSlug: error ? errorSlug : null, setError, reload, play, stop: stopGame, upsert, drop }
 }
 
 /**
@@ -261,6 +294,8 @@ export function reportSlug(game: Pick<LibraryGame, 'slug' | 'origin' | 'launcher
 }
 
 /** library.rs `start_failure`'s words for a file that is gone or that an antivirus blocked. */
+/** How long Play on a launcher's game says it is starting through that launcher. */
+const HANDOFF_MS = 90_000
 const FILE_TROUBLE = /gone from the game's folder|antivirus blocked/i
 
 /**

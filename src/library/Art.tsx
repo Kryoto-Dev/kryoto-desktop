@@ -2,6 +2,7 @@ import { adultBlur, useShowAdult } from '@/lib/adult'
 import { useArt, withSharpHeroes } from '@/lib/art'
 import { cn } from '@/lib/utils'
 import { Busy } from '@/ui'
+import { Frost } from '@/ui/ascii/FrostCover'
 
 /**
  * A game's picture: the first of `src` and `fallback` that exists, through
@@ -15,6 +16,8 @@ export function Art({
   className,
   adult = false,
   where = 'library',
+  thaw,
+  thawing = false,
 }: {
   src: string | null | undefined
   /** Tried in order when `src` does not load. */
@@ -25,6 +28,13 @@ export function Art({
   adult?: boolean
   /** Named in the log when nothing loads. */
   where?: string
+  /**
+   * A game on its way (Downloads): the picture frozen in Permafrost's ice,
+   * thawing from 0 to 1 with the real progress (`ui/ascii/FrostCover.tsx`).
+   */
+  thaw?: number
+  /** The download is working, so the ice moves; otherwise it is a still picture. */
+  thawing?: boolean
 }) {
   const showAdult = useShowAdult()
   const art = useArt([src, ...fallback], where)
@@ -36,7 +46,16 @@ export function Art({
       </span>
     )
   }
-  return <img decoding="async" src={art.src} alt="" className={cn('kryo-fade', className, adultBlur(adult, showAdult))} />
+  const blur = adultBlur(adult, showAdult)
+  if (thaw !== undefined && thaw < 1) {
+    return (
+      <span className={cn('relative block overflow-hidden', className)}>
+        <img decoding="async" src={art.src} alt="" className={cn('kryo-fade block size-full object-cover', blur)} />
+        <Frost src={art.src} thaw={thaw} live={thawing} masked={!!blur} />
+      </span>
+    )
+  }
+  return <img decoding="async" src={art.src} alt="" className={cn('kryo-fade', className, blur)} />
 }
 
 /**

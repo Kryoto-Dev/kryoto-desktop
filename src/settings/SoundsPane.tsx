@@ -24,7 +24,7 @@ import { pickPath } from '@/lib/pick'
 const AUDIO = ['wav', 'mp3', 'ogg', 'flac', 'm4a']
 
 /**
- * Settings > General, Sounds: the two switches (everyday sounds, off by default; Big
+ * Settings > Display & sound, Sounds: the two switches (everyday sounds, off by default; Big
  * Picture's, on), one volume for all of them, and every sound with a play
  * button, so a choice is made knowing what it sounds like. Any of them can be
  * a file of the player's own, kept in a folder of its own (custom_sounds.rs).

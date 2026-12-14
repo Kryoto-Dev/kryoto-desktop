@@ -11,7 +11,9 @@ name: Release
 #
 # The installers land on a GitHub release, which is where kryo.to/desktop's
 # download buttons get them (kryo.to's lib/desktop-release.ts): Windows
-# (NSIS setup), Linux (AppImage and .deb).
+# (NSIS setup), Linux (two AppImages, .deb and .rpm). The AppImage for newer
+# systems is `_amd64.AppImage`, the one for older systems (glibc 2.35, Ubuntu
+# 22.04, Debian 12) `_amd64_older-systems.AppImage`.
 #
 # The same release carries the in-app updater's files: a minisign signature
 # (.sig) beside each installer, and latest.json, which every installed copy
@@ -108,11 +110,28 @@ jobs:
         include:
           - os: windows-latest
             platform: windows
-          # 22.04, not ubuntu-latest: the Tauri packages below keep these names
-          # there; 24.04 renamed the appindicator one. It is also the oldest
-          # glibc the AppImage and .deb should still run on.
+          # The .deb and .rpm on 22.04: its glibc (2.35) is the oldest they run
+          # on, and they use the system's own WebKit, so the build machine's does
+          # not matter to them. The AppImage for older systems too, as every
+          # AppImage up to 0.4.2 was built: glibc 2.35, WebKitGTK 2.50.
           - os: ubuntu-22.04
             platform: linux
+            targets: '["deb","rpm","appimage"]'
+            indicator: libappindicator3-dev
+            appimage_build: older
+          # The AppImage for newer systems. An AppImage carries the build
+          # machine's WebKitGTK: 22.04's stops at 2.50, whose see-through windows
+          # keep every old frame (the desktop pet's trails, KB-0438) and which
+          # ended the app when a video went full screen (KB-0436); 24.04's updates
+          # have 2.52. Its glibc (2.39) is this one's floor, so latest.json lists
+          # it under a key of its own that only 0.4.3 and later ask for, on such a
+          # system (src-tauri update_target.rs). 24.04 calls the appindicator
+          # package by its Ayatana name.
+          - os: ubuntu-24.04
+            platform: linux-appimage
+            targets: '["appimage"]'
+            indicator: libayatana-appindicator3-dev
+            appimage_build: newer
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -137,6 +156,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
+          # Per runner: build scripts compiled on 24.04's glibc do not run on 22.04.
+          key: ${{ matrix.os }}
 
       # SQLCipher compiles OpenSSL from source, which needs a full Perl
       # (MSYS/Git's is missing modules Configure needs), NASM, and MSVC.
@@ -162,15 +183,26 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev \
+          sudo apt-get install -y libwebkit2gtk-4.1-dev ${{ matrix.indicator }} \
             librsvg2-dev patchelf libxdo-dev libssl-dev libudev-dev \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-pulseaudio gstreamer1.0-libav
+      - name: AppImage WebKit is 2.52 or later
+        if: matrix.platform == 'linux-appimage'
+        run: sh scripts/appimage-webkit.sh
+      - name: Only this job's packages
+        if: matrix.targets
+        shell: bash
+        run: |
+          mkdir -p .tmp
+          echo '{ "bundle": { "targets": ${{ matrix.targets }} } }' > .tmp/targets.json
+          echo "TARGETS_CONFIG=--config .tmp/targets.json" >> "$GITHUB_ENV"
 
-      # KB-0116: the AppImage's WebKit (2.50, from this Ubuntu) aborts drawing a
-      # COLRv1 colour font, and Fedora's emoji font is one. The AppImage hides
-      # those fonts from its WebKit (display_env.rs) and carries this Ubuntu's
-      # bitmap Noto Color Emoji (OFL) in their place. The .deb and .rpm use the
-      # system's own WebKit, which draws COLRv1, and do not get it.
+      # KB-0116: the AppImage's WebKit 2.50 (Ubuntu 22.04's, the older-systems
+      # AppImage's) aborts drawing a COLRv1 colour font, and Fedora's emoji font is
+      # one. The AppImages hide those fonts from their WebKit (display_env.rs) and
+      # carry this Ubuntu's bitmap Noto Color Emoji (OFL) in their place. The .deb
+      # and .rpm use the system's own WebKit, which draws COLRv1; the font goes
+      # only into the AppImage's files.
       - name: Emoji font for the AppImage
         if: runner.os == 'Linux'
         shell: bash
@@ -224,6 +256,8 @@ jobs:
           # Signs every updater artifact (the .sig beside each installer).
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # Which AppImage this binary goes into (src-tauri update_target.rs).
+          KRYOTO_APPIMAGE_BUILD: ${{ matrix.appimage_build }}
         shell: bash
         # `tauri build` only WARNS when the key does not match the public key
         # in tauri.conf.json, and signs anyway: every installed copy would then
@@ -231,7 +265,7 @@ jobs:
         # Forge's updater stayed dead for seven releases. Fail here instead.
         run: |
           set -o pipefail
-          pnpm app:build $APPIMAGE_CONFIG 2>&1 | tee build.log
+          pnpm app:build $TARGETS_CONFIG $APPIMAGE_CONFIG 2>&1 | tee build.log
           if grep -q "does not match the public key" build.log; then
             echo "::error::TAURI_SIGNING_PRIVATE_KEY does not match plugins.updater.pubkey in tauri.conf.json. Installed copies would refuse this update."
             exit 1
@@ -253,9 +287,13 @@ jobs:
           if [ "${{ matrix.platform }}" = "windows" ]; then
             cp "$bundle"/nsis/*_"${v}"_x64-setup.exe "out/Kryoto-Desktop_${v}_x64-setup.exe"
             cp "$bundle"/nsis/*_"${v}"_x64-setup.exe.sig "out/Kryoto-Desktop_${v}_x64-setup.exe.sig"
-          else
+          elif [ "${{ matrix.platform }}" = "linux-appimage" ]; then
             cp "$bundle"/appimage/*_"${v}"_amd64.AppImage "out/Kryoto-Desktop_${v}_amd64.AppImage"
             cp "$bundle"/appimage/*_"${v}"_amd64.AppImage.sig "out/Kryoto-Desktop_${v}_amd64.AppImage.sig"
+          else
+            # 22.04's AppImage: the one for older systems, named so.
+            cp "$bundle"/appimage/*_"${v}"_amd64.AppImage "out/Kryoto-Desktop_${v}_amd64_older-systems.AppImage"
+            cp "$bundle"/appimage/*_"${v}"_amd64.AppImage.sig "out/Kryoto-Desktop_${v}_amd64_older-systems.AppImage.sig"
             cp "$bundle"/deb/*_"${v}"_amd64.deb "out/Kryoto-Desktop_${v}_amd64.deb"
             # Newer bundlers sign the .deb as well; an installed .deb only
             # updates itself when one is there.
@@ -298,17 +336,28 @@ jobs:
               return { signature: fs.readFileSync(sig, "utf8").trim(), url: base + file };
             };
             const win = entry(`Kryoto-Desktop_${v}_x64-setup.exe`);
-            const appimage = entry(`Kryoto-Desktop_${v}_amd64.AppImage`);
+            const newer = entry(`Kryoto-Desktop_${v}_amd64.AppImage`);
+            const older = entry(`Kryoto-Desktop_${v}_amd64_older-systems.AppImage`);
             const deb = entry(`Kryoto-Desktop_${v}_amd64.deb`);
             const rpm = entry(`Kryoto-Desktop_${v}_x86_64.rpm`);
-            if (!win || !appimage) {
+            if (!win || !newer || !older) {
               console.error("::error::A Windows or AppImage signature is missing from the release; not writing a latest.json that would strand one platform.");
               process.exit(1);
             }
             // The updater looks for {os}-{arch}-{installer} first. The plain
             // windows key is the fallback for older copies; there is none for
             // Linux, so a .deb install never gets handed an AppImage.
-            const platforms = { "windows-x86_64-nsis": win, "windows-x86_64": win, "linux-x86_64-appimage": appimage };
+            // The usual AppImage key, which every AppImage up to 0.4.2 asks for,
+            // is the older-systems file: such a copy cannot know there are two,
+            // and the other one does not start below glibc 2.39. The newer-systems
+            // file has a key only 0.4.3 and later ask for, and only on glibc 2.39+
+            // (src-tauri update_target.rs).
+            const platforms = {
+              "windows-x86_64-nsis": win,
+              "windows-x86_64": win,
+              "linux-x86_64-appimage": older,
+              "linux-x86_64-appimage-glibc2.39": newer,
+            };
             if (deb) platforms["linux-x86_64-deb"] = deb;
             if (rpm) platforms["linux-x86_64-rpm"] = rpm;
             const manifest = {

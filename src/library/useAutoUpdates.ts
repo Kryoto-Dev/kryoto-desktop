@@ -1,7 +1,8 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { fetchCatalogGame, knowsBuild, latestFor, type LibraryGame } from '@/lib/library'
 import { isActive, type Download } from '@/lib/downloads'
 import { updatesByItself } from '@/lib/from-file'
+import { updateHoldLeft } from '@/lib/auto-update-hold'
 
 /** How often kryo.to is asked about the library's games. */
 const CHECK_EVERY_MS = 6 * 60 * 60 * 1000
@@ -27,6 +28,9 @@ export function nextUpdate(
   tried: Set<string>,
 ): LibraryGame | null {
   if (running.size > 0 || downloads.some(isActive)) return null
+  // The last one failed on the way to the files (a page instead of the file, no
+  // connection): the next would too. Wait (lib/auto-update-hold.ts).
+  if (updateHoldLeft(downloads, tried, Math.floor(Date.now() / 1000)) > 0) return null
   return (
     games.find((g) => {
       // A copy from the player's own file is still checked (its page offers kryo.to's build), never replaced by itself.
@@ -92,12 +96,19 @@ export function useAutoUpdates({
     }
   }, [enabled, online, noteLatest])
 
-  // Starting, one at a time, when nothing else is going.
+  // Starting, one at a time, when nothing else is going. After a hold, looked
+  // at again once it is over.
+  const [woke, setWoke] = useState(0)
   useEffect(() => {
     if (!enabled || !online) return
     const next = nextUpdate(games, latest, running, downloads, tried.current)
-    if (!next) return
+    if (!next) {
+      const hold = updateHoldLeft(downloads, tried.current, Math.floor(Date.now() / 1000))
+      if (!hold) return
+      const timer = window.setTimeout(() => setWoke((n) => n + 1), (hold + 1) * 1000)
+      return () => window.clearTimeout(timer)
+    }
     tried.current.add(next.slug!)
     start(next)
-  }, [enabled, online, games, latest, running, downloads, start])
+  }, [enabled, online, games, latest, running, downloads, start, woke])
 }

@@ -17,8 +17,12 @@ pub enum ChatStatus {
     Online { user_id: String, device_id: String },
     /// Lost the connection; trying again on its own.
     Offline { retry_in_secs: u64 },
-    /// The sign-in expired: turn chat on again (one click while signed in to the Store).
-    SignInNeeded,
+    /// Chat is not signed in here. `why` (added in 0.4.2; older shells read
+    /// only `state`): `expired` (the sign-in ran out and could not be renewed
+    /// by itself), `signedOut` (kryo.to ended it: signed out elsewhere, or a
+    /// password change), `storeSignedOut` / `otherAccount` (paused while
+    /// nobody, or another account, is signed in to kryo.to here), or none.
+    SignInNeeded { why: Option<String> },
     /// "You need to turn off anonymous mode to use this feature."
     AnonymousMode,
     /// Not rolled out to this account yet.

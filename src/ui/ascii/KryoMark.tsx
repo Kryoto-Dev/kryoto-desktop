@@ -18,11 +18,14 @@ export function KryoMark({
   className,
   label = 'Kryoto',
   onRevealed,
+  stepMs = 48,
 }: {
   mode?: 'still' | 'reveal' | 'shimmer' | 'reveal-shimmer'
   className?: string
   label?: string
   onRevealed?: () => void
+  /** One pixel step of the reveal: 48 ms for the splash, quicker for a press. */
+  stepMs?: number
 }) {
   const id = useId().replace(/:/g, '')
   const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
@@ -45,7 +48,7 @@ export function KryoMark({
         window.clearInterval(t)
         onRevealed?.()
       }
-    }, 48)
+    }, stepMs)
     return () => window.clearInterval(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reveals])

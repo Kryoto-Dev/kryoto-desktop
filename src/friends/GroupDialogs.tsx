@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { useI18n } from '@/i18n'
 import { ProfileLink, TeamName } from '@/ui/TeamName'
 import { Crown, LogOut, Shield, UserMinus } from '@/ui/pixel-icons'
 import { errorText } from '@/lib/bridge'
@@ -20,6 +21,7 @@ function PickFriends({
   onToggle: (id: string) => void
   exclude?: string[]
 }) {
+  const { t } = useI18n()
   const [q, setQ] = useState('')
   const list = useMemo(() => {
     const n = q.trim().toLowerCase()
@@ -29,9 +31,9 @@ function PickFriends({
   }, [friends, q, exclude])
   return (
     <div className="grid gap-2">
-      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search friends" aria-label="Search friends" className={inputCls} />
+      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('friends.common.searchFriends')} aria-label={t('friends.common.searchFriends')} className={inputCls} />
       <ul className="kryo-radius grid max-h-60 gap-1 overflow-auto border border-border p-2">
-        {list.length === 0 ? <li className="p-2 text-xs text-muted-foreground">Nobody to add.</li> : null}
+        {list.length === 0 ? <li className="p-2 text-xs text-muted-foreground">{t('friends.group.nobodyToAdd')}</li> : null}
         {list.map((f) => (
           <li key={f.id}>
             <Check checked={picked.has(f.id)} onChange={() => onToggle(f.id)} label={<ProfileLink username={f.username} className="hover:underline focus-visible:outline-2 focus-visible:outline-primary"><TeamName username={f.username}>{friendName(f)}</TeamName></ProfileLink>} />
@@ -52,6 +54,7 @@ export function GroupCreateDialog({
   onClose: () => void
   onCreated: (g: GroupView) => void
 }) {
+  const { t } = useI18n()
   const [name, setName] = useState('')
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [busy, setBusy] = useState(false)
@@ -76,13 +79,13 @@ export function GroupCreateDialog({
   }
   return (
     <Modal
-      title="New group"
+      title={t('friends.group.newGroup')}
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={onClose}>{t('friends.common.cancel')}</Button>
           <Button variant="primary" disabled={busy || !name.trim() || picked.size === 0} onClick={() => create()}>
-            Create
+            {t('friends.group.create')}
           </Button>
         </>
       }
@@ -91,14 +94,14 @@ export function GroupCreateDialog({
         autoFocus
         value={name}
         onChange={(e) => setName(e.target.value.slice(0, 64))}
-        placeholder="Group name"
-        aria-label="Group name"
+        placeholder={t('friends.group.groupName')}
+        aria-label={t('friends.group.groupName')}
         className={inputCls}
       />
-      <Caption>Who ({picked.size + 1} of {MAX_GROUP}, you included)</Caption>
+      <Caption>{t('friends.group.who', { count: String(picked.size + 1), max: String(MAX_GROUP) })}</Caption>
       <PickFriends friends={friends} picked={picked} onToggle={toggle} />
       <p className="text-[11px] text-muted-foreground">
-        End-to-end encrypted like your other chats. Kryoto knows who is in the group, never its name or what is said.
+        {t('friends.group.encryptedNote')}
       </p>
       {error ? <p className="text-xs text-destructive">{error}</p> : null}
     </Modal>
@@ -123,6 +126,7 @@ export function GroupMembersDialog({
   onClose: () => void
   onLeft: () => void
 }) {
+  const { t } = useI18n()
   const canManage = group.myRole === 'owner' || group.myRole === 'admin'
   const [name, setName] = useState(group.name)
   const [adding, setAdding] = useState(false)
@@ -143,23 +147,23 @@ export function GroupMembersDialog({
     }
   }
   const roleIcon = (role: string) =>
-    role === 'owner' ? <Crown className="size-3 text-primary" aria-label="Owner" /> : role === 'admin' ? <Shield className="size-3" aria-label="Admin" /> : null
+    role === 'owner' ? <Crown className="size-3 text-primary" aria-label={t('friends.group.owner')} /> : role === 'admin' ? <Shield className="size-3" aria-label={t('friends.group.admin')} /> : null
 
   if (leaving) {
     return (
       <Modal
-        title={`Leave ${group.name}?`}
+        title={t('friends.group.leaveTitle', { name: group.name })}
         onClose={() => setLeaving(false)}
         footer={
           <>
-            <Button onClick={() => setLeaving(false)}>Cancel</Button>
+            <Button onClick={() => setLeaving(false)}>{t('friends.common.cancel')}</Button>
             <Button variant="danger" disabled={busy} onClick={() => act(() => chatGroupRemove(group.id, myId), onLeft)}>
-              Leave
+              {t('friends.group.leave')}
             </Button>
           </>
         }
       >
-        <p className="text-sm text-foreground">You stop getting its messages. What was said stays on {here()}.</p>
+        <p className="text-sm text-foreground">{t('friends.group.leaveNote', { here: here() })}</p>
         {error ? <p className="text-xs text-destructive">{error}</p> : null}
       </Modal>
     )
@@ -169,22 +173,22 @@ export function GroupMembersDialog({
     <Modal title={group.name} onClose={onClose}>
       {canManage ? (
         <div className="flex gap-2">
-          <input value={name} onChange={(e) => setName(e.target.value.slice(0, 64))} aria-label="Group name" className={inputCls} />
+          <input value={name} onChange={(e) => setName(e.target.value.slice(0, 64))} aria-label={t('friends.group.groupName')} className={inputCls} />
           <Button size="sm" disabled={busy || !name.trim() || name.trim() === group.name} onClick={() => act(() => chatGroupRename(group.id, name.trim()))}>
-            Rename
+            {t('friends.group.rename')}
           </Button>
         </div>
       ) : null}
-      <Caption>Members ({group.members.length})</Caption>
+      <Caption>{t('friends.group.members', { count: String(group.members.length) })}</Caption>
       <ul className="grid gap-1">
         {group.members.map((m) => (
           <li key={m.userId} className="kryo-radius flex items-center justify-between gap-2 border border-border px-3 py-1.5 text-xs text-foreground">
             <span className="flex min-w-0 items-center gap-2">
-              <ProfileLink username={m.userId === myId ? null : usernameOf(m.userId)} className="truncate hover:underline focus-visible:outline-2 focus-visible:outline-primary"><TeamName username={m.userId === myId ? null : usernameOf(m.userId)}>{m.userId === myId ? 'You' : nameOf(m.userId)}</TeamName></ProfileLink>
+              <ProfileLink username={m.userId === myId ? null : usernameOf(m.userId)} className="truncate hover:underline focus-visible:outline-2 focus-visible:outline-primary"><TeamName username={m.userId === myId ? null : usernameOf(m.userId)}>{m.userId === myId ? t('friends.common.you') : nameOf(m.userId)}</TeamName></ProfileLink>
               {roleIcon(m.role)}
             </span>
             {canManage && m.userId !== myId && (group.myRole === 'owner' || m.role === 'member') ? (
-              <Button size="sm" variant="danger" disabled={busy} onClick={() => act(() => chatGroupRemove(group.id, m.userId))} aria-label={`Remove ${nameOf(m.userId)}`}>
+              <Button size="sm" variant="danger" disabled={busy} onClick={() => act(() => chatGroupRemove(group.id, m.userId))} aria-label={t('friends.group.remove', { name: nameOf(m.userId) })}>
                 <UserMinus className="size-3" aria-hidden />
               </Button>
             ) : null}
@@ -209,7 +213,7 @@ export function GroupMembersDialog({
             />
             <div className="flex gap-2">
               <Button size="sm" onClick={() => setAdding(false)}>
-                Cancel
+                {t('friends.common.cancel')}
               </Button>
               <Button
                 size="sm"
@@ -225,14 +229,14 @@ export function GroupMembersDialog({
                   )
                 }
               >
-                Add {picked.size || ''}
+                {t('friends.group.add', { count: picked.size ? String(picked.size) : '' })}
               </Button>
             </div>
           </div>
         ) : (
           <div>
             <Button size="sm" onClick={() => setAdding(true)} disabled={group.members.length >= MAX_GROUP}>
-              Add friends
+              {t('friends.group.addFriends')}
             </Button>
           </div>
         )
@@ -240,7 +244,7 @@ export function GroupMembersDialog({
       {error ? <p className="text-xs text-destructive">{error}</p> : null}
       <div className="border-t border-border pt-3">
         <Button size="sm" variant="danger" onClick={() => setLeaving(true)}>
-          <LogOut className="size-3" aria-hidden /> Leave group
+          <LogOut className="size-3" aria-hidden /> {t('friends.group.leaveGroup')}
         </Button>
       </div>
     </Modal>

@@ -3,7 +3,8 @@ import { Check as CheckIcon } from '@/ui/pixel-icons'
 import { call, on } from '@/lib/bridge'
 import type { PopupItem, PopupPayload } from '@/lib/popup'
 import { cn } from '@/lib/utils'
-import { NewDot } from '@/ui/FeatureNotice'
+import { NewDot } from '@/ui/NewDot'
+import { SearchFindings } from '@/shell/SearchFindings'
 
 /**
  * The menu view's page: draws the menu (or the notification list) the shell
@@ -96,7 +97,8 @@ export function PopupApp() {
       // With this page's own pixel ratio: it can differ from the shell's.
       void call('menu_ready', { menu: payload.menu, width: el.offsetWidth, height: el.offsetHeight, scale: window.devicePixelRatio })
         .then(() => {
-          if (cancelled || !box.current || payload.kind === 'tip') return
+          // The search's findings scroll their own list, and the keyboard stays in the shell's field.
+          if (cancelled || !box.current || payload.kind === 'tip' || payload.kind === 'search') return
           // Measured at its full height above; placed, the view may be shorter
           // (menus.rs keeps it inside the window), and the rest scrolls: the
           // wheel, the arrow keys (each row is scrolled to) and a controller.
@@ -114,6 +116,13 @@ export function PopupApp() {
 
   const select = useCallback((id: string) => void call('menu_pick', { id }), [])
 
+  // The search's lit row, moved from the shell's field with the arrows, kept in view.
+  useEffect(() => {
+    if (payload?.kind !== 'search') return
+    const row = payload.view.rows[payload.view.active]
+    if (row) document.getElementById(`row-search-${row.key}`)?.scrollIntoView({ block: 'nearest' })
+  }, [payload])
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') return void call('menu_close', { menu: showing.current, back: true })
@@ -130,6 +139,19 @@ export function PopupApp() {
   }, [])
 
   if (!payload) return null
+  if (payload.kind === 'search') {
+    return (
+      <div
+        ref={box}
+        onPointerEnter={() => void call('menu_hover', { inside: true })}
+        onPointerLeave={() => void call('menu_hover', { inside: false })}
+        // Square: this view is a rectangle over the Store, and rounded corners showed its background.
+        className="kryo-square flex w-[23rem] flex-col overflow-hidden border border-border bg-popover p-1 text-popover-foreground"
+      >
+        <SearchFindings view={payload.view} onPick={(i) => select(`search:${i}`)} onPoint={(index) => void call('menu_point', { index })} />
+      </div>
+    )
+  }
   if (payload.kind === 'tip') {
     return (
       <div ref={box} key={seq} role="tooltip" className="kryo-square w-max max-w-64 border border-border bg-popover px-2 py-1 text-[10px] leading-snug text-popover-foreground">

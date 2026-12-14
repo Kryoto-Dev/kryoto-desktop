@@ -3,6 +3,7 @@ import { HardDrive, Star } from '@/ui/pixel-icons'
 import { call, errorText } from '@/lib/bridge'
 import { formatBytes } from '@/lib/downloads'
 import { cn } from '@/lib/utils'
+import { useT } from '@/i18n'
 
 export type LibraryFolder = { path: string; drive: string; isDefault: boolean; exists: boolean; total: number; free: number }
 
@@ -29,8 +30,9 @@ export const defaultFolder = (folders: LibraryFolder[] | null) => folders?.find(
 
 /** Which library folder: the "Where should it go?" list. A folder too small for `needs` says so. */
 export function FolderChoice({ folders, picked, onPick, needs }: { folders: LibraryFolder[]; picked: string; onPick: (path: string) => void; needs: number | null }) {
+  const t = useT()
   return (
-    <div className="grid gap-2" role="radiogroup" aria-label="Library folder">
+    <div className="grid gap-2" role="radiogroup" aria-label={t('downloads.folder.radiogroup')}>
       {folders.map((f) => {
         const on = f.path === picked
         const short = !!needs && f.total > 0 && f.free < needs
@@ -50,9 +52,9 @@ export function FolderChoice({ folders, picked, onPick, needs }: { folders: Libr
             <span className="flex items-center gap-2 text-xs font-bold text-foreground">
               <HardDrive className="size-3.5" aria-hidden />
               {f.drive}
-              {f.isDefault ? <Star className="size-3 fill-current text-warning" aria-label="Default" /> : null}
+              {f.isDefault ? <Star className="size-3 fill-current text-warning" aria-label={t('downloads.folder.default')} /> : null}
               <span className={cn('ml-auto text-[10px] font-normal tabular-nums', short ? 'text-warning' : 'text-muted-foreground')}>
-                {!f.exists ? 'Missing' : f.total ? `${formatBytes(f.free)} free` : 'Free space unknown'}
+                {!f.exists ? t('downloads.folder.missing') : f.total ? t('downloads.folder.free', { size: formatBytes(f.free) }) : t('downloads.folder.freeUnknown')}
               </span>
             </span>
             <span className="kryo-ascii-art truncate text-[11px] text-muted-foreground">{f.path}</span>

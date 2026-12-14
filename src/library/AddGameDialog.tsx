@@ -1,23 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { pickPath } from '@/lib/pick'
-import { ArrowLeft, Bookmark, Download, FileArchive, FolderOpen, Search } from '@/ui/pixel-icons'
+import { ArrowLeft, Bookmark, Download, FileArchive, FolderOpen, MessageSquarePlus, Search } from '@/ui/pixel-icons'
 import { AsciiBar, Button, Modal, Section, inputCls } from '@/ui'
 import { errorText, isTauri } from '@/lib/bridge'
 import { fetchCatalogGame, library, slugFrom, type CatalogGame, type LibraryGame } from '@/lib/library'
 import { adultBlur, useHideAdult, useShowAdult, withoutAdult } from '@/lib/adult'
 import { cn } from '@/lib/utils'
-import { catalogApiUrl } from '@/lib/endpoint'
+import { searchCatalog, type CatalogHit } from '@/lib/catalog-search'
 import { artSrc } from '@/lib/art'
 import { ArtworkEditor } from '@/library/ArtworkEditor'
 import { type Artwork } from '@/lib/game-artwork'
-
-type Hit = { slug: string; title: string; developer: string | null; year: number | null; cover_vertical: string | null; cover: string | null; nsfw: boolean }
-
-async function search(q: string): Promise<Hit[]> {
-  const res = await fetch(await catalogApiUrl(`/api/games/search?q=${encodeURIComponent(q)}&limit=6`))
-  if (!res.ok) throw new Error('Search is unavailable right now. Try again.')
-  return ((await res.json()) as { results?: Hit[] }).results ?? []
-}
 
 /**
  * Add a game: find it on kryo.to, then point at the copy already on this PC,
@@ -32,9 +24,12 @@ export function AddGameDialog({
   onSave,
   onImport,
   onInstallFile,
+  onRequest,
   onClose,
 }: {
   initialSlug: string | null
+  /** kryo.to has nothing by that name: Request a game, with it typed in. */
+  onRequest?: (title: string) => void
   onAdded: (game: LibraryGame) => void
   onDownload: (slug: string) => void
   /** Keep it in the library without downloading; null for a guest (it needs an account). */
@@ -156,7 +151,7 @@ export function AddGameDialog({
             <Choice icon={<Download />} title="Download it" body="Opens its page in the store." onClick={() => onDownload(found.slug)} />
             <Choice
               icon={<Bookmark />}
-              title="Save it for later"
+              title="Add to library"
               body={onSave ? 'In your library as Plan to Play, under All on Kryoto. Nothing downloads.' : 'Sign in to keep games you have not downloaded.'}
               disabled={busy || !onSave}
               onClick={() => onSave?.(found)}
@@ -196,7 +191,7 @@ export function AddGameDialog({
         </>
       ) : (
         <>
-          <GameSearch inputRef={input} query={query} onQuery={setQuery} onPick={(slug) => void pick(slug)} />
+          <GameSearch inputRef={input} query={query} onQuery={setQuery} onPick={(slug) => void pick(slug)} onRequest={onRequest} />
           {looking ? <AsciiBar fraction={null} cells={18} showPct={false} className="text-muted-foreground" /> : null}
           <button
             type="button"
@@ -214,7 +209,7 @@ export function AddGameDialog({
               onClick={onImport}
               className="kryo-square w-fit text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
             >
-              Games in another launcher (Steam, Playnite, Lutris, Hydra)? Bring them all in
+              Games in another launcher (Steam, Epic Games, GOG, Playnite, Lutris, Hydra)? Bring them all in
             </button>
           ) : null}
         </>
@@ -235,15 +230,18 @@ export function GameSearch({
   onQuery,
   onPick,
   inputRef,
+  onRequest,
 }: {
   query: string
   onQuery: (q: string) => void
   onPick: (slug: string) => void
   inputRef?: React.RefObject<HTMLInputElement | null>
+  /** Nothing found: ask kryo.to for it, with what was typed. */
+  onRequest?: (title: string) => void
 }) {
   const showAdult = useShowAdult()
   const hideAdult = useHideAdult()
-  const [hits, setHits] = useState<Hit[] | null>(null)
+  const [hits, setHits] = useState<CatalogHit[] | null>(null)
   const [searchError, setSearchError] = useState(false)
   const [searching, setSearching] = useState(false)
   const [retry, setRetry] = useState(0)
@@ -262,7 +260,7 @@ export function GameSearch({
     setSearching(true)
     let cancelled = false
     const t = window.setTimeout(() => {
-      void search(q)
+      void searchCatalog(q)
         .then((h) => !cancelled && setHits(withoutAdult(h, hideAdult)))
         .catch(() => !cancelled && setSearchError(true))
         .finally(() => !cancelled && setSearching(false))
@@ -321,7 +319,16 @@ export function GameSearch({
           ))}
         </ul>
       ) : hits ? (
-        <p className="text-xs text-muted-foreground">Nothing on kryo.to by that name.</p>
+        <div className="grid gap-2">
+          <p className="text-xs text-muted-foreground">Nothing on kryo.to by that name.</p>
+          {/* kryo.to's Request a game, with the name typed in (lib/game-help.ts). */}
+          {onRequest ? (
+            <Button size="sm" className="w-fit" onClick={() => onRequest(query.trim())}>
+              <MessageSquarePlus className="size-3" />
+              Request a game
+            </Button>
+          ) : null}
+        </div>
       ) : null}
     </>
   )
@@ -333,7 +340,7 @@ function Choice({ icon, title, body, onClick, disabled }: { icon: React.ReactNod
       type="button"
       disabled={disabled}
       onClick={onClick}
-      className="kryo-radius kryo-press grid gap-1.5 border border-border p-4 text-left hover:border-foreground disabled:opacity-40 [&>svg]:size-5"
+      className="kryo-radius kryo-press grid gap-1.5 border border-border p-4 text-left hover:border-foreground disabled:opacity-40 [&>svg]:size-6"
     >
       {icon}
       <b className="text-sm text-foreground">{title}</b>

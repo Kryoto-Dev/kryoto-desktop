@@ -7,6 +7,7 @@ import { exitApp, openExternal, setStoreVisible } from '@/lib/window'
 import { useLibrary } from '@/hooks/useLibrary'
 import { playTarget, startEntry } from '@/lib/library'
 import type { RequiredState } from '@/lib/required'
+import { useI18n } from '@/i18n'
 
 /**
  * This version is older than the oldest kryo.to allows (src-tauri required.rs):
@@ -18,6 +19,7 @@ import type { RequiredState } from '@/lib/required'
  * side refuses the harmful ones from anywhere else too.
  */
 export function RequiredUpdate({ required }: { required: RequiredState }) {
+  const { t } = useI18n()
   const state = useUpdates()
   const lib = useLibrary()
 
@@ -34,7 +36,7 @@ export function RequiredUpdate({ required }: { required: RequiredState }) {
     [lib.games],
   )
   const working = state.status === 'downloading' || state.status === 'ready'
-  const problem = state.status === 'failed' ? explainUpdateError(state.error) : null
+  const problem = state.status === 'failed' ? explainUpdateError(state.error, t) : null
   const update = () => (state.update ? updates.install() : updates.check().then(() => updates.install()))
 
   return (
@@ -42,15 +44,16 @@ export function RequiredUpdate({ required }: { required: RequiredState }) {
       <div className="grid h-full overflow-y-auto">
         <div className="no-drag mx-auto grid w-full max-w-lg content-center gap-6 px-6 py-12">
           <header className="grid gap-2">
-            <h1 className="text-lg font-bold text-foreground">Update Kryoto Desktop</h1>
+            <h1 className="text-lg font-bold text-foreground">{t('update.required.title')}</h1>
             <p className="text-xs leading-relaxed text-foreground">
-              {required.reason ?? 'This version has a serious problem, so it has to be updated before you go on.'}
+              {required.reason ?? t('update.required.reason')}
             </p>
             <p className="text-[11px] text-muted-foreground">
-              You have {required.current || state.current || 'an older version'}
-              {required.min ? `; ${required.min} or newer fixes it.` : '.'}{' '}
+              {required.min
+                ? t('update.required.youHaveMin', { version: required.current || state.current || t('update.required.olderVersion'), min: required.min })
+                : t('update.required.youHave', { version: required.current || state.current || t('update.required.olderVersion') })}{' '}
               <button type="button" className="underline underline-offset-2 hover:text-foreground" onClick={() => void openExternal('https://kryo.to/changelog').catch(() => {})}>
-                Why?
+                {t('update.required.why')}
               </button>
             </p>
           </header>
@@ -59,18 +62,18 @@ export function RequiredUpdate({ required }: { required: RequiredState }) {
             {working ? (
               <div className="grid gap-1.5" role="status">
                 <AsciiBar fraction={updateFraction(state)} cells={28} />
-                <Caption>{state.status === 'ready' ? 'Restarting' : 'Downloading the update'}</Caption>
+                <Caption>{state.status === 'ready' ? t('update.restarting') : t('update.required.downloading')}</Caption>
               </div>
             ) : (
-              <Button variant="primary" size="lg" className="w-full" busy={state.status === 'checking'} busyLabel="Looking for the update" onClick={update}>
-                {state.status === 'failed' ? 'Try again' : state.update ? `Update now to ${state.update.version}` : 'Update now'}
+              <Button variant="primary" size="lg" className="w-full" busy={state.status === 'checking'} busyLabel={t('update.required.looking')} onClick={update}>
+                {state.status === 'failed' ? t('update.tryAgain') : state.update ? t('update.required.updateNowTo', { version: state.update.version }) : t('update.updateNow')}
               </Button>
             )}
             {lib.running.size > 0 && !working ? (
-              <p className="text-[11px] leading-relaxed text-muted-foreground">A game is running: close it first, the update restarts Kryoto Desktop.</p>
+              <p className="text-[11px] leading-relaxed text-muted-foreground">{t('update.required.gameRunning')}</p>
             ) : null}
             {state.status === 'current' ? (
-              <p className="text-[11px] leading-relaxed text-muted-foreground">The update is not offered here yet. Download it yourself below, or try again in a few minutes.</p>
+              <p className="text-[11px] leading-relaxed text-muted-foreground">{t('update.required.notOffered')}</p>
             ) : null}
             {problem ? (
               <p role="alert" className="text-[11px] leading-relaxed text-destructive">
@@ -83,16 +86,16 @@ export function RequiredUpdate({ required }: { required: RequiredState }) {
             ) : null}
             <div className="flex flex-wrap gap-2">
               <Button size="sm" onClick={() => openExternal(DIRECT_DOWNLOAD).catch(() => {})}>
-                Download it yourself <ArrowUpRight className="size-3" aria-hidden />
+                {t('update.downloadYourself')} <ArrowUpRight className="size-3" aria-hidden />
               </Button>
               <Button size="sm" variant="ghost" onClick={() => exitApp()}>
-                <Power className="size-3" aria-hidden /> Quit
+                <Power className="size-3" aria-hidden /> {t('update.required.quit')}
               </Button>
             </div>
           </section>
 
           <section className="grid gap-2 border-t border-border pt-5">
-            <h2 className="text-[11px] uppercase tracking-[0.2em] text-muted-foreground">Play meanwhile</h2>
+            <h2 className="text-[11px] uppercase tracking-[0.2em] text-muted-foreground">{t('update.required.playMeanwhile')}</h2>
             {games.length ? (
               <ul className="grid max-h-64 gap-1 overflow-y-auto">
                 {games.map((g) => {
@@ -105,26 +108,24 @@ export function RequiredUpdate({ required }: { required: RequiredState }) {
                         size="sm"
                         variant={running ? 'ghost' : 'outline'}
                         disabled={running}
-                        aria-label={running ? `${g.title} is running` : `Play ${g.title}`}
+                        aria-label={running ? t('update.required.titleRunning', { title: g.title }) : t('update.required.playTitle', { title: g.title })}
                         onClick={() => lib.play(g.id, target === 'ask' ? startEntry(g) : target)}
                       >
-                        <Play className="size-3" aria-hidden /> {running ? 'Running' : 'Play'}
+                        <Play className="size-3" aria-hidden /> {running ? t('update.required.running') : t('update.required.play')}
                       </Button>
                     </li>
                   )
                 })}
               </ul>
             ) : (
-              <p className="text-[11px] text-muted-foreground">{lib.loaded ? 'No games installed yet.' : 'Loading your library'}</p>
+              <p className="text-[11px] text-muted-foreground">{lib.loaded ? t('update.required.noGames') : t('update.required.loadingLibrary')}</p>
             )}
             {lib.error ? (
               <p role="alert" className="text-[11px] leading-relaxed text-destructive">
                 {lib.error}
               </p>
             ) : null}
-            <p className="text-[11px] leading-relaxed text-muted-foreground">
-              Downloads, repairs, uninstalling and moving games wait until Kryoto Desktop is updated.
-            </p>
+            <p className="text-[11px] leading-relaxed text-muted-foreground">{t('update.required.waiting')}</p>
           </section>
         </div>
       </div>

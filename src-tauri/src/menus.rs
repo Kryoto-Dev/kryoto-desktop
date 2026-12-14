@@ -83,6 +83,16 @@ fn open_id<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
     app.try_state::<Menus>()?.payload.lock().ok().and_then(|p| menu_id(&p))
 }
 
+/// The row's search findings (RowSearch.tsx): drawn here over the Store while
+/// the keyboard stays in the search field, and drawn again as the reader types.
+const SEARCH: &str = "search";
+
+/// Whether this view takes the keyboard when it shows. A tooltip and the
+/// search's findings are only looked at: the keys stay where they are.
+fn takes_keyboard(menu: &str) -> bool {
+    menu != "tip" && menu != SEARCH
+}
+
 /// Where the Store's view sits in the main window (logical pixels), so an
 /// anchor in the shell's page can be turned into one in the Store's.
 static STORE_ORIGIN: Mutex<(f64, f64)> = Mutex::new((0.0, 0.0));
@@ -150,7 +160,7 @@ fn close_from<R: Runtime>(app: &AppHandle<R>, back: bool) {
     if let Some(view) = app.get_webview(LABEL) {
         // Gone with the window (another app in front): nothing else has the keyboard.
         let away = app.get_window("main").and_then(|w| w.is_focused().ok()).is_some_and(|f| !f);
-        state.left_focus.store(menu != "tip" && !back && away, Ordering::SeqCst);
+        state.left_focus.store(takes_keyboard(&menu) && !back && away, Ordering::SeqCst);
         let _ = view.hide();
     }
     if let Some(store) = app.get_webview(crate::STORE) {
@@ -225,19 +235,28 @@ fn watch_ready(app: AppHandle, asked: u64) {
     let wait = if app.state::<Menus>().answered.load(Ordering::SeqCst) { READY_WAIT } else { FIRST_WAIT };
     std::thread::spawn(move || {
         std::thread::sleep(wait);
-        if !still_waiting(&app, asked) {
+        if crate::system::EXITING.load(Ordering::SeqCst) || !still_waiting(&app, asked) {
             return;
         }
         crate::logging::warn("menu", "the menu view did not answer; making it again");
-        if let Some(view) = app.get_webview(LABEL) {
-            let _ = view.close();
-        }
+        let a = app.clone();
+        crate::system::later(&app, move || {
+            if let Some(view) = a.get_webview(LABEL) {
+                let _ = crate::logging::quietly(|| {
+                    let _ = view.close();
+                });
+            }
+        });
         std::thread::sleep(Duration::from_millis(300));
-        let made = make_view(&app);
+        if crate::system::EXITING.load(Ordering::SeqCst) || !still_waiting(&app, asked) {
+            return;
+        }
+        let made = crate::logging::quietly(|| make_view(&app)).unwrap_or_else(|| Err("exiting".into()));
         std::thread::sleep(FIRST_WAIT);
-        if still_waiting(&app, asked) {
+        if !crate::system::EXITING.load(Ordering::SeqCst) && still_waiting(&app, asked) {
             crate::logging::error("menu", &format!("the menu view still did not answer ({made:?})"));
-            close(&app);
+            let a = app.clone();
+            crate::system::later(&app, move || close(&a));
             let note = crate::downloads::Notice::new("That menu did not open", "Try it again. If it keeps happening, restart Kryoto.", None);
             let _ = app.emit_to("main", "notify-fallback", note);
         }
@@ -260,13 +279,17 @@ pub async fn menu_open(
     let scale = crate::placement::shell_scale(&window, scale, viewport_width)?;
     let state = app.state::<Menus>();
     let previous = open_id(&app);
+    // The search's findings, drawn again as the reader types: the same panel
+    // changing, not one closing and another opening. Hidden in between, it
+    // blinked at every letter; told it had closed, the shell closed the search.
+    let redraw = payload["kind"] == SEARCH && previous.as_deref() == Some(SEARCH);
     let asked = state.asked.fetch_add(1, Ordering::SeqCst) + 1;
     state.shown.store(false, Ordering::SeqCst);
     *state.scale.lock().map_err(|_| "menu lock")? = crate::placement::css_scale(scale);
     *state.payload.lock().map_err(|_| "menu lock")? = Some(payload.clone());
     *state.anchor.lock().map_err(|_| "menu lock")? = (anchor, right);
     // Another menu was up (hovering from tab to tab): it closed.
-    if previous.is_some() {
+    if previous.is_some() && !redraw {
         let _ = app.emit_to("main", "menu-closed", Closed { menu: previous, back: false });
     }
     if payload["kind"] == "menu" && draw_in_store(&app, &payload, anchor, right) {
@@ -284,7 +307,9 @@ pub async fn menu_open(
     }
     if let Some(view) = app.get_webview(LABEL) {
         // Drawn again, hidden, then shown by `menu_ready` at its new size.
-        let _ = view.hide();
+        if !redraw {
+            let _ = view.hide();
+        }
     }
     app.emit_to(LABEL, "menu-show", payload).map_err(|e| e.to_string())?;
     Ok(false)
@@ -360,8 +385,8 @@ pub async fn menu_ready(app: AppHandle, menu: String, width: f64, height: f64, s
     view.show().map_err(|e| e.to_string())?;
     #[cfg(windows)]
     raise(&view);
-    // A tooltip is only looked at: the keyboard stays where it is.
-    if !tip {
+    // A tooltip or the search's findings are only looked at: the keyboard stays where it is.
+    if takes_keyboard(&menu) {
         let _ = view.set_focus();
     }
     app.state::<Menus>().shown.store(true, Ordering::SeqCst);
@@ -387,8 +412,13 @@ fn raise(view: &tauri::Webview) {
 /// Something in the menu was picked. The shell runs it.
 #[tauri::command]
 pub fn menu_pick(app: AppHandle, id: String) {
-    close(&app);
-    focus_page(&app);
+    // Hiding the menu's view and moving the keyboard run Windows' message
+    // loop: after this call, not inside it (system.rs `later`, KB-0370).
+    let a = app.clone();
+    crate::system::later(&app, move || {
+        close(&a);
+        focus_page(&a);
+    });
     let _ = app.emit_to("main", "menu-pick", id);
 }
 
@@ -407,13 +437,24 @@ pub fn menu_close(app: AppHandle, menu: Option<String>, back: Option<bool>) {
             return;
         }
     }
-    close_from(&app, back.unwrap_or(false));
+    // Hiding the menu view and restoring focus run Windows' message loop:
+    // defer out of the sync command handler (system.rs `later`, KB-0370).
+    let a = app.clone();
+    let back = back.unwrap_or(false);
+    crate::system::later(&app, move || close_from(&a, back));
 }
 
 /// The pointer went into (or left) the menu, for menus that open on hover.
 #[tauri::command]
 pub fn menu_hover(app: AppHandle, inside: bool) {
     let _ = app.emit_to("main", "menu-hover", inside);
+}
+
+/// The pointer is on row `index` of the search's findings: the shell lights it,
+/// so Enter in the field opens the row the pointer is on.
+#[tauri::command]
+pub fn menu_point(app: AppHandle, index: u32) {
+    let _ = app.emit_to("main", "menu-point", index);
 }
 
 #[cfg(test)]

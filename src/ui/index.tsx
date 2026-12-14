@@ -197,11 +197,14 @@ export function Modal({
   footer,
   wide = false,
   fill = false,
+  actions,
 }: {
   title: string
   onClose: () => void
   children: ReactNode
   footer?: ReactNode
+  /** Beside Close in the header (the Preview's Report button over the setup). */
+  actions?: ReactNode
   wide?: boolean
   /** The body is one pane that fills the dialog (a `Panes` layout). */
   fill?: boolean
@@ -232,9 +235,12 @@ export function Modal({
       >
         <header className="flex items-center justify-between gap-4 border-b border-border px-5 py-3.5">
           <Label>{title}</Label>
-          <IconButton label="Close" onClick={onClose} className="size-7">
-            <X className="size-3.5" />
-          </IconButton>
+          <div className="flex items-center gap-2">
+            {actions}
+            <IconButton label="Close" onClick={onClose} className="size-7">
+              <X className="size-3.5" />
+            </IconButton>
+          </div>
         </header>
         <div className={cn('grid min-h-0 p-5', fill ? 'grid-rows-[minmax(0,1fr)] overflow-hidden' : 'content-start gap-4 overflow-auto')}>
           {children}

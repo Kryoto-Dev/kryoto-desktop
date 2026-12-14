@@ -89,7 +89,8 @@ export const bridge = {
 /** A launcher that keeps a library game, as the player reads it. */
 export function launcherName(id: string | null | undefined): string | null {
   if (!id) return null
-  return id === 'steam' ? 'Steam' : id.charAt(0).toUpperCase() + id.slice(1)
+  const names: Record<string, string> = { steam: 'Steam', epic: 'Epic Games', gog: 'GOG' }
+  return names[id] ?? id.charAt(0).toUpperCase() + id.slice(1)
 }
 
 /** The player's own games kryo.to now lists, and the yes or no to linking each. */

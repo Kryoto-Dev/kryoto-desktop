@@ -65,7 +65,7 @@ export type ToSite =
 export type FromSite =
   | { type: 'open'; username: string }
   | { type: 'focus' }
-  | { type: 'look'; look: { theme: 'light' | 'dark'; palette: string; radius: string; font: string | null; season: string | null; motion: string | null } }
+  | { type: 'look'; look: { theme: 'light' | 'dark'; palette: string; radius: string; font: string | null; season: string | null; motion: string | null; language?: string | null } }
   | { type: 'signin-start' }
   | { type: 'call'; action: 'accept' | 'decline' | 'hangup' | 'mute' | 'deafen' }
   | { type: 'notify-permission'; permission: NotificationPermission | 'unsupported' }

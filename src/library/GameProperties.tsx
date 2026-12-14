@@ -395,7 +395,7 @@ export function GameProperties({
                     openSettingsSection('compat', 'run-windows-games-with')
                   }}
                 >
-                  Settings, Compatibility
+                  Settings, Running games
                 </button>
                 .
               </p>

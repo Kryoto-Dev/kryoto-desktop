@@ -195,7 +195,7 @@ function Countdown({ state, onError }: { state: WhenDone; onError: (e: string | 
   const Icon = state.action === 'sleep' ? Moon : Power
   return (
     <section role="alert" className="kryo-radius flex items-center gap-4 border border-warning/50 bg-warning/10 px-4 py-3">
-      <Icon className="size-5 shrink-0 text-warning" aria-hidden />
+      <Icon className="size-6 shrink-0 text-warning" aria-hidden />
       <p className="grow text-xs leading-relaxed text-foreground">
         Downloads finished. {state.action === 'sleep' ? 'Going to sleep' : 'Shutting down'} in {left} s.
       </p>
@@ -234,7 +234,7 @@ function Donate({ onDonate }: { onDonate: () => void }) {
   }, [])
   return (
     <section className="kryo-radius flex items-center gap-4 border border-border bg-card px-4 py-3">
-      <HeartHandshake className="size-5 shrink-0 text-muted-foreground" aria-hidden />
+      <HeartHandshake className="size-6 shrink-0 text-muted-foreground" aria-hidden />
       <p className="grow text-xs leading-relaxed text-muted-foreground">
         {fact}
       </p>
@@ -469,6 +469,9 @@ function StatusGlyph({ d, className }: { d: Dl; className?: string }) {
   return <Matrix state={GLYPH[d.status] ?? 'busy'} className={`${tone} ${className ?? ''}`} />
 }
 
+/** The states in which a download is moving, so its frozen cover moves too. */
+const WORKING = new Set<Dl['status']>(['resolving', 'downloading', 'verifying', 'extracting'])
+
 /** Where a download's banner leads: the installed game, else its page from kryo.to (suggestion #73). */
 function openFor(d: Dl, onOpenGame: (id: string) => void, onOpenCatalog: (slug: string) => void): (() => void) | null {
   if (d.gameId) return () => onOpenGame(d.gameId!)
@@ -478,7 +481,21 @@ function openFor(d: Dl, onOpenGame: (id: string) => void, onOpenCatalog: (slug: 
 
 /** The download's banner; a button to its game when there is one to open. */
 function Banner({ d, open }: { d: Dl; open: (() => void) | null }) {
-  const art = <Art adult={d.meta.nsfw} src={capsulesFor(d.meta)[0]} fallback={capsulesFor(d.meta).slice(1)} title={d.meta.title} where="downloads" className="kryo-radius aspect-[460/215] w-full object-cover" />
+  // Frozen until the game is in: Permafrost's ice thaws with the real progress,
+  // moving while the download works and still while it waits or is paused.
+  const frozen = d.status !== 'installed' && d.status !== 'canceled'
+  const art = (
+    <Art
+      adult={d.meta.nsfw}
+      src={capsulesFor(d.meta)[0]}
+      fallback={capsulesFor(d.meta).slice(1)}
+      title={d.meta.title}
+      where="downloads"
+      className="kryo-radius aspect-[460/215] w-full object-cover"
+      thaw={frozen ? progressOf(d) : undefined}
+      thawing={WORKING.has(d.status)}
+    />
+  )
   if (!open) return art
   return (
     <button type="button" onClick={open} aria-label={`Open ${d.meta.title}`} title={`Open ${d.meta.title}`} className="kryo-radius block w-full transition-opacity hover:opacity-85">

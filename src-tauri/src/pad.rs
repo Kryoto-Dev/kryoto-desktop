@@ -34,9 +34,9 @@
 //!   and Kryoto, reading `a` as the bottom button, would go back on it.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::PathBuf;
-use std::sync::{mpsc, Mutex};
-use std::time::{Duration, Instant};
+use std::path::{Path, PathBuf};
+use std::sync::{mpsc, Mutex, RwLock};
+use std::time::{Duration, Instant, SystemTime};
 
 use crate::joycons::{self, HalfId, HalfState, Merged, Side, Way};
 use padmap::{Control, Family, Model, Remap};
@@ -204,16 +204,42 @@ fn config_path<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
     app.path().app_data_dir().ok().map(|d| d.join("controllers.json"))
 }
 
+type FileStamp = Option<(Option<SystemTime>, u64)>;
+type CachedPadConfig = (PathBuf, FileStamp, PadConfig);
+
 static CONFIG_LOCK: Mutex<()> = Mutex::new(());
+static CONFIG_CACHE: RwLock<Option<CachedPadConfig>> = RwLock::new(None);
+
+fn file_stamp(path: &Path) -> FileStamp {
+    std::fs::metadata(path).ok().map(|m| (m.modified().ok(), m.len()))
+}
 
 pub fn load_config<R: Runtime>(app: &AppHandle<R>) -> PadConfig {
-    let mut cfg: PadConfig = config_path(app)
+    let path = config_path(app);
+    if let Some(p) = &path {
+        let stamp = file_stamp(p);
+        if let Ok(cache) = CONFIG_CACHE.read() {
+            if let Some((cp, cs, cfg)) = cache.as_ref() {
+                if cp == p && *cs == stamp {
+                    return cfg.clone();
+                }
+            }
+        }
+    }
+    let mut cfg: PadConfig = path
+        .as_ref()
         .and_then(|p| std::fs::read(p).ok())
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default();
     // A hand-edited file could hold a remap that is not a permutation.
     for p in cfg.pads.values_mut() {
         p.remap = Remap::from_pairs(p.remap.changes().collect::<Vec<_>>());
+    }
+    if let Some(p) = path {
+        let stamp = file_stamp(&p);
+        if let Ok(mut cache) = CONFIG_CACHE.write() {
+            *cache = Some((p, stamp, cfg.clone()));
+        }
     }
     cfg
 }
@@ -226,7 +252,12 @@ fn save_config<R: Runtime>(app: &AppHandle<R>, cfg: &PadConfig) -> Result<(), St
     let tmp = path.with_extension("json.tmp");
     let json = serde_json::to_vec_pretty(cfg).map_err(|e| e.to_string())?;
     std::fs::write(&tmp, json).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, &path).map_err(|e| e.to_string())
+    std::fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
+    if let Ok(mut cache) = CONFIG_CACHE.write() {
+        let stamp = file_stamp(&path);
+        *cache = Some((path, stamp, cfg.clone()));
+    }
+    Ok(())
 }
 
 /// Change the config under the lock, save it and return it.
@@ -1306,17 +1337,21 @@ impl<R: Runtime> Reader<'_, R> {
 /// the Store turned it off, and the pad moved nothing until the controller was
 /// plugged in again.
 fn in_front<R: Runtime>(app: &AppHandle<R>) -> bool {
+    if crate::system::EXITING.load(std::sync::atomic::Ordering::SeqCst) {
+        return false;
+    }
     let Some(window) = app.get_window("main") else { return false };
     #[cfg(windows)]
     {
         use windows_sys::Win32::UI::WindowsAndMessaging::{GetAncestor, GetForegroundWindow, GA_ROOTOWNER};
-        let Ok(ours) = window.hwnd() else { return false };
+        let Some(ours) = crate::logging::quietly(|| window.hwnd().ok()).flatten() else { return false };
         let front = unsafe { GetAncestor(GetForegroundWindow(), GA_ROOTOWNER) };
         !front.is_null() && std::ptr::eq(front, ours.0)
     }
     #[cfg(not(windows))]
     {
-        window.is_focused().unwrap_or(false)
+        let _ = window;
+        crate::system::main_focused()
     }
 }
 
@@ -1521,7 +1556,17 @@ fn run<R: Runtime>(app: &AppHandle<R>, rx: mpsc::Receiver<Req>, back: mpsc::Send
             r.focused = focused;
         }
 
-        if let Some(ev) = pump.wait_event_timeout(8) {
+        // Adaptive polling: 8 ms when focused, capturing, or driving a game;
+        // 50 ms when idle with pads connected; 250 ms when no pads are attached.
+        let playing = app.try_state::<crate::library::Running>().is_some_and(|st| st.0.lock().is_ok_and(|m| !m.is_empty()));
+        let wait_ms = if r.devs.is_empty() {
+            250
+        } else if r.focused || r.capture.is_some() || playing {
+            8
+        } else {
+            50
+        };
+        if let Some(ev) = pump.wait_event_timeout(wait_ms) {
             r.handle(ev, &mut dirty);
             for ev in pump.poll_iter() {
                 r.handle(ev, &mut dirty);

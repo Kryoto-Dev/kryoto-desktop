@@ -5,6 +5,7 @@ import { isTauri } from '@/lib/bridge'
 import { viaStore } from '@/lib/friends'
 import { playtime, type LibraryGame, type PlaytimeOffer } from '@/lib/library'
 import { logWarn } from '@/lib/log'
+import { useI18n } from '@/i18n'
 
 /** How long Play waits for kryo.to's count before going ahead without it. */
 const ACCOUNT_WAIT_MS = 2500
@@ -37,6 +38,7 @@ async function accountSeconds(slug: string): Promise<number | null> {
  * Every answer starts the game; nothing is added without a yes.
  */
 export function usePlaytimeGate({ signedIn, onChanged }: { signedIn: boolean; onChanged: (g: LibraryGame) => void }) {
+  const { t } = useI18n()
   const [asking, setAsking] = useState<{ game: LibraryGame; offer: PlaytimeOffer; go: () => void } | null>(null)
   const busy = useRef(new Set<string>())
 
@@ -75,31 +77,31 @@ export function usePlaytimeGate({ signedIn, onChanged }: { signedIn: boolean; on
 
   const modal = asking ? (
     <Modal
-      title="Welcome back"
+      title={t('shell.playtime.title')}
       onClose={() => answer('later')}
       footer={
         <>
           <Button variant="ghost" onClick={() => answer('no')}>
-            No
+            {t('shell.playtime.no')}
           </Button>
-          <Button onClick={() => answer('later')}>Later</Button>
+          <Button onClick={() => answer('later')}>{t('shell.playtime.later')}</Button>
           <Button variant="primary" onClick={() => answer('yes')}>
             <Clock className="size-3.5" />
-            Restore
+            {t('shell.playtime.restore')}
           </Button>
         </>
       }
     >
       <p className="text-sm leading-relaxed text-foreground">
-        We detected this isn&apos;t your first time playing {asking.game.title}. Restore your playtime ({hoursAndMinutes(asking.offer.seconds)})?
+        {t('shell.playtime.question', { title: asking.game.title, time: hoursAndMinutes(asking.offer.seconds) })}
       </p>
       <p className="text-xs leading-relaxed text-muted-foreground">
         {asking.offer.source === 'folder'
-          ? 'The game folder remembers it from before.'
+          ? t('shell.playtime.fromFolder')
           : asking.offer.source === 'account'
-            ? 'Your kryo.to account counted it, on this PC or another.'
-            : 'The game folder and your kryo.to account both remember it; the larger count is used.'}{' '}
-        The game starts either way. No means this game is not asked again.
+            ? t('shell.playtime.fromAccount')
+            : t('shell.playtime.fromBoth')}{' '}
+        {t('shell.playtime.eitherWay')}
       </p>
     </Modal>
   ) : null

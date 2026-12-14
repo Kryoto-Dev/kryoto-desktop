@@ -48,6 +48,7 @@ impl From<HydraGame> for Incoming {
             developer: h.developer,
             year: h.year,
             cannot: None,
+            launch: None,
         }
     }
 }

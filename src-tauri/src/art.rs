@@ -135,6 +135,19 @@ fn respond(status: StatusCode, bytes: Vec<u8>) -> Response<Vec<u8>> {
 
 /// Answer one `kimg` request: from disk, else from the network (and keep it).
 pub async fn serve<R: Runtime>(app: AppHandle<R>, request: Request<Vec<u8>>) -> Response<Vec<u8>> {
+    // A screenshot of the player's own (screenshots/): from its folder, never
+    // the network, and never cached here as art.
+    if let Some(rest) = percent_decode(request.uri().path().trim_start_matches('/')).and_then(|p| p.strip_prefix(crate::screenshots::SERVE_PREFIX).map(str::to_string)) {
+        let bytes = tauri::async_runtime::spawn_blocking(move || crate::screenshots::serve(&app, &rest)).await.ok().flatten();
+        return match bytes {
+            Some(b) => {
+                let mut res = respond(StatusCode::OK, b);
+                res.headers_mut().insert("Cache-Control", tauri::http::HeaderValue::from_static("no-cache"));
+                res
+            }
+            None => respond(StatusCode::NOT_FOUND, Vec::new()),
+        };
+    }
     let Some(url) = target(&request) else {
         return respond(StatusCode::BAD_REQUEST, Vec::new());
     };
@@ -380,4 +393,56 @@ mod tests {
             assert_eq!(network_image_url(raw), raw);
         }
     }
+}
+
+/// The file type a picture's first bytes say it is (managed_art.rs `mime`),
+/// as an extension a person's file manager opens.
+fn picture_extension(bytes: &[u8]) -> &'static str {
+    match crate::managed_art::mime(bytes) {
+        "image/png" => "png",
+        "image/jpeg" => "jpg",
+        "image/webp" => "webp",
+        "image/gif" => "gif",
+        "image/avif" => "avif",
+        "image/svg+xml" => "svg",
+        _ => "img",
+    }
+}
+
+/// A game's pictures in a folder of their own, by name (cover, banner, logo,
+/// header, icon), and that folder shown (Suggestion #130). The art cache keeps
+/// them under hashed names nobody could find; these are copies, made from the
+/// cache (or fetched once), and made again on each press so they follow a
+/// changed cover. Off the UI thread: the library folder may be on a hard disk.
+#[tauri::command(async)]
+pub async fn game_images_folder(app: AppHandle, id: String) -> Result<String, String> {
+    let game = crate::library::load(&app)?.into_iter().find(|g| g.id == id).ok_or("That game is no longer in the library.")?;
+    let folder = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("game-images")
+        .join(format!("{} ({})", crate::shortcuts::file_stem(&game.title), crate::shortcuts::file_stem(&game.id)));
+    std::fs::create_dir_all(&folder).map_err(|e| format!("Could not make the folder: {e}"))?;
+    let pictures = [
+        ("cover", game.custom_cover.clone().or(game.cover.clone())),
+        ("banner", game.custom_hero.clone().or(game.hero.clone())),
+        ("logo", game.logo.clone()),
+        ("header", game.header.clone()),
+        ("icon", game.custom_icon.clone().or(game.icon.clone())),
+    ];
+    let mut saved = 0;
+    for (name, url) in pictures {
+        let Some(url) = url.filter(|u| !u.is_empty()) else { continue };
+        let Some(bytes) = bytes_of(&app, &url).await.filter(|b| !b.is_empty()) else { continue };
+        let file = folder.join(format!("{name}.{}", picture_extension(&bytes)));
+        if std::fs::write(&file, &bytes).is_ok() {
+            saved += 1;
+        }
+    }
+    if saved == 0 {
+        crate::logging::warn("art", &format!("{}: no pictures to put in its images folder", game.title));
+    }
+    crate::library::open_folder(folder.to_string_lossy().into_owned(), Some(false))?;
+    Ok(folder.to_string_lossy().into_owned())
 }

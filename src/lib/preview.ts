@@ -11,6 +11,7 @@
 import { PREVIEW_FRIENDS, type FriendsState } from '@/hooks/useFriends'
 import type { WhenDone } from '@/lib/downloads'
 import { storeAnswer } from '@/lib/store-answer'
+import { setupId, WHATS_NEW_FOR } from '@/lib/whats-new'
 
 type Handler = (p: unknown) => void
 const listeners = new Map<string, Set<Handler>>()
@@ -154,6 +155,7 @@ const settings: Record<string, unknown> = {
   sendReports: true,
   closeToTray: true,
   startWithSystem: false,
+  autoShortcut: true,
   pressEffect: true,
   sharePlaytime: true,
   connections: 16,
@@ -171,9 +173,9 @@ const settings: Record<string, unknown> = {
     typeof location !== 'undefined' && location.search.includes('whatsnew')
       ? []
       : [
-          ...['setup', 'intro', 'found-games'].map((n) => `${n}-${__APP_VERSION__.replace(/\./g, '-')}`),
-          // What's new is the 0.3.0 one until a version brings its own (FirstStart's SETUP_ID).
-          'setup-0-3-0',
+          ...['intro', 'found-games'].map((n) => `${n}-${__APP_VERSION__.replace(/\./g, '-')}`),
+          // This version's What's new (FirstStart's SETUP_ID, one per minor version).
+          setupId(WHATS_NEW_FOR),
         ],
   // `?firststart` in the preview shows the first-start setup (setup/FirstStart.tsx).
   welcomed: typeof location === 'undefined' || !location.search.includes('firststart'),
@@ -544,8 +546,58 @@ function previewCollectionItem(a: Record<string, unknown>): Record<string, unkno
   return { ok: true }
 }
 
+/**
+ * Playing now, Played and Find players for any game (library/PlayersHere.tsx),
+ * and the "Show me to others playing the same game" setting: Bo plays now, two
+ * people played, Sol is looking, and Mira (you) can post.
+ */
+let previewSameGame = 'everyone'
+let previewMyPost: Record<string, unknown> | null = null
+function previewPlayers(a: Record<string, unknown>): Record<string, unknown> {
+  const path = String(a.path)
+  const method = String(a.method)
+  if (path === '/api/privacy/social') {
+    if (method === 'PUT') previewSameGame = String((a.body as { sameGameTo?: unknown } | null)?.sameGameTo ?? previewSameGame)
+    return { privacy: { sameGameTo: previewSameGame } }
+  }
+  const slug = decodeURIComponent(path.split('/')[3] ?? '')
+  const at = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()
+  const game = { slug, title: games.find((g) => g.slug === slug)?.title ?? slug, cover: null }
+  if (path.endsWith('/looking')) {
+    if (method === 'DELETE') previewMyPost = null
+    else {
+      const body = (a.body ?? {}) as { note?: string }
+      previewMyPost = { id: '77', game, person: { username: 'mira', displayName: 'Mira', avatarUrl: null }, note: body.note ?? null, discord: null, createdAt: at(0), expiresAt: new Date(Date.now() + 2 * 3_600_000).toISOString(), mine: true }
+    }
+    return method === 'DELETE' ? { ok: true } : { post: previewMyPost }
+  }
+  if (path.endsWith('/report')) return { ok: true }
+  const person = (username: string, displayName: string, friend: boolean) => ({ username, displayName, avatarUrl: null, friend, canMessage: true, canAddFriend: !friend })
+  const played = [
+    { ...person('sol', 'Sol', false), lastPlayedAt: at(60 * 26), hours: 12.5 },
+    { ...person('rook', 'Rook', false), lastPlayedAt: at(60 * 24 * 5), hours: 0.4 },
+  ]
+  if (path.includes('list=played')) return { played: { people: [{ ...person('kit', 'Kit', false), lastPlayedAt: at(60 * 24 * 40), hours: 140 }], next: null } }
+  const sol = { id: '12', game, person: { username: 'sol', displayName: 'Sol', avatarUrl: null }, note: 'Need **two more** for a run tonight', discord: 'sol_', createdAt: at(12), expiresAt: at(-108), mine: false }
+  return {
+    online: true,
+    signedIn: true,
+    counts: { playingNow: 1, players: 3 },
+    playingNow: { people: [{ ...person('bo', 'Bo', true), since: at(65) }], more: 0 },
+    played: { people: played, next: '10' },
+    posts: previewMyPost ? [sol, previewMyPost] : [sol],
+    postCount: previewMyPost ? 2 : 1,
+    mine: { post: previewMyPost, canPost: true, why: null },
+  }
+}
+
 const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
-  friends_fetch: (a) => (String(a.path).startsWith('/api/account/collections/') ? previewCollectionItem(a) : previewFriendFetch(a)),
+  friends_fetch: (a) => {
+    const path = String(a.path)
+    if (path.startsWith('/api/account/collections/')) return previewCollectionItem(a)
+    if (/^\/api\/games\/[^/]+\/(players|looking)/.test(path) || path.startsWith('/api/looking/') || path === '/api/privacy/social') return previewPlayers(a)
+    return previewFriendFetch(a)
+  },
   store_refresh_account: () => null,
   // Community updates (src-tauri community_offer.rs): the first game has a newer build, half played.
   community_offer_state: (a) => (a.id === games[0]?.id
@@ -1352,9 +1404,27 @@ Object.assign(HANDLERS, {
       buttons: [{ label: 'Get Kryoto Desktop', url: 'https://kryo.to/desktop' }, { label: 'Open in Kryoto', url: 'https://kryo.to/game/hollow-knight' }],
     },
   }),
+  // Screenshots (src-tauri screenshots/): eight of the first game's, one of an uninstalled game's.
+  screenshots_list: (a: Record<string, unknown>) => previewShots.games.find((g) => g.id === a.id) ?? { folder: `C:\\Users\\you\\Kryoto Games\\Screenshots\\${games.find((g) => g.id === a.id)?.title ?? 'Game'}`, shots: [] },
+  screenshots_all: () => ({ root: 'C:\\Users\\you\\Kryoto Games\\Screenshots', key: 'F12', supported: true, games: previewShots.games.filter((g) => g.shots.length) }),
+  screenshot_delete: (a: Record<string, unknown>) => {
+    for (const g of previewShots.games) g.shots = g.shots.filter((s) => s.token !== a.token)
+    return null
+  },
+  screenshot_open: () => null,
+  screenshot_reveal: () => null,
+  screenshots_forget_game: (a: Record<string, unknown>) => {
+    const g = previewShots.games.find((x) => x.id === a.id)
+    const n = g?.shots.length ?? 0
+    if (g) g.shots = []
+    return n
+  },
+  screenshots_set_dir: () => 3,
   bridge_launchers: () => [
     { id: 'hydra', name: 'Hydra', dir: 'C:\\Users\\you\\AppData\\Roaming\\hydralauncher\\hydra-db', running: false, keeps: false, openOk: false, exports: false },
     { id: 'steam', name: 'Steam', dir: 'C:\\Program Files (x86)\\Steam', running: false, keeps: true, openOk: true, exports: true },
+    { id: 'epic', name: 'Epic Games', dir: 'C:\\ProgramData\\Epic\\EpicGamesLauncher\\Data\\Manifests', running: true, keeps: false, openOk: true, exports: false },
+    { id: 'gog', name: 'GOG', dir: 'C:\\GOG Games', running: false, keeps: false, openOk: true, exports: false },
     { id: 'playnite', name: 'Playnite', dir: null, running: false, keeps: false, openOk: false, exports: false },
   ],
   bridge_detect: (a: Record<string, unknown>) => ({ id: a.launcherId, name: String(a.launcherId), dir: a.dir, running: false, keeps: a.launcherId === 'steam', openOk: a.launcherId === 'steam', exports: a.launcherId === 'steam' }),
@@ -1572,6 +1642,24 @@ Object.assign(HANDLERS, {
     return null
   },
 })
+
+/** The browser preview's screenshots, by game. */
+const previewShots = (() => {
+  const day = 86_400
+  const now = Math.floor(Date.now() / 1000)
+  const shot = (title: string, ago: number, n: number) => {
+    const d = new Date((now - ago) * 1000)
+    const name = `${title} ${d.toISOString().slice(0, 10)} ${String(d.getHours()).padStart(2, '0')}-${String(d.getMinutes()).padStart(2, '0')}-${String(n).padStart(2, '0')}.png`
+    return { name, token: btoa(`${title}/${name}`).replace(/=+$/, ''), taken: now - ago, bytes: 2_400_000 + n * 91_000 }
+  }
+  const first = games[0] ? { id: String(games[0].id), title: String(games[0].title) } : null
+  return {
+    games: [
+      ...(first ? [{ id: first.id as string | null, title: first.title, folder: `C:\\Users\\you\\Kryoto Games\\Screenshots\\${first.title}`, shots: Array.from({ length: 8 }, (_, i) => shot(first.title, i * day + 600, i)) }] : []),
+      { id: null as string | null, title: 'An old game', folder: 'C:\\Users\\you\\Kryoto Games\\Screenshots\\An old game', shots: [shot('An old game', 40 * day, 1)] },
+    ],
+  }
+})()
 
 export function previewCall<T>(command: string, args: Record<string, unknown> = {}): Promise<T> {
   const handler = HANDLERS[command]
