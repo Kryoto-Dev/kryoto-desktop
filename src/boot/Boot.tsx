@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Face } from '@/ui/Face'
 import { ProfileLink, TeamName } from '@/ui/TeamName'
-import { artSrc } from '@/lib/art'
 import { ArrowLeft, Minus, RotateCw, X } from '@/ui/pixel-icons'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { AsciiBar, Button, Matrix } from '@/ui'
@@ -272,7 +272,7 @@ export function Welcome({
             ) : account ? (
               <>
                 <ProfileLink username={account.guest ? null : account.username} className="inline-flex max-w-full items-center gap-3 text-sm text-foreground hover:text-primary focus-visible:outline-2 focus-visible:outline-primary">
-                  {account.avatarUrl ? <img decoding="async" src={artSrc(account.avatarUrl) ?? undefined} alt="" className="kryo-pill size-6 object-cover" /> : null}
+                  {account.avatarUrl ? <Face url={account.avatarUrl} name={name} className="size-6 text-[10px]" /> : null}
                   <span className="truncate"><TeamName username={account.guest ? null : account.username}>{name}</TeamName></span>
                 </ProfileLink>
                 <Button variant="primary" size="lg" className="w-full gap-3" onClick={onContinue}>

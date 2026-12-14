@@ -4,7 +4,7 @@ import { gameContext } from './context'
 import { FileArchive, FolderOpen, Globe, Layers } from '@/ui/pixel-icons'
 import { AsciiBar, Button, Caption, Card, Fact, IconButton, Label, Modal } from '@/ui'
 import { fetchCatalogGame, type CatalogGame } from '@/lib/library'
-import { isActive, phaseOf, progressOf, type Download as DownloadItem } from '@/lib/downloads'
+import { isActive, isWorking, phaseOf, progressOf, type Download as DownloadItem } from '@/lib/downloads'
 import { errorText } from '@/lib/bridge'
 import { GameBanner } from '@/library/Art'
 import { ListStatusMenu } from '@/library/GamePage'
@@ -88,6 +88,8 @@ export function CatalogGamePage({
         title={title}
         adult={adult}
         pending={!game && !error}
+        thaw={going ? progressOf(going) : undefined}
+        thawing={going ? isWorking(going) : false}
         banners={[game?.hero, ...(game?.screenshots.slice(0, 1) ?? []), game?.header, fallback.cover]}
         logo={game?.logo}
         caption={

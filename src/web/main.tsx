@@ -12,6 +12,7 @@ import { useSocialBadge } from '@/hooks/useSocialBadge'
 import { accept, decline, hangUp, subscribe as onCall, toggleDeafen, toggleMute } from '@/lib/calls'
 import { startActiveBeacon, type ChatMessage } from '@/lib/chat'
 import { applyLook, stampStoredLook } from '@/lib/settings'
+import { watchImageStates } from '@/lib/image-states'
 import { OPEN_STORE_EVENT } from '@/lib/window'
 import { I18nProvider, useI18n, type WebLanguage } from '@/i18n'
 import { LANGUAGE_COOKIE, languageInfo } from '@/i18n/languages'
@@ -530,6 +531,7 @@ document.documentElement.dataset.window = EMBEDDED ? 'embed' : 'web'
 // Design and Shelf's options before the first frame; kryo.to sends its own as soon as it frames this page.
 document.documentElement.dataset.frame = 'chat'
 stampStoredLook()
+watchImageStates()
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />

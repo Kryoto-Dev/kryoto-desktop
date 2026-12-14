@@ -3,6 +3,42 @@ import { useArt, withSharpHeroes } from '@/lib/art'
 import { cn } from '@/lib/utils'
 import { Busy } from '@/ui'
 import { Frost } from '@/ui/ascii/FrostCover'
+import { RotateCcw } from '@/ui/pixel-icons'
+import { useDesign } from '@/lib/design'
+
+/**
+ * Art on its way, on Shelf: the box in its own shape, then Kryoto's busy cells
+ * after a beat (a picture from the cache never flashes them). Classic keeps
+ * its sweep. ASCII motion only: no shimmer, sweep or glow (owner's rule).
+ */
+export function ArtLoading({ className }: { className?: string }) {
+  const design = useDesign()
+  if (design === 'classic') return <span aria-hidden className={cn('kryo-shimmer block bg-secondary', className)} />
+  return (
+    <span role="img" aria-label="Loading" aria-busy="true" className={cn('k-art k-art--loading grid place-items-center bg-secondary text-muted-foreground', className)}>
+      <Busy className="k-art__cells size-4" />
+    </span>
+  )
+}
+
+/**
+ * A picture that did not load, on Shelf: its title, as a game with no art
+ * shows, and Try again where the picture is not itself a button. Classic
+ * keeps its plain card.
+ */
+function ArtFailed({ title, className, onRetry }: { title: string; className?: string; onRetry?: () => void }) {
+  return (
+    <span className={cn('k-art k-art--failed relative grid place-items-center gap-2 bg-secondary p-3 text-center', className)}>
+      <span className="k-art__title line-clamp-3 text-sm font-semibold text-foreground">{title}</span>
+      {onRetry ? (
+        <button type="button" onClick={onRetry} className="k-btn k-btn--ghost k-btn--sm kryo-pill inline-flex items-center gap-1.5 px-3 text-xs text-muted-foreground hover:text-foreground">
+          <RotateCcw className="size-3.5" aria-hidden />
+          Try again
+        </button>
+      ) : null}
+    </span>
+  )
+}
 
 /**
  * A game's picture: the first of `src` and `fallback` that exists, through
@@ -18,6 +54,7 @@ export function Art({
   where = 'library',
   thaw,
   thawing = false,
+  retry = false,
 }: {
   src: string | null | undefined
   /** Tried in order when `src` does not load. */
@@ -35,10 +72,18 @@ export function Art({
   thaw?: number
   /** The download is working, so the ice moves; otherwise it is a still picture. */
   thawing?: boolean
+  /**
+   * Offer Try again when it fails (Shelf). Only where the art is not inside a
+   * button already: a cover that opens its game tries again by itself instead
+   * (lib/art.ts, a minute on, or when the connection is back).
+   */
+  retry?: boolean
 }) {
   const showAdult = useShowAdult()
   const art = useArt([src, ...fallback], where)
-  if (art.status === 'loading') return <span aria-hidden className={cn('kryo-shimmer block bg-secondary', className)} />
+  const design = useDesign()
+  if (art.status === 'loading') return <ArtLoading className={className} />
+  if (!art.src && design === 'shelf') return <ArtFailed title={title} className={className} onRetry={retry && art.failed ? art.retry : undefined} />
   if (!art.src) {
     return (
       <span className={cn('grid place-items-center bg-secondary p-3 text-center text-xs font-bold uppercase tracking-wider text-muted-foreground', className)}>
@@ -79,6 +124,8 @@ export function GameBanner({
   adult,
   caption,
   pending = false,
+  thaw,
+  thawing = false,
 }: {
   title: string
   /** Best first: the hero, then whatever else is wide enough (a screenshot, the header). */
@@ -88,8 +135,13 @@ export function GameBanner({
   caption?: React.ReactNode
   /** Better art is on its way: keep the spinner until it arrives. */
   pending?: boolean
+  /** How much of the game's download is done (0..1): the banner thaws with it, like its card in Downloads. */
+  thaw?: number
+  /** The download is working, so the ice moves; otherwise it holds still. */
+  thawing?: boolean
 }) {
   const showAdult = useShowAdult()
+  const design = useDesign()
   const found = useArt(pending ? [] : withSharpHeroes(banners), 'banner')
   const hero = pending ? { src: null, status: 'loading' as const, width: undefined } : found
   const mark = useArt(pending ? [] : [logo], 'logo')
@@ -99,7 +151,7 @@ export function GameBanner({
   return (
     <div className="relative aspect-[96/31] max-h-[min(52vh,36rem)] min-h-56 w-full overflow-hidden bg-card">
       {hero.status === 'loading' ? (
-        <div className="absolute inset-0 grid place-items-center text-muted-foreground">
+        <div className="k-art--loading absolute inset-0 grid place-items-center text-muted-foreground" aria-busy="true">
           <Busy className="size-5" />
         </div>
       ) : hero.src && small ? (
@@ -107,12 +159,24 @@ export function GameBanner({
           <img decoding="async" src={hero.src} alt="" aria-hidden className={cn('kryo-fade absolute inset-0 size-full scale-110 object-cover opacity-50 blur-2xl', blur)} />
           <img decoding="async" src={hero.src} alt="" className={cn('kryo-fade absolute inset-y-0 right-0 h-full w-auto max-w-[70%] object-contain', blur)} />
         </>
+      ) : hero.src && thaw !== undefined && thaw < 1 ? (
+        <span className="absolute inset-0 block overflow-hidden">
+          <img decoding="async" src={hero.src} alt="" className={cn('kryo-fade block size-full object-cover object-center', blur)} />
+          <Frost src={hero.src} thaw={thaw} live={thawing} masked={!!blur} />
+        </span>
       ) : hero.src ? (
         <img decoding="async" src={hero.src} alt="" className={cn('kryo-fade absolute inset-0 size-full object-cover object-center', blur)} />
       ) : (
         <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_left,var(--secondary),transparent_70%)]" />
       )}
       <div className="hero-fade absolute inset-0" />
+      {/* The banner did not load (not: the game has none): Try again, top right, clear of the title. */}
+      {!pending && hero.status === 'none' && found.failed && design === 'shelf' ? (
+        <button type="button" onClick={found.retry} className="k-btn k-btn--outline k-btn--sm kryo-pill absolute right-4 top-4 z-[1] inline-flex items-center gap-1.5 px-3 text-xs">
+          <RotateCcw className="size-3.5" aria-hidden />
+          Banner did not load. Try again
+        </button>
+      ) : null}
       <div className="absolute inset-x-8 bottom-8 grid gap-2">
         {caption}
         {pending ? (

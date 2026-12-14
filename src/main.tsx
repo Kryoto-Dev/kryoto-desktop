@@ -4,6 +4,7 @@ import { installErrorLogging } from './lib/log'
 import { installWindowDrag } from './lib/window-drag'
 import { installTextSizeKeys } from './lib/text-size'
 import { LOOK_STORAGE, stampStoredLook } from './lib/settings'
+import { watchImageStates } from './lib/image-states'
 import './styles.css'
 import './styles/shelf.css'
 
@@ -25,6 +26,7 @@ document.documentElement.dataset.window = label
 // Picture never draw the Classic look for a moment. Windows that are not told
 // the look (the tray) follow the main window's copy as it changes.
 stampStoredLook()
+watchImageStates()
 if (label !== 'main' && label !== 'popup') {
   window.addEventListener('storage', (e) => {
     if (e.key && (Object.values(LOOK_STORAGE) as string[]).includes(e.key)) stampStoredLook()

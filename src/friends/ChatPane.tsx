@@ -1,4 +1,5 @@
 import { ProfileLink, TeamName } from '@/ui/TeamName'
+import { Face } from '@/ui/Face'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useI18n } from '@/i18n'
 import {
@@ -567,11 +568,7 @@ export function ChatPane({
             </span>
           ) : (
             <button type="button" onClick={onProfile} className="kryo-pill relative shrink-0" title={t('chat.pane.profileOf', { name: peer.name })} aria-label={t('chat.pane.profileOf', { name: peer.name })}>
-              {face?.avatarUrl ? (
-                <img decoding="async" src={artSrc(face.avatarUrl) ?? undefined} alt="" className="kryo-pill size-8 object-cover" />
-              ) : (
-                <span className="kryo-pill grid size-8 place-items-center bg-secondary text-xs font-bold text-foreground">{peer.name.slice(0, 1).toUpperCase()}</span>
-              )}
+              <Face url={face?.avatarUrl ?? null} name={peer.name} className="size-8 text-xs" />
               {face?.playing || face?.online ? (
                 <span className={cn('absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full border-2 border-background', face.playing ? 'bg-primary' : 'bg-success')} aria-hidden />
               ) : null}

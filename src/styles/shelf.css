@@ -524,6 +524,11 @@
 :root[data-design='shelf'] .k-face__img {
   transition: opacity var(--shelf-dur-img) ease;
 }
+/* Both designs (a fix, not a look): a picture that failed (lib/image-states.ts)
+   leaves its box, never the broken-image icon or its alt text. */
+img[data-failed] {
+  opacity: 0;
+}
 /* Classic's sweep is not Shelf's motion: anything still drawn with it holds still. */
 :root[data-design='shelf'] .kryo-shimmer {
   background-image: none;

@@ -5,7 +5,7 @@ import { openSettingsSection } from '@/lib/window'
 import { Button, Check, Label, MenuButton, Segmented } from '@/ui'
 import { capsulesFor, type LibraryGame } from '@/lib/library'
 import { formatLastPlayed, formatPlaytime } from '@/lib/format'
-import { formatBytes, isActive, progressOf, type Download } from '@/lib/downloads'
+import { formatBytes, isActive, isWorking, progressOf, type Download } from '@/lib/downloads'
 import { useHideAdult } from '@/lib/adult'
 import { STATUSES, STATUS_LABEL, isPlayStatus, useAdultFlags, type SavedEntry, type SavedStatus } from '@/hooks/useSaved'
 import { useDiskSizes } from '@/hooks/useDiskSizes'
@@ -359,7 +359,16 @@ export const LibraryHome = memo(function LibraryHome({
                 >
                   <button type="button" onClick={() => onCatalogGame?.(e.slug)} className="kryo-square absolute inset-0" aria-label={`Open ${e.title}`}>
                     {/* The tall cover, like the cards of games on this PC; the wide one only when kryo.to has no tall one. */}
-                    <Art adult={isAdult(e.slug)} src={e.coverVertical || e.cover || null} fallback={[e.cover]} title={e.title} className="size-full object-cover opacity-70 transition-opacity group-hover:opacity-100" />
+                    {/* On its way here: the cover thaws as the download does (the Downloads card's frost), moving only while it works. */}
+                    <Art
+                      adult={isAdult(e.slug)}
+                      src={e.coverVertical || e.cover || null}
+                      fallback={[e.cover]}
+                      title={e.title}
+                      className={cn('size-full object-cover transition-opacity group-hover:opacity-100', download ? 'opacity-100' : 'opacity-70')}
+                      thaw={download ? progressOf(download) : undefined}
+                      thawing={download ? isWorking(download) : false}
+                    />
                   </button>
                   {filter === 'all' ? (
                     <span className="kryo-pill pointer-events-none absolute left-2 top-2 bg-background/90 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-foreground">

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Face } from '@/ui/Face'
 import { useI18n } from '@/i18n'
 import { ProfileLink, TeamName } from '@/ui/TeamName'
 import { Headphones, HeadphoneOff, Mic, MicOff, Phone, PhoneOff, Settings2, WifiOff } from '@/ui/pixel-icons'
@@ -20,7 +21,6 @@ import {
   type AudioDevices,
   type CallView,
 } from '@/lib/calls'
-import { artSrc } from '@/lib/art'
 import { asciiTrack, Button, Caption, Dropdown, IconButton } from '@/ui'
 import { cn } from '@/lib/utils'
 
@@ -82,11 +82,7 @@ export function CallOverlay({ nameOf, avatarOf, usernameOf }: { nameOf: (id: str
       <div className="flex items-center gap-3">
         {/* Who is talking: the picture's border lights while they speak. */}
         <ProfileLink username={username} className={cn('kryo-pill grid size-11 shrink-0 place-items-center overflow-hidden border-2 bg-secondary transition-colors duration-100 focus-visible:outline-2 focus-visible:outline-primary', talking ? 'border-success' : 'border-transparent')}>
-          {avatar ? (
-            <img decoding="async" src={artSrc(avatar) ?? undefined} alt="" className="size-full object-cover" />
-          ) : (
-            <span className="text-sm font-bold text-foreground">{name.slice(0, 1).toUpperCase()}</span>
-          )}
+          <Face url={avatar} name={name} className="size-full text-sm" />
         </ProfileLink>
         <div className="grid min-w-0 grow gap-0.5">
           <ProfileLink username={username} className="truncate text-sm font-bold text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-primary"><TeamName username={username}>{name}</TeamName></ProfileLink>

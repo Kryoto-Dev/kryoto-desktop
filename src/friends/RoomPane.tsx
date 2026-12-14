@@ -1,8 +1,8 @@
 import { TeamName } from '@/ui/TeamName'
+import { Face } from '@/ui/Face'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { T, useI18n } from '@/i18n'
 import { ArrowLeft, Globe, Pencil, Reply, Send, SmilePlus, Trash2, X } from '@/ui/pixel-icons'
-import { artSrc } from '@/lib/art'
 import { call, errorText } from '@/lib/bridge'
 import { QUICK_REACTIONS } from '@/lib/chat'
 import { Button, IconButton } from '@/ui'
@@ -171,11 +171,7 @@ export function RoomPane({
           return (
             <div key={m.id} id={messageAnchor(m.id)} className="group flex min-w-0 items-start gap-2.5">
               <button type="button" onClick={() => onProfile(m.user.username)} className="shrink-0" aria-label={t('friends.room.profileLabel', { name })}>
-                {m.user.avatarUrl ? (
-                  <img decoding="async" src={artSrc(m.user.avatarUrl) ?? undefined} alt="" className="kryo-pill size-7 object-cover" />
-                ) : (
-                  <span className="kryo-pill grid size-7 place-items-center bg-secondary text-[10px] font-bold">{name.slice(0, 1).toUpperCase()}</span>
-                )}
+                <Face url={m.user.avatarUrl} name={name} className="size-7 text-[10px]" />
               </button>
               <div className="grid min-w-0 gap-0.5">
                 {m.replyTo ? (
