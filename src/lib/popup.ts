@@ -1,4 +1,4 @@
-import { createElement, isValidElement, type ReactNode } from 'react'
+import { createElement, isValidElement, useSyncExternalStore, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { Check } from '@/ui/pixel-icons'
 import { call, errorText, isTauri, on } from '@/lib/bridge'
@@ -10,10 +10,17 @@ import type { FindingsView } from '@/shell/SearchFindings'
  * Menus over the Store.
  *
  * The Store is a native web view on top of the shell, so a menu drawn in the
- * shell's page would open *under* it. In the app, menus are drawn by one more
- * web view inside the main window, stacked above the Store (`menus.rs`). This
- * side sends what to draw and where, runs whatever gets picked, and keeps
- * track of which menu is open so its trigger can light up.
+ * shell's page would open *under* it. While the Store is on screen, menus that
+ * reach over it are drawn in the Store's own page (a plain list on a kryo.to
+ * page, `menus.rs` `draw_in_store`) or by one more web view inside the main
+ * window, stacked above the Store (everything else). This side sends what to
+ * draw and where, runs whatever gets picked, and keeps track of which menu is
+ * open so its trigger can light up.
+ *
+ * With the Store off screen nothing comes through here: every menu, the
+ * bell's list, the search's findings and tooltips are plain elements of the
+ * shell's page (`MenuButton`, `useStoreShown`). That second view cannot be
+ * see-through on Linux, where its corners came out square (KB-0273).
  */
 
 export type PopupItem =
@@ -255,9 +262,24 @@ export function closeMenu() {
 /** Where the Store's view is while it is on screen (`lib/window.ts`). */
 let storeBox: { x: number; y: number; width: number; height: number } | null = null
 let storeShown = false
+const storeListeners = new Set<() => void>()
 export function noteStore(box: typeof storeBox, shown?: boolean) {
   if (box) storeBox = box
-  if (shown !== undefined) storeShown = shown
+  if (shown !== undefined && shown !== storeShown) {
+    storeShown = shown
+    storeListeners.forEach((l) => l())
+  }
+}
+
+/** Whether the Store's view is on screen, so a menu from the shell would open under it. */
+export function useStoreShown(): boolean {
+  return useSyncExternalStore(
+    (fn) => {
+      storeListeners.add(fn)
+      return () => storeListeners.delete(fn)
+    },
+    () => storeShown,
+  )
 }
 
 /** Whether this part of the window is under the Store: anything the shell draws there is covered. */

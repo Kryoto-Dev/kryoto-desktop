@@ -5,7 +5,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefO
 import { flushSync } from 'react-dom'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { Bell, ChevronDown, Copy, Expand, Megaphone, Minus, Shrink, Square, X } from '@/ui/pixel-icons'
-import { Matrix, MenuButton, MenuList, type MenuEntry } from '@/ui'
+import { Matrix, MenuButton, menuArrows, type MenuEntry } from '@/ui'
+import { InboxList } from '@/popup/InboxList'
 import { KryoMark } from '@/ui/ascii/KryoMark'
 import { DevEndpointNotice } from '@/ui/DevEndpointNotice'
 import { PreviewReportButton } from '@/shell/PreviewReport'
@@ -186,17 +187,25 @@ export function TitleBar({
                 ) : null}
               </>
             }
+            // The Store off screen: the same list as the menu view's, in this page.
             panel={(close) => (
-              <div className="w-80">
-                <MenuList
-                  onDone={close}
-                  items={[
-                    { heading: t('shell.menu.notifications') },
-                    ...inbox.notifications.map((n) => ({ label: n.title, onSelect: () => onOpenNotification(n.url, n.id) })),
-                    { separator: true },
-                    ...(inbox.unreadCount ? [{ label: t('shell.markAllRead'), onSelect: onMarkRead }] : []),
-                    { label: t('shell.seeAll'), onSelect: onAllNotifications },
-                  ]}
+              <div className="grid w-80 gap-0.5" onKeyDown={(e) => menuArrows(e, e.currentTarget)}>
+                <InboxList
+                  inbox={inbox}
+                  labels={{ title: t('shell.menu.notifications'), markRead: t('shell.markAllRead'), seeAll: t('shell.seeAll') }}
+                  onOpen={(i) => {
+                    close()
+                    const n = inbox.notifications[i]
+                    if (n) onOpenNotification(n.url, n.id)
+                  }}
+                  onRead={() => {
+                    close()
+                    onMarkRead()
+                  }}
+                  onAll={() => {
+                    close()
+                    onAllNotifications()
+                  }}
                 />
               </div>
             )}

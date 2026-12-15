@@ -12,7 +12,7 @@ import { ACTION_FAILED_EVENT } from '@/lib/action-failed'
 import { Busy } from './Busy'
 export { Busy }
 export { Matrix, type MatrixState } from './Matrix'
-import { closeMenu, onPopupChange, openMenu, popupOpen, pressHandled, warmMenus } from '@/lib/popup'
+import { closeMenu, onPopupChange, openMenu, popupOpen, pressHandled, useStoreShown, warmMenus } from '@/lib/popup'
 
 /**
  * The client's primitives, in kryo.to's voice: tracked uppercase labels,
@@ -320,14 +320,7 @@ export function MenuList({ items, onDone, autoFocus = true }: { items: MenuEntry
   // A menu opened by pointing at it starts with nothing lit; one opened from the keyboard starts on its first row.
   useLayoutEffect(() => { if (autoFocus) ref.current?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus() }, [autoFocus])
   return (
-    <div ref={ref} onKeyDown={(e) => {
-      if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return
-      e.preventDefault()
-      const buttons = [...ref.current!.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)')]
-      const current = buttons.indexOf(document.activeElement as HTMLElement)
-      const index = e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1 : (current + (e.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length
-      buttons[index]?.focus()
-    }}>
+    <div ref={ref} onKeyDown={(e) => menuArrows(e, ref.current)}>
       {items.map((item, i) =>
         'separator' in item ? (
           <div key={i} className="k-menu__rule my-1 h-px bg-border" />
@@ -362,6 +355,16 @@ export function MenuList({ items, onDone, autoFocus = true }: { items: MenuEntry
       )}
     </div>
   )
+}
+
+/** Arrows, Home and End between a menu's rows, for any panel of `role="menuitem"` buttons. */
+export function menuArrows(e: React.KeyboardEvent, root: HTMLElement | null) {
+  if (!root || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return
+  e.preventDefault()
+  const buttons = [...root.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)')]
+  const current = buttons.indexOf(document.activeElement as HTMLElement)
+  const index = e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1 : (current + (e.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length
+  buttons[index]?.focus()
 }
 
 export const MENU_PANEL = 'k-menu kryo-pop kryo-radius min-w-52 max-w-[min(420px,calc(100vw-16px))] overflow-y-auto overflow-x-hidden border border-border bg-popover py-1 shadow-2xl shadow-black/60'
@@ -496,10 +499,11 @@ export function useDismiss(open: boolean, ref: React.RefObject<HTMLElement | nul
 /**
  * A trigger with a drop-down menu under it.
  *
- * With `native` (a menu id), in the app the menu opens in the menu view
- * (`lib/popup.ts`) so it can sit over the Store; `nativeOpen` does the opening
- * for anything richer than a list. In the browser preview it falls back to
- * the page menu below.
+ * With `native` (a menu id), in the app and while the Store is on screen, the
+ * menu opens over it (`lib/popup.ts`: in the Store's page or the menu view);
+ * `nativeOpen` does the opening for anything richer than a list. Otherwise,
+ * and in the browser preview, it is the page menu below, drawn in the shell's
+ * own page from the same markup: `panel` for anything richer than a list.
  */
 export function MenuButton({
   trigger,
@@ -522,6 +526,8 @@ export function MenuButton({
   nativeOpen?: (anchor: DOMRect) => void
 }) {
   const [open, setOpen] = useState(false)
+  // Opened from the keyboard: its first row is lit, as in the menu view.
+  const [byKeys, setByKeys] = useState(false)
   const ref = useRef<HTMLDivElement | null>(null)
   const closeBrowser = () => {
     setOpen(false)
@@ -529,7 +535,10 @@ export function MenuButton({
   }
   useDismiss(open, ref, closeBrowser)
   const nativeOpenNow = useNativeOpen(native)
-  const useNative = !!native && isTauri() && !isWeb()
+  const storeShown = useStoreShown()
+  const useNative = !!native && isTauri() && !isWeb() && storeShown
+  // The Store coming up would cover a page menu; it goes, as on any switch of view.
+  useEffect(() => setOpen(false), [storeShown])
   const openNative = (el: HTMLElement, keyboard = false) => {
     const anchor = el.getBoundingClientRect()
     if (nativeOpen) nativeOpen(anchor)
@@ -548,10 +557,17 @@ export function MenuButton({
           if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
           e.preventDefault()
           if (useNative) openNative(e.currentTarget, true)
-          else setOpen(true)
+          else {
+            setByKeys(true)
+            setOpen(true)
+          }
         }}
         onClick={(e) => {
-          if (!useNative) return setOpen(!open)
+          if (!useNative) {
+            // No pointer: Enter or Space.
+            setByKeys(e.detail === 0)
+            return setOpen(!open)
+          }
           // Pointing at it already opened it (a menu bar, below): the click
           // that follows is the same intent, not "close it again".
           if (hoverOpened?.menu === native && Date.now() - hoverOpened.at < 1500) {
@@ -581,7 +597,7 @@ export function MenuButton({
       </button>
       {open && !useNative ? (
         <Floating role="menu" anchor={() => ref.current?.getBoundingClientRect()} align={align} className={MENU_PANEL}>
-          {panel ? panel(closeBrowser) : <MenuList items={items ?? []} onDone={closeBrowser} />}
+          {panel ? panel(closeBrowser) : <MenuList items={items ?? []} onDone={closeBrowser} autoFocus={byKeys} />}
         </Floating>
       ) : null}
     </div>

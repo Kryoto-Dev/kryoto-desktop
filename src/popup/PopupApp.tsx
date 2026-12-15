@@ -4,7 +4,7 @@ import { Check as CheckIcon } from '@/ui/pixel-icons'
 import { call, on } from '@/lib/bridge'
 import type { PopupItem, PopupPayload } from '@/lib/popup'
 import { cn } from '@/lib/utils'
-import { NewDot } from '@/ui/NewDot'
+import { InboxList } from '@/popup/InboxList'
 import { SearchFindings } from '@/shell/SearchFindings'
 
 /**
@@ -186,7 +186,7 @@ export function PopupApp() {
       className="k-menu grid w-max grid-cols-[minmax(0,1fr)] gap-0.5 overflow-hidden border border-border bg-popover outline-none [scrollbar-width:thin]"
       style={payload.kind === 'menu' ? { minWidth: payload.minWidth ?? 200, maxWidth: 420 } : { width: 320 }}
     >
-      {payload.kind === 'menu' ? <Items items={payload.items} onSelect={select} /> : <InboxList payload={payload} onSelect={select} />}
+      {payload.kind === 'menu' ? <Items items={payload.items} onSelect={select} /> : <InboxList inbox={payload.inbox} onOpen={(i) => select(`${payload.menu}:open:${i}`)} onRead={() => select(`${payload.menu}:read`)} onAll={() => select(`${payload.menu}:all`)} />}
     </div>
   )
 }
@@ -228,56 +228,6 @@ function Items({ items, onSelect }: { items: PopupItem[]; onSelect: (id: string)
           </button>
         ),
       )}
-    </>
-  )
-}
-
-function InboxList({ payload, onSelect }: { payload: Extract<PopupPayload, { kind: 'inbox' }>; onSelect: (id: string) => void }) {
-  const { inbox, menu } = payload
-  return (
-    <>
-      <div className="flex items-center justify-between gap-3 py-1 pl-3 pr-1">
-        <span className="min-w-0 flex-1 truncate text-[10px] uppercase tracking-[0.25em] text-primary">Notifications</span>
-        {inbox.unreadCount ? (
-          <button
-            type="button"
-            role="menuitem"
-            className="shrink-0 whitespace-nowrap px-2.5 py-1.5 text-[10px] uppercase tracking-wider text-muted-foreground outline-none focus:bg-secondary focus:text-foreground"
-            onClick={() => onSelect(`${menu}:read`)}
-          >
-            Mark all read
-          </button>
-        ) : null}
-      </div>
-      {inbox.notifications.length === 0 ? (
-        <p className="px-3 pb-3 pt-1 text-xs text-muted-foreground">Nothing new.</p>
-      ) : (
-        inbox.notifications.map((n, i) => (
-          <button
-            key={n.id}
-            type="button"
-            role="menuitem"
-            onClick={() => onSelect(`${menu}:open:${i}`)}
-            className="flex w-full items-start gap-2.5 px-3 py-2 text-left outline-none focus:bg-secondary"
-          >
-            <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-              <span className="line-clamp-2 text-xs text-foreground">{n.title}</span>
-              <span className="line-clamp-2 text-[11px] leading-snug text-muted-foreground">{n.body}</span>
-            </span>
-            {n.readAt ? null : <NewDot className="mt-1.5" />}
-          </button>
-        ))
-      )}
-      <div className="mt-0.5 border-t border-border pt-0.5">
-        <button
-          type="button"
-          role="menuitem"
-          className="w-full px-3 py-2 text-left text-[10px] uppercase tracking-wider text-muted-foreground outline-none focus:bg-secondary focus:text-foreground"
-          onClick={() => onSelect(`${menu}:all`)}
-        >
-          See all notifications
-        </button>
-      </div>
     </>
   )
 }
