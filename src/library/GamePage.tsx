@@ -285,7 +285,8 @@ export const GamePage = memo(function GamePage({
     <>
       {going ? (
         <Banner>
-          <Download className="size-4 shrink-0" />
+          {/* In Shelf's card the caption says what it is; the 32-cell bar needs the width. */}
+          {shelf ? null : <Download className="size-4 shrink-0" />}
           <button type="button" onClick={onDownloads} className="kryo-square grid grow gap-1.5 text-left" title="Open Downloads">
             <Caption>
               {going.status === 'paused' ? 'Paused' : phaseOf(going)}

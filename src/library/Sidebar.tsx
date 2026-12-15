@@ -528,6 +528,7 @@ export const Sidebar = memo(function Sidebar({
                       fallback={capsulesFor(d.meta).slice(1)}
                       title={d.meta.title}
                       where="sidebar"
+                      small
                       className="kryo-radius h-8 w-14 shrink-0 object-cover"
                       thaw={progressOf(d)}
                       thawing={isWorking(d)}
