@@ -282,6 +282,21 @@ export function setStoreBehind(on: boolean): Promise<boolean> {
   return behindSent
 }
 
+/**
+ * Where the Store view cannot be see-through (Linux), kryo.to's sign-in page
+ * draws the shell's wall itself from these inputs ("## Wall sync (site)" in
+ * the design hand-off's CONTRACT.md): sent now, and again by the page script
+ * on every kryo.to page load until `{ mode: 'site' }` puts the page's own
+ * wall back. Null forgets it without telling the page.
+ */
+export type StoreWall =
+  | { type: 'kryo-wall'; mode: 'sync'; covers: string[]; start: number; still: boolean; x: number; y: number }
+  | { type: 'kryo-wall'; mode: 'site' }
+export function setStoreWall(message: StoreWall | null) {
+  if (!isTauri()) return Promise.resolve()
+  return call<void>('store_wall', { message }).catch(() => {})
+}
+
 export function setStoreVisible(visible: boolean) {
   if (!isTauri()) return Promise.resolve()
   noteStore(null, visible)

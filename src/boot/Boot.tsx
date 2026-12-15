@@ -5,14 +5,14 @@ import { ArrowLeft, Minus, RotateCw, X } from '@/ui/pixel-icons'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { AsciiBar, Button, Matrix } from '@/ui'
 import { AsciiArt } from '@/ui/ascii/AsciiArt'
-import { CoverWall } from '@/ui/CoverWall'
+import { CoverWall, onWallShown, WALL_START, wallShown } from '@/ui/CoverWall'
 import { WORDMARK } from '@/ui/ascii/cells'
 import { SplashScene } from '@/boot/SplashScene'
 import { RuntimesPrompt, useStartupRuntimes } from '@/boot/RuntimesPrompt'
 import { settledOn, signInShows, SIGN_IN_PATIENCE_MS } from '@/boot/sign-in-page'
 import { call, errorText } from '@/lib/bridge'
 import { DevEndpointNotice } from '@/ui/DevEndpointNotice'
-import { isTauri, exitApp, mountStore, navigateCatalog, openExternal, setStoreBehind, setStoreVisible, signOut, STORE_HOME } from '@/lib/window'
+import { isTauri, exitApp, mountStore, navigateCatalog, openExternal, setStoreBehind, setStoreVisible, setStoreWall, signOut, STORE_HOME } from '@/lib/window'
 import { isOutage, pokeHealth, useServiceHealth } from '@/lib/health'
 import { BLOCKED_LINE, blockedLine, ESSENTIAL_STEPS } from '@/shell/NetworkBlocked'
 import { HelpButton } from '@/shell/WebView'
@@ -369,6 +369,43 @@ export function SignInPanel({ page, onBack, onRetry, note }: { page: BrowserPage
     }
   }, [])
 
+  // Linux: the view is opaque, so the page draws the wall itself, from the
+  // same covers, start and place as the shell's (CoverWall), lined up with it
+  // (route 2 of "## Wall sync (site)"). Only kryo.to's covers: the ones the app
+  // ships are not on the site, and with them the page keeps a wall of its own.
+  const [synced] = useState(() => isTauri() && document.documentElement.dataset.os === 'linux' && !!wallShown())
+  const signInPath = synced ? '/login?next=/&wall=sync' : '/login?next=/'
+  useEffect(() => {
+    const el = slot.current
+    if (!synced || !el) return
+    const send = () => {
+      const wall = wallShown()
+      const r = el.getBoundingClientRect()
+      if (!wall?.box || r.width < 2) return
+      void setStoreWall({
+        type: 'kryo-wall',
+        mode: 'sync',
+        covers: wall.covers,
+        start: WALL_START,
+        still: wall.still,
+        // The wall's anchor (the centre of its box) as the page in the slot sees it.
+        x: Math.round(wall.box.left + wall.box.width / 2 - r.left),
+        y: Math.round(wall.box.top + wall.box.height / 2 - r.top),
+      })
+    }
+    send()
+    const off = onWallShown(send)
+    const ro = new ResizeObserver(send)
+    ro.observe(el)
+    window.addEventListener('resize', send)
+    return () => {
+      off()
+      ro.disconnect()
+      window.removeEventListener('resize', send)
+      void setStoreWall({ type: 'kryo-wall', mode: 'site' })
+    }
+  }, [synced])
+
   useEffect(() => {
     const el = slot.current
     if (!el || !isTauri()) return
@@ -379,11 +416,11 @@ export function SignInPanel({ page, onBack, onRetry, note }: { page: BrowserPage
       const r = el.getBoundingClientRect()
       if (r.width < 2 || r.height < 2) return
       // Placed hidden: the page shows once it is a sign-in page (`signInShows`).
-      void mountStore(`${STORE_HOME}login?next=/`, { x: r.left, y: r.top, width: r.width, height: r.height }, false).then(() => {
+      void mountStore(`${STORE_HOME}${signInPath.slice(1)}`, { x: r.left, y: r.top, width: r.width, height: r.height }, false).then(() => {
         if (cancelled || !first) return
         first = false
         const before = loadsNow.current
-        void navigateCatalog('/login?next=/').finally(() => {
+        void navigateCatalog(signInPath).finally(() => {
           if (!cancelled) setAsked(before)
         })
       })
@@ -441,7 +478,7 @@ export function SignInPanel({ page, onBack, onRetry, note }: { page: BrowserPage
     // after a failed initial navigation reloads `/` and loops in "Signing you in".
     const before = loadsNow.current
     setAsked(before)
-    if (isTauri()) void navigateCatalog('/login?next=/')
+    if (isTauri()) void navigateCatalog(signInPath)
     else onRetry()
   }
   return (

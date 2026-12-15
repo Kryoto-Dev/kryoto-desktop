@@ -580,11 +580,60 @@ fn disable_browser_menu(view: &tauri::Webview) {
 /// with Still backgrounds on (`display_env::still_now`), which only kryo.to's
 /// pages take.
 fn store_script(kryo: bool, still: bool) -> String {
-    BROWSER_STATE_SCRIPT
+    let script = BROWSER_STATE_SCRIPT
         .replace("__BEHIND__", if kryo && STORE_BEHIND.load(std::sync::atomic::Ordering::SeqCst) { "true" } else { "false" })
         .replace("__KRYO__", if kryo { "true" } else { "false" })
         .replace("__STILL_WALL__", if cfg!(target_os = "linux") { "true" } else { "false" })
-        .replace("__STILL__", if still && kryo { "true" } else { "false" })
+        .replace("__STILL__", if still && kryo { "true" } else { "false" });
+    // The sign-in box's wall, for every kryo.to page it loads (`store_wall`).
+    match (kryo, store_wall_message()) {
+        (true, Some(message)) => format!("{script}\n{}", wall_post(&message)),
+        _ => script,
+    }
+}
+
+/// What the sign-in box last asked kryo.to's page to draw behind it, as JSON
+/// (`store_wall`); None when the page draws its own wall.
+static STORE_WALL: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+fn store_wall_message() -> Option<String> {
+    STORE_WALL.lock().ok().and_then(|m| m.clone())
+}
+
+/// The page script that hands kryo.to's page a wall message, posted to itself
+/// as the page expects (it takes only messages from its own window).
+fn wall_post(message: &str) -> String {
+    format!("try {{ window.postMessage({message}, location.origin); }} catch (_) {{}}")
+}
+
+/// Checked and written out again before it goes into a page: only a
+/// `kryo-wall` object, and only as JSON, never as code.
+fn wall_message(message: &serde_json::Value) -> Option<String> {
+    let object = message.as_object()?;
+    (object.get("type")?.as_str()? == "kryo-wall").then(|| message.to_string())
+}
+
+/// Linux's sign-in box: the Store view cannot be see-through there, so
+/// kryo.to's page draws the shell's wall itself from what the box sends
+/// ("## Wall sync (site)" in the design hand-off's CONTRACT.md, route 2).
+/// Posted to the page now and again on each kryo.to page load until a
+/// `{ mode: 'site' }` message (posted too) or null puts the page's own back.
+#[tauri::command]
+fn store_wall(app: tauri::AppHandle, message: Option<serde_json::Value>) -> Result<(), String> {
+    let json = match &message {
+        Some(m) => Some(wall_message(m).ok_or("not a kryo-wall message")?),
+        None => None,
+    };
+    let keep = json.clone().filter(|_| message.as_ref().and_then(|m| m.get("mode")).and_then(|m| m.as_str()) == Some("sync"));
+    if let Ok(mut wall) = STORE_WALL.lock() {
+        *wall = keep;
+    }
+    if let (Some(json), Some(view)) = (json, app.get_webview(STORE)) {
+        if system::view_url(&view).is_some_and(|url| is_kryoto(&url, view.app_handle())) {
+            let _ = view.eval(wall_post(&json));
+        }
+    }
+    Ok(())
 }
 
 /// Still backgrounds for the Store's pages now. Off Linux it is always off,
@@ -650,10 +699,14 @@ const BROWSER_STATE_SCRIPT: &str = r#"
   // frame: measured on Fedora 44's WebKitGTK 2.54, the page ran at 8 fps with
   // it moving and 62 fps with it still, and players filmed 20 fps on real GPUs
   // (KB-0012). Here it holds still, as it does under reduced motion.
+  // Not the sign-in pages' wall (`.kryo-auth-page`), which the shell's own
+  // moving wall stands around: held there only with Still backgrounds on.
   if (KRYO && __STILL_WALL__) {
     try {
       const still = document.createElement('style');
-      still.textContent = '.kryo-landing-track{animation:none!important}';
+      still.textContent = __STILL__
+        ? '.kryo-landing-track{animation:none!important}'
+        : '.kryo-landing-track:not(.kryo-auth-page .kryo-landing-track){animation:none!important}';
       (document.head || document.documentElement).appendChild(still);
     } catch (_) {}
   }
@@ -2827,6 +2880,7 @@ pub fn run() {
             signin_handoff::sign_in_in_browser,
             store_visible,
             store_behind,
+            store_wall,
             store_sign_out,
             store_mark_read,
             store_notifications_shown,
@@ -3190,6 +3244,24 @@ mod tests {
         assert_eq!(cap["webviews"], serde_json::json!(["main"]));
         assert_eq!(cap["windows"], serde_json::json!(["main"]));
         assert!(cap.get("remote").is_none(), "chat must never be granted to remote URLs");
+    }
+
+    /// The sign-in box's wall message (`store_wall`), and the still-wall rule beside it.
+    #[test]
+    fn the_sign_in_wall_goes_to_kryoto_pages_as_json_only() {
+        // Only a kryo-wall object, written out as JSON: nothing else reaches the page.
+        assert!(wall_message(&serde_json::json!({ "type": "other" })).is_none());
+        assert!(wall_message(&serde_json::json!("alert(1)")).is_none());
+        let sync = serde_json::json!({ "type": "kryo-wall", "mode": "sync", "covers": ["https://x/a.jpg\"</script>"], "x": 1, "y": 2 });
+        let json = wall_message(&sync).unwrap();
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&json).unwrap(), sync);
+        *STORE_WALL.lock().unwrap() = Some(json.clone());
+        assert!(store_script(true, false).ends_with(&wall_post(&json)));
+        assert!(!store_script(false, false).contains("kryo-wall"));
+        *STORE_WALL.lock().unwrap() = None;
+        assert!(!store_script(true, false).contains("postMessage"));
+        // The sign-in pages' own wall keeps moving on Linux unless Still backgrounds is on.
+        assert!(store_script(true, false).contains(".kryo-landing-track:not(.kryo-auth-page .kryo-landing-track)"));
     }
 
     /// Still backgrounds reach the Store's pages: the script starts with them
