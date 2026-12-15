@@ -34,10 +34,10 @@ export function ArtLoading({ className, tint }: { className?: string; tint?: str
  * shows, and Try again where the picture is not itself a button. Classic
  * keeps its plain card.
  */
-function ArtFailed({ title, className, onRetry, small = false }: { title: string; className?: string; onRetry?: () => void; small?: boolean }) {
+function ArtFailed({ title, className, onRetry, small = false, lettered = true }: { title: string; className?: string; onRetry?: () => void; small?: boolean; lettered?: boolean }) {
   return (
     <span className={cn('k-art k-art--failed relative flex flex-col items-center justify-center gap-2 overflow-hidden bg-secondary text-center', small ? 'p-0.5' : 'p-2', className)}>
-      <FittedTitle title={title} className="k-art__title" />
+      {lettered ? <FittedTitle title={title} className="k-art__title" /> : null}
       {onRetry ? (
         <button type="button" onClick={onRetry} className="k-btn k-btn--ghost k-btn--sm kryo-pill inline-flex items-center gap-1.5 px-3 text-xs text-muted-foreground hover:text-foreground">
           <RotateCcw className="size-3.5" aria-hidden />
@@ -64,7 +64,14 @@ export function Art({
   thawing = false,
   retry = false,
   small = false,
+  lettered = true,
 }: {
+  /**
+   * Set the title in the card when there is no picture. Off where the caller
+   * already writes the title over the art (Big Picture's hero), or it was
+   * there twice.
+   */
+  lettered?: boolean
   /** A thumbnail too small for the title at its usual size (the sidebar's downloads). */
   small?: boolean
   src: string | null | undefined
@@ -94,11 +101,11 @@ export function Art({
   const art = useArt([src, ...fallback], where)
   const design = useDesign()
   if (art.status === 'loading') return <ArtLoading className={className} tint={artTint([src, ...fallback])} />
-  if (!art.src && design === 'shelf') return <ArtFailed title={title} className={className} small={small} onRetry={retry && art.failed && !small ? art.retry : undefined} />
+  if (!art.src && design === 'shelf') return <ArtFailed title={title} className={className} small={small} lettered={lettered} onRetry={retry && art.failed && !small ? art.retry : undefined} />
   if (!art.src) {
     return (
-      <span className={cn('grid place-items-center bg-secondary p-3 text-center text-xs font-bold uppercase tracking-wider text-muted-foreground', className)}>
-        {title}
+      <span className={cn('k-art--failed grid place-items-center bg-secondary p-3 text-center text-xs font-bold uppercase tracking-wider text-muted-foreground', className)}>
+        {lettered ? title : null}
       </span>
     )
   }

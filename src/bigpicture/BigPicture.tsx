@@ -254,7 +254,7 @@ export function BigPicture({
                 style={{ ['--bp-grow' as string]: 1.012 }}
                 className="kryo-bp-tile kryo-radius relative h-[38vh] min-h-56 overflow-hidden border border-border text-left"
               >
-                <Art adult={hero.nsfw} src={hero.hero} fallback={[hero.header, hero.cover]} title={hero.title} className="absolute inset-0 size-full object-cover" />
+                <Art adult={hero.nsfw} src={hero.hero} fallback={[hero.header, hero.cover]} title={hero.title} lettered={false} className="absolute inset-0 size-full object-cover" />
                 <span className="hero-side absolute inset-0" />
                 <span className="absolute bottom-8 left-10 grid gap-2">
                   <span className="text-xs uppercase tracking-[0.25em] text-muted-foreground">{hero.lastPlayed ? 'Continue playing' : 'In your library'}</span>
@@ -274,7 +274,7 @@ export function BigPicture({
                     className="kryo-bp-tile kryo-radius group relative aspect-[2/3] overflow-hidden border border-border bg-card text-left"
                   >
                     <Art adult={g.nsfw} src={g.cover} fallback={[g.header, g.hero]} title={g.title} className="absolute inset-0 size-full object-cover" />
-                    <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent px-3 pb-3 pt-10 text-sm font-bold text-white">
+                    <span className="kryo-bp-caption absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent px-3 pb-3 pt-10 text-sm font-bold text-white">
                       {g.title}
                     </span>
                     {running.has(g.id) ? (
