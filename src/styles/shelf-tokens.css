@@ -98,6 +98,14 @@
   --shelf-z-menu: 350;
   --shelf-z-tooltip: 360;
   --shelf-z-toast: 400;
+  /* What floats: one shape for menus, popovers, dialogs, sheets, toasts */
+  --shelf-float-radius: var(--shelf-radius-card);
+  --shelf-float-radius-sm: var(--shelf-radius-sm);
+  --shelf-float-row-radius: min(var(--shelf-radius), calc(10px * var(--shelf-corner-scale)));
+  --shelf-float-pad: 6px;
+  --shelf-float-border: 1px solid var(--border);
+  --shelf-float-shadow: var(--shelf-shadow-3);
+  --shelf-float-bg: var(--popover);
   /* Density: comfortable (compact below) */
   --shelf-gap: 8px;
   --shelf-pad-card: 12px;

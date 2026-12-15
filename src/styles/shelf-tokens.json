@@ -917,6 +917,50 @@
       "cssVar": "--shelf-z-toast"
     }
   ],
+  "float": [
+    {
+      "name": "float-radius",
+      "value": "var(--shelf-radius-card)",
+      "usage": "Every menu, dropdown, popover, dialog, sheet and toast.",
+      "cssVar": "--shelf-float-radius"
+    },
+    {
+      "name": "float-radius-sm",
+      "value": "var(--shelf-radius-sm)",
+      "usage": "Tooltips and one-line hints.",
+      "cssVar": "--shelf-float-radius-sm"
+    },
+    {
+      "name": "float-row-radius",
+      "value": "min(var(--shelf-radius), calc(10px * var(--shelf-corner-scale)))",
+      "usage": "A row inside a menu (its highlight), inset by the padding.",
+      "cssVar": "--shelf-float-row-radius"
+    },
+    {
+      "name": "float-pad",
+      "value": "6px",
+      "usage": "Between a menu and its rows.",
+      "cssVar": "--shelf-float-pad"
+    },
+    {
+      "name": "float-border",
+      "value": "1px solid var(--border)",
+      "usage": "Their edge (More contrast: --border-control).",
+      "cssVar": "--shelf-float-border"
+    },
+    {
+      "name": "float-shadow",
+      "value": "var(--shelf-shadow-3)",
+      "usage": "Their depth.",
+      "cssVar": "--shelf-float-shadow"
+    },
+    {
+      "name": "float-bg",
+      "value": "var(--popover)",
+      "usage": "Their surface, opaque: what is behind never shows through words.",
+      "cssVar": "--shelf-float-bg"
+    }
+  ],
   "density": [
     {
       "name": "gap",
