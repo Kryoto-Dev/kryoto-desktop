@@ -32,6 +32,11 @@ const isShipped = (cover: string) => cover.startsWith('/brand/')
 export const WALL_START = Date.now()
 /** Seconds for one pass of column `col`: kryo.to's formula, which the page draws with too. */
 export const wallSeconds = (col: number) => 110 + ((col * 37) % 60)
+/**
+ * The wall's shape in CSS px, as the markup below draws it (`w-48` columns,
+ * `gap-3`, every other column 2.5rem lower), for kryo.to's page to draw the same.
+ */
+export const WALL_SHAPE = { columns: COLUMNS, rows: ROWS, tile: 192, gap: 12, step: 40, seconds: Array.from({ length: COLUMNS }, (_, col) => wallSeconds(col)) }
 
 /** What the wall shows now, for the sign-in page to draw the same: kryo.to's covers only. */
 export type WallShown = { covers: string[]; still: boolean; box: DOMRect | null }

@@ -290,7 +290,7 @@ export function setStoreBehind(on: boolean): Promise<boolean> {
  * wall back. Null forgets it without telling the page.
  */
 export type StoreWall =
-  | { type: 'kryo-wall'; mode: 'sync'; covers: string[]; start: number; still: boolean; x: number; y: number }
+  | { type: 'kryo-wall'; mode: 'sync'; covers: string[]; start: number; still: boolean; x: number; y: number; columns: number; rows: number; tile: number; gap: number; step: number; seconds: number[] }
   | { type: 'kryo-wall'; mode: 'site' }
 export function setStoreWall(message: StoreWall | null) {
   if (!isTauri()) return Promise.resolve()

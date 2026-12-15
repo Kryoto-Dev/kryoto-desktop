@@ -5,7 +5,7 @@ import { ArrowLeft, Minus, RotateCw, X } from '@/ui/pixel-icons'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { AsciiBar, Button, Matrix } from '@/ui'
 import { AsciiArt } from '@/ui/ascii/AsciiArt'
-import { CoverWall, onWallShown, WALL_START, wallShown } from '@/ui/CoverWall'
+import { CoverWall, onWallShown, WALL_SHAPE, WALL_START, wallShown } from '@/ui/CoverWall'
 import { WORDMARK } from '@/ui/ascii/cells'
 import { SplashScene } from '@/boot/SplashScene'
 import { RuntimesPrompt, useStartupRuntimes } from '@/boot/RuntimesPrompt'
@@ -385,6 +385,7 @@ export function SignInPanel({ page, onBack, onRetry, note }: { page: BrowserPage
       void setStoreWall({
         type: 'kryo-wall',
         mode: 'sync',
+        ...WALL_SHAPE,
         covers: wall.covers,
         start: WALL_START,
         still: wall.still,
