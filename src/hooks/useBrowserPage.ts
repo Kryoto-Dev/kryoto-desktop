@@ -22,6 +22,8 @@ export interface BrowserError {
   kind: BrowserErrorKind
   message: string
   url: string
+  /** The developer endpoint on this PC did not answer: its server is not running (no network can explain it). */
+  local?: boolean
 }
 
 export interface BrowserPageState {
@@ -73,6 +75,7 @@ interface BrowserStatePayload {
 interface BrowserErrorPayload {
   url?: string
   reason?: string
+  local?: boolean
 }
 
 export type NavListener = (url: string, nav: WebNav) => void
@@ -191,7 +194,9 @@ export function useBrowserPage(homeUrl: string = BROWSER_HOME) {
       listen<BrowserErrorPayload>('store-unreached', (event) => {
         const url = event.payload.url ?? stateRef.current.url
         settle()
-        setState((current) => ({ ...current, loading: false, retrying: false, error: { kind: 'blocked', message: event.payload.reason ?? 'kryo.to did not load.', url } }))
+        // A developer endpoint on this PC that is not running is no network's doing.
+        const local = event.payload.local === true
+        setState((current) => ({ ...current, loading: false, retrying: false, error: { kind: local ? 'failed' : 'blocked', message: event.payload.reason ?? 'kryo.to did not load.', url, local } }))
       }),
     )
     // Where the view already is (the window was reloaded).

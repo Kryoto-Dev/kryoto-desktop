@@ -582,7 +582,10 @@ pub fn start<R: Runtime>(app: AppHandle<R>) {
             round = round.wrapping_add(1);
             let was = watch.state;
             watch.step(site, feed, Instant::now());
-            let blocked = watch.blocked(own.is_err(), page_reached, matches!(internet, Some(Ok(()))), Instant::now());
+            // A server on this PC (a developer endpoint) is never "blocked by
+            // this network": there is no network between. Not answering, it is
+            // simply not running.
+            let blocked = !crate::net::loopback_url(&endpoint) && watch.blocked(own.is_err(), page_reached, matches!(internet, Some(Ok(()))), Instant::now());
             match &own {
                 // Reported once a run of it, and only once it has lasted: a
                 // single miss is a line in the log, not an error.

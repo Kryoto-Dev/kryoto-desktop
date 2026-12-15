@@ -235,7 +235,9 @@ export function Welcome({
                 <p role="status" className="text-[10px] uppercase tracking-[0.25em] text-muted-foreground">
                   {retrying
                     ? 'Trying again'
-                    : blocked
+                    : page.error?.local
+                      ? 'The developer endpoint is not answering'
+                      : blocked
                       ? 'kryo.to did not load here'
                       : health.state === 'down'
                         ? 'Kryoto is down right now'
@@ -250,12 +252,13 @@ export function Welcome({
                 {page.error || slow || outage || blocked ? (
                   <>
                     {blocked ? <BlockedLine line={blockedSay} /> : null}
+                    {page.error?.local ? <p className="max-w-xs text-center text-xs leading-relaxed text-muted-foreground">{page.error.message}</p> : null}
                     <Button size="sm" busy={retrying} busyLabel="Trying again" onClick={tryAgain}>
                       <RotateCw className="size-3" />
                       Try again
                     </Button>
                     <GuestButton onGuest={onGuest} />
-                    {blocked ? (
+                    {page.error?.local ? null : blocked ? (
                       <HelpButton />
                     ) : (
                       <button
@@ -455,7 +458,7 @@ export function SignInPanel({ page, onBack, onRetry, note }: { page: BrowserPage
       ) : null}
       <div ref={slot} className="relative grid min-h-0 place-content-center justify-items-center gap-3 bg-background px-6">
         {shows === 'stuck' ? (
-          <SignInStuck reason={page.error?.message ?? null} onRetry={retry} />
+          <SignInStuck reason={page.error?.message ?? null} local={!!page.error?.local} onRetry={retry} />
         ) : shows === 'finishing' ? (
           <>
             <Matrix state="busy" className="size-5 text-foreground/70" />
@@ -477,7 +480,7 @@ export function SignInPanel({ page, onBack, onRetry, note }: { page: BrowserPage
  * sign-in code for this app (src-tauri signin_handoff.rs `sign_in_in_browser`)
  * and needs nothing from the box's web view.
  */
-function SignInStuck({ reason, onRetry }: { reason: string | null; onRetry: () => void }) {
+function SignInStuck({ reason, local, onRetry }: { reason: string | null; local: boolean; onRetry: () => void }) {
   const [browser, setBrowser] = useState<'idle' | 'waiting' | string>('idle')
   const inBrowser = () => {
     setBrowser('waiting')
@@ -490,15 +493,20 @@ function SignInStuck({ reason, onRetry }: { reason: string | null; onRetry: () =
     <>
       <p className="text-xs uppercase tracking-[0.25em] text-primary">The sign-in page did not open</p>
       <p className="max-w-xs text-center text-xs leading-relaxed text-muted-foreground">
-        {reason ?? 'kryo.to did not show its sign-in page here.'} Try again, or sign in in your browser: Kryoto signs in by itself once you approve it there.
+        {local
+          ? reason
+          : `${reason ?? 'kryo.to did not show its sign-in page here.'} Try again, or sign in in your browser: Kryoto signs in by itself once you approve it there.`}
       </p>
       <div className="flex flex-wrap justify-center gap-2">
         <Button variant="primary" onClick={onRetry}>
           Try again
         </Button>
-        <Button busy={browser === 'waiting'} disabled={browser === 'waiting'} onClick={inBrowser}>
-          Sign in in your browser
-        </Button>
+        {/* The browser goes to the same server: no way round a developer endpoint that is not running. */}
+        {local ? null : (
+          <Button busy={browser === 'waiting'} disabled={browser === 'waiting'} onClick={inBrowser}>
+            Sign in in your browser
+          </Button>
+        )}
       </div>
       {browser === 'waiting' ? (
         <p role="status" className="max-w-xs text-center text-[11px] text-muted-foreground">

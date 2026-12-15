@@ -440,6 +440,9 @@ const KRYOTO_ANSWER_WAIT: std::time::Duration = std::time::Duration::from_secs(8
 struct StoreUnreached {
     url: String,
     reason: String,
+    /// The developer endpoint on this PC did not answer: its server is not
+    /// running, which no network, VPN or DNS explains.
+    local: bool,
 }
 
 /// After a finished load at kryo.to's address: did kryo.to's own page say so?
@@ -457,7 +460,11 @@ fn watch_store_is_kryoto<R: Runtime>(view: tauri::Webview<R>, load: u64, url: St
             return;
         }
         let health = health::health_get();
-        let reason = if health.as_ref().is_some_and(|h| h.blocked) {
+        let endpoint = settings::catalog_endpoint(&settings::load(view.app_handle()));
+        let local = net::loopback_url(&endpoint);
+        let reason = if local {
+            format!("Nothing answered at {}. Start that server, or clear the kryo.to endpoint in Settings > Troubleshooting.", endpoint.trim_end_matches('/'))
+        } else if health.as_ref().is_some_and(|h| h.blocked) {
             "This network blocks kryo.to".to_string()
         } else {
             "kryo.to did not load: something on the way answered in its place".to_string()
@@ -467,7 +474,7 @@ fn watch_store_is_kryoto<R: Runtime>(view: tauri::Webview<R>, load: u64, url: St
             &format!("the Store's page at {url} is not Kryoto's (no answer from its script); health: {:?}", health.map(|h| (h.state, h.blocked))),
         );
         health::health_poke();
-        let _ = view.app_handle().emit_to("main", "store-unreached", StoreUnreached { url, reason });
+        let _ = view.app_handle().emit_to("main", "store-unreached", StoreUnreached { url, reason, local });
     });
 }
 
