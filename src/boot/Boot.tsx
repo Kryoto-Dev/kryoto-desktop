@@ -12,7 +12,7 @@ import { RuntimesPrompt, useStartupRuntimes } from '@/boot/RuntimesPrompt'
 import { settledOn, signInShows, SIGN_IN_PATIENCE_MS } from '@/boot/sign-in-page'
 import { call, errorText } from '@/lib/bridge'
 import { DevEndpointNotice } from '@/ui/DevEndpointNotice'
-import { isTauri, exitApp, mountStore, navigateCatalog, openExternal, setStoreVisible, signOut, STORE_HOME } from '@/lib/window'
+import { isTauri, exitApp, mountStore, navigateCatalog, openExternal, setStoreBehind, setStoreVisible, signOut, STORE_HOME } from '@/lib/window'
 import { isOutage, pokeHealth, useServiceHealth } from '@/lib/health'
 import { BLOCKED_LINE, blockedLine, ESSENTIAL_STEPS } from '@/shell/NetworkBlocked'
 import { HelpButton } from '@/shell/WebView'
@@ -202,7 +202,7 @@ export function Welcome({
       <div
         className={cn(
           'relative z-10 grid h-full justify-items-center transition-[padding] duration-500',
-          signingIn ? 'grid-rows-[auto_1fr] gap-5 px-8 pb-8 pt-9' : 'place-content-center gap-10',
+          signingIn ? 'grid-rows-[auto_1fr] gap-4 px-8 pb-5 pt-7' : 'place-content-center gap-10',
         )}
       >
         <div className="grid justify-items-center gap-3">
@@ -356,6 +356,19 @@ export function SignInPanel({ page, onBack, onRetry, note }: { page: BrowserPage
   const loadsNow = useRef(page.loads)
   loadsNow.current = page.loads
 
+  // The covers around the box show through it too, lined up with the ones
+  // outside: the page draws its dimming and form over the shell's own wall
+  // instead of a wall of its own (src-tauri lib.rs `store_behind`).
+  const [seeThrough, setSeeThrough] = useState(false)
+  useEffect(() => {
+    let live = true
+    void setStoreBehind(true).then((on) => live && setSeeThrough(on))
+    return () => {
+      live = false
+      void setStoreBehind(false)
+    }
+  }, [])
+
   useEffect(() => {
     const el = slot.current
     if (!el || !isTauri()) return
@@ -417,6 +430,9 @@ export function SignInPanel({ page, onBack, onRetry, note }: { page: BrowserPage
   useEffect(() => {
     if (isTauri()) void setStoreVisible(shows === 'page' && dialogs === 0)
   }, [shows, dialogs])
+  // Clear only while the page is what shows: the box's own words (on its way,
+  // stuck) sit on its usual face.
+  const see = seeThrough && shows === 'page'
   const retry = () => {
     setSince(Date.now())
     setNow(Date.now())
@@ -429,8 +445,15 @@ export function SignInPanel({ page, onBack, onRetry, note }: { page: BrowserPage
     else onRetry()
   }
   return (
-    <section className={cn('no-drag kryo-pop kryo-radius grid min-h-0 w-[460px] overflow-hidden border border-border bg-background shadow-2xl shadow-black/70', note ? 'grid-rows-[auto_auto_1fr]' : 'grid-rows-[auto_1fr]')}>
-      <header className="flex items-center gap-2 border-b border-border px-2 py-2">
+    <section
+      className={cn(
+        'no-drag kryo-pop kryo-radius grid min-h-0 w-[460px] overflow-hidden border border-border shadow-2xl shadow-black/70',
+        // See-through, the box is its edge and its header bar: the page's own dimming is its face.
+        see ? 'bg-transparent' : 'bg-background',
+        note ? 'grid-rows-[auto_auto_1fr]' : 'grid-rows-[auto_1fr]',
+      )}
+    >
+      <header className="flex items-center gap-2 border-b border-border bg-background px-2 py-2">
         <button
           type="button"
           aria-label="Back"
@@ -452,11 +475,11 @@ export function SignInPanel({ page, onBack, onRetry, note }: { page: BrowserPage
         </button>
       </header>
       {note ? (
-        <p role="status" className="border-b border-border px-3 py-2 text-[11px] leading-relaxed text-foreground">
+        <p role="status" className="border-b border-border bg-background px-3 py-2 text-[11px] leading-relaxed text-foreground">
           {note}
         </p>
       ) : null}
-      <div ref={slot} className="relative grid min-h-0 place-content-center justify-items-center gap-3 bg-background px-6">
+      <div ref={slot} className={cn('relative grid min-h-0 place-content-center justify-items-center gap-3 px-6', see ? 'bg-transparent' : 'bg-background')}>
         {shows === 'stuck' ? (
           <SignInStuck reason={page.error?.message ?? null} local={!!page.error?.local} onRetry={retry} />
         ) : shows === 'finishing' ? (

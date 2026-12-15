@@ -266,6 +266,22 @@ export function placeMainStore() {
   mainPlacer?.()
 }
 
+/**
+ * The sign-in box: the Store's view see-through over the shell's own wall of
+ * covers, and kryo.to's page told to leave its wall out (src-tauri lib.rs
+ * `store_behind`). Resolves whether it is see-through: never on Linux, whose
+ * views stay opaque, where the page keeps its own wall.
+ */
+let behindSent: Promise<boolean> = Promise.resolve(false)
+export function setStoreBehind(on: boolean): Promise<boolean> {
+  if (!isTauri()) return Promise.resolve(false)
+  // One after another: calls sent together can arrive out of order, and a
+  // box opened again at once (or React's double effect in development) left
+  // the last word to the "off".
+  behindSent = behindSent.then(() => call<boolean>('store_behind', { on }).catch(() => false))
+  return behindSent
+}
+
 export function setStoreVisible(visible: boolean) {
   if (!isTauri()) return Promise.resolve()
   noteStore(null, visible)

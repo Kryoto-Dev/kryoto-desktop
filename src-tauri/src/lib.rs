@@ -581,6 +581,7 @@ fn disable_browser_menu(view: &tauri::Webview) {
 /// pages take.
 fn store_script(kryo: bool, still: bool) -> String {
     BROWSER_STATE_SCRIPT
+        .replace("__BEHIND__", if kryo && STORE_BEHIND.load(std::sync::atomic::Ordering::SeqCst) { "true" } else { "false" })
         .replace("__KRYO__", if kryo { "true" } else { "false" })
         .replace("__STILL_WALL__", if cfg!(target_os = "linux") { "true" } else { "false" })
         .replace("__STILL__", if still && kryo { "true" } else { "false" })
@@ -590,6 +591,34 @@ fn store_script(kryo: bool, still: bool) -> String {
 /// so the settings are not read on every page load there.
 fn store_still_now<R: Runtime>(app: &tauri::AppHandle<R>) -> bool {
     cfg!(target_os = "linux") && display_env::still_now(settings::load(app).still_backgrounds)
+}
+
+/// The shell draws its own wall of covers behind the Store's page (the
+/// sign-in box, `store_behind`): the page is told so and drops its own.
+static STORE_BEHIND: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether a web view can be see-through over the shell here. Not on Linux:
+/// WebKitGTK 2.54 draws dark pixels in a see-through view as clear (KB-0006),
+/// so the Store stays opaque there and the page keeps its own wall.
+const STORE_CAN_SEE_THROUGH: bool = !cfg!(target_os = "linux");
+
+/// The sign-in box (Boot.tsx `SignInPanel`): with `on`, the Store's view is
+/// see-through and kryo.to's page is told the shell's wall is behind it
+/// (`<html data-desktop-behind>` and `window.__kryoDesktopBehind`), so the
+/// page draws its own dimming and form but not its own wall, and the covers
+/// in the box are the shell's, lined up with the ones around it. Answers
+/// whether the view is see-through; off it, nothing changes and the page
+/// keeps its wall (Linux). Stays on across the page's own steps (sign up,
+/// verify) until the box closes.
+#[tauri::command]
+fn store_behind(app: tauri::AppHandle, on: bool) -> bool {
+    let on = on && STORE_CAN_SEE_THROUGH;
+    STORE_BEHIND.store(on, std::sync::atomic::Ordering::SeqCst);
+    if let Some(view) = app.get_webview(STORE) {
+        let _ = view.set_background_color(if on { Some(tauri::window::Color(0, 0, 0, 0)) } else { None });
+        let _ = view.eval(format!("window.__kryoBehind && window.__kryoBehind({on})"));
+    }
+    on
 }
 
 /// Still backgrounds changed in Settings: the open Store page follows at once.
@@ -603,6 +632,17 @@ pub(crate) fn store_still<R: Runtime>(app: &tauri::AppHandle<R>, choice: Option<
 const BROWSER_STATE_SCRIPT: &str = r#"
 (() => {
   if (window.__kryoDesktop) return;
+  // The shell's wall is behind this page (`store_behind`): kryo.to's pages
+  // leave theirs out and their background clear (design-handoff CONTRACT.md,
+  // Wall sync). The attribute waits for <html> when the script runs first.
+  window.__kryoBehind = (on) => {
+    window.__kryoDesktopBehind = !!on && __KRYO__;
+    const mark = () => document.documentElement && document.documentElement.toggleAttribute('data-desktop-behind', window.__kryoDesktopBehind);
+    if (document.documentElement) mark();
+    else new MutationObserver((_, o) => { if (document.documentElement) { o.disconnect(); mark(); } }).observe(document, { childList: true });
+    try { window.dispatchEvent(new CustomEvent('kryo:desktop-behind', { detail: window.__kryoDesktopBehind })); } catch (_) {}
+  };
+  window.__kryoBehind(__BEHIND__);
   window.__kryoDesktop = true;
   const KRYO = __KRYO__;
   // Linux: kryo.to's home page drifts a wall of covers behind the search
@@ -2557,6 +2597,13 @@ pub fn run() {
                 },
             );
             let load = STORE_LOAD.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+            // See-through only for kryo.to's own pages: another site (a sign-in
+            // provider) may leave its background to the view, and its words
+            // would sit straight on the covers.
+            if loading && STORE_BEHIND.load(std::sync::atomic::Ordering::SeqCst) {
+                let kryo = is_kryoto(payload.url(), webview.app_handle());
+                let _ = webview.set_background_color(if kryo { Some(tauri::window::Color(0, 0, 0, 0)) } else { None });
+            }
             if loading {
                 KRYOTO_ANSWERED.store(false, std::sync::atomic::Ordering::SeqCst);
                 // The page's `load` waits for every image, ad and frame on it;
@@ -2777,6 +2824,7 @@ pub fn run() {
             store_mount,
             signin_handoff::sign_in_in_browser,
             store_visible,
+            store_behind,
             store_sign_out,
             store_mark_read,
             store_notifications_shown,
@@ -3157,7 +3205,7 @@ mod tests {
         assert!(BROWSER_STATE_SCRIPT.contains("if (on && KRYO)"));
         for s in [&on, &off] {
             assert!(s.contains("window.__kryoStill = (on) =>"));
-            assert!(!s.contains("__STILL__") && !s.contains("__STILL_WALL__") && !s.contains("__KRYO__"));
+            assert!(!s.contains("__STILL__") && !s.contains("__STILL_WALL__") && !s.contains("__KRYO__") && !s.contains("__BEHIND__"));
         }
         // Animations end at once rather than being removed, so what fades in
         // still ends shown.

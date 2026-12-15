@@ -64,6 +64,7 @@ commands.allow = [
   "window_became_client",
   "pet_desktop_note",
   "store_visible",
+  "store_behind",
   "store_sign_out",
   "store_mark_read",
   "store_refresh_account", "health_get", "health_poke",
