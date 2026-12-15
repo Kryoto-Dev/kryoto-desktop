@@ -223,7 +223,7 @@ export function TitleBar({
               <Face url={account.avatarUrl} name={initial} className="size-6 text-[10px]" />
               <span className="max-w-40 truncate"><TeamName username={account.guest ? null : account.username}>{account.displayName || account.username}</TeamName></span>
           </ProfileLink>
-          <MenuButton native="account" label={t('shell.accountMenu')} align="right" items={accountMenu} className="kryo-pill p-1 text-muted-foreground hover:text-foreground" trigger={<span className="relative inline-flex"><ChevronDown className="size-3" aria-hidden />{newSettings ? <NewDot className="absolute -right-1 -top-1" /> : null}</span>} />
+          <MenuButton native="account" label={t('shell.accountMenu')} align="right" items={accountMenu} className="kryo-pill grid place-items-center p-1 text-muted-foreground hover:text-foreground" trigger={<span className="relative inline-flex"><ChevronDown className="size-3" aria-hidden />{newSettings ? <NewDot className="absolute -right-1 -top-1" /> : null}</span>} />
         </div>
 
         {isTauri() && fold < FOLD.fullscreen ? (
