@@ -234,7 +234,7 @@ export function ScreenshotsCard({ game, running }: { game: LibraryGame; running:
   const shown = all ? shots : shots.slice(0, FIRST)
   const blur = adultBlur(game.nsfw, showAdult)
   return (
-    <Card className="grid gap-3">
+    <Card className="k-shots grid gap-3">
       <div className="flex items-center justify-between gap-3">
         <span className="flex items-baseline gap-2">
           <Label>Screenshots</Label>

@@ -649,3 +649,26 @@ img[data-failed] {
 :root[data-design='shelf'] :is(.k-titlebar, .k-rail, .k-sidebar) :is(.k-btn--sm, .k-iconbtn, .k-seg__opt)::before {
   content: none;
 }
+
+/* ── The floating card carries the game's state (reference: the Get panel) ── */
+
+/* Download, update and problem notices sit in the card, across its width,
+   as plain rows rather than the boxed banners Classic draws under the art. */
+:root[data-design='shelf'] .k-action .k-banner {
+  margin: 0;
+  flex-wrap: wrap;
+  border-radius: var(--shelf-radius);
+  padding: 12px;
+}
+:root[data-design='shelf'] .k-action__notices:empty {
+  display: none;
+}
+/* The byline under the title (the developer). */
+:root[data-design='shelf'] .k-hero__sub {
+  font-size: var(--shelf-type-body-size, 1rem);
+}
+/* The player's screenshots lead the column under the art, as the
+   reference's strip does. */
+:root[data-design='shelf'] .k-game-cols > div > .k-shots {
+  order: -1;
+}

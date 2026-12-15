@@ -133,8 +133,11 @@ export function GameBanner({
   pending = false,
   thaw,
   thawing = false,
+  subtitle,
 }: {
   title: string
+  /** Under the title on Shelf (the reference's byline): the developer, when kryo.to has said. */
+  subtitle?: string | null
   /** Best first: the hero, then whatever else is wide enough (a screenshot, the header). */
   banners: (string | null | undefined)[]
   logo: string | null | undefined
@@ -201,6 +204,7 @@ export function GameBanner({
         ) : (
           <h1 className="max-w-3xl text-4xl font-bold leading-tight text-foreground drop-shadow-[0_4px_20px_rgba(0,0,0,0.8)]">{title}</h1>
         )}
+        {design === 'shelf' && subtitle && !pending ? <p className="k-hero__sub m-0 max-w-3xl text-sm text-muted-foreground">{subtitle}</p> : null}
       </div>
     </div>
   )

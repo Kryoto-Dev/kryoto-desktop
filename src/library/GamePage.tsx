@@ -1,4 +1,5 @@
 import { memo, useEffect, useRef, useState } from 'react'
+import { useDesign } from '@/lib/design'
 import { gameContext } from './context'
 import { ChevronDown, CircleHelp, Download, FolderOpen, Glasses, Globe, History, NotebookPen, Play, Settings2, Square, X } from '@/ui/pixel-icons'
 import { PROBLEM_LABEL, problemPath } from '@/lib/game-help'
@@ -233,6 +234,7 @@ export const GamePage = memo(function GamePage({
   // Under the bar the page is banners and cards that each ask for their own
   // data: shown together, so none of them lands on top of the others.
   const settled = useSettled(game.id, !asked)
+  const shelf = useDesign() === 'shelf'
 
   const target = playTarget(game)
   const previewEntry = target === 'ask' ? normalEntry(game) : target
@@ -278,6 +280,103 @@ export const GamePage = memo(function GamePage({
   // Left over from a repair: the player may simply want the files as they are.
   const repairStuck = !!error && /a repair was interrupted/i.test(error)
 
+  // The download, update and problem notices: under the art in Classic, inside the floating card on Shelf (reference Shelf-Game: the Get panel).
+  const notices = (
+    <>
+      {going ? (
+        <Banner>
+          <Download className="size-4 shrink-0" />
+          <button type="button" onClick={onDownloads} className="kryo-square grid grow gap-1.5 text-left" title="Open Downloads">
+            <Caption>
+              {going.status === 'paused' ? 'Paused' : phaseOf(going)}
+              {going.meta.version ? ` build ${going.meta.version}` : ''}
+            </Caption>
+            <AsciiBar fraction={progressOf(going)} cells={shelf ? 32 : 24} />
+          </button>
+        </Banner>
+      ) : updateAvailable ? (
+        <Banner>
+          <Download className="size-4 shrink-0" />
+          <span className="grow text-xs">
+            {reuploaded && game.unverified ? (
+              <>Kryoto's copy of {catalog?.version ? <b className="text-foreground">{catalog.version}</b> : 'this game'} is on kryo.to. Yours is from your own file, not verified against it.</>
+            ) : reuploaded ? (
+              <>kryo.to has a new upload of {game.version ? <b className="text-foreground">{game.version}</b> : 'this game'}: the file you installed was replaced.</>
+            ) : (
+              <>A newer build is on kryo.to <b className="text-foreground">{latest}</b>. You have {game.version ?? (game.unverified ? 'a copy from your own file' : 'an older one')}.</>
+            )}
+            {updateError ? <span className="block text-destructive">{updateError}</span> : null}
+          </span>
+          {game.slug ? (
+            <SourceSplitButton
+              slug={game.slug}
+              title={game.title}
+              release={releases?.find((r) => r.primary) ?? null}
+              onOurs={() => onGetUpdate()}
+              onError={setUpdateError}
+              size="sm"
+              align="right"
+            >
+              Update
+            </SourceSplitButton>
+          ) : (
+            <Button variant="primary" size="sm" onClick={onGetUpdate}>
+              Update
+            </Button>
+          )}
+        </Banner>
+      ) : null}
+      {problem ? (
+        <Banner tone="bad">
+          <span className="grow text-xs">
+            {problem}
+            {folderGone ? <span className="block text-muted-foreground">Moved it? Point Kryoto at the game&apos;s .exe where it is now: your play time and settings stay. Or download it again.</span> : null}
+            {repairStuck ? <span className="block text-muted-foreground">Changed the game yourself? Keep your files and Play works again. You can undo that on this page.</span> : null}
+          </span>
+          {/* A folder that has gone (moved, deleted, a drive unplugged) is not
+              something Repair can fix: the game is found again, or fetched again. */}
+          {folderGone ? (
+            <>
+              <Button size="sm" variant="outline" disabled={running || exeBusy} onClick={() => changeExe(true)}>
+                <FolderOpen className="size-3" />
+                Locate
+              </Button>
+              {game.slug ? (
+                <Button size="sm" variant="primary" disabled={running} onClick={onGetUpdate}>
+                  <Download className="size-3" />
+                  Reinstall
+                </Button>
+              ) : null}
+            </>
+          ) : game.keepFiles ? null : (
+            <>
+              {repairStuck ? <Button size="sm" variant="primary" disabled={running} onClick={() => keepFiles(true)}>Keep my files</Button> : null}
+              {/* A release the auto-fixer cannot fix offers its own notice, not Repair game (lib/autofix.ts). */}
+              {catalog?.noAutofix ? (
+                <span className="block w-full text-xs text-muted-foreground">
+                  {catalog.noAutofix.notice}
+                  {catalog.noAutofix.reason ? ` Why: ${catalog.noAutofix.reason}` : null}
+                </span>
+              ) : (
+                <Button size="sm" variant="outline" disabled={running} onClick={onRepair}>Repair game</Button>
+              )}
+            </>
+          )}
+          {game.slug && onWeb && !folderGone ? (
+            <Button size="sm" variant="ghost" onClick={() => onWeb(problemPath(game.slug!))}>
+              Get help
+            </Button>
+          ) : null}
+          {error ? (
+            <IconButton label="Dismiss" onClick={onDismissError} className="size-7">
+              <X className="size-3.5" />
+            </IconButton>
+          ) : null}
+        </Banner>
+      ) : null}
+    </>
+  )
+
   return (
     <section aria-label={game.title} className="min-h-0 grow overflow-auto" {...gameContext(onContext)}>
       <GameBanner
@@ -295,6 +394,7 @@ export const GamePage = memo(function GamePage({
         // the answer, so the banner does not show a guess and then swap.
         pending={!game.customHero && !asked && game.header === undefined}
         // An update or repair download on its way: the banner thaws with it, as the Catalog page's does.
+        subtitle={catalog?.developer}
         thaw={going ? progressOf(going) : undefined}
         thawing={going ? isWorking(going) : false}
         banners={[game.customHero, catalog?.hero ?? game.hero, ...(catalog?.screenshots.slice(0, 1) ?? []), catalog?.header ?? game.header, game.customCover, game.cover]}
@@ -410,100 +510,11 @@ export const GamePage = memo(function GamePage({
           </IconButton>
           <MenuButton label="Manage" align="right" className={iconButtonCls} trigger={<Settings2 className="size-4" />} items={gearItems} />
         </div>
+        {shelf ? <div className="k-action__notices grid basis-full gap-3 empty:hidden">{notices}</div> : null}
       </div>
 
       <div className={cn('transition-opacity duration-150', !settled && 'opacity-0')}>
-      {going ? (
-        <Banner>
-          <Download className="size-4 shrink-0" />
-          <button type="button" onClick={onDownloads} className="kryo-square grid grow gap-1.5 text-left" title="Open Downloads">
-            <Caption>
-              {going.status === 'paused' ? 'Paused' : phaseOf(going)}
-              {going.meta.version ? ` build ${going.meta.version}` : ''}
-            </Caption>
-            <AsciiBar fraction={progressOf(going)} cells={24} />
-          </button>
-        </Banner>
-      ) : updateAvailable ? (
-        <Banner>
-          <Download className="size-4 shrink-0" />
-          <span className="grow text-xs">
-            {reuploaded && game.unverified ? (
-              <>Kryoto's copy of {catalog?.version ? <b className="text-foreground">{catalog.version}</b> : 'this game'} is on kryo.to. Yours is from your own file, not verified against it.</>
-            ) : reuploaded ? (
-              <>kryo.to has a new upload of {game.version ? <b className="text-foreground">{game.version}</b> : 'this game'}: the file you installed was replaced.</>
-            ) : (
-              <>A newer build is on kryo.to <b className="text-foreground">{latest}</b>. You have {game.version ?? (game.unverified ? 'a copy from your own file' : 'an older one')}.</>
-            )}
-            {updateError ? <span className="block text-destructive">{updateError}</span> : null}
-          </span>
-          {game.slug ? (
-            <SourceSplitButton
-              slug={game.slug}
-              title={game.title}
-              release={releases?.find((r) => r.primary) ?? null}
-              onOurs={() => onGetUpdate()}
-              onError={setUpdateError}
-              size="sm"
-              align="right"
-            >
-              Update
-            </SourceSplitButton>
-          ) : (
-            <Button variant="primary" size="sm" onClick={onGetUpdate}>
-              Update
-            </Button>
-          )}
-        </Banner>
-      ) : null}
-      {problem ? (
-        <Banner tone="bad">
-          <span className="grow text-xs">
-            {problem}
-            {folderGone ? <span className="block text-muted-foreground">Moved it? Point Kryoto at the game&apos;s .exe where it is now: your play time and settings stay. Or download it again.</span> : null}
-            {repairStuck ? <span className="block text-muted-foreground">Changed the game yourself? Keep your files and Play works again. You can undo that on this page.</span> : null}
-          </span>
-          {/* A folder that has gone (moved, deleted, a drive unplugged) is not
-              something Repair can fix: the game is found again, or fetched again. */}
-          {folderGone ? (
-            <>
-              <Button size="sm" variant="outline" disabled={running || exeBusy} onClick={() => changeExe(true)}>
-                <FolderOpen className="size-3" />
-                Locate
-              </Button>
-              {game.slug ? (
-                <Button size="sm" variant="primary" disabled={running} onClick={onGetUpdate}>
-                  <Download className="size-3" />
-                  Reinstall
-                </Button>
-              ) : null}
-            </>
-          ) : game.keepFiles ? null : (
-            <>
-              {repairStuck ? <Button size="sm" variant="primary" disabled={running} onClick={() => keepFiles(true)}>Keep my files</Button> : null}
-              {/* A release the auto-fixer cannot fix offers its own notice, not Repair game (lib/autofix.ts). */}
-              {catalog?.noAutofix ? (
-                <span className="block w-full text-xs text-muted-foreground">
-                  {catalog.noAutofix.notice}
-                  {catalog.noAutofix.reason ? ` Why: ${catalog.noAutofix.reason}` : null}
-                </span>
-              ) : (
-                <Button size="sm" variant="outline" disabled={running} onClick={onRepair}>Repair game</Button>
-              )}
-            </>
-          )}
-          {game.slug && onWeb && !folderGone ? (
-            <Button size="sm" variant="ghost" onClick={() => onWeb(problemPath(game.slug!))}>
-              Get help
-            </Button>
-          ) : null}
-          {error ? (
-            <IconButton label="Dismiss" onClick={onDismissError} className="size-7">
-              <X className="size-3.5" />
-            </IconButton>
-          ) : null}
-        </Banner>
-      ) : null}
+      {shelf ? null : notices}
 
       {!going && game.slug ? <UndoUpdate slug={game.slug} version={game.version ?? null} running={running} onDone={() => onGameChanged?.(game)} /> : null}
 
@@ -651,7 +662,7 @@ function Banner({ children, tone = 'info' }: { children: React.ReactNode; tone?:
     <div
       role={tone === 'bad' ? 'alert' : undefined}
       className={cn(
-        'kryo-radius mx-6 mt-4 flex items-center gap-3 border p-3 pl-4',
+        'k-banner kryo-radius mx-6 mt-4 flex items-center gap-3 border p-3 pl-4',
         tone === 'bad' ? 'border-destructive/50 text-destructive' : 'border-foreground/30 text-muted-foreground',
       )}
     >

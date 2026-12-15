@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { useDesign } from '@/lib/design'
+import { cn } from '@/lib/utils'
 import { isOnline } from '@/lib/online'
 import { gameContext } from './context'
 import { FileArchive, FolderOpen, Globe, Layers } from '@/ui/pixel-icons'
@@ -81,6 +83,20 @@ export function CatalogGamePage({
   // Unknown counts as adult until kryo.to has said, like the rail's covers.
   const adult = game ? game.nsfw : true
   const going = download && (isActive(download) || download.status === 'paused') ? download : null
+  const shelf = useDesign() === 'shelf'
+
+  // Why the download did not start: under the art in Classic, inside the floating card on Shelf.
+  const startProblem = installError ? (
+    <div className={cn('k-banner kryo-radius grid gap-1 border border-destructive/50 bg-destructive/10 px-3 py-2 text-xs', shelf ? 'basis-full' : 'mx-6 mt-3')}>
+      <p className="text-destructive">{installError}</p>
+      {/* The download would not start: a copy from the site or a mirror does the same job. */}
+      {onInstallFile ? (
+        <button type="button" onClick={onInstallFile} className="kryo-square w-fit text-foreground underline-offset-4 hover:underline">
+          Already have the file? Install it from your PC
+        </button>
+      ) : null}
+    </div>
+  ) : null
 
   return (
     <section aria-label={title} className="min-h-0 grow overflow-auto" {...gameContext(onContext)}>
@@ -88,6 +104,7 @@ export function CatalogGamePage({
         title={title}
         adult={adult}
         pending={!game && !error}
+        subtitle={game?.developer}
         thaw={going ? progressOf(going) : undefined}
         thawing={going ? isWorking(going) : false}
         banners={[game?.hero, ...(game?.screenshots.slice(0, 1) ?? []), game?.header, fallback.cover]}
@@ -105,7 +122,7 @@ export function CatalogGamePage({
           <button type="button" onClick={onDownloads} className="kryo-square grid min-w-56 gap-1.5 text-left" title="Open Downloads">
             <Caption>{going.status === 'paused' ? 'Paused' : phaseOf(going)}</Caption>
             <span className="flex items-center gap-3 text-sm text-foreground">
-              <AsciiBar fraction={progressOf(going)} cells={18} />
+              <AsciiBar fraction={progressOf(going)} cells={shelf ? 32 : 18} />
             </span>
           </button>
         ) : (
@@ -128,19 +145,10 @@ export function CatalogGamePage({
             <Globe className="size-4" />
           </IconButton>
         </div>
+        {shelf ? startProblem : null}
       </div>
 
-      {installError ? (
-        <div className="kryo-radius mx-6 mt-3 grid gap-1 border border-destructive/50 bg-destructive/10 px-3 py-2 text-xs">
-          <p className="text-destructive">{installError}</p>
-          {/* The download would not start: a copy from the site or a mirror does the same job. */}
-          {onInstallFile ? (
-            <button type="button" onClick={onInstallFile} className="kryo-square w-fit text-foreground underline-offset-4 hover:underline">
-              Already have the file? Install it from your PC
-            </button>
-          ) : null}
-        </div>
-      ) : null}
+      {shelf ? null : startProblem}
       {versions ? (
         <Modal title={`${title}: builds`} onClose={() => setVersions(false)}>
           <VersionsList
