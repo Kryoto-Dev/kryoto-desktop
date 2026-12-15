@@ -110,6 +110,16 @@ export function Art({
   return <img decoding="async" src={art.src} alt="" className={cn('kryo-fade', className, blur)} />
 }
 
+/** The banner's byline: developer · year, whichever kryo.to has said. */
+export function byline(developer: string | null | undefined, year: number | null | undefined): string | null {
+  return [developer?.trim(), year ? String(year) : null].filter(Boolean).join(' · ') || null
+}
+
+/** 12,345 as 12K, as kryo.to's game page writes its figures. */
+export function compactCount(n: number): string {
+  return new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(n)
+}
+
 /**
  * The wide banner across the top of a game's page, Steam's library hero with
  * the title logo on it. It never shows a stand-in and then swaps: a spinner
@@ -134,10 +144,13 @@ export function GameBanner({
   thaw,
   thawing = false,
   subtitle,
+  chips,
 }: {
   title: string
-  /** Under the title on Shelf (the reference's byline): the developer, when kryo.to has said. */
+  /** Under the title on Shelf (the reference's byline): developer · year, as far as kryo.to has said. */
   subtitle?: string | null
+  /** Shelf: the genres kryo.to lists, as chips under the byline. */
+  chips?: string[]
   /** Best first: the hero, then whatever else is wide enough (a screenshot, the header). */
   banners: (string | null | undefined)[]
   logo: string | null | undefined
@@ -205,6 +218,15 @@ export function GameBanner({
           <h1 className="max-w-3xl text-4xl font-bold leading-tight text-foreground drop-shadow-[0_4px_20px_rgba(0,0,0,0.8)]">{title}</h1>
         )}
         {design === 'shelf' && subtitle && !pending ? <p className="k-hero__sub m-0 max-w-3xl text-sm text-muted-foreground">{subtitle}</p> : null}
+        {design === 'shelf' && chips?.length && !pending ? (
+          <ul aria-label="Genres" className="k-hero__chips m-0 flex list-none flex-wrap gap-2 p-0">
+            {chips.map((c) => (
+              <li key={c} className="k-chip">
+                {c}
+              </li>
+            ))}
+          </ul>
+        ) : null}
       </div>
     </div>
   )

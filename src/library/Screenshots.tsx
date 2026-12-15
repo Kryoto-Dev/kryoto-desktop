@@ -278,3 +278,24 @@ export function ScreenshotsCard({ game, running }: { game: LibraryGame; running:
     </Card>
   )
 }
+
+/**
+ * Shelf, a game not on this PC: kryo.to's screenshots of it as a strip under
+ * the art, the reference's place for them. Pictures only: the Store page has
+ * the full gallery.
+ */
+export function StoreShots({ urls, adult }: { urls: string[]; adult: boolean }) {
+  const showAdult = useShowAdult()
+  const blur = adultBlur(adult, showAdult)
+  const shown = urls.slice(0, 4)
+  if (!shown.length) return null
+  return (
+    <ul aria-label="Screenshots" className="k-shotstrip m-0 mx-6 mt-6 grid list-none grid-cols-2 gap-3 p-0 lg:grid-cols-4">
+      {shown.map((u) => (
+        <li key={u} className="kryo-radius aspect-video overflow-hidden border border-border bg-muted">
+          <Picture src={u} lazy blur={blur} className="size-full bg-transparent" />
+        </li>
+      ))}
+    </ul>
+  )
+}

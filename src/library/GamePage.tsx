@@ -11,7 +11,7 @@ import { pickPath } from '@/lib/pick'
 import { useOnline } from '@/lib/online'
 import { useSettled } from '@/hooks/useSettled'
 import { useLivePlaytime } from '@/hooks/useLivePlaytime'
-import { GameBanner } from '@/library/Art'
+import { byline, GameBanner } from '@/library/Art'
 import { formatLastPlayed, formatPlaytime } from '@/lib/format'
 import { errorText, isTauri } from '@/lib/bridge'
 import { cn } from '@/lib/utils'
@@ -394,7 +394,8 @@ export const GamePage = memo(function GamePage({
         // the answer, so the banner does not show a guess and then swap.
         pending={!game.customHero && !asked && game.header === undefined}
         // An update or repair download on its way: the banner thaws with it, as the Catalog page's does.
-        subtitle={catalog?.developer}
+        subtitle={byline(game.developer ?? catalog?.developer, catalog?.year)}
+        chips={catalog?.genres}
         thaw={going ? progressOf(going) : undefined}
         thawing={going ? isWorking(going) : false}
         banners={[game.customHero, catalog?.hero ?? game.hero, ...(catalog?.screenshots.slice(0, 1) ?? []), catalog?.header ?? game.header, game.customCover, game.cover]}
@@ -477,6 +478,7 @@ export const GamePage = memo(function GamePage({
         <dl className="flex gap-8">
           <Stat label="Last played" value={running ? 'Now' : formatLastPlayed(game.lastPlayed)} />
           <Stat label="Play time" value={formatPlaytime(playtime)} />
+          {shelf && catalog?.size ? <Stat label="Size" value={catalog.size} /> : null}
           {choice ? (
             <Stat
               label="Starts as"

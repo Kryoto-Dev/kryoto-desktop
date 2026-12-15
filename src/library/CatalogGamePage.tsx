@@ -4,12 +4,13 @@ import { cn } from '@/lib/utils'
 import { isOnline } from '@/lib/online'
 import { gameContext } from './context'
 import { FileArchive, FolderOpen, Globe, Layers } from '@/ui/pixel-icons'
-import { AsciiBar, Button, Caption, Card, Fact, IconButton, Label, Modal } from '@/ui'
+import { AsciiBar, Button, Caption, Card, Fact, IconButton, Label, Modal, Stat } from '@/ui'
 import { fetchCatalogGame, type CatalogGame } from '@/lib/library'
 import { isActive, isWorking, phaseOf, progressOf, type Download as DownloadItem } from '@/lib/downloads'
 import { errorText } from '@/lib/bridge'
-import { GameBanner } from '@/library/Art'
+import { byline, compactCount, GameBanner } from '@/library/Art'
 import { ListStatusMenu } from '@/library/GamePage'
+import { StoreShots } from '@/library/Screenshots'
 import type { SavedStatus } from '@/hooks/useSaved'
 import { InstallButton, VersionsList, type GetOurs } from '@/library/Versions'
 import { VrTag } from '@/library/VrTag'
@@ -104,7 +105,8 @@ export function CatalogGamePage({
         title={title}
         adult={adult}
         pending={!game && !error}
-        subtitle={game?.developer}
+        subtitle={byline(game?.developer, game?.year)}
+        chips={game?.genres}
         thaw={going ? progressOf(going) : undefined}
         thawing={going ? isWorking(going) : false}
         banners={[game?.hero, ...(game?.screenshots.slice(0, 1) ?? []), game?.header, fallback.cover]}
@@ -137,6 +139,16 @@ export function CatalogGamePage({
 
         <ListStatusMenu status={savedStatus} onSet={onSetStatus} />
 
+        {/* Shelf: kryo.to's figures for the game, from the answer the page already has; one it lacks is left out. */}
+        {shelf && game && (game.rating || game.views || game.downloads || game.size) ? (
+          <dl className="flex gap-8">
+            {game.rating ? <Stat label="Rating" value={`${game.rating}%`} /> : null}
+            {game.views ? <Stat label="Views" value={compactCount(game.views)} /> : null}
+            {game.downloads ? <Stat label="Downloads" value={compactCount(game.downloads)} /> : null}
+            {game.size ? <Stat label="Size" value={game.size} /> : null}
+          </dl>
+        ) : null}
+
         <div className="ml-auto flex gap-2">
           <IconButton label="Builds" onClick={() => setVersions(true)}>
             <Layers className="size-4" />
@@ -165,6 +177,8 @@ export function CatalogGamePage({
           />
         </Modal>
       ) : null}
+
+      {shelf && game ? <StoreShots urls={game.screenshots} adult={adult} /> : null}
 
       <div className="k-game-cols grid items-start gap-4 p-6 lg:grid-cols-[minmax(0,1fr)_320px] [&>*]:min-w-0">
         <div className="grid gap-4">
