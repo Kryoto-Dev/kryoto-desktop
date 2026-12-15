@@ -292,17 +292,18 @@
 /* ── Menus and lists that open from a control ───────────── */
 
 :root[data-design='shelf'] {
-  /* The one menu system's values for Shelf (styles.css has Classic's). */
-  --k-menu-radius: var(--shelf-radius-card);
-  --k-menu-item-radius: calc(var(--shelf-radius) - 2px);
-  --k-menu-pad: 6px;
-  --k-menu-shadow: var(--shelf-shadow-3);
+  /* The one menu system's values for Shelf (styles.css has Classic's): kryo.to's
+     float tokens (shelf-tokens.css `--shelf-float-*`), so both apps share one shape. */
+  --k-menu-radius: var(--shelf-float-radius);
+  --k-menu-item-radius: var(--shelf-float-row-radius);
+  --k-menu-pad: var(--shelf-float-pad);
+  --k-menu-shadow: var(--shelf-float-shadow);
   --k-menu-hover: var(--accent);
   --k-menu-hover-fg: var(--foreground);
-  --k-tip-radius: var(--shelf-radius);
+  --k-tip-radius: var(--shelf-float-radius-sm);
 }
 :root[data-design='shelf'] :is(.k-menu, .k-popover) {
-  background: var(--popover);
+  background: var(--shelf-float-bg);
 }
 :root[data-design='shelf'] .k-menu__item {
   min-height: 40px;
