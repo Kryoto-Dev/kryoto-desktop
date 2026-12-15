@@ -866,6 +866,35 @@ export function sweep(tick: number, cells: number): string {
   return out
 }
 
+/**
+ * The bar's drawn progress, carried to each new figure over the next quarter
+ * second in eighth-cell steps. Downloads report four times a second, so a fast
+ * one hopped half a cell or more at each report; now it runs. Going back, a
+ * leap of more than a quarter, the first figure and reduced motion are drawn
+ * at once. The percentage beside it is always the real one.
+ */
+function useGlide(target: number | null): number | null {
+  const [drawn, setDrawn] = useState(target)
+  const at = useRef(target)
+  useEffect(() => {
+    const from = at.current
+    if (target === null || from === null || target <= from || target - from > 0.25 || reducedMotion()) {
+      at.current = target
+      setDrawn(target)
+      return
+    }
+    const start = performance.now()
+    const id = window.setInterval(() => {
+      const k = Math.min(1, (performance.now() - start) / 240)
+      at.current = from + (target - from) * k
+      setDrawn(at.current)
+      if (k >= 1) window.clearInterval(id)
+    }, 40)
+    return () => window.clearInterval(id)
+  }, [target])
+  return drawn
+}
+
 /** Progress as the site draws it. `null` sweeps, for work with no total. */
 export function AsciiBar({
   fraction,
@@ -886,6 +915,7 @@ export function AsciiBar({
     const t = window.setInterval(() => setTick((n) => n + 1), 40)
     return () => window.clearInterval(t)
   }, [fraction])
+  const drawn = useGlide(fraction)
   return (
     <span
       role="progressbar"
@@ -894,7 +924,7 @@ export function AsciiBar({
       aria-valuemax={100}
       className={cn('k-progress kryo-ascii-art inline-flex items-baseline gap-2 whitespace-pre text-xs leading-none', className)}
     >
-      <span>{fraction === null ? sweep(tick, cells) : asciiTrack(fraction, cells)}</span>
+      <span>{drawn === null ? sweep(tick, cells) : asciiTrack(drawn, cells)}</span>
       {showPct ? (
         <span className="w-12 text-right tabular-nums text-muted-foreground">
           {fraction === null ? '···' : `${(fraction * 100).toFixed(fraction >= 0.995 ? 0 : 1)}%`}
