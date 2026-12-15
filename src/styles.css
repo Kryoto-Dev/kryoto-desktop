@@ -335,8 +335,10 @@ html[data-window='tray'] #root {
 .tray-panel {
   animation: kryo-pop 180ms var(--kryo-ease-out) both;
   box-sizing: border-box;
-  display: grid;
-  grid-template-rows: auto auto auto auto auto;
+  /* A column with the footer pinned to the bottom: with no recent games the
+     space falls above Exit, not between the rows. */
+  display: flex;
+  flex-direction: column;
   gap: 9px;
   height: 100vh;
   overflow-y: auto;
@@ -481,6 +483,7 @@ html[data-window='tray'] #root {
   border-radius: min(var(--kryo-radius), 6px);
 }
 .tray-footer {
+  margin-top: auto;
   padding-top: 12px;
   border-top: 1px solid color-mix(in oklch, var(--foreground) 9%, transparent);
 }
@@ -855,6 +858,9 @@ html.kryo-pad .absolute.inset-0:focus {
   to { opacity: 0; transform: translateY(2px) scale(0.97); }
 }
 
+/* Big Picture, no cover: the card sets the title itself (library/Art.tsx), so the caption
+   over the art would say it twice. */
+.kryo-bp-tile:has(> .k-art--failed) > .kryo-bp-caption { display: none; }
 /* Big Picture (bigpicture/BigPicture.tsx): the tile in focus comes forward. */
 .kryo-bp-tile {
   transition: transform var(--kryo-dur-fast) var(--kryo-ease-out), box-shadow var(--kryo-dur-fast);

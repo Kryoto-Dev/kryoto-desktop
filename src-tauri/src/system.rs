@@ -646,9 +646,11 @@ fn indicator_library_present() -> bool {
         .any(|name| !unsafe { libc::dlopen(name.as_ptr(), libc::RTLD_LAZY) }.is_null())
 }
 
-/// The tray panel's size, in logical pixels.
+/// The tray panel's size, in logical pixels. Tall enough for the header, the
+/// four ways in, three recent covers and Exit in either design: at 430 Shelf's
+/// panel ran to 497 and Classic's to 467, so Exit sat under a scrollbar.
 #[cfg(windows)]
-const TRAY_PANEL: (f64, f64) = (336.0, 430.0);
+const TRAY_PANEL: (f64, f64) = (336.0, 500.0);
 
 /// Open the tray panel beside the pointer that opened it, kept inside the
 /// screen's work area whatever the scale and wherever the taskbar is.
