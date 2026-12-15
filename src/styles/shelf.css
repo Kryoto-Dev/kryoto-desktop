@@ -69,6 +69,18 @@
   outline: var(--shelf-focus-width) solid var(--ring);
   outline-offset: var(--shelf-focus-offset);
 }
+/* A borderless field inside a pill or box (the row search, the address bar,
+   the library and friends searches, the emoji search): the box it sits in is
+   the field, so the box
+   carries the focus ring, following its own corners, and the text area
+   inside draws none (an inner square ring inside a pill read as a bug). */
+:root[data-design='shelf'] :is(input, textarea, [contenteditable='true']).outline-none.bg-transparent:focus-visible {
+  outline: none;
+}
+:root[data-design='shelf'] :has(> :is(input, textarea, [contenteditable='true']).outline-none.bg-transparent:focus-visible) {
+  outline: var(--shelf-focus-width) solid var(--ring);
+  outline-offset: var(--shelf-focus-offset);
+}
 :root[data-design='shelf'] ::-webkit-scrollbar-thumb {
   border-radius: var(--shelf-radius-pill);
 }
@@ -539,21 +551,11 @@ img[data-failed] {
 
 /* ── Settings > Display & sound: the live preview ───────── */
 
-:root[data-design='shelf'] .k-look-preview {
-  border-radius: var(--shelf-radius-lg);
-}
 .k-look-art {
   background: var(--secondary);
 }
 .k-look-art--b {
   background: var(--accent);
-}
-:root[data-design='shelf'] .k-look-preview .k-card {
-  padding: var(--shelf-pad-card);
-  border-radius: var(--shelf-radius-card);
-}
-:root[data-design='shelf'] .k-look-preview .k-dock {
-  box-shadow: var(--shelf-shadow-3);
 }
 
 /* ── The chat frame on kryo.to: Text size ───────────────── */
