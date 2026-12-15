@@ -14,6 +14,13 @@ const COLUMNS = 9
 const ROWS = 5
 /** Fewer distinct covers than this and there is no wall, as on the site. */
 const MIN_COVERS = 12
+/**
+ * The covers that ship with the app, from the same pool: a first start, or one
+ * where kryo.to's do not load, has a wall that moves like any other. It was a
+ * still picture of the wall, which read as the animation being broken.
+ */
+const SHIPPED = Array.from({ length: 20 }, (_, i) => `/brand/wall/${String(i + 1).padStart(2, '0')}.webp`)
+const isShipped = (cover: string) => cover.startsWith('/brand/')
 
 function remembered(): string[] {
   try {
@@ -33,18 +40,18 @@ function remembered(): string[] {
  * comes through the client's disk cache. Each column is one CSS animation on
  * the compositor: no JavaScript runs once it has started. Reduced motion holds
  * it still, and so does Still backgrounds (Linux, on by itself while drawing on
- * the CPU, where WebKitGTK repaints every moving frame). With nothing to show
- * the screen is simply plain.
+ * the CPU, where WebKitGTK repaints every moving frame). With no covers from
+ * kryo.to the shipped ones move in their place.
  */
 export function CoverWall() {
-  const [all, setCovers] = useState(remembered)
+  const [all] = useState(remembered)
   // A cover that does not load leaves the wall instead of leaving a hole in it.
   const [gone, setGone] = useState<ReadonlySet<string>>(() => new Set())
-  const covers = gone.size ? all.filter((c) => !gone.has(c)) : all
+  const reached = gone.size ? all.filter((c) => !gone.has(c)) : all
+  const covers = reached.length < MIN_COVERS ? SHIPPED : reached
   const still = useStillBackgrounds()
 
   useEffect(() => {
-    let live = true
     void catalogApiUrl('/api/desktop/wall')
       .then((url) => fetch(url, { credentials: 'omit' }))
       .then((res) => (res.ok ? (res.json() as Promise<{ covers?: string[] }>) : null))
@@ -56,18 +63,10 @@ export function CoverWall() {
         } catch {
           /* not important */
         }
-        if (live) setCovers((now) => (now.length ? now : wall.covers!))
       })
       .catch(() => {})
-    return () => {
-      live = false
-    }
   }, [])
 
-  // A first start with no covers yet, or kryo.to out of reach: the wall as a still picture.
-  if (covers.length < MIN_COVERS) {
-    return <img aria-hidden alt="" src="/brand/wall-web.jpg" className="pointer-events-none absolute inset-0 size-full object-cover" />
-  }
   const columns = Array.from({ length: COLUMNS }, (_, col) => Array.from({ length: ROWS }, (_, row) => covers[(col * 5 + row * 3) % covers.length]!))
   return (
     <div aria-hidden data-still={still || undefined} className="pointer-events-none absolute inset-0 overflow-hidden">
@@ -80,7 +79,7 @@ export function CoverWall() {
                   {tiles.map((cover, row) => (
                     <img
                       key={row}
-                      src={artSrc(cover) ?? undefined}
+                      src={isShipped(cover) ? cover : (artSrc(cover) ?? undefined)}
                       alt=""
                       decoding="async"
                       draggable={false}
@@ -88,7 +87,7 @@ export function CoverWall() {
                       height={215}
                       onError={() => setGone((g) => new Set(g).add(cover))}
                       // Its own colour while it loads, when this PC has seen it before.
-                      style={{ backgroundColor: artTint([cover]) }}
+                      style={{ backgroundColor: isShipped(cover) ? undefined : artTint([cover]) }}
                       className="kryo-radius block h-auto w-full border border-border bg-card object-cover"
                     />
                   ))}

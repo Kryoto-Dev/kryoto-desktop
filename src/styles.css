@@ -804,10 +804,18 @@ html[data-window='pet'] #root {
    it to the panel's own corners, measured here (`menu_ready`): a window
    region on Windows, a shape on Linux. The page under the panel is the
    panel's colour, so what the cut leaves of the corners never shows the
-   view's dark fill (on Linux WebKitGTK filled a clear page white, KB-0273). */
+   view's dark fill. */
 html[data-window='popup'],
 html[data-window='popup'] body {
   background: var(--popover);
+}
+/* Linux: WebKitGTK ignores that shape on a child view, so nothing is cut
+   (KB-0273). The corners around the rounded panel are the window's own colour
+   there: not the panel's, which made the menu a square, and not clear, which
+   WebKitGTK filled white. */
+html[data-os='linux'][data-window='popup'],
+html[data-os='linux'][data-window='popup'] body {
+  background: var(--background);
 }
 html[data-window='popup'] :is(.k-menu, .k-popover, .k-tip) {
   /* The edge as an inset ring: a real border's anti-aliased pixels outside

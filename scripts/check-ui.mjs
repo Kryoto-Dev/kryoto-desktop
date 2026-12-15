@@ -1469,7 +1469,7 @@ try {
     await context.addInitScript(() => {
       performance.setResourceTimingBufferSize(4000)
       localStorage.setItem('kryo:runtimes-ask', 'never')
-      localStorage.setItem('kryoto.wall', JSON.stringify(Array.from({ length: 12 }, (_, i) => `/brand/wall-web.jpg?${i}`)))
+      localStorage.setItem('kryoto.wall', JSON.stringify(Array.from({ length: 12 }, (_, i) => `/brand/wall/01.webp?${i}`)))
     })
     // The welcome screen's wall, drawn on its own: its last column's drift.
     const wall = page => page.evaluate(async () => {
