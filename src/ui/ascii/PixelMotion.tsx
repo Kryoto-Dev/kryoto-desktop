@@ -2,7 +2,13 @@ import { useEffect, useRef } from 'react'
 import { Canvas, SCENE_H, SCENE_W, type Scene } from '@/ui/ascii/motion'
 import { cn } from '@/lib/utils'
 
-const FRAME_MS = 80
+/**
+ * How often the clock is read. A scene moves in steps of its own (the headset's
+ * hills every 100 ms, a blink every 500): read every 80 ms, a 100 ms step was
+ * drawn after 80 ms or 160, so the pan beat unevenly. Read often and paint
+ * only when the picture changed, every step lands within 20 ms of its time.
+ */
+const FRAME_MS = 20
 const DIM_ALPHA = 0.42
 
 function reducedMotion() {
@@ -36,9 +42,12 @@ export function PixelMotion({ scene, className, label }: { scene: Scene; classNa
       el.style.width = `${(SCENE_W * scale) / dpr}px`
       el.style.height = `${(SCENE_H * scale) / dpr}px`
     }
+    let shown: Uint8Array | null = null
     const paint = (t: number) => {
       const frame = new Canvas()
       scene.draw(frame, t)
+      if (shown && frame.px.every((v, i) => v === shown![i])) return
+      shown = frame.px
       ctx.clearRect(0, 0, el.width, el.height)
       ctx.fillStyle = getComputedStyle(host).color
       for (const [tone, alpha] of [[2, 1], [1, DIM_ALPHA]] as const) {
@@ -64,6 +73,7 @@ export function PixelMotion({ scene, className, label }: { scene: Scene; classNa
       cancelAnimationFrame(frame)
       frame = requestAnimationFrame(() => {
         fit()
+        shown = null
         tick()
       })
     })

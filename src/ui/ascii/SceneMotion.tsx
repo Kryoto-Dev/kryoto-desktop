@@ -4,7 +4,8 @@ import type { CellScene, Scene } from '@/ui/ascii/motion'
 import { PixelMotion } from '@/ui/ascii/PixelMotion'
 import { cn } from '@/lib/utils'
 
-const FRAME_MS = 80
+/** Read often, drawn only when the frame changed: see PixelMotion's FRAME_MS. */
+const FRAME_MS = 20
 
 export type AnyScene = Scene | CellScene
 
@@ -49,7 +50,17 @@ function CellMotion({ scene, className, label }: { scene: CellScene; className?:
   useEffect(() => {
     if (reducedMotion()) return
     const start = performance.now()
-    const id = window.setInterval(() => setT(((performance.now() - start) % scene.period) / scene.period), FRAME_MS)
+    let shown = scene.frame(0).join('\n')
+    let caption = scene.caption?.(0)
+    const id = window.setInterval(() => {
+      const next = ((performance.now() - start) % scene.period) / scene.period
+      const lines = scene.frame(next).join('\n')
+      const said = scene.caption?.(next)
+      if (lines === shown && said === caption) return
+      shown = lines
+      caption = said
+      setT(next)
+    }, FRAME_MS)
     return () => window.clearInterval(id)
   }, [scene])
   const lines = scene.frame(t)
