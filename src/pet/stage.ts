@@ -72,8 +72,16 @@ function stepLoop() {
   loopTimer = null
   if (!stages.size || (typeof document !== 'undefined' && document.hidden)) return
   const now = performance.now() / 1000
-  for (const s of stages) if (s.visible) s.tick(now)
-  scheduleLoop(FRAME_MS)
+  let next = FRAME_MS
+  for (const s of stages) {
+    if (!s.visible) continue
+    s.tick(now)
+    next = Math.min(next, s.msToNextFrame(performance.now() / 1000))
+  }
+  // Woken just after the next frame is due, not a fixed 83 ms after this one:
+  // a timer that runs a little late each time drifted past a frame every second
+  // or so and skipped that pose, which read as a hitch in a walk or a run.
+  scheduleLoop(Math.max(4, next + 2))
 }
 
 function onVisibilityChange() {
@@ -211,6 +219,12 @@ export class Stage {
 
   needsPaint() {
     return this.lastFrame === -1
+  }
+
+  /** How long until this stage's animation reaches its next frame. */
+  msToNextFrame(now: number) {
+    const t = Math.max(0, now - this.t0)
+    return ((Math.floor(t * FPS) + 1) / FPS - t) * 1000
   }
 
   redraw() {
