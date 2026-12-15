@@ -760,24 +760,39 @@ const BROWSER_STATE_SCRIPT: &str = r#"
   // passed to the site as the site itself keeps them (kryo.to lib/look.ts):
   // the attribute and the device's copy at once, then the account. Defaults
   // are kept as no attribute. A save the account refuses is said back
-  // (`lookFailed`), except a site too old to know them (400).
+  // (`lookFailed`), except a site too old to know them (400), and the page
+  // goes back to what it showed, or it would report the refused value as the
+  // account's and Desktop could not roll back.
   const LOOK_KEYS = { design: ['design', 'kryo-design', null], textSize: ['textSize', 'kryo-text-size', 100], density: ['density', 'kryo-density', 'comfortable'], contrast: ['contrast', 'kryo-contrast', 'standard'], transparency: ['transparency', 'kryo-transparency', 'glass'] };
+  const putLook = (k, v) => {
+    const spec = LOOK_KEYS[k];
+    const root = document.documentElement;
+    try {
+      if (v !== null && (k === 'design' || v !== spec[2])) { root.dataset[spec[0]] = String(v); localStorage.setItem(spec[1], String(v)); }
+      else { delete root.dataset[spec[0]]; localStorage.removeItem(spec[1]); }
+    } catch (_) {}
+  };
   window.__kryoDesktopSetLook = (patch) => {
     if (!KRYO || !patch) return;
     const root = document.documentElement;
+    const was = {};
+    const now = {};
     for (const k of Object.keys(patch)) {
       const spec = LOOK_KEYS[k];
       if (!spec) continue;
-      const v = patch[k];
-      try {
-        if (k === 'design' || v !== spec[2]) { root.dataset[spec[0]] = String(v); localStorage.setItem(spec[1], String(v)); }
-        else { delete root.dataset[spec[0]]; localStorage.removeItem(spec[1]); }
-      } catch (_) {}
+      was[k] = root.dataset[spec[0]] ?? null;
+      putLook(k, patch[k]);
+      now[k] = root.dataset[spec[0]];
     }
     if (me === null) return;
     fetch('/api/account/appearance', { method: 'PATCH', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) })
       .then((r) => { if (!r.ok && r.status !== 401 && r.status !== 400) throw new Error(String(r.status)); })
-      .catch(() => send({ lookFailed: Object.keys(patch) }));
+      .catch(() => {
+        // Only what nothing else has changed since.
+        for (const k of Object.keys(was)) if (root.dataset[LOOK_KEYS[k][0]] === now[k]) putLook(k, was[k]);
+        reportAppearance();
+        send({ lookFailed: Object.keys(patch) });
+      });
   };
   const who = (full) => {
     if (!KRYO) return;
