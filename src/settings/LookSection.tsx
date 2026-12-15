@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react'
-import { Section, Segmented } from '@/ui'
-import { chooseLook, LOOK_DEFAULTS, type LookOptions } from '@/lib/settings'
-import { cn } from '@/lib/utils'
+import { Button, Card } from '@/ui'
+import { Choice, ChoiceGroup } from '@/ui/Choice'
+import { NewTag } from '@/ui/FeatureNotice'
+import { Download } from '@/ui/pixel-icons'
+import { chooseLook, LOOK_DEFAULTS, type LookOptions, type Theme } from '@/lib/settings'
+import { TEXT_SIZES, useTextSize, ZOOM_MODIFIER } from '@/lib/text-size'
 
 /** The options as the window shows them now (<html>, stamped by lib/settings.ts), kept up to date. */
 export function useShownLook(): LookOptions {
@@ -24,118 +27,131 @@ export function useShownLook(): LookOptions {
 }
 
 /**
- * Design and Shelf's three options (Settings > Display & sound), the same as
- * kryo.to's Appearance: each applies at once and goes to the account, so the
- * site, the phone and every other app follow (lib/settings.ts `chooseLook`).
- * Signed out, they stay on this PC.
+ * Design, mode, text size and Shelf's three options (Settings > Display &
+ * sound), laid out as kryo.to's Settings > Appearance lays them out
+ * (components/auth/appearance-section.tsx) and in its words: a heading, the
+ * choices two to a row in one frame, and under Design the same live preview.
+ * Each applies at once; the look goes to the account, so the site, the phone
+ * and every other app follow (lib/settings.ts `chooseLook`). Signed out, it
+ * stays on this PC. Mode adds Follow kryo.to, which only an app can offer.
  */
-export function LookSection({ signedIn }: { signedIn: boolean }) {
+export function LookSection({ signedIn, theme, onTheme }: { signedIn: boolean; theme: Theme; onTheme: (theme: Theme) => void }) {
   const look = useShownLook()
+  const [size, pickSize] = useTextSize()
   const pick = (patch: Partial<LookOptions>) => chooseLook(patch, look)
-  const shelfOnly = look.design === 'classic' ? ' (New design only)' : ''
-  const synced = signedIn ? 'Follows your kryo.to account to every app.' : 'Kept on this PC until you sign in.'
+  // Density, contrast and transparency are drawn by the New design's stylesheet.
+  const newOnly = look.design === 'classic' ? <span className="normal-case tracking-normal text-muted-foreground/70">(New design only)</span> : null
   return (
-    <>
-      <Section title="Design" anchor="design" hint={`New: the new Kryoto look. Default. Classic: how Kryoto looked before. ${synced}`}>
-        <Segmented
-          label="Design"
-          value={look.design}
-          options={[
-            { value: 'shelf', label: 'New' },
-            { value: 'classic', label: 'Classic' },
-          ]}
-          onChange={(design) => pick({ design })}
-        />
-        <LookPreview look={look} />
-      </Section>
-      <Section title={`Density${shelfOnly}`} anchor="density" hint="Compact fits more on the screen: tighter spacing and smaller cards. Buttons stay as easy to press.">
-        <Segmented label="Density" value={look.density} options={[{ value: 'comfortable', label: 'Comfortable' }, { value: 'compact', label: 'Compact' }]} onChange={(density) => pick({ density })} />
-      </Section>
-      <Section title={`Contrast${shelfOnly}`} anchor="contrast" hint="More makes edges, secondary words and the focus ring stronger.">
-        <Segmented label="Contrast" value={look.contrast} options={[{ value: 'standard', label: 'Standard' }, { value: 'more', label: 'More' }]} onChange={(contrast) => pick({ contrast })} />
-      </Section>
-      <Section title={`Transparency${shelfOnly}`} anchor="transparency" hint="Glass frosts the bars and menus over what is behind them. Solid draws them opaque.">
-        <Segmented label="Transparency" value={look.transparency} options={[{ value: 'glass', label: 'Glass' }, { value: 'solid', label: 'Solid' }]} onChange={(transparency) => pick({ transparency })} />
-      </Section>
-    </>
+    <div className="grid gap-8">
+      <div className="grid gap-3">
+        <ChoiceGroup label="Design" anchor="design" tag={<NewTag id="shelf-design" />}>
+          <Choice selected={look.design === 'shelf'} label="New" hint="The new Kryoto look. Default." onSelect={() => pick({ design: 'shelf' })} />
+          <Choice selected={look.design === 'classic'} label="Classic" hint="How Kryoto looked before." onSelect={() => pick({ design: 'classic' })} />
+        </ChoiceGroup>
+        {/* Drawn with the window's own stylesheet, so every choice here shows in it at once. */}
+        <LookPreview />
+        <p className="text-[11px] text-muted-foreground">{signedIn ? 'Follows your kryo.to account to every app.' : 'Kept on this PC until you sign in.'}</p>
+      </div>
+      <ChoiceGroup label="Mode" anchor="desktop-theme">
+        <Choice selected={theme === 'account'} label="Follow kryo.to" hint="The mode you picked on kryo.to, under Appearance." onSelect={() => onTheme('account')} />
+        <Choice selected={theme === 'system'} label="System" onSelect={() => onTheme('system')} />
+        <Choice selected={theme === 'light'} label="Light" onSelect={() => onTheme('light')} />
+        <Choice selected={theme === 'dark'} label="Dark" onSelect={() => onTheme('dark')} />
+      </ChoiceGroup>
+      {size !== null ? (
+        <div className="grid gap-2">
+          <ChoiceGroup label="Text size" anchor="text-size">
+            {TEXT_SIZES.map((v) => (
+              <Choice key={v} selected={size === v} label={`${v}%`} hint={TEXT_SIZE_HINTS[v]} onSelect={() => pickSize(v)} />
+            ))}
+          </ChoiceGroup>
+          <p className="text-[11px] leading-relaxed text-muted-foreground">
+            Everything in Kryoto, the Store included. {ZOOM_MODIFIER} + and {ZOOM_MODIFIER} - change it anywhere, and {ZOOM_MODIFIER} 0 goes back to 100%.
+          </p>
+        </div>
+      ) : null}
+      <ChoiceGroup label="Density" anchor="density" tag={newOnly}>
+        <Choice selected={look.density === 'comfortable'} label="Comfortable" hint="Room around everything. Default." onSelect={() => pick({ density: 'comfortable' })} />
+        <Choice selected={look.density === 'compact'} label="Compact" hint="Tighter spacing and smaller cards. Buttons stay just as easy to press." onSelect={() => pick({ density: 'compact' })} />
+      </ChoiceGroup>
+      <ChoiceGroup label="Contrast" anchor="contrast" tag={newOnly}>
+        <Choice selected={look.contrast === 'standard'} label="Standard" hint="Default." onSelect={() => pick({ contrast: 'standard' })} />
+        <Choice selected={look.contrast === 'more'} label="More" hint="Stronger borders, clearer secondary text and a thicker focus ring." onSelect={() => pick({ contrast: 'more' })} />
+      </ChoiceGroup>
+      <ChoiceGroup label="Transparency" anchor="transparency" tag={newOnly}>
+        <Choice selected={look.transparency === 'glass'} label="Glass" hint="Frosted bars over the page. Default." onSelect={() => pick({ transparency: 'glass' })} />
+        <Choice selected={look.transparency === 'solid'} label="Solid" hint="Solid bars and backdrops. Also used when your system asks for less transparency." onSelect={() => pick({ transparency: 'solid' })} />
+      </ChoiceGroup>
+    </div>
   )
 }
 
+/** kryo.to's words for each size; 150% is Desktop's own, kept on this PC. */
+const TEXT_SIZE_HINTS: Record<(typeof TEXT_SIZES)[number], string> = {
+  90: 'Smaller.',
+  100: 'Default.',
+  112: 'Larger.',
+  125: 'Largest.',
+  150: 'For a screen across the room. Kept on this PC.',
+}
+
 /**
- * A small picture of the look as chosen, drawn from the options themselves
- * rather than from the page's styles, so a switch shows at once and the two
- * designs are told apart at a glance:
- * - New: a floating bar (frosted over the art behind it with Glass, opaque
- *   with Solid) above cards led by their art, with the design's card corners;
- * - Classic: a bar along the whole top edge with small capital tabs, the
- *   side list, and smaller cards with the corners chosen under Appearance.
- * Density changes the gaps, Contrast the edges. Text size needs nothing of
- * its own: the whole window, the picture included, is drawn at that size.
+ * kryo.to's look preview (appearance-section.tsx `LookPreview`): a frosted
+ * Browse pill over a striped page and two game cards with Download and
+ * Wishlist, built from the app's own Card and Button and the window's live
+ * variables, so design, mode, palette, corners, text size, density, contrast
+ * and transparency all show in it the moment they change. Decoration: inert,
+ * nothing in it can be pressed or reached with Tab.
  */
-function LookPreview({ look }: { look: LookOptions }) {
-  const shelf = look.design === 'shelf'
-  const compact = shelf && look.density === 'compact'
-  const more = shelf && look.contrast === 'more'
-  const glass = shelf && look.transparency === 'glass'
-  const gap = compact ? 6 : 10
-  const edge = more ? 'border-foreground/60' : 'border-border'
-  const quiet = more ? 'bg-muted-foreground' : 'bg-muted-foreground/70'
-  const cardRadius = shelf ? { borderRadius: 'var(--shelf-radius-card, 16px)' } : undefined
+function LookPreview() {
+  const games = [
+    { title: 'Your next game', size: '12.4 GB' },
+    { title: 'An old favourite', size: '3.1 GB' },
+  ]
   return (
     <div
       aria-hidden
-      data-preview={look.design}
-      className={cn('k-look-preview relative h-44 w-full max-w-md overflow-hidden border bg-background transition-[border-radius] duration-200', edge, shelf ? '' : 'kryo-radius')}
-      style={shelf ? { borderRadius: 'var(--shelf-radius-lg, 20px)' } : undefined}
+      inert
+      className="k-look-preview kryo-radius overflow-hidden border border-border"
+      style={{
+        backgroundImage: 'repeating-linear-gradient(135deg, var(--muted) 0 10px, var(--background) 10px 20px)',
+        padding: 'var(--shelf-pad-panel, 1rem)',
+        display: 'grid',
+        gap: 'var(--shelf-grid-gap, 1rem)',
+      }}
     >
-      {shelf ? (
-        <>
-          {/* The art the bar floats over: Glass lets it through. */}
-          <span className="k-look-art k-look-art--b absolute inset-x-0 top-0 block h-16 opacity-60" />
-          <div className="absolute inset-x-3 grid grid-cols-2" style={{ top: compact ? 52 : 60, gap }}>
-            {[0, 1].map((i) => (
-              <div key={i} className={cn('grid border bg-card', edge)} style={{ ...cardRadius, gap: compact ? 4 : 6, padding: compact ? 6 : 9 }}>
-                <span className={cn('k-look-art block', i ? 'k-look-art--b' : 'k-look-art--a')} style={{ height: compact ? 30 : 40, borderRadius: 'var(--shelf-radius, 12px)' }} />
-                <span className="block h-2 w-3/4 kryo-pill bg-foreground/80" />
-                <span className={cn('block h-2 w-1/2 kryo-pill', quiet)} />
-              </div>
-            ))}
-          </div>
-          <div
-            className={cn('absolute inset-x-6 top-3 flex h-9 items-center gap-2 border px-3 shadow-lg shadow-black/30', edge, glass ? 'bg-card/55 backdrop-blur-md' : 'bg-card')}
-            style={{ borderRadius: 'var(--shelf-radius-pill, 9999px)' }}
-          >
-            <span className="block h-5 w-12 bg-primary" style={{ borderRadius: 'var(--shelf-radius-pill, 9999px)' }} />
-            <span className={cn('block h-2 w-10 kryo-pill', quiet)} />
-            <span className={cn('block h-2 w-8 kryo-pill', quiet)} />
-          </div>
-        </>
-      ) : (
-        <>
-          <div className="absolute inset-x-0 top-0 flex h-7 items-center gap-1.5 border-b border-border bg-card px-2">
-            <span className="kryo-square block h-1.5 w-3 bg-foreground" />
-            {[10, 12, 9].map((w, i) => (
-              <span key={i} className={cn('kryo-radius block h-3.5 px-1.5', i === 0 ? 'bg-primary' : '')} style={{ width: w * 2.4 }}>
-                <span className={cn('mt-[5px] block h-1 w-full', i === 0 ? 'bg-primary-foreground/80' : 'bg-muted-foreground/70')} />
-              </span>
-            ))}
-          </div>
-          <div className="absolute bottom-0 left-0 top-7 grid w-16 content-start gap-2 border-r border-border bg-card/40 p-2">
-            {[1, 0.7, 0.85, 0.6].map((w, i) => (
-              <span key={i} className="kryo-square block h-1.5 bg-muted-foreground/70" style={{ width: `${w * 100}%` }} />
-            ))}
-          </div>
-          <div className="absolute left-20 right-3 top-10 grid grid-cols-2 gap-2">
-            {[0, 1].map((i) => (
-              <div key={i} className="kryo-radius grid gap-1.5 border border-border bg-card p-2">
-                <span className={cn('k-look-art kryo-radius block h-6', i ? 'k-look-art--b' : 'k-look-art--a')} />
-                <span className="kryo-square block h-1.5 w-3/4 bg-foreground/80" />
-                <span className="kryo-square block h-1.5 w-1/2 bg-muted-foreground/70" />
-              </div>
-            ))}
-          </div>
-        </>
-      )}
+      <span
+        className="kryo-pill inline-flex items-center gap-2 justify-self-start border border-border px-4 py-2 text-xs text-foreground"
+        style={{
+          background: 'var(--shelf-glass-bg, color-mix(in oklab, var(--card) 80%, transparent))',
+          backdropFilter: 'var(--shelf-glass-filter, blur(12px))',
+          WebkitBackdropFilter: 'var(--shelf-glass-filter, blur(12px))',
+          boxShadow: 'var(--shelf-shadow-3, none)',
+        }}
+      >
+        Browse
+      </span>
+      <div style={{ display: 'grid', gap: 'var(--shelf-grid-gap, 1rem)', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, calc(var(--shelf-card-min, 11rem) + 3rem)), 1fr))' }}>
+        {games.map((game) => (
+          <Card key={game.title} className="grid min-w-0" style={{ padding: 'var(--shelf-pad-card, 0.75rem)', gap: 'var(--shelf-gap, 0.5rem)' }}>
+            <span
+              className="k-look-art kryo-radius block aspect-[16/9] w-full"
+              style={{ background: 'linear-gradient(135deg, var(--muted), var(--accent))', borderRadius: 'var(--shelf-radius, var(--kryo-radius))' }}
+            />
+            <span className="block truncate text-sm font-bold text-foreground">{game.title}</span>
+            <span className="block text-xs text-muted-foreground">
+              Ready to play · <span className="tabular-nums">{game.size}</span>
+            </span>
+            <span className="flex flex-wrap items-center gap-2">
+              <Button variant="primary" size="sm">
+                <Download className="size-3" aria-hidden />
+                Download
+              </Button>
+              <Button size="sm">Wishlist</Button>
+            </span>
+          </Card>
+        ))}
+      </div>
     </div>
   )
 }

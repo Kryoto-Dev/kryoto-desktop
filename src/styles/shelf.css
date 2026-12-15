@@ -556,14 +556,6 @@ img[data-failed] {
   transform: scale(var(--shelf-press-scale));
 }
 
-/* ── Settings > Display & sound: the live preview ───────── */
-
-.k-look-art {
-  background: var(--secondary);
-}
-.k-look-art--b {
-  background: var(--accent);
-}
 
 /* ── The chat frame on kryo.to: Text size ───────────────── */
 

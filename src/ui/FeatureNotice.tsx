@@ -258,6 +258,22 @@ export function NewHere({ id }: { id: string }) {
   return shown.current ? <NewDot /> : null
 }
 
+/**
+ * "New" beside a setting's heading, kryo.to's `NewTag`: shown on the visits
+ * until the player has seen it (the section's own `NEW_IN_SETTINGS` id, which
+ * opening the section marks), so it stays up for the visit that marks it.
+ */
+export function NewTag({ id }: { id: string }) {
+  const settings = useSettings()
+  const shown = useRef<boolean | null>(null)
+  if (shown.current === null && settings) shown.current = !settings.seenNotices.includes(id)
+  useEffect(() => {
+    if (shown.current) markSeen(id)
+  }, [id, settings])
+  if (!shown.current) return null
+  return <span className="kryo-pill inline-flex items-center border border-primary/60 px-1.5 text-[9px] font-bold uppercase tracking-wider text-primary">New</span>
+}
+
 export function HatchZipExplainer({ compact = false, className }: { compact?: boolean; className?: string }) {
   return (
     <div className={cn('flex items-start gap-4', className)}>

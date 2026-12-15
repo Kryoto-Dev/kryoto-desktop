@@ -188,8 +188,8 @@ export function IconButton({
 
 /* ── Surfaces ────────────────────────────────────────────── */
 
-export function Card({ children, className }: { children: ReactNode; className?: string }) {
-  return <section className={cn('k-card border border-border bg-card p-5', className)}>{children}</section>
+export function Card({ children, className, style }: { children: ReactNode; className?: string; style?: React.CSSProperties }) {
+  return <section className={cn('k-card border border-border bg-card p-5', className)} style={style}>{children}</section>
 }
 
 export function Modal({

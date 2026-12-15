@@ -1,8 +1,9 @@
 import { ProfileLink, TeamName } from '@/ui/TeamName'
 import { Face } from '@/ui/Face'
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Wand2, Bell, Cloud, Download, FolderInput, HardDrive, Heart, LogOut, MessageCircle, Monitor, Palette, Package, ScrollText, Shield, SlidersHorizontal, Smartphone, User, ChevronDown } from '@/ui/pixel-icons'
 import { AsciiBar, Button, Caption, Check, Dropdown, Section, Segmented, inputCls } from '@/ui'
+import { Choice, ChoiceGroup } from '@/ui/Choice'
 import { call, errorText, on } from '@/lib/bridge'
 import { displayApi, GAME_LANGUAGES, PLAYER_NAME_MAX, settingsApi, stillBackgrounds, useDisplayState, useSettings, type DisplayMode, PET_MASCOTS, PET_SIZES, type PetMascot, type Settings } from '@/lib/settings'
 import { isWindowsHost } from '@/lib/library'
@@ -38,7 +39,6 @@ import { DownloadOrderSection } from '@/settings/DownloadOrderSection'
 import { DefenderSection } from '@/settings/DefenderSection'
 import { anchorId, revealSetting } from '@/lib/settings-links'
 import { useSettled } from '@/hooks/useSettled'
-import { TEXT_SIZES, useTextSize, ZOOM_MODIFIER } from '@/lib/text-size'
 
 /**
  * Settings: one page for everything you can set.
@@ -435,19 +435,38 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
           <>
             {/* The one place the app's theme is set; Follow kryo.to takes the
                 site's own Appearance (the setup no longer asks). */}
-            <LookSection signedIn={!account.guest} />
-            <Section title="Desktop theme" hint="Applies to the library, downloads, settings and menus. Follow kryo.to uses the theme you picked on kryo.to, under Appearance.">
-              <Segmented label="Desktop theme" value={s.theme ?? 'account'} options={[{ value: 'account', label: 'Follow kryo.to' }, { value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} onChange={(v) => set('theme', v)} />
-            </Section>
-            <TextSizeSection />
+            <LookSection signedIn={!account.guest} theme={s.theme ?? 'account'} onTheme={(v) => set('theme', v)} />
             <LanguageSection />
             <GraphicsSection s={s} set={set} />
-            <Section title="Desktop pet" hint="Drag it anywhere; right-click it to switch or hide it. It steps aside while a game runs.">
-              <Check checked={s.pet} onChange={(v) => set('pet', v)} label="Show the pet on my desktop" />
+            {/* kryo.to's Mascot choice (Appearance), for the pet on the desktop: Off is its "hide". */}
+            <div className="grid gap-3">
+              <ChoiceGroup label="Desktop pet" anchor="desktop-pet">
+                {PET_MASCOTS.map((m) => (
+                  <Choice
+                    key={m.id}
+                    selected={s.pet && s.petMascot === m.id}
+                    label={m.label}
+                    hint={PET_HINTS[m.id]}
+                    icon={
+                      <Suspense fallback={<span className="inline-block size-5 shrink-0" />}>
+                        <MascotIcon mascot={m.id} />
+                      </Suspense>
+                    }
+                    onSelect={() => patch({ pet: true, petMascot: m.id })}
+                  />
+                ))}
+                <Choice selected={!s.pet} label="Off" onSelect={() => set('pet', false)} />
+              </ChoiceGroup>
+              <p className="text-[11px] leading-relaxed text-muted-foreground">Drag it anywhere; right-click it to switch or hide it. It steps aside while a game runs.</p>
               <PetDesktopNote />
-              {s.pet ? <Segmented label="Desktop pet" value={s.petMascot} options={PET_MASCOTS.map((m) => ({ value: m.id, label: m.label }))} onChange={(v) => set('petMascot', v)} /> : null}
-              {s.pet ? <Segmented label="Size" value={s.petSize ?? 'normal'} options={PET_SIZES.map((z) => ({ value: z.id, label: z.label }))} onChange={(v) => set('petSize', v)} /> : null}
-            </Section>
+              {s.pet ? (
+                <ChoiceGroup label="Size">
+                  {PET_SIZES.map((z) => (
+                    <Choice key={z.id} selected={(s.petSize ?? 'normal') === z.id} label={z.label} onSelect={() => set('petSize', z.id)} />
+                  ))}
+                </ChoiceGroup>
+              ) : null}
+            </div>
             <SoundsPane />
           </>
         ) : null}
@@ -603,20 +622,6 @@ function PlayerNameSection({ s, patch }: { s: Settings; patch: (p: Partial<Setti
   )
 }
 
-/**
- * How large Kryoto draws everything, the Store included (lib/text-size.ts).
- * Applies as it is picked; saved by its own command, not with the page.
- */
-function TextSizeSection() {
-  const [size, pick] = useTextSize()
-  if (size === null) return null
-  return (
-    <Section title="Text size" anchor="text-size" hint={`Everything in Kryoto, the Store included. ${ZOOM_MODIFIER} + and ${ZOOM_MODIFIER} - change it anywhere, and ${ZOOM_MODIFIER} 0 goes back to 100%. Up to 125% follows your kryo.to account; 150% stays on this PC.`}>
-      <Segmented label="Text size" value={String(size)} options={TEXT_SIZES.map((v) => ({ value: String(v), label: `${v}%` }))} onChange={(v) => pick(Number(v))} />
-    </Section>
-  )
-}
-
 const DISPLAY_HINT: Record<DisplayMode, string> = {
   auto: 'Drawn on your graphics card, with the DMA-BUF renderer off: smooth on almost every machine. The renderer made pages stutter as they opened.',
   compatible: 'Draws on anything, a little slower. Use it when pages are blank, flicker or are drawn in the wrong place.',
@@ -692,6 +697,17 @@ function BridgeButton() {
     </>
   )
 }
+
+/** kryo.to's words for each mascot (lib/mascot/bus.ts `MASCOT_OPTIONS`). */
+const PET_HINTS: Record<PetMascot, string> = {
+  telly: 'A little Teletext TV.',
+  kubi: 'An ice cube.',
+  yuki: 'An arctic fox kit.',
+  blip: 'A frost slime.',
+}
+
+/** The mascots' faces need the pixel engine: loaded with the choices, not with the window. */
+const MascotIcon = lazy(() => import('@/pet/MascotIcon'))
 
 /** Linux, on a tiling desktop: how to let the pet float (system.rs `pet_desktop_note`). */
 function PetDesktopNote() {
