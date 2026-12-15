@@ -5,6 +5,7 @@ import { iconsFor } from '@/lib/game-icon'
 import { usePersisted } from '@/hooks/usePersisted'
 import { ChevronDown, ChevronRight, CircleCheck, Check, Download as DownloadIcon, ExternalLink, EyeOff, Home, ListChecks, Plus, Search, Square, Trash2, X } from '@/ui/pixel-icons'
 import { ContextMenu, asciiTrack, Dropdown, type MenuEntry } from '@/ui'
+import { FittedTitle } from '@/ui/Picture'
 import { isActive, isWorking, progressOf, type Download } from '@/lib/downloads'
 import { capsulesFor, type LibraryGame } from '@/lib/library'
 import { useDesign } from '@/lib/design'
@@ -266,7 +267,7 @@ export const Sidebar = memo(function Sidebar({
           <span aria-hidden className={cn('kryo-radius grid size-4 shrink-0 place-items-center border', on ? 'border-primary bg-primary text-primary-foreground' : 'border-border text-transparent')}>
             <Check className="size-2.5" />
           </span>
-          <Thumb art={game ? [...iconsFor(game), cover] : [cover]} blur={!!adultBlur(adult, showAdult)} />
+          <Thumb art={game ? [...iconsFor(game), cover] : [cover]} blur={!!adultBlur(adult, showAdult)} title={game?.title ?? title} />
           <span className="min-w-0 grow truncate">{game?.title ?? title}</span>
         </button>
       )
@@ -287,7 +288,7 @@ export const Sidebar = memo(function Sidebar({
           !game && !here && 'opacity-55 hover:opacity-100',
         )}
       >
-        <Thumb art={game ? [...iconsFor(game), cover] : [cover]} blur={!!adultBlur(adult, showAdult)} />
+        <Thumb art={game ? [...iconsFor(game), cover] : [cover]} blur={!!adultBlur(adult, showAdult)} title={game?.title ?? title} />
         <span className="min-w-0 grow truncate">{game?.title ?? title}</span>
         {!game ? <DownloadIcon className="size-3 shrink-0" aria-label="Not installed" /> : null}
       </button>
@@ -307,7 +308,7 @@ export const Sidebar = memo(function Sidebar({
           g.id === selectedId ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:bg-secondary/60 hover:text-foreground',
         )}
       >
-        <Thumb art={iconsFor(g)} blur={!!adultBlur(g.nsfw, showAdult)} />
+        <Thumb art={iconsFor(g)} blur={!!adultBlur(g.nsfw, showAdult)} title={g.title} />
         <span className="min-w-0 grow truncate">{g.title}</span>
         <BranchTag branch={g.steamBranch} title={g.title} copy={copyLabel(g, games)} />
         {running.has(g.id) ? (
@@ -604,11 +605,17 @@ export const Sidebar = memo(function Sidebar({
 })
 
 /** A row's small square picture: the first of `art` that loads (lib/game-icon.ts). */
-function Thumb({ art, blur }: { art: (string | null | undefined)[]; blur: boolean }) {
+function Thumb({ art, blur, title }: { art: (string | null | undefined)[]; blur: boolean; title: string }) {
   const [failed, setFailed] = useState<string[]>([])
   const src = art.find((u): u is string => !!u && !failed.includes(u))
   const corners = { borderRadius: 'min(var(--kryo-radius), 6px)' }
-  if (!src) return <span className="size-6 shrink-0 bg-secondary" style={corners} />
+  // No picture at all: the game's initials in the box, never an empty grey square.
+  if (!src)
+    return (
+      <span aria-hidden className="flex size-6 shrink-0 flex-col overflow-hidden bg-secondary" style={corners}>
+        <FittedTitle title={title} className="p-0" />
+      </span>
+    )
   const fail = () => {
     reportArt(src, 'sidebar')
     setFailed((f) => [...f, src])

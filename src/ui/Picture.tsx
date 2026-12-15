@@ -1,8 +1,9 @@
-import { useState, type CSSProperties, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Busy } from '@/ui/Busy'
 import { RotateCcw } from '@/ui/pixel-icons'
 import { useDesign } from '@/lib/design'
 import { cn } from '@/lib/utils'
+import { fitTitle, TITLE_LINE, type TitleFit } from '@/ui/fit-title'
 
 /**
  * One picture that is not a game's art (game art is library/Art.tsx, which
@@ -90,7 +91,7 @@ export function Picture({
         </span>
       ) : null}
       {failed ? (
-        <span className="k-pic__failed absolute inset-0 grid place-content-center justify-items-center gap-2 p-1 text-center text-xs text-muted-foreground">
+        <span className="k-pic__failed absolute inset-0 flex flex-col items-center justify-center gap-2 p-1 text-center text-xs text-muted-foreground">
           {fallback ?? (src ? <span>Did not load</span> : null)}
           {retry && src ? (
             <button
@@ -113,17 +114,68 @@ export function Picture({
 }
 
 /** A missing or failed game cover: the game's title set in the card, as Art does. Never an empty grey square. */
-export function TitleCard({ title, small = false, className }: { title: string; /** A cover only a few cells wide (a list's thumbnail): the title in the smallest size, broken where it must. */ small?: boolean; className?: string }) {
+export function TitleCard({ title, className }: { title: string; /** Kept for callers; the size is now fitted to the box. */ small?: boolean; className?: string }) {
+  return <FittedTitle title={title} className={cn('k-title-card', className)} />
+}
+
+/** A canvas for measuring type, made once. */
+let ruler: CanvasRenderingContext2D | null = null
+
+/**
+ * A game's name set to fill the box it is in (ui/fit-title.ts): the largest
+ * size at which every word fits, broken only between words, and the initials
+ * when the box is an icon too small for words. It fills its parent (a flex
+ * column grows it), measures itself, and sets again when the box changes size
+ * or the font arrives.
+ */
+export function FittedTitle({ title, className }: { title: string; className?: string }) {
+  const box = useRef<HTMLSpanElement>(null)
+  const [fit, setFit] = useState<TitleFit | null>(null)
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!el) return
+    const set = () => {
+      const css = getComputedStyle(el)
+      const width = el.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight)
+      const height = el.clientHeight - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom)
+      ruler ??= document.createElement('canvas').getContext('2d')
+      const spacing = parseFloat(css.letterSpacing) || 0
+      const measure = (text: string, size: number) => {
+        if (!ruler) return text.length * size * 0.6
+        ruler.font = `700 ${size}px ${css.fontFamily}`
+        return ruler.measureText(text).width + spacing * text.length
+      }
+      const next = fitTitle(title, width, height, measure)
+      setFit((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next))
+    }
+    set()
+    const watch = new ResizeObserver(set)
+    watch.observe(el)
+    let live = true
+    void document.fonts?.ready.then(() => live && set())
+    return () => {
+      live = false
+      watch.disconnect()
+    }
+  }, [title])
   return (
-    <span
-      title={title}
-      className={cn(
-        'k-title-card text-center font-semibold text-foreground',
-        small ? 'line-clamp-4 break-words px-0.5 text-[7px] leading-[1.15] [hyphens:auto]' : 'line-clamp-3 px-2 text-xs',
-        className,
-      )}
-    >
-      {title}
+    <span ref={box} title={title} className={cn('relative block min-h-0 w-full grow self-stretch overflow-hidden p-[8%] text-foreground', className)}>
+      {fit ? (
+        <span aria-hidden className="absolute inset-0 grid place-content-center p-[inherit] text-center font-bold">
+          {fit.kind === 'words' ? (
+            fit.lines.map((line, i) => (
+              <span key={i} className="block whitespace-nowrap" style={{ fontSize: fit.size, lineHeight: TITLE_LINE }}>
+                {line}
+              </span>
+            ))
+          ) : (
+            <span className="block whitespace-nowrap tracking-wider" style={{ fontSize: fit.size, lineHeight: 1 }}>
+              {fit.text}
+            </span>
+          )}
+        </span>
+      ) : null}
+      <span className="sr-only">{title}</span>
     </span>
   )
 }

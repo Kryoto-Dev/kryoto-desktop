@@ -279,7 +279,7 @@ function InviteCard({
           className="kryo-radius h-14 w-10 shrink-0"
           // No cover: the game's title set in the box, never an empty one.
           fallback={
-            <TitleCard small title={invite.title} />
+            <TitleCard title={invite.title} />
           }
         />
         <span className="grid min-w-0">

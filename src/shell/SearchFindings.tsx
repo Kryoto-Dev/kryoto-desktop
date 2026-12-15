@@ -84,7 +84,7 @@ export function SearchFindings({ view, onPick, onPoint }: { view: FindingsView; 
                     className="kryo-radius h-8 w-6 shrink-0"
                     // No cover: the game's title set in the box, never an empty one.
                     fallback={
-                      <TitleCard small title={row.label} />
+                      <TitleCard title={row.label} />
                     }
                   />
                 ) : null}

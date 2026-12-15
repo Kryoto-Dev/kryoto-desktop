@@ -308,7 +308,7 @@ export function GameSearch({
                   style={{ borderRadius: 'min(var(--kryo-radius), 4px)' }}
                   // No cover: the game's title set in the box, never an empty one.
                   fallback={
-                    <TitleCard small title={h.title} />
+                    <TitleCard title={h.title} />
                   }
                 />
                 <span className="grid min-w-0">

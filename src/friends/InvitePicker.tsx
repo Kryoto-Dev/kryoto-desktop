@@ -100,7 +100,7 @@ export function InvitePicker({
                   className="kryo-radius h-10 w-7 shrink-0"
                   // No cover: the game's title set in the box, never an empty one.
                   fallback={
-                    <TitleCard small title={g.title} />
+                    <TitleCard title={g.title} />
                   }
                 />
                 <span className="grid min-w-0">

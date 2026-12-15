@@ -130,7 +130,7 @@ export function ArtworkEditor({ title, value, adult = false, onChange, onBusy }:
             className="h-10 w-20 shrink-0"
             // No cover: the game's title set in the box, never an empty one.
             fallback={
-              <TitleCard small title={match.title} />
+              <TitleCard title={match.title} />
             }
           />
           <span>{match.title}</span>

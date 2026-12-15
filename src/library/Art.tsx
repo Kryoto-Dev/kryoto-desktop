@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils'
 import { Busy } from '@/ui'
 import { Frost } from '@/ui/ascii/FrostCover'
 import { RotateCcw } from '@/ui/pixel-icons'
+import { FittedTitle } from '@/ui/Picture'
 import { useDesign } from '@/lib/design'
 
 /**
@@ -35,8 +36,8 @@ export function ArtLoading({ className, tint }: { className?: string; tint?: str
  */
 function ArtFailed({ title, className, onRetry, small = false }: { title: string; className?: string; onRetry?: () => void; small?: boolean }) {
   return (
-    <span className={cn('k-art k-art--failed relative grid place-items-center gap-2 overflow-hidden bg-secondary text-center', small ? 'p-1' : 'p-3', className)}>
-      <span className={cn('k-art__title font-semibold text-foreground', small ? 'line-clamp-3 break-words text-[7px] leading-tight' : 'line-clamp-3 text-sm')}>{title}</span>
+    <span className={cn('k-art k-art--failed relative flex flex-col items-center justify-center gap-2 overflow-hidden bg-secondary text-center', small ? 'p-0.5' : 'p-2', className)}>
+      <FittedTitle title={title} className="k-art__title" />
       {onRetry ? (
         <button type="button" onClick={onRetry} className="k-btn k-btn--ghost k-btn--sm kryo-pill inline-flex items-center gap-1.5 px-3 text-xs text-muted-foreground hover:text-foreground">
           <RotateCcw className="size-3.5" aria-hidden />
