@@ -157,13 +157,26 @@ export function drawFrost(g: CanvasRenderingContext2D, s: number, frozen: Frozen
   g.clearRect(0, 0, g.canvas.width, g.canvas.height)
   if (thaw >= 1) return
 
-  // The melt line climbs from below the panel to above it, ragged and never quite still.
-  const line = (1 - thaw) * (rows + 8) - 4
+  // The melt line climbs from below the panel to above it, ragged and never
+  // quite still. Its swing is the setup panel's (3 rows of wave, 2 of jag)
+  // only on a cover that tall; a smaller one gets a share of its own height,
+  // or the wave alone carried a sidebar thumbnail (4 rows) from frozen to
+  // clear and back at one steady progress. The line runs just far enough
+  // past each edge that 0 is all ice and 1 none, so how much has thawed
+  // follows the real progress instead of lagging it. Heights are the box's
+  // own, in rows: its last row of cells is usually cut off by the box.
+  const tall = g.canvas.height / s / CELL_H || rows
+  const wave = Math.min(3, tall * 0.1)
+  const jag = Math.min(2, tall * 0.06)
+  const churnRows = Math.min(2.5, Math.max(1, tall * 0.15))
+  const clear = -(wave + jag + 0.6)
+  const iced = Math.ceil(tall) - 1.4 + wave
+  const line = clear + (1 - thaw) * (iced - clear)
   const sweep = ((time * 0.11) % 1) * 1.8 - 0.4
   const tick = Math.floor(time * 9)
   for (let row = 0; row < rows; row++) {
     for (let col = 0; col < cols; col++) {
-      const edge = line + 3 * Math.sin(col * 0.21 + time * 0.8) + 2 * rand(col, 3)
+      const edge = line + wave * Math.sin(col * 0.21 + time * 0.8) + jag * rand(col, 3)
       const depth = edge - row
       if (depth < -0.5) continue
       const at = row * cols + col
@@ -180,7 +193,7 @@ export function drawFrost(g: CanvasRenderingContext2D, s: number, frozen: Frozen
       const diagonal = (col / cols + row / rows) / 2
       const glint = Math.min(1, Math.max(0, 1 - Math.abs(diagonal - sweep) / 0.06))
 
-      if (depth < 2.5) {
+      if (depth < churnRows) {
         // At the line the cells churn, the way the site's text scrambles and settles.
         const churn = rand(col + tick, row)
         cell(g, s, px, py, CHURN[Math.floor(churn * 5) % 5]!, mix(base, accent, 0.6))
