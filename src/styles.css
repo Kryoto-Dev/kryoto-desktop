@@ -65,6 +65,35 @@
 [data-radius='round'] { --kryo-radius: 10px; --kryo-radius-pill: 9999px; }
 [data-radius='pill'] { --kryo-radius: 16px; --kryo-radius-pill: 9999px; }
 
+/* One menu system. Every menu, list, picker, popover and tooltip that opens
+   from a control draws its panel from these, in the shell, in the menu view
+   over the Store (popup/PopupApp.tsx, cut to the same corners by menus.rs)
+   and in the Store's own page (lib/popup.ts hands them over). Classic's are
+   how its menus always looked; Shelf sets its own in styles/shelf.css. */
+:root {
+  --k-menu-radius: var(--kryo-radius);
+  --k-menu-item-radius: 0px;
+  --k-menu-pad: 4px 0;
+  --k-menu-shadow: 0 25px 50px -12px rgb(0 0 0 / 0.6);
+  --k-menu-hover: var(--primary);
+  --k-menu-hover-fg: var(--primary-foreground);
+  --k-tip-radius: var(--kryo-radius);
+}
+.k-menu,
+.k-popover {
+  border-radius: var(--k-menu-radius);
+  box-shadow: var(--k-menu-shadow);
+}
+.k-menu {
+  padding: var(--k-menu-pad);
+}
+.k-menu .k-menu__item {
+  border-radius: var(--k-menu-item-radius);
+}
+.k-tip {
+  border-radius: var(--k-tip-radius);
+}
+
 @theme inline {
   --font-sans: var(--kryo-text);
   --font-mono: var(--kryo-text);
@@ -770,28 +799,20 @@ html[data-window='pet'] #root {
   background: transparent !important;
   overflow: hidden;
 }
-/* The menu's view is exactly the menu's size, and a web view cannot be
-   see-through over the Store's (its corners came out black), so the menu is
-   square and only its rows follow the reader's corners. */
-html[data-window='popup'] [role='menuitem'] {
-  border-radius: min(var(--kryo-radius), 6px);
+/* The menu's view is exactly the menu's size and opaque (a see-through view
+   drew its corners black over the Store, and KB-0006 on Linux). menus.rs cuts
+   it to the panel's own corners, measured here (`menu_ready`): a window
+   region on Windows, a shape on Linux. The page under the panel is the
+   panel's colour, so what the cut leaves of the corners never shows the
+   view's dark fill (on Linux WebKitGTK filled a clear page white, KB-0273). */
+html[data-window='popup'],
+html[data-window='popup'] body {
+  background: var(--popover);
 }
-
-/* Linux: the menu view's page is opaque in the window's own background, so the
-   corners around its rounded panel are the window's colour. Left transparent,
-   WebKitGTK filled it white: light square corners on every menu, because the
-   view's rounded shape (menus.rs) does not cut a WebKit view (KB-0273). Never
-   see-through: KB-0006. */
-html[data-os='linux'][data-window='popup'],
-html[data-os='linux'][data-window='popup'] body {
-  background: var(--background);
-}
-
-/* Linux cuts the menu view to the reader's corner style with a shape (menus.rs), so the panel takes the same corners. */
-html[data-os='linux'][data-window='popup'] .kryo-square.border.bg-popover {
-  border-radius: var(--kryo-radius);
-  /* The edge as an inset ring: a real border's anti-aliased pixels outside the
-     arc showed as light specks at each corner of the see-through view. */
+html[data-window='popup'] :is(.k-menu, .k-popover, .k-tip) {
+  /* The edge as an inset ring: a real border's anti-aliased pixels outside
+     the arc showed as light specks at each corner of the cut view. No shadow:
+     the view ends at the panel's edge. */
   border-color: transparent;
   box-shadow: inset 0 0 0 1px var(--border);
 }

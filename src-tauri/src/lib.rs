@@ -1164,17 +1164,19 @@ const BROWSER_STATE_SCRIPT: &str = r#"
     closeMenuUi();
     const c = p.colors || {};
     const r = c.radius || '16px';
+    const ir = c.itemRadius || r;
+    const hover = c.hover || c.primary, hoverFg = c.hoverForeground || c.primaryForeground;
     const style = document.createElement('style');
     const rules = [
       ['', 'position:fixed;left:0;top:0;width:0;height:0;z-index:2147483647'],
       [' *:not(svg):not(svg *):not(style)', 'all:unset;box-sizing:border-box'],
-      [' .panel', `position:fixed;display:block;min-width:max(208px,${p.minWidth || 0}px);max-width:min(420px,calc(100vw - 12px));max-height:calc(100vh - 12px);padding:4px 0;overflow:hidden auto;scrollbar-width:thin;
+      [' .panel', `position:fixed;display:block;min-width:max(208px,${p.minWidth || 0}px);max-width:min(420px,calc(100vw - 12px));max-height:calc(100vh - 12px);padding:${c.pad || '4px 0'};overflow:hidden auto;scrollbar-width:thin;
         background:${c.popover};color:${c.foreground};border:1px solid ${c.border};border-radius:${r};
-        box-shadow:0 25px 50px -12px rgba(0,0,0,.6);font:12px/16px ${c.font || 'system-ui,sans-serif'};
+        box-shadow:${c.shadow || '0 25px 50px -12px rgba(0,0,0,.6)'};font:12px/16px ${c.font || 'system-ui,sans-serif'};
         animation:__kryo-pop .18s cubic-bezier(.2,.8,.2,1) both;user-select:none`],
       [' .item', `display:flex;align-items:center;gap:8px;width:100%;padding:6px 12px;cursor:pointer;
-        border-radius:${r};transition:color .12s,background-color .12s`],
-      [' .item:hover, #__kryo-menu .item:focus', `background:${c.primary};color:${c.primaryForeground}`],
+        border-radius:${ir};transition:color .12s,background-color .12s`],
+      [' .item:hover, #__kryo-menu .item:focus', `background:${hover};color:${hoverFg}`],
       [' .item.danger', `color:${c.destructive}`],
       [' .item.danger:hover, #__kryo-menu .item.danger:focus', `background:${c.destructive};color:${c.destructiveForeground}`],
       [' .item[disabled]', 'opacity:.4;pointer-events:none'],

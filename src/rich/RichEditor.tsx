@@ -381,7 +381,7 @@ export const RichTextarea = forwardRef<HTMLTextAreaElement, TextareaProps>(funct
           anchor={() => caretBox(mention!)}
           side="top"
           gap={4}
-          className="kryo-radius w-60 overflow-y-auto overflow-x-hidden border border-border bg-popover py-1 shadow-lg"
+          className="k-menu kryo-radius w-60 overflow-y-auto overflow-x-hidden border border-border bg-popover py-1 shadow-lg"
         >
           {found.map((p, i) => (
             <div
@@ -413,7 +413,7 @@ export const RichTextarea = forwardRef<HTMLTextAreaElement, TextareaProps>(funct
           anchor={() => caretBox(code!)}
           side="top"
           gap={4}
-          className="kryo-radius w-60 overflow-y-auto overflow-x-hidden border border-border bg-popover py-1 shadow-lg"
+          className="k-menu kryo-radius w-60 overflow-y-auto overflow-x-hidden border border-border bg-popover py-1 shadow-lg"
         >
           {hits.map((h, i) => (
             <div
@@ -470,7 +470,7 @@ function StylePicker({ at, owned, onWrap }: { at: () => { left: number; right: n
       onPointerDown={(e) => e.preventDefault()}
       anchor={at}
       side="top"
-      className="kryo-radius w-64 overflow-y-auto border border-border bg-popover p-1 shadow-lg"
+      className="k-popover kryo-radius w-64 overflow-y-auto border border-border bg-popover p-1 shadow-lg"
     >
       <div className="flex items-center">
         {MARKS.map(({ label, open, close, Icon, ...m }) => (
@@ -849,7 +849,7 @@ export function EmojiButton({
           side="top"
           align={align}
           gap={4}
-          className="kryo-radius flex w-80 max-w-[calc(100vw-1rem)] flex-col overflow-hidden border border-border bg-popover shadow-lg"
+          className="k-popover kryo-radius flex w-80 max-w-[calc(100vw-1rem)] flex-col overflow-hidden border border-border bg-popover shadow-lg"
         >
           {stickers ? (
             <div role="tablist" className="flex shrink-0 border-b border-border text-xs font-bold uppercase tracking-wider">

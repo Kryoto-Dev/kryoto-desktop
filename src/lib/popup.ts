@@ -32,6 +32,12 @@ export type MenuColors = {
   destructive: string
   destructiveForeground: string
   radius: string
+  /** The one menu system's values (styles.css `--k-menu-*`), so the Store's page draws the same menu. */
+  itemRadius: string
+  pad: string
+  shadow: string
+  hover: string
+  hoverForeground: string
   font: string
 }
 
@@ -125,7 +131,12 @@ function menuColors(): MenuColors {
     primaryForeground: v('--primary-foreground'),
     destructive: v('--destructive'),
     destructiveForeground: v('--destructive-foreground'),
-    radius: v('--kryo-radius'),
+    radius: v('--k-menu-radius'),
+    itemRadius: v('--k-menu-item-radius'),
+    pad: v('--k-menu-pad'),
+    shadow: v('--k-menu-shadow'),
+    hover: v('--k-menu-hover'),
+    hoverForeground: v('--k-menu-hover-fg'),
     font: getComputedStyle(document.body).fontFamily,
   }
 }

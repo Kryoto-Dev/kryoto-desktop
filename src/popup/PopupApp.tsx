@@ -98,7 +98,9 @@ export function PopupApp() {
       const el = box.current
       if (cancelled || !el) return
       // With this page's own pixel ratio: it can differ from the shell's.
-      void call('menu_ready', { menu: payload.menu, width: el.offsetWidth, height: el.offsetHeight, scale: window.devicePixelRatio })
+      // Its corners too, so the view is cut to them (menus.rs).
+      const radius = parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0
+      void call('menu_ready', { menu: payload.menu, width: el.offsetWidth, height: el.offsetHeight, scale: window.devicePixelRatio, radius })
         .then(() => {
           // The search's findings scroll their own list, and the keyboard stays in the shell's field.
           if (cancelled || !box.current || payload.kind === 'tip' || payload.kind === 'search') return
@@ -148,8 +150,8 @@ export function PopupApp() {
         ref={box}
         onPointerEnter={() => void call('menu_hover', { inside: true })}
         onPointerLeave={() => void call('menu_hover', { inside: false })}
-        // Square: this view is a rectangle over the Store, and rounded corners showed its background.
-        className="kryo-square flex w-[23rem] flex-col overflow-hidden border border-border bg-popover p-1 text-popover-foreground"
+        // The view is cut to this panel's corners (menus.rs, from `menu_ready`'s radius).
+        className="k-popover flex w-[23rem] flex-col overflow-hidden border border-border bg-popover p-1 text-popover-foreground"
       >
         <SearchFindings view={payload.view} onPick={(i) => select(`search:${i}`)} onPoint={(index) => void call('menu_point', { index })} />
       </div>
@@ -157,7 +159,7 @@ export function PopupApp() {
   }
   if (payload.kind === 'tip') {
     return (
-      <div ref={box} key={seq} role="tooltip" className="kryo-square w-max max-w-64 border border-border bg-popover px-2 py-1 text-[10px] leading-snug text-popover-foreground">
+      <div ref={box} key={seq} role="tooltip" className="k-tip w-max max-w-64 border border-border bg-popover px-2 py-1 text-[10px] leading-snug text-popover-foreground">
         {payload.text}
       </div>
     )
@@ -181,7 +183,7 @@ export function PopupApp() {
       }}
       // One column that keeps to the panel: left to its content, a long title
       // stretched it past the edge, cut the text and pushed Mark all read out of sight.
-      className="kryo-square grid w-max grid-cols-[minmax(0,1fr)] gap-0.5 overflow-hidden border border-border bg-popover p-1 outline-none [scrollbar-width:thin]"
+      className="k-menu grid w-max grid-cols-[minmax(0,1fr)] gap-0.5 overflow-hidden border border-border bg-popover outline-none [scrollbar-width:thin]"
       style={payload.kind === 'menu' ? { minWidth: payload.minWidth ?? 200, maxWidth: 420 } : { width: 320 }}
     >
       {payload.kind === 'menu' ? <Items items={payload.items} onSelect={select} /> : <InboxList payload={payload} onSelect={select} />}
@@ -207,7 +209,8 @@ function Items({ items, onSelect }: { items: PopupItem[]; onSelect: (id: string)
             disabled={item.disabled}
             onClick={() => onSelect(item.id)}
             className={cn(
-              'flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs outline-none disabled:opacity-40',
+              'k-menu__item flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs outline-none disabled:opacity-40',
+              item.danger && 'k-menu__item--danger',
               item.danger
                 ? 'text-destructive focus:bg-destructive focus:text-destructive-foreground'
                 : 'text-foreground focus:bg-primary focus:text-primary-foreground',

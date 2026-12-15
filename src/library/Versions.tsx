@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { isOnline } from '@/lib/online'
 import { ArrowUpRight, ChevronDown, Download, Globe, HardDrive, Lock, ShieldCheck } from '@/ui/pixel-icons'
-import { AsciiBar, Button, Caption, Floating, MenuList, Tag, useDismiss, type MenuEntry } from '@/ui'
+import { AsciiBar, Button, Caption, Floating, MENU_PANEL, MenuList, Tag, useDismiss, type MenuEntry } from '@/ui'
 import { downloads } from '@/lib/downloads'
 import { errorText } from '@/lib/bridge'
 import { fetchReleases, type KryoRelease, type ReleaseSource } from '@/lib/library'
@@ -153,7 +153,7 @@ export function SourceSplitButton({
         </Button>
       ) : null}
       {open && release ? (
-        <Floating role="menu" anchor={() => ref.current?.getBoundingClientRect()} align={align} className="kryo-pop kryo-radius min-w-64 overflow-y-auto overflow-x-hidden border border-border bg-popover py-1 shadow-2xl shadow-black/60">
+        <Floating role="menu" anchor={() => ref.current?.getBoundingClientRect()} align={align} className={cn(MENU_PANEL, 'min-w-64')}>
           <MenuList onDone={() => setOpen(false)} items={sourceItems(slug, title, release, onOurs, onError, onStarted)} />
         </Floating>
       ) : null}

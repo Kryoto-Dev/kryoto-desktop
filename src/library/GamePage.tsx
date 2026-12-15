@@ -3,7 +3,7 @@ import { useDesign } from '@/lib/design'
 import { gameContext } from './context'
 import { ChevronDown, CircleHelp, Download, FolderOpen, Glasses, Globe, History, NotebookPen, Play, Settings2, Square, X } from '@/ui/pixel-icons'
 import { PROBLEM_LABEL, problemPath } from '@/lib/game-help'
-import { AsciiBar, Button, Caption, Card, CommandLine, Fact, IconButton, iconButtonCls, Floating, Label, MenuButton, MenuList, Stat, useDismiss, type MenuEntry } from '@/ui'
+import { AsciiBar, Button, Caption, Card, CommandLine, Fact, IconButton, iconButtonCls, Floating, Label, MENU_PANEL, MenuButton, MenuList, Stat, useDismiss, type MenuEntry } from '@/ui'
 import { fetchCatalogGame, hasChoice, isWindowsHost, knowsBuild, latestFor, library, NEW_UPLOAD, normalEntry, playTarget, startFileTypes, vrKind, waysToPlay, withExecutable, type CatalogGame, type LibraryGame, type UpdateBackup } from '@/lib/library'
 import { VrTag } from '@/library/VrTag'
 import { isActive, isWorking, phaseOf, progressOf, type Download as DownloadItem } from '@/lib/downloads'
@@ -448,7 +448,7 @@ export const GamePage = memo(function GamePage({
                   <ChevronDown className="size-4" />
                 </button>
                 {modesOpen ? (
-                  <Floating role="menu" anchor={() => modesRef.current?.getBoundingClientRect()} gap={8} className="kryo-pop kryo-radius min-w-72 overflow-y-auto overflow-x-hidden border border-border bg-popover py-1 shadow-2xl shadow-black/60">
+                  <Floating role="menu" anchor={() => modesRef.current?.getBoundingClientRect()} gap={8} className={cn(MENU_PANEL, 'min-w-72')}>
                     <MenuList
                       onDone={() => setModesOpen(false)}
                       items={[

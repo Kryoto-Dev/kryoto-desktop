@@ -637,7 +637,7 @@ export const RowSearch = memo(function RowSearch({
           anchor={() => wrap.current?.getBoundingClientRect()}
           panelRef={panel}
           gap={8}
-          className="kryo-radius flex w-[23rem] flex-col overflow-hidden border border-border bg-popover p-1 shadow-2xl shadow-black/40"
+          className="k-popover kryo-radius flex w-[23rem] flex-col overflow-hidden border border-border bg-popover p-1 shadow-2xl shadow-black/40"
         >
           <SearchFindings view={view} onPick={(i) => rows[i] && take(rows[i])} onPoint={setActive} />
         </Floating>

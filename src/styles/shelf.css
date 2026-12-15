@@ -291,22 +291,29 @@
 
 /* ── Menus and lists that open from a control ───────────── */
 
-:root[data-design='shelf'] .k-menu {
-  padding: 6px;
-  border-radius: var(--shelf-radius-card);
+:root[data-design='shelf'] {
+  /* The one menu system's values for Shelf (styles.css has Classic's). */
+  --k-menu-radius: var(--shelf-radius-card);
+  --k-menu-item-radius: calc(var(--shelf-radius) - 2px);
+  --k-menu-pad: 6px;
+  --k-menu-shadow: var(--shelf-shadow-3);
+  --k-menu-hover: var(--accent);
+  --k-menu-hover-fg: var(--foreground);
+  --k-tip-radius: var(--shelf-radius);
+}
+:root[data-design='shelf'] :is(.k-menu, .k-popover) {
   background: var(--popover);
-  box-shadow: var(--shelf-shadow-3);
 }
 :root[data-design='shelf'] .k-menu__item {
   min-height: 40px;
   padding: 0 12px;
-  border-radius: calc(var(--shelf-radius) - 2px);
+  border-radius: var(--k-menu-item-radius);
   font-size: var(--shelf-type-body-sm-size);
   color: var(--foreground);
 }
 :root[data-design='shelf'] .k-menu__item:is(:hover, :focus-visible, :focus):not(:disabled) {
-  background: var(--accent);
-  color: var(--foreground);
+  background: var(--k-menu-hover);
+  color: var(--k-menu-hover-fg);
   outline: none;
 }
 :root[data-design='shelf'] .k-menu__item[aria-selected='true'] {
@@ -685,4 +692,45 @@ img[data-failed] {
   color: var(--muted-foreground);
   font-size: 12px;
   line-height: 1;
+}
+
+/* ── Micro motion ───────────────────────────────────────── */
+
+/* Small, quick and stepped like the rest of Kryoto's motion (cells, not
+   glows), on the motion tokens, so reduced motion (the account's or the
+   system's) turns every one of them off with the tokens (shelf-tokens.css). */
+
+/* A menu, list, popover or tooltip unrolls from its control in four rows'
+   worth of steps, as the search pill does sideways. */
+@keyframes k-unroll {
+  from { clip-path: inset(0 0 100% 0 round var(--k-menu-radius)); opacity: 0.6; }
+  to { clip-path: inset(0 0 0 0 round var(--k-menu-radius)); opacity: 1; }
+}
+:root[data-design='shelf'] :is(.k-menu, .k-popover, .k-tip) {
+  animation: k-unroll var(--shelf-dur-fast) steps(4, end) both;
+}
+/* A segment and a tab move their light over, rather than switching it. */
+:root[data-design='shelf'] .k-seg__opt {
+  transition: background-color var(--shelf-dur-fast) var(--shelf-ease), color var(--shelf-dur-fast) var(--shelf-ease), box-shadow var(--shelf-dur-fast) var(--shelf-ease), transform var(--shelf-dur-fast) var(--shelf-ease-spring);
+}
+:root[data-design='shelf'] .k-seg__opt:active:not(:disabled) {
+  transform: scale(var(--shelf-press-scale-chip));
+}
+/* A checkbox fills, and its mark lands in three steps. */
+@keyframes k-mark-in {
+  from { transform: scale(0.4); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+:root[data-design='shelf'] .k-check__box {
+  transition: background-color var(--shelf-dur-fast) var(--shelf-ease), border-color var(--shelf-dur-fast) var(--shelf-ease);
+}
+:root[data-design='shelf'] .k-check[aria-checked='true'] .k-check__box > * {
+  animation: k-mark-in var(--shelf-dur-fast) steps(3, end) both;
+}
+:root[data-design='shelf'] .k-check:active .k-check__box {
+  transform: scale(var(--shelf-press-scale-chip));
+}
+/* A rail's row and a menu's row change their light over a beat. */
+:root[data-design='shelf'] .k-rail__item {
+  transition: background-color var(--shelf-dur-fast) var(--shelf-ease), color var(--shelf-dur-fast) var(--shelf-ease);
 }

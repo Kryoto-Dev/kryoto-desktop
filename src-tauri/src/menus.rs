@@ -323,7 +323,7 @@ pub fn menu_payload(state: tauri::State<'_, Menus>) -> Option<serde_json::Value>
 /// The menu has drawn itself at this size: place it, kept inside the window,
 /// then show it and give it the keyboard.
 #[tauri::command]
-pub async fn menu_ready(app: AppHandle, menu: String, width: f64, height: f64, scale: Option<f64>) -> Result<(), String> {
+pub async fn menu_ready(app: AppHandle, menu: String, width: f64, height: f64, scale: Option<f64>, radius: Option<f64>) -> Result<(), String> {
     app.state::<Menus>().answered.store(true, Ordering::SeqCst);
     let menu_scale = crate::placement::css_scale(scale);
     // Drawn for a menu that has since closed or been replaced.
@@ -379,12 +379,18 @@ pub async fn menu_ready(app: AppHandle, menu: String, width: f64, height: f64, s
         let _ = view.with_webview(move |v| {
             use gtk::prelude::*;
             let (_, _, w, h) = crate::linux_overlay::rect(0.0, 0.0, width, height, css, v.inner().scale_factor());
-            crate::system::linux_shape::view(v.inner().upcast_ref::<gtk::Widget>(), w, h, crate::system::corner_drawn());
+            // The panel's own corners as the page measured them (the one menu
+            // system's radius), grown with the text size as the page is.
+            let corner = radius.map_or_else(crate::system::corner_drawn, |r| (r * crate::text_size::factor()).round() as i32);
+            crate::system::linux_shape::view(v.inner().upcast_ref::<gtk::Widget>(), w, h, corner);
         });
     }
     view.show().map_err(|e| e.to_string())?;
     #[cfg(windows)]
-    raise(&view);
+    {
+        raise(&view);
+        round(&view, radius.unwrap_or(0.0) * scale_of(menu_scale));
+    }
     // A tooltip or the search's findings are only looked at: the keyboard stays where it is.
     if takes_keyboard(&menu) {
         let _ = view.set_focus();
@@ -392,6 +398,41 @@ pub async fn menu_ready(app: AppHandle, menu: String, width: f64, height: f64, s
     app.state::<Menus>().shown.store(true, Ordering::SeqCst);
     let _ = app.emit_to("main", "menu-shown", menu);
     Ok(())
+}
+
+/// The page's pixel ratio, for turning its CSS pixels into the screen's.
+#[cfg(windows)]
+fn scale_of(menu_scale: Option<f64>) -> f64 {
+    menu_scale.filter(|s| s.is_finite() && *s > 0.0).unwrap_or(1.0)
+}
+
+/// Cut the menu's view to its panel's corners (`radius` in screen pixels),
+/// as Linux does with a shape: the view is opaque, so without the cut its
+/// square corners showed around every rounded menu. A window region on the
+/// view's own child window follows it wherever it is placed; none when square.
+#[cfg(windows)]
+fn round(view: &tauri::Webview, radius: f64) {
+    let d = (radius * 2.0).round() as i32;
+    let _ = view.with_webview(move |w| unsafe {
+        use windows_sys::Win32::Graphics::Gdi::{CreateRoundRectRgn, SetWindowRgn};
+        use windows_sys::Win32::UI::WindowsAndMessaging::GetClientRect;
+        let mut hwnd = windows::Win32::Foundation::HWND::default();
+        if w.controller().ParentWindow(&mut hwnd).is_err() {
+            return;
+        }
+        let hwnd = hwnd.0 as _;
+        if d < 2 {
+            SetWindowRgn(hwnd, std::ptr::null_mut(), 1);
+            return;
+        }
+        let mut rect = std::mem::zeroed();
+        if GetClientRect(hwnd, &mut rect) == 0 {
+            return;
+        }
+        // SAFETY: a live window handle; SetWindowRgn takes ownership of the region.
+        let region = CreateRoundRectRgn(0, 0, rect.right - rect.left + 1, rect.bottom - rect.top + 1, d, d);
+        SetWindowRgn(hwnd, region, 1);
+    });
 }
 
 /// Keep the menu above the Store. A child web view is a child window on
