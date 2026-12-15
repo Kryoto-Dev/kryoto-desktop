@@ -133,8 +133,10 @@ export function CoverWall() {
                       onError={() => setGone((g) => new Set(g).add(cover))}
                       // Its own colour while it loads, when this PC has seen it before.
                       style={{ backgroundColor: isShipped(cover) ? undefined : artTint([cover]) }}
-                      // Every tile the same shape, so a column's passes match the page's.
-                      className="kryo-radius block aspect-[460/215] h-auto w-full border border-border bg-card object-cover"
+                      // A Steam header inside a 1px border, every tile the same height: kryo.to's
+                      // wall measures its covers so (globals.css .kryo-landing-wall), and the page
+                      // drawing this wall in the sign-in box has to drift by the same lengths.
+                      className="kryo-radius block h-[calc((12rem-2px)*215/460+2px)] w-full border border-border bg-card object-cover"
                     />
                   ))}
                 </div>
