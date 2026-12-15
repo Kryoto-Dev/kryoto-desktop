@@ -420,7 +420,9 @@
 :root[data-design='shelf'] .k-sidebar {
   background: var(--sidebar, var(--card));
 }
-:root[data-design='shelf'] .kryo-toast {
+/* The floating card only: a filled notice (bg-primary, bg-destructive) keeps the
+   fill its words are coloured for. */
+:root[data-design='shelf'] .kryo-toast:not(.bg-primary, .bg-destructive) {
   border-radius: var(--shelf-radius-card);
   background: var(--popover);
   box-shadow: var(--shelf-shadow-3);

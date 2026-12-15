@@ -98,7 +98,7 @@ export function DownloadsPage({
         </Button>
       </div>
       {onDonate ? <Donate onDonate={onDonate} /> : null}
-      {whenDone.at ? <Countdown state={whenDone} onError={setListError} /> : null}
+      {whenDone.at ? <Countdown state={whenDone} title={list.find((d) => d.gameId && d.gameId === whenDone.gameId)?.meta.title} onError={setListError} /> : null}
       {current ? <Current d={current} open={openFor(current, onOpenGame, onOpenCatalog)} /> : null}
       {(queueGoing || whenDone.action) && !whenDone.at ? <WhenFinished state={whenDone} onError={setListError} /> : null}
       {waiting.length ? (
@@ -157,7 +157,7 @@ export function DownloadsPage({
 }
 
 /**
- * "When downloads finish": nothing, sleep or shut down (suggestion #81). For
+ * "When downloads finish": nothing, start the game, sleep or shut down (suggestion #81). For
  * this queue only: it applies once everything is done, and is never saved.
  */
 function WhenFinished({ state, onError }: { state: WhenDone; onError: (e: string | null) => void }) {
@@ -172,6 +172,7 @@ function WhenFinished({ state, onError }: { state: WhenDone; onError: (e: string
         value={state.action ?? 'nothing'}
         options={[
           { value: 'nothing', label: 'Do nothing' },
+          { value: 'start', label: 'Start the game' },
           { value: 'sleep', label: 'Sleep' },
           { value: 'shutdown', label: 'Shut down' },
         ]}
@@ -184,20 +185,20 @@ function WhenFinished({ state, onError }: { state: WhenDone; onError: (e: string
   )
 }
 
-/** The minute between the last download finishing and the PC going: Cancel is right here. */
-function Countdown({ state, onError }: { state: WhenDone; onError: (e: string | null) => void }) {
+/** Between the last download finishing and what was picked happening: Cancel is right here. */
+function Countdown({ state, title, onError }: { state: WhenDone; title?: string; onError: (e: string | null) => void }) {
   const [now, setNow] = useState(() => Date.now() / 1000)
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now() / 1000), 1000)
     return () => clearInterval(t)
   }, [])
   const left = Math.max(0, Math.ceil((state.at ?? 0) - now))
-  const Icon = state.action === 'sleep' ? Moon : Power
+  const Icon = state.action === 'start' ? Play : state.action === 'sleep' ? Moon : Power
   return (
     <section role="alert" className="kryo-radius flex items-center gap-4 border border-warning/50 bg-warning/10 px-4 py-3">
       <Icon className="size-6 shrink-0 text-warning" aria-hidden />
       <p className="grow text-xs leading-relaxed text-foreground">
-        Downloads finished. {state.action === 'sleep' ? 'Going to sleep' : 'Shutting down'} in {left} s.
+        Downloads finished. {state.action === 'start' ? `Starting ${title ?? 'the game'}` : state.action === 'sleep' ? 'Going to sleep' : 'Shutting down'} in {left} s.
       </p>
       <Button
         size="sm"
@@ -535,9 +536,10 @@ function Current({ d, open }: { d: Dl; open: (() => void) | null }) {
               <BranchTag branch={d.meta.steamBranch} title={d.meta.title} />
             </h2>
           </div>
-          {!extracting ? (
+          {/* An add-on goes over the game's own files, so once it is applying it is left to finish. */}
+          {!(d.addon && d.status === 'extracting') ? (
             <div className="flex gap-2">
-              <Button size="sm" disabled={Boolean(pending)} onClick={() => run('pause', () => api.pause(d.id))}>
+              <Button size="sm" title={d.status === 'extracting' ? 'What is downloaded is kept. Installing may start over when you resume.' : undefined} disabled={Boolean(pending)} onClick={() => run('pause', () => api.pause(d.id))}>
                 {pending === 'pause' ? <Busy className="size-3" /> : <Pause className="size-3" />}
                 {pending === 'pause' ? 'Pausing' : 'Pause'}
               </Button>

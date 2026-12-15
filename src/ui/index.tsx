@@ -93,8 +93,8 @@ export { ACTION_FAILED_EVENT }
  * Pill buttons. `primary` is the white pill - one per surface.
  *
  * Every press shows it was heard: when `onClick` returns a promise, the button
- * cannot be pressed again until the work ends, and the matrix takes the label's
- * place (the button keeps its width; work done in a blink draws nothing). Work
+ * cannot be pressed again until the work ends, and the matrix takes the icon's
+ * place beside the words (work done in a blink draws nothing). Work
  * that fails with nothing to catch it is reported (ACTION_FAILED_EVENT), so a
  * press never ends in silence.
  */
@@ -116,7 +116,6 @@ export function Button({ variant = 'outline', size = 'md', className, busy = fal
     return () => window.clearTimeout(t)
   }, [running])
   const visible = busy || showing
-  const masked = visible && !busyLabel
   const press = (e: React.MouseEvent<HTMLButtonElement>) => {
     if (working) return
     const work = onClick?.(e)
@@ -137,7 +136,8 @@ export function Button({ variant = 'outline', size = 'md', className, busy = fal
         'k-btn kryo-pill kryo-press inline-flex shrink-0 items-center justify-center gap-2 font-bold uppercase tracking-wider disabled:opacity-40',
         `k-btn--${variant} k-btn--${size}`,
         working && 'disabled:opacity-100',
-        visible && busyLabel && '[&>svg]:hidden',
+        // The mark takes the icon's place, beside the words.
+        visible && '[&>svg]:hidden',
         size === 'sm' && 'h-7 px-3 text-[10px]',
         size === 'md' && 'h-9 px-4 text-[11px]',
         size === 'lg' && 'h-12 px-8 text-sm tracking-[0.2em]',
@@ -148,16 +148,9 @@ export function Button({ variant = 'outline', size = 'md', className, busy = fal
         variant === 'danger' &&
           'border border-destructive/50 text-destructive hover:bg-destructive hover:text-destructive-foreground',
         className,
-        masked && 'relative text-transparent hover:text-transparent [&>svg]:invisible',
       )}
     >
-      {masked ? (
-        <span aria-hidden className={cn('absolute inset-0 grid place-items-center', variant === 'primary' ? 'text-primary-foreground' : 'text-foreground')}>
-          <Busy className="size-3.5" />
-        </span>
-      ) : visible ? (
-        <Busy className="size-3 shrink-0" />
-      ) : null}
+      {visible ? <Busy className="size-3 shrink-0" /> : null}
       {visible && busyLabel ? busyLabel : children}
     </button>
   )

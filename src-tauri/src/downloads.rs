@@ -1586,29 +1586,35 @@ fn start<R: Runtime>(app: AppHandle<R>, id: String) {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum AfterAll {
+    /// Start the game whose install ended the queue.
+    Start,
     Sleep,
     Shutdown,
 }
 
-#[derive(Debug, Clone, Copy, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WhenDone {
     pub action: Option<AfterAll>,
     /// While counting down: when it happens (seconds since 1970).
     pub at: Option<u64>,
+    /// While counting down to `Start`: the library game it starts.
+    pub game_id: Option<String>,
     /// Bumped on every change, so a countdown that was cancelled never acts.
     #[serde(skip)]
     round: u64,
 }
 
-static WHEN_DONE: Mutex<WhenDone> = Mutex::new(WhenDone { action: None, at: None, round: 0 });
+static WHEN_DONE: Mutex<WhenDone> = Mutex::new(WhenDone { action: None, at: None, game_id: None, round: 0 });
 
 /// Seconds between the last download finishing and the PC going to sleep or
 /// shutting down: time to see it and press Cancel.
 const WHEN_DONE_WAIT: u64 = 60;
+/// Before a game starts by itself: nothing is lost if it does, so less.
+const START_WAIT: u64 = 10;
 
 fn when_done_now() -> WhenDone {
-    *WHEN_DONE.lock().unwrap_or_else(|p| p.into_inner())
+    WHEN_DONE.lock().unwrap_or_else(|p| p.into_inner()).clone()
 }
 
 fn set_when_done<R: Runtime>(app: &AppHandle<R>, f: impl FnOnce(&mut WhenDone)) -> WhenDone {
@@ -1616,9 +1622,9 @@ fn set_when_done<R: Runtime>(app: &AppHandle<R>, f: impl FnOnce(&mut WhenDone)) 
         let mut w = WHEN_DONE.lock().unwrap_or_else(|p| p.into_inner());
         f(&mut w);
         w.round += 1;
-        *w
+        w.clone()
     };
-    let _ = app.emit("downloads-when-done", state);
+    let _ = app.emit("downloads-when-done", &state);
     state
 }
 
@@ -1641,11 +1647,12 @@ fn queue_ended<R: Runtime>(app: &AppHandle<R>, id: &str) {
     if when_done_now().at.is_some() || work_left(app) {
         return;
     }
-    let finished = edit(app, id, |_| {}).is_some_and(|d| matches!(d.status, Status::Installed | Status::Failed));
-    if !finished {
-        return;
-    }
+    let Some(ended) = edit(app, id, |_| {}).filter(|d| ends_the_queue(action, d)) else { return };
+    let wait = if action == AfterAll::Start { START_WAIT } else { WHEN_DONE_WAIT };
+    let game_id = ended.game_id.clone().filter(|_| action == AfterAll::Start);
+    let starting = format!("starting {}", ended.meta.title);
     let what = match action {
+        AfterAll::Start => starting.as_str(),
         AfterAll::Sleep => "going to sleep",
         AfterAll::Shutdown => "shutting down",
     };
@@ -1656,34 +1663,55 @@ fn queue_ended<R: Runtime>(app: &AppHandle<R>, id: &str) {
         let _ = app.emit("notify", Notice::new("Downloads finished", &format!("Not {what}: a game is running."), None));
         return;
     }
-    let state = set_when_done(app, |w| w.at = Some(now() + WHEN_DONE_WAIT));
-    crate::logging::info("download", &format!("queue finished; {what} in {WHEN_DONE_WAIT} s unless cancelled"));
+    let state = set_when_done(app, |w| {
+        w.at = Some(now() + wait);
+        w.game_id = game_id.clone();
+    });
+    crate::logging::info("download", &format!("queue finished; {what} in {wait} s unless cancelled"));
     let _ = app.emit(
         "notify",
-        Notice::new(&format!("Downloads finished: {what} in {WHEN_DONE_WAIT} s"), "Cancel it on the Downloads page.", None),
+        Notice::new(&format!("Downloads finished: {what} in {wait} s"), "Cancel it on the Downloads page.", None),
     );
     // In front, on the Downloads page, where Cancel is.
     crate::system::show_main(app);
     let _ = app.emit_to("main", "tray-go", "downloads");
-    let app = app.clone();
+    let (app, what) = (app.clone(), what.to_string());
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(std::time::Duration::from_secs(WHEN_DONE_WAIT)).await;
+        tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
         let now_state = when_done_now();
         if now_state.round != state.round || now_state.action != Some(action) {
             return;
         }
         // Something new started meanwhile: it waits for that one instead.
         if work_left(&app) {
-            set_when_done(&app, |w| w.at = None);
+            set_when_done(&app, |w| {
+                w.at = None;
+                w.game_id = None;
+            });
             return;
         }
         set_when_done(&app, |w| *w = WhenDone::default());
         crate::logging::info("download", &format!("queue finished: {what}"));
+        // Through the window's own Play, so everything it asks first still is.
+        if let Some(game_id) = game_id {
+            let _ = app.emit_to("main", "store-play", game_id);
+            return;
+        }
         if let Err(e) = power_off(action) {
             crate::logging::error("download", &format!("{what} failed: {e}"));
             let _ = app.emit("notify", Notice::new(&format!("Could not finish {what}"), &e, None));
         }
     });
+}
+
+/// Whether a download that ended in this state sets the choice off. A pause or
+/// a cancel never does; a game only starts when it is really there.
+fn ends_the_queue(action: AfterAll, d: &Download) -> bool {
+    match d.status {
+        Status::Installed => action != AfterAll::Start || d.game_id.is_some(),
+        Status::Failed => action != AfterAll::Start,
+        _ => false,
+    }
 }
 
 /// Sleep or shut the PC down, the way the system's own menu does: programs
@@ -1692,6 +1720,7 @@ fn power_off(action: AfterAll) -> Result<(), String> {
     #[cfg(windows)]
     {
         match action {
+            AfterAll::Start => Ok(()),
             AfterAll::Shutdown => {
                 use std::os::windows::process::CommandExt;
                 let system = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
@@ -1716,6 +1745,7 @@ fn power_off(action: AfterAll) -> Result<(), String> {
     {
         // logind, through systemd or elogind: what a desktop's own menu asks.
         let verb = match action {
+            AfterAll::Start => return Ok(()),
             AfterAll::Sleep => "suspend",
             AfterAll::Shutdown => "poweroff",
         };
@@ -1767,6 +1797,7 @@ pub fn downloads_when_done(app: AppHandle, action: Option<AfterAll>) -> WhenDone
     set_when_done(&app, |w| {
         w.action = action;
         w.at = None;
+        w.game_id = None;
     })
 }
 
@@ -6454,6 +6485,12 @@ async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate::set
             return Err(STOPPED.into());
         }
         let damaged = unpacked?;
+        // Cancelled as the last file came out: nothing has reached the game's
+        // folder yet, so it stops here too.
+        if stop.load(Ordering::SeqCst) == CANCEL {
+            throw_away(staging_clone.clone());
+            return Err(STOPPED.into());
+        }
         // Unpacked beside the game rather than into it, then merged in: an
         // archive that wraps everything in one folder does not end up nested
         // a level down, and an update overwrites the files it ships while
@@ -7633,6 +7670,22 @@ pub fn download_remove(app: AppHandle, state: State<'_, Downloads>, id: String) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// "Start the game" needs a game that is really there; a failed download
+    /// still lets the PC sleep or shut down, and a stop never sets anything off.
+    #[test]
+    fn what_ends_the_queue() {
+        let row = |status: Status, game: Option<&str>| Download { status, game_id: game.map(Into::into), ..Default::default() };
+        assert!(ends_the_queue(AfterAll::Start, &row(Status::Installed, Some("g"))));
+        assert!(!ends_the_queue(AfterAll::Start, &row(Status::Installed, None)));
+        assert!(!ends_the_queue(AfterAll::Start, &row(Status::Failed, Some("g"))));
+        assert!(ends_the_queue(AfterAll::Sleep, &row(Status::Installed, None)));
+        assert!(ends_the_queue(AfterAll::Shutdown, &row(Status::Failed, None)));
+        for action in [AfterAll::Start, AfterAll::Sleep, AfterAll::Shutdown] {
+            assert!(!ends_the_queue(action, &row(Status::Paused, Some("g"))));
+            assert!(!ends_the_queue(action, &row(Status::Canceled, Some("g"))));
+        }
+    }
 
     /// Pause from the phone or kryo.to goes through `download_pause` too: a
     /// row merging an update stays Extracting, so Play still waits for it,

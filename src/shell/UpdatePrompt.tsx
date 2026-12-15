@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ArrowUpRight, RotateCw } from '@/ui/pixel-icons'
-import { AsciiBar, Busy, Button, Caption, Modal } from '@/ui'
+import { AsciiBar, Button, Caption, Modal } from '@/ui'
 import { DIRECT_DOWNLOAD, explainUpdateError, updateFraction, updates, useUpdates } from '@/lib/updates'
 import { openExternal } from '@/lib/window'
 import { errorText } from '@/lib/bridge'
@@ -165,8 +165,8 @@ export function UpdateCheck({ onInstall }: { onInstall: () => void }) {
   return (
     <div className="grid justify-items-center gap-2">
       <div className="flex gap-2">
-        <Button size="sm" onClick={() => updates.check()} disabled={state.status === 'checking' || state.status === 'downloading'}>
-          {state.status === 'checking' ? <Busy className="size-3" /> : <RotateCw className="size-3" />}
+        <Button size="sm" onClick={() => updates.check()} busy={state.status === 'checking'} disabled={state.status === 'downloading'}>
+          <RotateCw className="size-3" />
           {t('update.check')}
         </Button>
         {state.status === 'available' ? (
