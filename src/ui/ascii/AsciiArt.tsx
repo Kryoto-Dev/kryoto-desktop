@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { cn } from '@/lib/utils'
+// The system's setting or Kryoto's own: this read only the system's, so Reduce motion in Settings left the wordmark scrambling.
+import { reducedMotion } from '@/lib/motion'
 import { asciiPaths, gridSize, SCRAMBLE } from '@/ui/ascii/cells'
 
 /**
@@ -18,9 +20,6 @@ export type AsciiMode = 'still' | 'reveal' | 'shimmer' | 'reveal-shimmer'
 
 const FRAME_MS = 34
 
-function reducedMotion() {
-  return typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-}
 
 /** A stable pseudo-random pick for one cell on one frame. */
 function pick(col: number, row: number, frame: number) {

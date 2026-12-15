@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { containDialog } from './dialog-focus'
 import { Check as CheckIcon, ChevronDown, Copy, X } from '@/ui/pixel-icons'
 import { cn } from '@/lib/utils'
+import { reducedMotion } from '@/lib/motion'
 import { isTauri, isWeb } from '@/lib/bridge'
 import { anchorId, anchorOf } from '@/lib/setting-anchor'
 import { placeFloat } from './float-place'
@@ -839,13 +840,29 @@ export function asciiTrack(fraction: number, cells: number): string {
   return FILLED.repeat(Math.min(whole, cells)) + head + EMPTY.repeat(Math.max(0, cells - whole - (head ? 1 : 0)))
 }
 
-function sweep(tick: number, cells: number): string {
-  const width = 5
-  const max = Math.max(0, cells - width)
-  const step = max ? Math.abs(tick) % (max * 2) : 0
-  const pos = step <= max ? step : max * 2 - step
+/**
+ * Work with no total: a run of blocks travels left to right an eighth of a
+ * cell a tick, its head in the eighth blocks and its tail in a half block, and
+ * comes round again from the left. It bounced a whole cell at a time before,
+ * which read as a stutter.
+ */
+export function sweep(tick: number, cells: number): string {
+  const width = Math.max(2, Math.min(6, Math.round(cells / 4)))
+  const lap = (cells + width) * 8
+  const head = (((Math.abs(tick) % lap) + lap) % lap)
+  const tail = head - width * 8
   let out = ''
-  for (let i = 0; i < cells; i++) out += i >= pos && i < pos + width ? FILLED : EMPTY
+  for (let i = 0; i < cells; i++) {
+    const from = Math.max(i * 8, tail)
+    const to = Math.min(i * 8 + 8, head)
+    const covered = Math.max(0, to - from)
+    if (covered >= 8) out += FILLED
+    else if (covered === 0) out += EMPTY
+    // The head: filled from the cell's left.
+    else if (from === i * 8) out += PARTIAL[covered] || EMPTY
+    // The tail: filled from the cell's right, which only a half block draws.
+    else out += covered >= 4 ? '▐' : EMPTY
+  }
   return out
 }
 
@@ -861,10 +878,12 @@ export function AsciiBar({
   className?: string
   showPct?: boolean
 }) {
-  const [tick, setTick] = useState(0)
+  // Under reduced motion the run of blocks holds still in the middle of the track.
+  const [tick, setTick] = useState(() => (reducedMotion() ? Math.round(cells * 0.6) * 8 : 0))
   useEffect(() => {
-    if (fraction !== null) return
-    const t = window.setInterval(() => setTick((n) => n + 1), 110)
+    if (fraction !== null || reducedMotion()) return
+    // An eighth of a cell every 40 ms: about three cells a second, as before, without the jumps.
+    const t = window.setInterval(() => setTick((n) => n + 1), 40)
     return () => window.clearInterval(t)
   }, [fraction])
   return (
