@@ -1010,6 +1010,9 @@ const BROWSER_STATE_SCRIPT: &str = r#"
   let remoteBusy = false;
   let lastReport = '';
   let lastReportAt = 0;
+  // The library kryo.to said it keeps, as it was sent: the same one is not sent
+  // again with every step of a download. Stays empty with a kryo.to that does not say so.
+  let gamesKept = '';
   // kryo.to says how soon to ask again (`next` on take): every beat while
   // somebody is looking at this PC from kryo.to or a phone, every 20 s or so
   // otherwise. Asking every 3 s from every PC all day was the busiest load on
@@ -1023,6 +1026,7 @@ const BROWSER_STATE_SCRIPT: &str = r#"
   const remoteOff = () => {
     remoteOn = false;
     lastReport = '';
+    gamesKept = '';
     nextTakeAt = 0;
     invoke('remote_consent_off').catch(() => {});
     soon();
@@ -1061,7 +1065,10 @@ const BROWSER_STATE_SCRIPT: &str = r#"
       if ((body !== lastReport && watched) || Date.now() - lastReportAt > 30000) {
         lastReport = body;
         lastReportAt = Date.now();
-        const answer = await post('/api/desktop/remote/report', now).catch(() => null);
+        const games = JSON.stringify(now.games || []);
+        // Without `games`: kryo.to keeps the ones it has.
+        const answer = await post('/api/desktop/remote/report', games === gamesKept ? Object.assign({}, now, { games: undefined }) : now).catch(() => null);
+        gamesKept = answer && answer.gamesKept === true ? games : '';
         if (answer && answer.remote === false) return remoteOff();
         // A phone connected through kryo.to, for Settings > Phone (phone.rs).
         if (answer && 'phoneSeenAt' in answer) invoke('remote_phone_seen', { seenAt: answer.phoneSeenAt ? Date.parse(answer.phoneSeenAt) : null }).catch(() => {});

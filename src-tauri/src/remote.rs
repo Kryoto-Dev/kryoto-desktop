@@ -189,8 +189,9 @@ pub fn start<R: tauri::Runtime>(app: AppHandle<R>) {
         }
     });
 }
-/// Games sent along, most recently played first.
-const MAX_GAMES: usize = 150;
+/// Games sent along, most recently played first. As many as kryo.to keeps
+/// (lib/desktop-remote.ts); the page sends them only when they changed (KB-0406).
+const MAX_GAMES: usize = 1000;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
