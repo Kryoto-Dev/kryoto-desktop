@@ -41,6 +41,10 @@ const remaps = [
 ]
 const flags = remaps.map(([from, to]) => `--remap-path-prefix=${from}=${to}`).join(' ')
 const env = tauriEnv({ RUSTFLAGS: [process.env.RUSTFLAGS, flags].filter(Boolean).join(' ') })
+// Seal the .app bundle ad-hoc on Apple Silicon when no Developer ID is provided.
+if (process.platform === 'darwin' && !env.APPLE_SIGNING_IDENTITY && !env.APPLE_CERTIFICATE) {
+  env.APPLE_SIGNING_IDENTITY = '-'
+}
 
 // A local build is never an update anyone receives, so it is not signed and
 // nothing may ask for the signing key's password.
@@ -108,6 +112,10 @@ const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\\\\|\//
   })
   if (patched > 0 || cpaths > 0) {
     writeFileSync(exe, Buffer.from(cleaner, 'latin1'))
+    if (process.platform === 'darwin') {
+      const signed = spawnSync('codesign', ['--force', '--sign', env.APPLE_SIGNING_IDENTITY || '-', exe], { stdio: 'inherit' })
+      if (signed.status !== 0) process.exit(signed.status ?? 1)
+    }
     console.log(`\nNeutralized ${patched} baked OpenSSL install path(s) and ${cpaths} C source path(s).`)
   }
 }
