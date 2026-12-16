@@ -194,12 +194,13 @@
   background: var(--muted);
   border-color: var(--muted);
 }
-:root[data-design='shelf'] .k-iconbtn {
+/* A filled one (Accept a friend request) keeps its fill, its ink and its hover. */
+:root[data-design='shelf'] .k-iconbtn:not(.bg-primary) {
   border-color: transparent;
   color: var(--foreground);
   transition: background-color var(--shelf-dur-fast) ease, transform var(--shelf-dur-fast) var(--shelf-ease-spring);
 }
-:root[data-design='shelf'] .k-iconbtn:hover:not(:disabled) {
+:root[data-design='shelf'] .k-iconbtn:not(.bg-primary):hover:not(:disabled) {
   background: var(--secondary);
   border-color: transparent;
 }
