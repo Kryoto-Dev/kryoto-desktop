@@ -22,9 +22,9 @@ kryoto-import = { path = "../crates/kryoto-import" }
 # Plain paths (no `\\?\` prefix) for folders shown to the player and stored (storage.rs).
 dunce = "1"
 # Watching where a game writes while it runs (saves/tracer.rs).
-notify = { version = "8", default-features = false }
+notify = { version = "8", default-features = false, features = ["macos_fsevent"] }
 walkdir = "2"
-tauri = { version = "2", features = ["unstable", "tray-icon"] }
+tauri = { version = "2", features = ["unstable", "tray-icon", "macos-private-api"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rfd = { version = "0.16", default-features = false, features = ["common-controls-v6", "gtk3"] }
@@ -73,8 +73,8 @@ padmap = { path = "../../kryoto-padmap", features = ["serde", "sdl-db"] }
 km-core = { path = "../../kryoto-messaging/crates/km-core" }
 km-proto = { path = "../../kryoto-messaging/crates/km-proto" }
 km-store-sqlcipher = { path = "../../kryoto-messaging/crates/km-store-sqlcipher", default-features = false }
-# OS secure store: Windows Credential Manager, Linux Secret Service.
-keyring = { version = "3", features = ["windows-native", "sync-secret-service", "crypto-rust"] }
+# OS secure store: Windows Credential Manager, macOS Keychain, Linux Secret Service.
+keyring = { version = "3", features = ["windows-native", "apple-native", "sync-secret-service", "crypto-rust"] }
 tokio-tungstenite = { version = "0.27", features = ["rustls-tls-webpki-roots", "rustls-tls-native-roots"] }
 prost = "0.14"
 zeroize = "1.9"
@@ -111,3 +111,7 @@ libc = "0.2"
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.18"
 webkit2gtk = "2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-foundation = { version = "0.3", features = ["NSFileManager", "NSURL", "NSString", "NSError"] }
+plist = "1"
