@@ -296,6 +296,42 @@ pub fn rest_views<R: Runtime>(window: &tauri::Window<R>, rest: bool) {
 #[cfg(not(windows))]
 pub fn rest_views<R: Runtime>(_window: &tauri::Window<R>, _rest: bool) {}
 
+/// Alt on its own opens a window's menu, and this window has none to show:
+/// Windows still waited in it, unseen, and the app stood still until the next
+/// click or Esc. tao taps Alt itself to bring the window to the front, so the
+/// overlay's key froze the app on its second press. Alt+Space still works.
+/// Call on the window's own thread.
+#[cfg(windows)]
+pub fn no_alt_menu<R: Runtime>(window: &tauri::Window<R>) {
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
+    use windows_sys::Win32::UI::WindowsAndMessaging::WM_SYSCOMMAND;
+
+    unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM, _id: usize, _data: usize) -> LRESULT {
+        if msg == WM_SYSCOMMAND && opens_bare_menu(w, l) {
+            return 0;
+        }
+        DefSubclassProc(hwnd, msg, w, l)
+    }
+
+    if let Ok(hwnd) = window.hwnd() {
+        // SAFETY: a live window of this thread, and a procedure that lives as long as the app.
+        unsafe { SetWindowSubclass(hwnd.0 as _, Some(proc), 0x4B59_414D, 0) };
+    }
+}
+
+#[cfg(not(windows))]
+pub fn no_alt_menu<R: Runtime>(_window: &tauri::Window<R>) {}
+
+/// The window menu asked for by Alt (or F10) alone: no letter comes with it,
+/// where Alt+Space brings the space.
+#[cfg(windows)]
+fn opens_bare_menu(command: usize, key: isize) -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::SC_KEYMENU;
+    // The last four bits are Windows' own.
+    command & 0xFFF0 == SC_KEYMENU as usize && key == 0
+}
+
 /// The views are at rest because other windows cover the whole window.
 #[cfg(windows)]
 static COVERED: AtomicBool = AtomicBool::new(false);
@@ -1526,6 +1562,17 @@ mod later_tests {
     }
 
     /// `later` runs tasks strictly FIFO on a single persistent worker thread.
+    #[cfg(windows)]
+    #[test]
+    fn only_alt_alone_is_kept_from_the_window_menu() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{SC_CLOSE, SC_KEYMENU, SC_MINIMIZE};
+        assert!(opens_bare_menu(SC_KEYMENU as usize, 0));
+        assert!(opens_bare_menu(SC_KEYMENU as usize | 2, 0));
+        assert!(!opens_bare_menu(SC_KEYMENU as usize, 0x20), "Alt+Space");
+        assert!(!opens_bare_menu(SC_CLOSE as usize, 0), "Alt+F4");
+        assert!(!opens_bare_menu(SC_MINIMIZE as usize, 0));
+    }
+
     #[test]
     fn later_runs_in_fifo_order() {
         let app = tauri::test::mock_app();

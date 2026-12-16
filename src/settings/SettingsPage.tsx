@@ -489,7 +489,7 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
             </Section>
             <Section title="Kryoto Overlay" hint={isWindowsHost() ? COMPANION_WHERE : undefined}>
               {isWindowsHost() ? (
-                <Check checked={!!s.companion} onChange={(v) => set('companion', v)} label="Open the Kryoto Overlay anywhere with Ctrl+Shift+Tab (in-game or on desktop)" />
+                <Check checked={!!s.companion} onChange={(v) => set('companion', v)} label="Open the Kryoto Overlay over a running game with Ctrl+Shift+Tab" />
               ) : (
                 <p className="text-xs text-muted-foreground">The Kryoto Overlay is on Windows for now: on Linux, whether a window may stay above a game is up to each desktop.</p>
               )}

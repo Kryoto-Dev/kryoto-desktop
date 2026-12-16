@@ -214,7 +214,7 @@ pub fn parse_key(text: &str) -> Result<Hotkey, String> {
         return Err("Alt+Enter switches many games between full screen and a window. Pick another key.".into());
     }
     if k.ctrl && k.shift && !k.alt && k.vk == 0x09 {
-        return Err("Ctrl+Shift+Tab opens the companion panel. Pick another key.".into());
+        return Err("Ctrl+Shift+Tab opens the Kryoto Overlay. Pick another key.".into());
     }
     Ok(k)
 }
@@ -802,7 +802,7 @@ mod tests {
         assert!(parse_key("Alt+Tab").unwrap_err().contains("Alt+Tab"));
         assert!(parse_key("Ctrl+Alt+Tab").is_err());
         assert!(parse_key("Alt+Enter").unwrap_err().contains("full screen"));
-        assert!(parse_key("Ctrl+Shift+Tab").unwrap_err().contains("companion"));
+        assert!(parse_key("Ctrl+Shift+Tab").unwrap_err().contains("Kryoto Overlay"));
         assert!(parse_key("Ctrl+Tab").is_ok());
     }
 

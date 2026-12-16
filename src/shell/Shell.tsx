@@ -102,7 +102,7 @@ import { OPEN_APP_LINK_EVENT, type AppLink } from '@/lib/app-links'
 import * as nav from '@/lib/history'
 import type { View } from '@/lib/history'
 import { call, errorText, on } from '@/lib/bridge'
-import { CompanionOverlay, companionExpand, companionToggle, type CompanionState } from '@/shell/Companion'
+import { CompanionOverlay, companionExpand, companionToggle, useRunningSince, type CompanionState } from '@/shell/Companion'
 import { startActiveBeacon } from '@/lib/chat'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { useI18n } from '@/i18n'
@@ -242,8 +242,8 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   /* ── History: one pair of arrows for the whole client (lib/history.ts) ── */
   const [history, setHistory] = useState(() => nav.start(startPage === 'store' ? { kind: 'web', url: page.url } : { kind: 'home' }))
   const view: View = nav.current(history)
-  // The Kryoto Overlay (companion.rs, Suggestion #134): Ctrl+Shift+Tab anywhere
-  // turns the main window into an always-on-top command overlay with Game Hub,
+  // The Kryoto Overlay (companion.rs, Suggestion #134): Ctrl+Shift+Tab over a game
+  // (or the K// menu) turns the main window into an always-on-top command overlay with Game Hub,
   // Chat, Audio Mixer, Downloads, and System Stats; afterwards it puts the
   // window back as it was.
   const [companion, setCompanion] = useState(false)
@@ -406,7 +406,8 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   const [ctx, setCtx] = useState<({ game: LibraryGame } | { saved: Pick<SavedEntry, 'slug' | 'title' | 'cover'> } | { download: Download }) & { x: number; y: number; track?: boolean; collect?: boolean } | null>(null)
   // Big Picture: full screen, over everything, the Store hidden under it.
   const [bigPicture, setBigPicture] = useState(false)
-  useEffect(() => holdPrompts(bigPicture), [bigPicture])
+  // The overlay over a game holds them back too: a question would cover it.
+  useEffect(() => holdPrompts(bigPicture || companion), [bigPicture, companion])
   // Menus open in their own window over the Store; only dialogs hide it, every
   // one of them: the Store is a native layer and would cover any it left up.
   const dialogs = useDialogCount()
@@ -1633,7 +1634,9 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   }, [dl, installedSlugSet])
 
   // A listed game that has since been installed opens as the game it now is.
-  const shownView: View = view
+  // The overlay has Friends of its own: the page under it must not be a second one.
+  const shownView: View = companion && view.kind === 'friends' ? { kind: 'home' } : view
+  const runningSince = useRunningSince(lib.running)
   const catalogInstalled = shownView.kind === 'catalog' ? (lib.games.find((g) => g.slug === shownView.slug) ?? null) : null
   const selectedId = shownView.kind === 'game' ? shownView.id : catalogInstalled?.id ?? null
   const selected = selectedId ? gameById(selectedId) : null
@@ -1861,6 +1864,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
           activeGameId={companionGameId}
           games={shownGames}
           running={lib.running}
+          runningSince={runningSince}
           downloads={dl}
           friendsSlot={
             <Suspense fallback={null}>
@@ -1874,34 +1878,31 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
               />
             </Suspense>
           }
-          onPlay={(g) => play(g)}
-          onStop={(g) => void lib.stop(g.id)}
-          onInvite={(g) => {
+          onPlay={(g) => {
+            // The full window: Play may have to ask something first.
             companionExpand()
-            setOverlay({ kind: 'invite', id: g.id })
+            play(g)
           }}
-          onGameProps={(g) => {
-            companionExpand()
-            setOverlay({ kind: 'props', id: g.id, tab: 'logs' })
-          }}
+          onStop={async (g) => lib.stop(g.id)}
+          onInvite={
+            account.friends && !guest
+              ? (g) => {
+                  companionExpand()
+                  setOverlay({ kind: 'invite', id: g.id })
+                }
+              : null
+          }
           onOpenGame={(id) => go({ kind: 'game', id })}
-          onBigPicture={() => {
-            beforeCompanion.current = null
-            companionRef.current = false
-            setCompanion(false)
-            setCompanionGameId(null)
-            companionExpand()
-            setBigPicture(true)
-          }}
-          onOpenFull={() => {
-            beforeCompanion.current = null
-            companionRef.current = false
-            setCompanion(false)
-            setCompanionGameId(null)
-            companionExpand()
-          }}
+          onBigPicture={
+            account.controller
+              ? () => {
+                  companionExpand()
+                  setBigPicture(true)
+                }
+              : null
+          }
+          onOpenFull={companionExpand}
           onOpenScreenshots={() => go({ kind: 'screenshots' })}
-          onOpenSettings={() => openSettings('general')}
         />
       ) : null}
       {companion ? null : <TitleBar

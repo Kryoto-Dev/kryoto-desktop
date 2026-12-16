@@ -100,6 +100,6 @@ export function keyFromEvent(e: KeyLike): { key: string } | { error: string } | 
   if (e.ctrlKey && e.altKey && key === 'Delete') return { error: 'Windows keeps Ctrl+Alt+Delete for itself. Pick another key.' }
   if (e.altKey && key === 'Tab') return { error: 'Windows keeps Alt+Tab for itself. Pick another key.' }
   if (e.altKey && !e.ctrlKey && !e.shiftKey && key === 'Enter') return { error: 'Alt+Enter switches many games between full screen and a window. Pick another key.' }
-  if (e.ctrlKey && e.shiftKey && !e.altKey && key === 'Tab') return { error: 'Ctrl+Shift+Tab opens the companion panel. Pick another key.' }
+  if (e.ctrlKey && e.shiftKey && !e.altKey && key === 'Tab') return { error: 'Ctrl+Shift+Tab opens the Kryoto Overlay. Pick another key.' }
   return { key: `${heldLabel(e)}${key}` }
 }

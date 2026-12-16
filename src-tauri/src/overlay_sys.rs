@@ -3,7 +3,8 @@
 //!
 //! Uses documented Win32 COM interfaces (`IMMDeviceEnumerator`,
 //! `IAudioEndpointVolume`, `IAudioSessionManager2`, `ISimpleAudioVolume`) and
-//! `sysinfo` + `GetSystemPowerStatus`.
+//! `sysinfo` + `GetSystemPowerStatus`. Every command is `(async)`: these calls
+//! can take a while and must not run on the window's own thread.
 
 use serde::Serialize;
 use std::sync::Mutex;
@@ -41,7 +42,7 @@ pub struct SystemStats {
 
 static SYS: Mutex<Option<System>> = Mutex::new(None);
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn overlay_system_stats() -> SystemStats {
     let mut guard = SYS.lock().unwrap_or_else(|e| e.into_inner());
     let sys = guard.get_or_insert_with(|| {
@@ -91,7 +92,7 @@ fn read_battery() -> (Option<u8>, bool) {
     (None, false)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn overlay_audio_state() -> AudioState {
     #[cfg(windows)]
     {
@@ -115,7 +116,7 @@ pub fn overlay_audio_state() -> AudioState {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn overlay_audio_set_volume(volume: f32) -> Result<(), String> {
     #[cfg(windows)]
     {
@@ -128,7 +129,7 @@ pub fn overlay_audio_set_volume(volume: f32) -> Result<(), String> {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn overlay_audio_set_mute(muted: bool) -> Result<(), String> {
     #[cfg(windows)]
     {
@@ -141,7 +142,7 @@ pub fn overlay_audio_set_mute(muted: bool) -> Result<(), String> {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn overlay_audio_session_volume(pid: u32, volume: f32) -> Result<(), String> {
     #[cfg(windows)]
     {
@@ -154,7 +155,7 @@ pub fn overlay_audio_session_volume(pid: u32, volume: f32) -> Result<(), String>
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn overlay_audio_session_mute(pid: u32, muted: bool) -> Result<(), String> {
     #[cfg(windows)]
     {
@@ -230,7 +231,8 @@ mod win_audio {
         }
     }
 
-    fn exe_name_for_pid(pid: u32) -> Option<String> {
+    /// The program's file, with its folder.
+    fn exe_path(pid: u32) -> Option<String> {
         use windows_sys::Win32::Foundation::CloseHandle;
         use windows_sys::Win32::System::Threading::{
             OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -238,29 +240,105 @@ mod win_audio {
         if pid == 0 {
             return None;
         }
-        unsafe {
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        // SAFETY: the handle is closed here, and `buf` and `len` outlive the call that fills them.
+        let ok = unsafe {
             let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
             if handle.is_null() {
                 return None;
             }
-            let mut buf = [0u16; 520];
-            let mut len = buf.len() as u32;
             let ok = QueryFullProcessImageNameW(handle, 0, buf.as_mut_ptr(), &mut len) != 0;
             CloseHandle(handle);
-            if !ok || len == 0 {
+            ok
+        };
+        (ok && len > 0).then(|| String::from_utf16_lossy(&buf[..len as usize]))
+    }
+
+    fn file_stem(path: &str) -> Option<String> {
+        let stem = std::path::Path::new(path).file_stem()?.to_str()?.trim();
+        (!stem.is_empty()).then(|| stem.to_string())
+    }
+
+    /// The name a program gives itself ("Hades", not "Hades_x64_vk"), which
+    /// Windows' own volume mixer shows too. None when it says nothing.
+    pub(super) fn described(path: &str) -> Option<String> {
+        use windows_sys::Win32::Storage::FileSystem::{
+            GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
+        };
+        let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+        let file = wide(path);
+        // SAFETY: `data` is as large as Windows asked for and outlives every pointer read from
+        // it; each value is read only for the length Windows reports.
+        unsafe {
+            let size = GetFileVersionInfoSizeW(file.as_ptr(), std::ptr::null_mut());
+            if size == 0 {
                 return None;
             }
-            let path = String::from_utf16_lossy(&buf[..len as usize]);
-            let file = std::path::Path::new(&path)
-                .file_stem()
-                .and_then(|s| s.to_str())?
-                .trim();
-            if file.is_empty() {
-                None
-            } else {
-                Some(file.to_string())
+            let mut data = vec![0u8; size as usize];
+            if GetFileVersionInfoW(file.as_ptr(), 0, size, data.as_mut_ptr().cast()) == 0 {
+                return None;
+            }
+            let value = |key: &str| {
+                let mut at = std::ptr::null_mut();
+                let mut len = 0u32;
+                let found = VerQueryValueW(data.as_ptr().cast(), wide(key).as_ptr(), &mut at, &mut len) != 0;
+                (found && !at.is_null() && len > 0).then_some((at, len as usize))
+            };
+            let (at, len) = value("\\VarFileInfo\\Translation")?;
+            if len < 4 {
+                return None;
+            }
+            let lang = std::ptr::read_unaligned(at.cast::<[u16; 2]>());
+            let (at, len) = value(&format!("\\StringFileInfo\\{:04x}{:04x}\\FileDescription", lang[0], lang[1]))?;
+            let text = String::from_utf16_lossy(std::slice::from_raw_parts(at.cast::<u16>(), len));
+            let text = text.trim_matches(|c: char| c == '\0' || c.is_whitespace());
+            (!text.is_empty() && text.chars().count() <= 60).then(|| text.to_string())
+        }
+    }
+
+    const WEBVIEW: &str = "msedgewebview2";
+
+    /// The program a web view belongs to: its sound comes from a helper of its own.
+    fn webview_host(pid: u32) -> Option<String> {
+        use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+        let mut sys = System::new();
+        sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+        let mut at = Pid::from_u32(pid);
+        for _ in 0..6 {
+            at = sys.process(at)?.parent()?;
+            let path = exe_path(at.as_u32())?;
+            if !file_stem(&path)?.eq_ignore_ascii_case(WEBVIEW) {
+                return Some(path);
             }
         }
+        None
+    }
+
+    /// Names found so far: the panel asks every few seconds, and a program's
+    /// name does not change. Kept per program and file, as Windows gives a
+    /// closed program's number out again.
+    static NAMES: std::sync::Mutex<Option<HashMap<(u32, String), String>>> = std::sync::Mutex::new(None);
+
+    fn program_name(pid: u32) -> Option<String> {
+        let path = exe_path(pid)?;
+        let key = (pid, path);
+        let mut names = NAMES.lock().unwrap_or_else(|e| e.into_inner());
+        let names = names.get_or_insert_with(HashMap::new);
+        if let Some(name) = names.get(&key) {
+            return Some(name.clone());
+        }
+        let stem = file_stem(&key.1)?;
+        let host = if stem.eq_ignore_ascii_case(WEBVIEW) { webview_host(pid) } else { None };
+        let name = match host {
+            Some(host) => described(&host).or_else(|| file_stem(&host)).unwrap_or(stem),
+            None => described(&key.1).unwrap_or(stem),
+        };
+        if names.len() > 200 {
+            names.clear();
+        }
+        names.insert(key, name.clone());
+        Some(name)
     }
 
     pub fn get_state() -> Result<AudioState, String> {
@@ -307,7 +385,7 @@ mod win_audio {
                         let active = state == AudioSessionStateActive;
 
                         let name = if is_sys {
-                            "System Sounds".to_string()
+                            "System sounds".to_string()
                         } else {
                             let raw = ctrl
                                 .GetDisplayName()
@@ -323,7 +401,7 @@ mod win_audio {
                             if !raw.trim().is_empty() && !raw.starts_with('@') {
                                 raw.trim().to_string()
                             } else {
-                                exe_name_for_pid(pid).unwrap_or_else(|| format!("App ({pid})"))
+                                program_name(pid).unwrap_or_else(|| format!("App ({pid})"))
                             }
                         };
 
@@ -430,5 +508,16 @@ mod win_audio {
         update_sessions(pid, |s| unsafe {
             s.SetMute(muted, std::ptr::null())
         })
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    #[test]
+    fn a_program_is_named_as_it_names_itself() {
+        let windows = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
+        assert!(super::win_audio::described(&format!("{windows}\\System32\\cmd.exe")).is_some());
+        assert_eq!(super::win_audio::described(&format!("{windows}\\win.ini")), None);
+        assert_eq!(super::win_audio::described("Z:\\nothing\\here.exe"), None);
     }
 }

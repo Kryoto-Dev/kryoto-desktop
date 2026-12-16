@@ -54,9 +54,10 @@ static COMPANION: AtomicBool = AtomicBool::new(false);
 static COMPANION_HELD: AtomicBool = AtomicBool::new(false);
 /// Ctrl+Shift+Tab: clashes with neither Steam's Shift+Tab nor the screenshot key.
 pub const COMPANION_KEY: Hotkey = Hotkey { vk: 0x09, ctrl: true, alt: false, shift: true };
+type CompanionPress = dyn Fn(Option<usize>, Option<String>) + Send + Sync;
 /// Where a companion press goes (companion.rs), off the hook's thread:
 /// `(foreground_hwnd, running_game_id)`.
-static COMPANION_TO: OnceLock<Box<dyn Fn(Option<usize>, Option<String>) + Send + Sync>> = OnceLock::new();
+static COMPANION_TO: OnceLock<Box<CompanionPress>> = OnceLock::new();
 /// Games already told their picture came out black, this time round.
 static TOLD: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 /// Snapshot of each running game's process tree, refreshed off the hook thread
@@ -106,20 +107,16 @@ pub fn sync(app: &AppHandle) {
     let any = GAMES.get().is_some_and(|g| !g().is_empty());
     let settings = crate::settings::load(app);
     let key = parse_key(&settings.screenshots.key).ok();
-    let companion = settings.companion;
+    let companion = settings.companion && any;
     COMPANION.store(companion, Ordering::SeqCst);
     if !any {
         crate::companion::game_ended(app);
     }
     let mut thread = THREAD.lock().unwrap_or_else(|e| e.into_inner());
-    let need_hook = companion || (any && key.is_some());
+    let need_hook = any && (companion || key.is_some());
     if need_hook {
-        KEY.store(if any { key.map(pack).unwrap_or(0) } else { 0 }, Ordering::SeqCst);
-        if any {
-            refresh_trees();
-        } else if let Ok(mut snap) = TREE_SNAP.write() {
-            snap.clear();
-        }
+        KEY.store(key.map(pack).unwrap_or(0), Ordering::SeqCst);
+        refresh_trees();
         if thread.is_none() {
             *thread = arm(app);
         }
@@ -222,20 +219,6 @@ fn game_in_front() -> Option<Request> {
     Some(Request { id, hwnd: root as usize })
 }
 
-/// The root HWND of whatever window is currently in front, if any.
-fn foreground_root() -> Option<usize> {
-    // SAFETY: plain queries about the window in front.
-    unsafe {
-        let fg = GetForegroundWindow();
-        if fg.is_null() {
-            return None;
-        }
-        let root = GetAncestor(fg, GA_ROOT);
-        let root = if root.is_null() { fg } else { root };
-        Some(root as usize)
-    }
-}
-
 unsafe extern "system" fn on_key(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code == HC_ACTION as i32 && lparam != 0 {
         // SAFETY: for HC_ACTION, Windows passes a KBDLLHOOKSTRUCT.
@@ -248,19 +231,17 @@ unsafe extern "system" fn on_key(code: i32, wparam: WPARAM, lparam: LPARAM) -> L
                 }
                 let k = COMPANION_KEY;
                 if pressed(VK_CONTROL) == k.ctrl && pressed(VK_MENU) == k.alt && pressed(VK_SHIFT) == k.shift {
-                    // Works anywhere: over a running game, over any other app, or on the desktop.
-                    let (target, game_id) = if crate::companion::is_up() {
-                        (None, None)
-                    } else if let Some(req) = game_in_front() {
-                        (Some(req.hwnd), Some(req.id))
-                    } else {
-                        (foreground_root(), None)
-                    };
-                    if let Some(to) = COMPANION_TO.get() {
-                        to(target, game_id);
+                    // Only over the game, or with the panel up (it is Kryoto's own window then).
+                    // Everywhere else the key is not ours: it is "previous tab" in every browser.
+                    let game = game_in_front();
+                    if game.is_some() || crate::companion::is_up() {
+                        if let Some(to) = COMPANION_TO.get() {
+                            let (target, game_id) = game.map_or((None, None), |r| (Some(r.hwnd), Some(r.id)));
+                            to(target, game_id);
+                        }
+                        COMPANION_HELD.store(true, Ordering::SeqCst);
+                        return 1;
                     }
-                    COMPANION_HELD.store(true, Ordering::SeqCst);
-                    return 1;
                 }
             } else if (message == WM_KEYUP || message == WM_SYSKEYUP) && COMPANION_HELD.swap(false, Ordering::SeqCst) {
                 return 1;

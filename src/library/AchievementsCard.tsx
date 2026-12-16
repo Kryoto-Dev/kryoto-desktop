@@ -63,7 +63,7 @@ function useCloudStatus() {
  * into Repair; a game published DRM-free gets one button that turns them on;
  * a game with no achievements, or no Steam API to report any, needs no card.
  */
-export function AchievementsCard({ game, running = false }: { game: LibraryGame; running?: boolean }) {
+export function AchievementsCard({ game, running = false, listOnly = false }: { game: LibraryGame; running?: boolean; /** Only the list, when there is one: in the overlay over the game, what would have to be fixed first cannot be. */ listOnly?: boolean }) {
   const [data, setData] = useState<GameAchievements | null>(null)
   const [all, setAll] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -130,7 +130,7 @@ export function AchievementsCard({ game, running = false }: { game: LibraryGame;
 
   return (
     <>
-      {data?.tracking === 'fixable' && data.available > 0 ? (
+      {listOnly && !(data && data.tracking !== 'unsupported' && data.total > 0) ? null : data?.tracking === 'fixable' && data.available > 0 ? (
         <TurnOn game={game} available={data.available} running={running} />
       ) : data?.tracking === 'unsupported' && ignored !== notice ? (
         <Card className="grid gap-3">

@@ -138,8 +138,8 @@ export const WHATS_NEW: { title: string; body: string; where: string; icon: Reac
     place: { kind: 'library' },
   },
   {
-    title: 'Friends and chat over your game',
-    body: 'On Windows, turn on the companion panel in Settings, Running games, then press Ctrl+Shift+Tab in a game you started from Kryoto: your friends and chats open beside it. It works over borderless and windowed games, not exclusive fullscreen.',
+    title: 'Kryoto over your game',
+    body: 'On Windows, turn on the Kryoto Overlay in Settings, Running games, then press Ctrl+Shift+Tab in a game you started from Kryoto: your chats, achievements, notes, downloads and the volume of each program open beside it. It works over borderless and windowed games, not exclusive fullscreen.',
     where: 'Settings, Running games',
     icon: <MessageCircle />,
     place: { kind: 'settings', section: typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent) ? 'runtimes' : 'compat' },

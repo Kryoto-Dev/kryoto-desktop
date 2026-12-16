@@ -2385,6 +2385,10 @@ pub fn run() {
         _ => None,
     };
     tauri::Builder::default()
+        // tao listens to raw keyboard input by default, which nothing here uses. While a program does,
+        // Windows does not call its own key listener (screenshots/windows.rs) when its window is in
+        // front: the overlay's key opened the panel and could never close it.
+        .device_event_filter(tauri::DeviceEventFilter::Always)
         .manage(library::Running::default())
         .manage(downloads::Downloads::new())
         .manage(storage::Moving::default())
@@ -2472,6 +2476,7 @@ pub fn run() {
                 // Behind other windows, all of it, the views rest (KB-0469).
                 #[cfg(windows)]
                 system::watch_cover(&main);
+                system::no_alt_menu(&main);
                 // The window's name is in tauri.conf.json per platform; the preview
                 // app says it is the preview in the taskbar too (src/channel.rs).
                 if channel::PREVIEW {
@@ -2488,8 +2493,6 @@ pub fn run() {
             // The desktop pet, when it is on: it comes out even when Kryoto
             // starts in the tray.
             pet::sync(app.handle());
-            // Arm the global overlay hotkey (Ctrl+Shift+Tab) immediately when enabled.
-            screenshots::sync(app.handle());
             Ok(())
         })
         // Game art, cached on this PC (art.rs). Only the shell's own views may

@@ -1,7 +1,9 @@
-//! The Kryoto overlay / companion panel (Suggestion #134): Ctrl+Shift+Tab
-//! anywhere on Windows (over a running game OR on the desktop) shows Kryoto's
-//! expanded command overlay as an always-on-top panel on the active monitor,
-//! and the same key (or Esc, or Close / Back to game) puts everything back.
+//! The Kryoto overlay (Suggestion #134): Ctrl+Shift+Tab over a game Kryoto
+//! started shows Kryoto as a narrow always-on-top panel on that game's monitor,
+//! and the same key (or Esc, or Close / Back to game) puts everything back. Off
+//! by default (Settings > Running games). Without a game it opens from the K//
+//! menu only: elsewhere the key belongs to the program in front (it is
+//! "previous tab" in every browser).
 //!
 //! It is the main window itself, not a new one: friends, chat, library,
 //! downloads, audio mixer, Big Picture launch and notices already live in its
@@ -106,7 +108,7 @@ pub fn panel_rect(work: (i32, i32, i32, i32), scale: f64) -> (i32, i32, u32, u32
     (right - margin - width, top + margin, width as u32, height as u32)
 }
 
-/// The key was pressed: over a game or anywhere on the desktop, or with the panel up.
+/// The key was pressed: over a game, or with the panel up.
 /// Called on the keyboard hook's thread: the work is posted, never done here.
 pub fn pressed<R: Runtime>(app: &AppHandle<R>, target: Option<usize>, game_id: Option<String>) {
     let handle = app.clone();

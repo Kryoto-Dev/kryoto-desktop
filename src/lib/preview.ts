@@ -29,6 +29,24 @@ export const previewBus = {
   },
 }
 
+let overlayUp = false
+const overlayTurn = (up: boolean) => {
+  overlayUp = up
+  previewBus.emit('companion-state', { up, gameId: up ? ([...running][0] ?? null) : null })
+  return null
+}
+const overlayAudio = {
+  supported: true,
+  deviceName: 'Headphones',
+  volume: 0.62,
+  muted: false,
+  sessions: [
+    { pid: 4120, name: 'Hades', volume: 0.8, muted: false, active: true },
+    { pid: 988, name: 'Music player', volume: 0.35, muted: false, active: false },
+    { pid: 0, name: 'System sounds', volume: 1, muted: true, active: false },
+  ],
+}
+
 let displayMode = 'auto'
 
 const TEXT_SIZE_STEPS = [90, 100, 110, 125, 150]
@@ -901,6 +919,17 @@ const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
     return clone(game)
   },
   game_running: () => [...running],
+  // The overlay (shell/Companion.tsx): in the app Windows answers these.
+  companion_state: () => ({ up: overlayUp, gameId: [...running][0] ?? null }),
+  companion_toggle: () => overlayTurn(!overlayUp),
+  companion_back: () => overlayTurn(false),
+  companion_expand: () => overlayTurn(false),
+  overlay_system_stats: () => ({ cpuPercent: 30 + Math.random() * 25, ramUsedBytes: 19.4e9, ramTotalBytes: 34.1e9, batteryPercent: null, batteryCharging: false }),
+  overlay_audio_state: () => clone(overlayAudio),
+  overlay_audio_set_volume: (a) => void (overlayAudio.volume = Number(a.volume)),
+  overlay_audio_set_mute: (a) => void (overlayAudio.muted = Boolean(a.muted)),
+  overlay_audio_session_volume: (a) => void overlayAudio.sessions.filter((s) => s.pid === a.pid).forEach((s) => (s.volume = Number(a.volume))),
+  overlay_audio_session_mute: (a) => void overlayAudio.sessions.filter((s) => s.pid === a.pid).forEach((s) => (s.muted = Boolean(a.muted))),
   library_save: (a) => {
     const next = a.game as Record<string, unknown>
     const i = games.findIndex((g) => g.id === next.id)
