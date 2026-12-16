@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Flag, MessageSquare, UserPlus, Users } from '@/ui/pixel-icons'
-import { Button, Caption, Card, Check, Dropdown, Label, Matrix, Modal, Segmented } from '@/ui'
+import { Button, Caption, Card, Check, Dropdown, Label, Matrix, Modal } from '@/ui'
 import { catalogApiUrl } from '@/lib/endpoint'
 import { accountFetch, friendAction } from '@/lib/friends'
 import { errorText } from '@/lib/bridge'
@@ -359,7 +359,8 @@ export function SameGameSetting() {
   }
   return (
     <div className="grid gap-2">
-      {value ? <Segmented label="Show me to others playing the same game" value={value} options={SAME_GAME} onChange={(v) => void pick(v)} /> : null}
+      {/* kryo.to's Friends page draws this same setting as a drop-down. */}
+      {value ? <Dropdown label="Show me to others playing the same game" value={value} options={SAME_GAME} onChange={(v) => void pick(v as SameGameTo)} /> : null}
       {error ? <p className="text-[11px] text-destructive">{error}</p> : null}
     </div>
   )

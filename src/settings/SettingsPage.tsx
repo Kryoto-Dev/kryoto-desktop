@@ -3,7 +3,7 @@ import { Face } from '@/ui/Face'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Wand2, Bell, Cloud, Download, FolderInput, HardDrive, Heart, LogOut, MessageCircle, Monitor, Palette, Package, ScrollText, Shield, SlidersHorizontal, Smartphone, User, ChevronDown } from '@/ui/pixel-icons'
 import { AsciiBar, Button, Caption, Check, Dropdown, Section, Segmented, inputCls } from '@/ui'
-import { Choice, ChoiceGroup } from '@/ui/Choice'
+import { Choice, ChoiceGroup, SwitchList, SwitchRow } from '@/ui/Choice'
 import { call, errorText, on } from '@/lib/bridge'
 import { displayApi, GAME_LANGUAGES, PLAYER_NAME_MAX, settingsApi, stillBackgrounds, useDisplayState, useSettings, type DisplayMode, PET_MASCOTS, PET_SIZES, type PetMascot, type Settings } from '@/lib/settings'
 import { isWindowsHost } from '@/lib/library'
@@ -405,19 +405,28 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
             Running games (lib/settings-links.ts FROM_GENERAL keeps the old links). */}
         {section === 'general' ? (
           <>
-            <Section title="Open on">
-              <Segmented label="Open on" value={s.startPage} options={[{ value: 'library', label: 'Library' }, { value: 'store', label: 'Store' }]} onChange={(v) => set('startPage', v)} />
-            </Section>
-            <Section title="Starting and closing">
-              <Check checked={s.startWithSystem} onChange={(v) => set('startWithSystem', v)} label={`Start Kryoto when I sign in to ${isWindowsHost() ? 'Windows' : 'my computer'}`} />
-              <Check checked={s.closeToTray} onChange={(v) => set('closeToTray', v)} label="Closing the window keeps Kryoto running in the tray" />
-            </Section>
-            <Section title="Built-in browser" hint="Sites you open from the Store's address bar load without their ad servers. kryo.to itself is never filtered, and its ads open in your own browser.">
-              <Check checked={s.blockAds} onChange={(v) => set('blockAds', v)} label="Block ads on other sites" />
-            </Section>
-            <Section title="Play time and activity" hint="Share anonymous totals of Desktop players online, playing or idle. Signed-in play time counts toward community statistics; the play-time board only shows public profiles. Games kryo.to does not list are never shared: their play time stays on this PC.">
-              <Check checked={s.sharePlaytime} onChange={(v) => set('sharePlaytime', v)} label="Share my play time and Desktop activity with kryo.to" />
-            </Section>
+            <ChoiceGroup label="Open on" anchor="open-on">
+              <Choice selected={s.startPage === 'library'} label="Library" hint="Your games, ready to play." onSelect={() => set('startPage', 'library')} />
+              <Choice selected={s.startPage === 'store'} label="Store" hint="kryo.to's home page." onSelect={() => set('startPage', 'store')} />
+            </ChoiceGroup>
+            <SwitchList label="Starting and closing">
+              <SwitchRow checked={s.startWithSystem} onChange={(v) => set('startWithSystem', v)} label={`Start with ${isWindowsHost() ? 'Windows' : 'my computer'}`} hint="Kryoto starts in the tray when you sign in, so downloads and updates carry on." />
+              <SwitchRow checked={s.closeToTray} onChange={(v) => set('closeToTray', v)} label="Keep running in the tray" hint="Closing the window leaves Kryoto in the tray. Quit from the tray icon's menu." />
+            </SwitchList>
+            <SwitchList label="Browsing and sharing">
+              <SwitchRow
+                checked={s.blockAds}
+                onChange={(v) => set('blockAds', v)}
+                label="Block ads on other sites"
+                hint="Sites you open from the Store's address bar load without their ad servers. kryo.to itself is never filtered, and its ads open in your own browser."
+              />
+              <SwitchRow
+                checked={s.sharePlaytime}
+                onChange={(v) => set('sharePlaytime', v)}
+                label="Share my play time and Desktop activity"
+                hint="Anonymous totals of Desktop players online, playing or idle. Signed-in play time counts toward community statistics; the play-time board only shows public profiles. Games kryo.to does not list are never shared."
+              />
+            </SwitchList>
             {account.looking && !account.guest ? (
               <Section title="Show me to others playing the same game" anchor="same-game" hint="Who sees you in Playing now and Played on a game's page. Anonymous and private profiles never show, nor games you hid. The same setting as on kryo.to's Friends page.">
                 <SameGameSetting />
@@ -622,6 +631,8 @@ function PlayerNameSection({ s, patch }: { s: Settings; patch: (p: Partial<Setti
   )
 }
 
+const DISPLAY_NAME: Record<DisplayMode, string> = { auto: 'Automatic', compatible: 'Compatible', full: 'Full' }
+
 const DISPLAY_HINT: Record<DisplayMode, string> = {
   auto: 'Drawn on your graphics card, with the DMA-BUF renderer off: smooth on almost every machine. The renderer made pages stutter as they opened.',
   compatible: 'Draws on anything, a little slower. Use it when pages are blank, flicker or are drawn in the wrong place.',
@@ -646,16 +657,12 @@ function GraphicsSection({ s, set }: { s: Settings; set: <K extends keyof Settin
       .catch((e: unknown) => setError(errorText(e)))
   }
   return (
-    <Section title="Graphics" hint={DISPLAY_HINT[mode]}>
-      <Segmented
-        value={mode}
-        options={[
-          { value: 'auto', label: 'Automatic' },
-          { value: 'compatible', label: 'Compatible' },
-          { value: 'full', label: 'Full' },
-        ]}
-        onChange={(v) => choose(v as DisplayMode)}
-      />
+    <div className="grid gap-3">
+      <ChoiceGroup label="Graphics" anchor="graphics">
+        {(['auto', 'compatible', 'full'] as const).map((m) => (
+          <Choice key={m} selected={mode === m} label={DISPLAY_NAME[m]} hint={DISPLAY_HINT[m]} onSelect={() => choose(m)} />
+        ))}
+      </ChoiceGroup>
       <p className="text-[11px] text-muted-foreground">
         {state.healed ? 'The last start did not draw its window, so Kryoto switched to Compatible. ' : ''}
         Now: {state.reason}.{picked && picked !== state.mode ? ' Restart Kryoto to use the new setting.' : ''}
@@ -675,9 +682,15 @@ function GraphicsSection({ s, set }: { s: Settings; set: <K extends keyof Settin
       </p>
       {error ? <p className="text-[11px] text-destructive">{error}</p> : null}
       {/* report-A: a moving wall costs the processor on every frame. */}
-      <Check checked={stillBackgrounds(s, state)} onChange={(v) => set('stillBackgrounds', v)} label="Still backgrounds" />
-      <p className="text-[11px] text-muted-foreground">The welcome screen&apos;s covers and the Store&apos;s animations hold still. On by itself while drawing on the CPU.</p>
-    </Section>
+      <SwitchList label="Motion" className="mt-4">
+        <SwitchRow
+          checked={stillBackgrounds(s, state)}
+          onChange={(v) => set('stillBackgrounds', v)}
+          label="Still backgrounds"
+          hint="The welcome screen's covers and the Store's animations hold still. On by itself while drawing on the CPU."
+        />
+      </SwitchList>
+    </div>
   )
 }
 
