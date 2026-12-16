@@ -102,7 +102,7 @@ import { OPEN_APP_LINK_EVENT, type AppLink } from '@/lib/app-links'
 import * as nav from '@/lib/history'
 import type { View } from '@/lib/history'
 import { call, errorText, on } from '@/lib/bridge'
-import { CompanionBar, companionBack } from '@/shell/Companion'
+import { CompanionOverlay, companionExpand, companionToggle, type CompanionState } from '@/shell/Companion'
 import { startActiveBeacon } from '@/lib/chat'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { useI18n } from '@/i18n'
@@ -242,10 +242,12 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   /* ── History: one pair of arrows for the whole client (lib/history.ts) ── */
   const [history, setHistory] = useState(() => nav.start(startPage === 'store' ? { kind: 'web', url: page.url } : { kind: 'home' }))
   const view: View = nav.current(history)
-  // The companion panel (companion.rs, Suggestion #134): while it holds the
-  // window, the page is Friends and chat with the notices, under a small bar;
-  // afterwards it is back on the page it was on.
+  // The Kryoto Overlay (companion.rs, Suggestion #134): Ctrl+Shift+Tab anywhere
+  // turns the main window into an always-on-top command overlay with Game Hub,
+  // Chat, Audio Mixer, Downloads, and System Stats; afterwards it puts the
+  // window back as it was.
   const [companion, setCompanion] = useState(false)
+  const [companionGameId, setCompanionGameId] = useState<string | null>(null)
   const companionRef = useRef(false)
   companionRef.current = companion
   const viewRef = useRef(view)
@@ -256,7 +258,8 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
       beforeCompanion.current = null
       companionRef.current = false
       setCompanion(false)
-      companionBack()
+      setCompanionGameId(null)
+      companionExpand()
     }
     setHistory((h) => nav.go(h, next))
   }, [])
@@ -266,22 +269,22 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
     [go, page.url, catalogBase],
   )
   useEffect(() => {
-    const turn = (up: boolean) => {
-      companionRef.current = up
-      setCompanion(up)
-      if (up) {
+    const turn = (st: CompanionState) => {
+      companionRef.current = st.up
+      setCompanion(st.up)
+      setCompanionGameId(st.gameId)
+      if (st.up) {
         beforeCompanion.current ??= viewRef.current
-        if (viewRef.current.kind !== 'friends') setHistory((h) => nav.go(h, { kind: 'friends' }))
       } else if (beforeCompanion.current) {
         const was = beforeCompanion.current
         beforeCompanion.current = null
-        if (was.kind !== 'friends') setHistory((h) => nav.go(h, was))
+        if (was.kind !== viewRef.current.kind) setHistory((h) => nav.go(h, was))
       }
     }
     let stop: (() => void) | undefined
     let gone = false
-    void on<boolean>('companion', turn).then((fn) => (gone ? fn() : (stop = fn)))
-    void call<boolean>('companion_up').then((up) => up && turn(true)).catch(() => {})
+    void on<CompanionState>('companion-state', turn).then((fn) => (gone ? fn() : (stop = fn)))
+    void call<CompanionState>('companion_state').then((st) => st.up && turn(st)).catch(() => {})
     return () => {
       gone = true
       stop?.()
@@ -1450,6 +1453,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   // and YouTube), the Library's bottom bar adds a game or installs one from a
   // file, and the rest, help and leaving, is here.
   const common: MenuEntry[] = [
+    ...(isWindowsHost() ? [{ label: 'Kryoto Overlay', icon: <Layers />, hint: 'Ctrl+Shift+Tab', onSelect: () => companionToggle() }] : []),
     ...(account.controller ? [{ label: t('shell.menu.bigPicture'), onSelect: () => setBigPicture(true) }] : []),
     { separator: true },
     { label: t('shell.menu.support'), icon: <LifeBuoy />, onSelect: () => openWeb('/support') },
@@ -1629,7 +1633,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   }, [dl, installedSlugSet])
 
   // A listed game that has since been installed opens as the game it now is.
-  const shownView: View = companion ? { kind: 'friends' } : view
+  const shownView: View = view
   const catalogInstalled = shownView.kind === 'catalog' ? (lib.games.find((g) => g.slug === shownView.slug) ?? null) : null
   const selectedId = shownView.kind === 'game' ? shownView.id : catalogInstalled?.id ?? null
   const selected = selectedId ? gameById(selectedId) : null
@@ -1852,7 +1856,54 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
 
   return (
     <div className="flex h-full flex-col bg-background">
-      {companion ? <CompanionBar /> : null}
+      {companion ? (
+        <CompanionOverlay
+          activeGameId={companionGameId}
+          games={shownGames}
+          running={lib.running}
+          downloads={dl}
+          friendsSlot={
+            <Suspense fallback={null}>
+              <FriendsPage
+                account={account}
+                onProfile={guest ? signIn : () => openWeb(`/user/${username}`)}
+                onWeb={openWeb}
+                chatWith={chatWith}
+                games={inviteGames}
+                onJoinInvite={joinInvite}
+              />
+            </Suspense>
+          }
+          onPlay={(g) => play(g)}
+          onStop={(g) => void lib.stop(g.id)}
+          onInvite={(g) => {
+            companionExpand()
+            setOverlay({ kind: 'invite', id: g.id })
+          }}
+          onGameProps={(g) => {
+            companionExpand()
+            setOverlay({ kind: 'props', id: g.id, tab: 'logs' })
+          }}
+          onOpenGame={(id) => go({ kind: 'game', id })}
+          onBigPicture={() => {
+            beforeCompanion.current = null
+            companionRef.current = false
+            setCompanion(false)
+            setCompanionGameId(null)
+            companionExpand()
+            setBigPicture(true)
+          }}
+          onOpenFull={() => {
+            beforeCompanion.current = null
+            companionRef.current = false
+            setCompanion(false)
+            setCompanionGameId(null)
+            companionExpand()
+          }}
+          onOpenScreenshots={() => go({ kind: 'screenshots' })}
+          onOpenSettings={() => openSettings('general')}
+        />
+      ) : null}
       {companion ? null : <TitleBar
         offline={!online}
         account={account}
@@ -1903,7 +1954,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
           />
         }
       />}
-      <main className="relative min-h-0 grow">
+      <main className={companion ? 'hidden' : 'relative min-h-0 grow'}>
         {/* Always mounted: the Store loads (and says who is signed in) even
             when the client opens on the Library. */}
         <div className="absolute inset-0" style={{ visibility: !companion && view.kind === 'web' ? 'visible' : 'hidden' }}>

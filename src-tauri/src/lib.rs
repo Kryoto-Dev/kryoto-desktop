@@ -78,6 +78,7 @@ mod text_size;
 mod vr;
 mod window_place;
 mod companion;
+mod overlay_sys;
 
 use serde::{Deserialize, Serialize};
 use tauri::plugin::Builder as PluginBuilder;
@@ -2487,6 +2488,8 @@ pub fn run() {
             // The desktop pet, when it is on: it comes out even when Kryoto
             // starts in the tray.
             pet::sync(app.handle());
+            // Arm the global overlay hotkey (Ctrl+Shift+Tab) immediately when enabled.
+            screenshots::sync(app.handle());
             Ok(())
         })
         // Game art, cached on this PC (art.rs). Only the shell's own views may
@@ -3012,8 +3015,17 @@ pub fn run() {
             window_place::window_saved_get,
             window_place::window_saving,
             companion::companion_back,
+            companion::companion_expand,
+            companion::companion_toggle,
             companion::companion_up,
+            companion::companion_state,
             companion::companion_test_press,
+            overlay_sys::overlay_system_stats,
+            overlay_sys::overlay_audio_state,
+            overlay_sys::overlay_audio_set_volume,
+            overlay_sys::overlay_audio_set_mute,
+            overlay_sys::overlay_audio_session_volume,
+            overlay_sys::overlay_audio_session_mute,
             window_place::update_restart_prepare,
             window_place::relaunch_view,
             pet::pet_menu,

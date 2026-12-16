@@ -300,7 +300,7 @@ impl Default for Settings {
             close_to_tray: true,
             start_with_system: false,
             auto_shortcut: true,
-            companion: false,
+            companion: true,
             press_effect: true,
             share_playtime: true,
             connections: 16,
