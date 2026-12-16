@@ -56,7 +56,7 @@ pub fn copy(text: &str) -> Result<(), String> {
             process::{Command, Stdio},
         };
         #[cfg(target_os = "macos")]
-        let commands = vec![("pbcopy", vec![])];
+        let commands: Vec<(&str, Vec<&str>)> = vec![("pbcopy", vec![])];
         #[cfg(not(target_os = "macos"))]
         let commands = vec![
             ("wl-copy", vec![]),
