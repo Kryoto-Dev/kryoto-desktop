@@ -107,13 +107,14 @@ pub fn sync(app: &AppHandle) {
     let any = GAMES.get().is_some_and(|g| !g().is_empty());
     let settings = crate::settings::load(app);
     let key = parse_key(&settings.screenshots.key).ok();
-    let companion = settings.companion && any;
+    // The overlay's key is listened for as long as it is on: it also opens over Kryoto itself.
+    let companion = settings.companion;
     COMPANION.store(companion, Ordering::SeqCst);
     if !any {
         crate::companion::game_ended(app);
     }
     let mut thread = THREAD.lock().unwrap_or_else(|e| e.into_inner());
-    let need_hook = any && (companion || key.is_some());
+    let need_hook = companion || (any && key.is_some());
     if need_hook {
         KEY.store(key.map(pack).unwrap_or(0), Ordering::SeqCst);
         refresh_trees();
@@ -129,7 +130,7 @@ pub fn sync(app: &AppHandle) {
             // SAFETY: a thread id this module started; WM_QUIT ends its loop.
             unsafe { PostThreadMessageW(id, WM_QUIT, 0, 0) };
             *WORK.lock().unwrap_or_else(|e| e.into_inner()) = None;
-            crate::logging::info("screenshots", "the key is free again: no game is running");
+            crate::logging::info("screenshots", "the keys are free again");
         }
     }
 }
@@ -189,13 +190,23 @@ fn arm(app: &AppHandle) -> Option<u32> {
         *WORK.lock().unwrap_or_else(|e| e.into_inner()) = None;
         return None;
     }
-    crate::logging::info("screenshots", "listening for the screenshot key while the game runs");
+    crate::logging::info("screenshots", "listening for the screenshot and overlay keys");
     Some(id)
 }
 
 fn pressed(vk: u16) -> bool {
     // SAFETY: a plain query of the keyboard's state.
     unsafe { GetAsyncKeyState(i32::from(vk)) as u16 & 0x8000 != 0 }
+}
+
+/// Kryoto's own window is the one in front.
+fn kryoto_in_front() -> bool {
+    // SAFETY: plain queries about the window in front.
+    unsafe {
+        let fg = GetForegroundWindow();
+        let mut pid = 0u32;
+        !fg.is_null() && GetWindowThreadProcessId(fg, &mut pid) != 0 && pid == std::process::id()
+    }
 }
 
 /// The running game whose window is in front, with that window.
@@ -231,10 +242,10 @@ unsafe extern "system" fn on_key(code: i32, wparam: WPARAM, lparam: LPARAM) -> L
                 }
                 let k = COMPANION_KEY;
                 if pressed(VK_CONTROL) == k.ctrl && pressed(VK_MENU) == k.alt && pressed(VK_SHIFT) == k.shift {
-                    // Only over the game, or with the panel up (it is Kryoto's own window then).
+                    // Only over the game, over Kryoto itself, or with the panel up.
                     // Everywhere else the key is not ours: it is "previous tab" in every browser.
                     let game = game_in_front();
-                    if game.is_some() || crate::companion::is_up() {
+                    if game.is_some() || crate::companion::is_up() || kryoto_in_front() {
                         if let Some(to) = COMPANION_TO.get() {
                             let (target, game_id) = game.map_or((None, None), |r| (Some(r.hwnd), Some(r.id)));
                             to(target, game_id);

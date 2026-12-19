@@ -17,7 +17,7 @@ import type { LibraryGame } from '@/lib/library'
 
 /** The words of the overlay's notice, the same in Settings. */
 export const COMPANION_WHERE =
-  'Ctrl+Shift+Tab shows and hides the Kryoto Overlay over a game you started from Kryoto, in borderless or windowed mode. It cannot appear over a game in exclusive fullscreen: switch the game to Borderless (or Windowed) in its own display settings. Without a game, open it from the K// menu.'
+  'Ctrl+Shift+Tab shows and hides the Kryoto Overlay over a game you started from Kryoto, in borderless or windowed mode, and in Kryoto itself. It cannot appear over a game in exclusive fullscreen: switch the game to Borderless (or Windowed) in its own display settings. In other programs the key stays theirs.'
 
 const SEEN = 'companion-panel'
 

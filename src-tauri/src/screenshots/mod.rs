@@ -767,8 +767,9 @@ pub fn screenshots_set_dir(app: AppHandle, dir: String) -> Result<usize, String>
 
 /* ── while games run ───────────────────────────────────────────────── */
 
-/// Games started or ended, or the key changed: the key is listened for
-/// exactly while a Kryoto-started game runs.
+/// The app started, games started or ended, or a key changed: the screenshot
+/// key is listened for while a Kryoto-started game runs, the overlay's while
+/// the overlay is on.
 pub fn sync(app: &AppHandle) {
     #[cfg(windows)]
     windows::sync(app);

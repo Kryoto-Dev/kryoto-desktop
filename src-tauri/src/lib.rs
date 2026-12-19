@@ -2484,6 +2484,8 @@ pub fn run() {
                 #[cfg(windows)]
                 system::watch_cover(&main);
                 system::no_alt_menu(&main);
+                // The overlay's key, when it is on: it opens over Kryoto itself too, before any game runs.
+                screenshots::sync(app.handle());
                 // The window's name is in tauri.conf.json per platform; the preview
                 // app says it is the preview in the taskbar too (src/channel.rs).
                 if channel::PREVIEW {
