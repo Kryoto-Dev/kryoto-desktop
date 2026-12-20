@@ -209,7 +209,7 @@
   "friends.room.edited": "(edited)",
   "friends.room.editing": "Editing your message",
   "friends.room.empty": "Quiet in here. Say hi.",
-  "friends.room.fromDiscord": "from Discord",
+  "friends.room.fromDiscord": "from Fluxer",
   "friends.room.goToReplied": "Go to the message this answers",
   "friends.room.messageLabel": "Message the public room",
   "friends.room.notice": "Everyone can read this. Not end-to-end encrypted; moderated by Kryoto staff.",

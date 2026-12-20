@@ -147,7 +147,7 @@
   "shell.previewReport.buttonTitle": "Report a bug or suggest something",
   "shell.previewReport.contact": "How to reach you",
   "shell.previewReport.contactLabel": "How to reach you (optional)",
-  "shell.previewReport.contactPlaceholder": "Your kryo.to or Discord name",
+  "shell.previewReport.contactPlaceholder": "Your kryo.to or Fluxer name",
   "shell.previewReport.couldNotLoad": "Could not load them. Try again in a moment.",
   "shell.previewReport.couldNotSend": "Could not send it.",
   "shell.previewReport.diagnosticId": "Diagnostic id: <b>{id}</b>",
