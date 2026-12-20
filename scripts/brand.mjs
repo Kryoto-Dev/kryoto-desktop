@@ -7,7 +7,7 @@
 // to the pixel. Writes:
 //
 //   src-tauri/icons/   icon.png, 32x32.png, 128x128.png, 128x128@2x.png,
-//                      icon.ico (16-256, a simpler mark below 64px)
+//                      icon.ico (16-256, a simpler mark below 64px), icon.icns
 //   src-tauri/installer/   header.bmp (150x57), sidebar.bmp (164x314)
 //   docs/logo.png          the mark for the README
 //
@@ -118,6 +118,21 @@ function ico(layers) {
   return Buffer.concat([header, dir, ...layers.map((l) => l.png)])
 }
 
+/** A macOS .icns container of PNG icon chunks. */
+function icns(entries) {
+  const chunks = entries.map(([type, png]) => {
+    const head = Buffer.alloc(8)
+    head.write(type, 0, 4, 'ascii')
+    head.writeUInt32BE(8 + png.length, 4)
+    return Buffer.concat([head, png])
+  })
+  const total = 8 + chunks.reduce((sum, c) => sum + c.length, 0)
+  const fileHead = Buffer.alloc(8)
+  fileHead.write('icns', 0, 4, 'ascii')
+  fileHead.writeUInt32BE(total, 4)
+  return Buffer.concat([fileHead, ...chunks])
+}
+
 /** A 24-bit BMP, which is what NSIS wants for its pictures. */
 async function bmp(pngBuffer) {
   const { data, info } = await sharp(pngBuffer).flatten({ background: TILE }).removeAlpha().raw().toBuffer({ resolveWithObject: true })
@@ -169,6 +184,23 @@ write(path.join(icons, '128x128@2x.png'), await icon(256))
 const layers = []
 for (const size of [16, 20, 24, 32, 40, 48, 64, 128, 256]) layers.push({ size, png: await icon(size) })
 write(path.join(icons, 'icon.ico'), ico(layers))
+const pngBySize = new Map(await Promise.all([16, 32, 64, 128, 256, 512, 1024].map(async (s) => [s, await icon(s)])))
+write(
+  path.join(icons, 'icon.icns'),
+  icns([
+    ['icp4', pngBySize.get(16)],
+    ['icp5', pngBySize.get(32)],
+    ['ic11', pngBySize.get(32)],
+    ['icp6', pngBySize.get(64)],
+    ['ic12', pngBySize.get(64)],
+    ['ic07', pngBySize.get(128)],
+    ['ic13', pngBySize.get(256)],
+    ['ic08', pngBySize.get(256)],
+    ['ic14', pngBySize.get(512)],
+    ['ic09', pngBySize.get(512)],
+    ['ic10', pngBySize.get(1024)],
+  ]),
+)
 write(path.join(docs, 'logo.png'), await icon(256))
 
 /* ── Installer pictures ── */

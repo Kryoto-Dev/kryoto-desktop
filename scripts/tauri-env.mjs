@@ -20,7 +20,11 @@ import { fileURLToPath } from 'node:url'
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 export function tauriEnv(extra = {}) {
-  const env = { ...process.env, ...extra }
+  const env = {
+    ...(process.platform === 'darwin' ? { CMAKE_POLICY_VERSION_MINIMUM: '3.5' } : {}),
+    ...process.env,
+    ...extra,
+  }
 
   if (process.platform === 'win32') {
     const sep = ';'
