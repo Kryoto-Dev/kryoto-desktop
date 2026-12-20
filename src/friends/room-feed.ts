@@ -16,7 +16,7 @@ export type RoomMessage = {
   createdAt: string
   /** When its author last changed the words. */
   editedAt?: string | null
-  /** Written in #kryoto-chat on the Kryoto Discord, by this account's linked Discord. */
+  /** Written in #kryoto-chat on the Kryoto Fluxer (the Kryoto Discord before 2026-12-17) by whoever linked this account there. The value keeps its old name. */
   origin?: 'discord' | null
   reactions?: RoomReaction[]
   user: { id: string; username: string; displayName: string | null; avatarUrl: string | null; supporter: boolean }

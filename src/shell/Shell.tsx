@@ -109,7 +109,7 @@ import { useI18n } from '@/i18n'
 import { logError, logWarn } from '@/lib/log'
 import { flushPlays, isExpectedReportError, reportPlay } from '@/lib/play-reports'
 import { syncPlaytime } from '@/lib/playtime-sync'
-import { DISCORD_URL, REDDIT_URL, SOURCE_URL, YOUTUBE_URL } from '@/lib/community'
+import { FLUXER_URL, REDDIT_URL, SOURCE_URL, YOUTUBE_URL } from '@/lib/community'
 import { PROBLEM_LABEL, problemPath, requestPath } from '@/lib/game-help'
 import { entryIsVr, entryLabel, folderName, gameLogs, isWindowsHost, knowsBuild, library, plainPath, playTarget, type LibraryGame } from '@/lib/library'
 import {
@@ -1332,7 +1332,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
         { label: t('shell.menu.art'), icon: <Palette />, onSelect: () => openWeb('/art') },
         { label: t('shell.menu.contribute'), icon: <HeartHandshake />, onSelect: () => openWeb('/contribute') },
         { separator: true },
-        { label: 'Discord', icon: <ArrowUpRight />, onSelect: () => void openExternal(DISCORD_URL) },
+        { label: 'Fluxer', icon: <ArrowUpRight />, onSelect: () => void openExternal(FLUXER_URL) },
         { label: 'Reddit', icon: <ArrowUpRight />, onSelect: () => void openExternal(REDDIT_URL) },
         { label: 'YouTube', icon: <ArrowUpRight />, onSelect: () => void openExternal(YOUTUBE_URL) },
       ],
@@ -1450,7 +1450,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
         ]
       : []
   // There is no menu bar (owner, 2026-11-06): its pages are the tabs' own
-  // (Store, Library with Downloads and Bridge, Community with Discord, Reddit
+  // (Store, Library with Downloads and Bridge, Community with Fluxer, Reddit
   // and YouTube), the Library's bottom bar adds a game or installs one from a
   // file, and the rest, help and leaving, is here.
   const common: MenuEntry[] = [

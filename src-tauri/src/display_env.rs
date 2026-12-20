@@ -1007,7 +1007,7 @@ fn tell_it_cannot_draw(app: &tauri::AppHandle, wv: &webkit2gtk::WebView, quit: b
     dialog.set_secondary_text(Some(&format!(
         "Its web view (WebKitGTK) crashed three times before it could show anything, with hardware rendering on and off.\n\n\
          Update your system (graphics drivers and webkit2gtk), then start Kryoto Desktop again. \
-         If it still happens, ask in #support on Discord and attach the log from {logs}."
+         If it still happens, ask in #support on Fluxer (kryo.to/fluxer) and attach the log from {logs}."
     )));
     let app = app.clone();
     dialog.connect_response(move |d, _| {

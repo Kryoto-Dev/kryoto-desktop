@@ -1202,7 +1202,7 @@ try {
       await card.getByText('Kit', { exact: true }).waitFor()
       // Find players says what it posts, and where, before anything goes up.
       await card.getByRole('button', { name: 'Find players' }).click()
-      await card.getByText('This posts your name and this game on kryo.to and in our Discord.', { exact: false }).waitFor()
+      await card.getByText('This posts your name and this game on kryo.to and in our Fluxer.', { exact: false }).waitFor()
       await card.getByRole('textbox', { name: 'Note' }).fill('Two more for a run')
       await card.getByRole('button', { name: 'Post it' }).click()
       await card.getByText('Your post is up for two hours.').waitFor()

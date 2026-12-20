@@ -31,8 +31,9 @@ const POLL_MS = 4000
  * You can change your own message for a day (it then reads "edited"), remove
  * it, and react to any message with kryo.to's own reactions (the same ones as
  * on write-ups and comments: kryo.to decides everything). The room is joined
- * with #kryoto-chat on the Kryoto Discord, so some messages were written
- * there, by somebody whose Discord is linked to the account shown.
+ * with #kryoto-chat on the Kryoto Fluxer, so some messages were written
+ * there, by somebody whose Fluxer is linked to the account shown (the
+ * server still marks them `origin: 'discord'`).
  */
 export function RoomPane({
   myUsername,
