@@ -122,6 +122,7 @@ export function SwitchRow({ checked, onChange, label, hint, anchor, disabled = f
     >
       <span
         aria-hidden
+        data-checked={checked || undefined}
         className={cn(
           'k-check__box mt-px grid size-4 shrink-0 place-items-center border transition-colors',
           checked ? 'border-primary bg-primary text-primary-foreground' : 'border-border',

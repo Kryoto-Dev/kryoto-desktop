@@ -362,13 +362,15 @@
   border: 1.5px solid var(--border-control);
   border-radius: min(var(--shelf-radius-sm), 6px) !important;
   background: var(--card);
+  color: transparent;
 }
-:root[data-design='shelf'] .k-check[aria-checked='true'] .k-check__box {
-  background: var(--info);
-  border-color: var(--info);
-  color: var(--background);
+:root[data-design='shelf'] :is([aria-checked='true'], [aria-checked='mixed']) .k-check__box,
+:root[data-design='shelf'] .k-check__box:is([data-checked], .bg-primary) {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-foreground);
 }
-:root[data-design='shelf'] .k-check:hover .k-check__box {
+:root[data-design='shelf'] :is(.k-check, .k-choice):hover .k-check__box {
   border-color: var(--foreground);
 }
 :root[data-design='shelf'] .k-seg {
@@ -720,10 +722,10 @@ img[data-failed] {
 :root[data-design='shelf'] .k-check__box {
   transition: background-color var(--shelf-dur-fast) var(--shelf-ease), border-color var(--shelf-dur-fast) var(--shelf-ease);
 }
-:root[data-design='shelf'] .k-check[aria-checked='true'] .k-check__box > * {
+:root[data-design='shelf'] :is([aria-checked='true'], [aria-checked='mixed']) .k-check__box > * {
   animation: k-mark-in var(--shelf-dur-fast) steps(3, end) both;
 }
-:root[data-design='shelf'] .k-check:active .k-check__box {
+:root[data-design='shelf'] :is(.k-check, .k-choice):active .k-check__box {
   transform: scale(var(--shelf-press-scale-chip));
 }
 /* A rail's row and a menu's row change their light over a beat. */
