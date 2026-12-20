@@ -1440,8 +1440,8 @@ try {
       await page.getByRole('complementary', { name: 'Your games' }).waitFor()
       await page.getByRole('button', { name: 'Account menu' }).click()
       await page.getByRole('menuitem', { name: /Settings/ }).click()
-      await page.getByRole('button', { name: 'Display & sound', exact: true }).click()
-      await page.getByText('Desktop theme', { exact: true }).waitFor()
+      await page.getByRole('button', { name: /^Display & sound( New)?$/ }).click()
+      await page.getByText('Desktop pet', { exact: true }).first().waitFor()
     }
     try {
       const software = await context.newPage()
@@ -1493,7 +1493,7 @@ try {
       await page.getByRole('complementary', { name: 'Your games' }).waitFor()
       await page.getByRole('button', { name: 'Account menu' }).click()
       await page.getByRole('menuitem', { name: /Settings/ }).click()
-      await page.getByRole('button', { name: 'Display & sound', exact: true }).click()
+      await page.getByRole('button', { name: /^Display & sound( New)?$/ }).click()
       return page.getByRole('checkbox', { name: 'Still backgrounds' })
     }
     try {
@@ -1532,7 +1532,7 @@ try {
       await page.getByRole('complementary', { name: 'Your games' }).waitFor()
       await page.getByRole('button', { name: 'Account menu' }).click()
       await page.getByRole('menuitem', { name: /Settings/ }).click()
-      await page.getByRole('button', { name: 'Display & sound', exact: true }).click()
+      await page.getByRole('button', { name: /^Display & sound( New)?$/ }).click()
       await page.getByText(/^Now: Automatic/).waitFor()
       return page.locator('p', { hasText: 'Window black or flickering?' })
     }
