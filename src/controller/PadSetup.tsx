@@ -63,8 +63,6 @@ const WHERE_KEY: Partial<Record<string, string>> = {
   righttrigger: 'bigpicture.setup.where.trigger',
 }
 
-const lowerFirst = (s: string) => `${s.charAt(0).toLowerCase()}${s.slice(1)}`
-
 function prompt(step: Step, family: PadFamily, t: Translator['t']): string {
   const label = padLabel(family, step.control)
   switch (step.key) {
@@ -89,9 +87,19 @@ function prompt(step: Step, family: PadFamily, t: Translator['t']): string {
     case 'rightstick':
       return t('bigpicture.setup.prompt.rightstick')
   }
-  if (step.kind === 'trigger') return t('bigpicture.setup.prompt.pull', { control: lowerFirst(label.long) })
-  if (['a', 'b', 'x', 'y', 'back', 'start', 'guide'].includes(step.key)) return t('bigpicture.setup.prompt.pressShort', { control: label.short })
-  return t('bigpicture.setup.prompt.pressLong', { control: lowerFirst(label.long) })
+  // Bumpers and triggers are whole sentences of their own: a language with
+  // gendered nouns cannot fit one article to "{control}" for both.
+  switch (step.key) {
+    case 'leftshoulder':
+      return t('bigpicture.setup.prompt.leftshoulder', { control: label.short })
+    case 'rightshoulder':
+      return t('bigpicture.setup.prompt.rightshoulder', { control: label.short })
+    case 'lefttrigger':
+      return t('bigpicture.setup.prompt.lefttrigger', { control: label.short })
+    case 'righttrigger':
+      return t('bigpicture.setup.prompt.righttrigger', { control: label.short })
+  }
+  return t('bigpicture.setup.prompt.pressShort', { control: label.short })
 }
 
 function controlName(step: Step, family: PadFamily, t: Translator['t']): string {
@@ -117,9 +125,16 @@ function controlName(step: Step, family: PadFamily, t: Translator['t']): string 
       return t('bigpicture.setup.name.leftstick')
     case 'rightstick':
       return t('bigpicture.setup.name.rightstick')
+    case 'leftshoulder':
+      return t('bigpicture.setup.name.leftshoulder')
+    case 'rightshoulder':
+      return t('bigpicture.setup.name.rightshoulder')
+    case 'lefttrigger':
+      return t('bigpicture.setup.name.lefttrigger')
+    case 'righttrigger':
+      return t('bigpicture.setup.name.righttrigger')
   }
-  if (['a', 'b', 'x', 'y', 'back', 'start', 'guide'].includes(step.key)) return label.short
-  return t('bigpicture.setup.name.theControl', { control: lowerFirst(label.long) })
+  return label.short
 }
 
 /** What a source claims: a whole axis, half of one, a button or a hat direction. */

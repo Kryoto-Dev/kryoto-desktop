@@ -1,10 +1,10 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { on } from '@/lib/bridge'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { call, isTauri, on } from '@/lib/bridge'
 import { catalogApiUrl } from '@/lib/endpoint'
 import { useAccount } from '@/hooks/useAccount'
 import { createTranslator, type Catalog, type Part, type Translator, type Vars } from './core'
 import { DEFAULT_LANGUAGE, PSEUDO, languageInfo } from './languages'
-import { pickLanguage, type LanguageChoice } from './pick'
+import { pickLanguage, storeLanguage, storeLanguageStep, type LanguageChoice } from './pick'
 
 export type { LanguageChoice }
 
@@ -26,6 +26,10 @@ export type { LanguageChoice }
 //   - "Use this device's language": the system's language, when staff have
 //     opened it to players (else English).
 //   - A language picked here: this PC only.
+// Whatever is picked, the Store's pages are drawn in the same language as the
+// app: one picked here (or the device's) is told to kryo.to's page, which keeps
+// it for this PC over the account's (useStoreLanguage below, lib.rs
+// `store_set_language`, kryo.to lib/i18n/choice.ts).
 // Only approved words exist: the English is bundled, and a language's approved
 // words come from kryo.to (/api/i18n/apps/<lang>) and are kept for offline.
 //
@@ -162,14 +166,64 @@ function AppLanguageProvider({ children }: { children: ReactNode }) {
   }, [])
 
   return (
-    <Words enabled={enabled} choice={choice} siteLanguage={siteLanguage} setChoice={setChoice}>
+    <Words enabled={enabled} known={account !== undefined} choice={choice} siteLanguage={siteLanguage} setChoice={setChoice}>
       {children}
     </Words>
   )
 }
 
+/**
+ * The Store's pages are drawn in the app's language. Following kryo.to that is
+ * already so. With a language picked for this PC (or the device's), kryo.to's
+ * page is told (lib.rs `store_set_language`) and keeps it over the account's;
+ * back on "Follow kryo.to" it is told that too. The page says what it keeps
+ * with its look (`languageApp`), so it is told again when it lost it, and a
+ * language picked on the page itself puts this app back on "Follow kryo.to"
+ * (pick.ts `storeLanguageStep`). Not before it is known who is signed in: a
+ * start would take the PC's language off the page and put it back.
+ */
+function useStoreLanguage(active: boolean, wanted: string | null, setChoice: (next: LanguageChoice) => void) {
+  const state = useRef<{ wanted: string | null; sent: string | null | undefined; kept: string | null | undefined }>({ wanted, sent: undefined, kept: undefined })
+  state.current.wanted = wanted
+  const step = useCallback(() => {
+    const now = state.current
+    const todo = storeLanguageStep(now)
+    if (todo === 'follow') setChoice('account')
+    if (todo !== 'push') return
+    const language = now.wanted
+    // False while the Store is on another site: asked again at its next report.
+    void call<boolean>('store_set_language', { language })
+      .then((took) => {
+        if (took) state.current.sent = language
+      })
+      .catch(() => {})
+  }, [setChoice])
+  useEffect(() => {
+    if (active && isTauri()) step()
+  }, [active, wanted, step])
+  useEffect(() => {
+    if (!active || !isTauri()) return
+    let stop: (() => void) | undefined
+    let cancelled = false
+    void on<{ languageApp?: string | null }>('catalog-appearance', (value) => {
+      if (cancelled) return
+      state.current.kept = value?.languageApp ?? null
+      step()
+    })
+      .then((fn) => {
+        if (cancelled) fn()
+        else stop = fn
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+      stop?.()
+    }
+  }, [active, step])
+}
+
 /** The words for the language picked from what the provider above says. */
-function Words({ children, enabled, choice, siteLanguage, web, setChoice }: { children: ReactNode; enabled: boolean; choice: LanguageChoice; siteLanguage: string | null; web?: WebLanguage; setChoice: (next: LanguageChoice) => void }) {
+function Words({ children, enabled, known = false, choice, siteLanguage, web, setChoice }: { children: ReactNode; enabled: boolean; /** Whether it is known who is signed in (the app only). */ known?: boolean; choice: LanguageChoice; siteLanguage: string | null; web?: WebLanguage; setChoice: (next: LanguageChoice) => void }) {
   const [offered, setOffered] = useState<string[]>(() => readJson<string[]>(OFFERED) ?? [DEFAULT_LANGUAGE])
   const [machine, setMachine] = useState<string[]>(() => readJson<string[]>(MACHINE) ?? [])
 
@@ -180,6 +234,9 @@ function Words({ children, enabled, choice, siteLanguage, web, setChoice }: { ch
     deviceLanguages: typeof navigator === 'undefined' ? [] : navigator.languages?.length ? navigator.languages : [navigator.language],
     offered,
   })
+
+  // The Store's pages in the same language as the app (not the web chat, which has no Store).
+  useStoreLanguage(!web && known, storeLanguage({ enabled, choice, language }), setChoice)
 
   // Approved words for the language, kept for offline; and which languages are open.
   const [words, setWords] = useState<Catalog | null>(() => readJson<Catalog>(WORDS + language))

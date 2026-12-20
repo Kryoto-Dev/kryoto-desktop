@@ -191,4 +191,5 @@ commands.allow = [
   "menu_point",
   "store_library_changed",
   "store_set_look",
+  "store_set_language",
 ]

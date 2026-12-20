@@ -253,6 +253,8 @@ export type CatalogAppearance = {
   icons?: string | null
   /** The language kryo.to is drawn in (the account's choice): Kryoto's language follows it (src/i18n). */
   language?: string | null
+  /** The language the page keeps as this app's own (src/i18n `useStoreLanguage`): a code, 'page' once one was picked on the page itself, or null. */
+  languageApp?: string | null
   /** Design and Shelf's options as the page shows them; null from a site without them. */
   design?: string | null
   /** `90`, `100`, `112` or `125`, as the page's attribute says it. */

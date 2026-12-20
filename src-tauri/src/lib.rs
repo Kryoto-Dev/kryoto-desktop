@@ -846,6 +846,9 @@ const BROWSER_STATE_SCRIPT: &str = r#"
       season: root.dataset.season || null,
       // Kryoto's language on the site (the account's choice): the app follows it (src/i18n).
       language: root.lang || null,
+      // The language the page keeps as this app's own (`store_set_language`): a
+      // code, 'page' once one was picked on the page itself, or null.
+      languageApp: root.dataset.langApp || null,
       // Design and Shelf's options (kryo.to lib/design.ts, lib/look.ts): only
       // from a site that has them, which always stamps data-design. The other
       // attributes are absent at their defaults.
@@ -1000,9 +1003,18 @@ const BROWSER_STATE_SCRIPT: &str = r#"
   // Signing in or out happens on a page: look again once a new one settles.
   let whoTimer = 0;
   const soon = () => { clearTimeout(whoTimer); whoTimer = setTimeout(() => who(false), 800); };
+  // Kryoto Desktop's own language (Settings > Language, when it is not "Follow
+  // kryo.to"), or null to follow the account again: the page keeps it for this
+  // PC and is drawn in it (kryo.to lib/i18n/choice.ts). Left on the window for
+  // a page that is not listening yet.
+  window.__kryoDesktopSetLanguage = (code) => {
+    if (!KRYO) return;
+    window.__kryoDesktopLanguage = code;
+    try { window.dispatchEvent(new CustomEvent('kryo:desktop-language', { detail: code })); } catch (_) {}
+  };
   window.__kryoDesktopRefresh = () => who(true);
   if (KRYO) new MutationObserver(reportAppearance).observe(document.documentElement, {
-    attributes: true, attributeFilter: ['class', 'lang', 'data-palette', 'data-radius', 'data-font', 'data-motion', 'data-season', 'data-icons', 'data-design', 'data-text-size', 'data-density', 'data-contrast', 'data-transparency']
+    attributes: true, attributeFilter: ['class', 'lang', 'data-lang-app', 'data-palette', 'data-radius', 'data-font', 'data-motion', 'data-season', 'data-icons', 'data-design', 'data-text-size', 'data-density', 'data-contrast', 'data-transparency']
   });
   // Kryoto Desktop from the website (kryo.to lib/desktop-remote.ts, remote.rs):
   // take what was queued there, hand it to the downloader, and report the
@@ -1787,6 +1799,36 @@ fn look_patch_json(patch: LookPatch) -> Result<serde_json::Map<String, serde_jso
         out.insert("textSize".into(), size.into());
     }
     Ok(out)
+}
+
+/// Kryoto's language as picked in the shell for this PC (Settings > Language,
+/// when it is not "Follow kryo.to"), told to kryo.to in the Store so its pages
+/// are drawn in the language the app is in; `None` when the app follows the
+/// account again. The page keeps it and says so with its look (`languageApp`).
+/// False when the Store is not on kryo.to just now (the shell tries again).
+#[tauri::command]
+fn store_set_language(app: tauri::AppHandle, webview: tauri::Webview, language: Option<String>) -> Result<bool, String> {
+    if webview.label() != "main" {
+        return Err("Not allowed here.".into());
+    }
+    let code = store_language_json(language.as_deref())?;
+    let view = store(&app)?;
+    let url = view.url().map_err(|e| e.to_string())?;
+    if !is_kryoto(&url, &app) {
+        return Ok(false);
+    }
+    view.eval(format!("window.__kryoDesktopSetLanguage&&window.__kryoDesktopSetLanguage({code})")).map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
+/// A language code as JavaScript (`"pt-BR"`), or `null`. Only what a code is
+/// made of: letters, digits and hyphens.
+fn store_language_json(language: Option<&str>) -> Result<String, String> {
+    match language {
+        None => Ok("null".into()),
+        Some(code) if !code.is_empty() && code.len() <= 16 && code.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') => Ok(format!("\"{code}\"")),
+        Some(_) => Err("Unknown language.".into()),
+    }
 }
 
 /// Design and the look options chosen in the shell, told to kryo.to in the
@@ -3067,6 +3109,7 @@ pub fn run() {
             collections::collection_forget,
             store_library_changed,
             store_set_look,
+            store_set_language,
             menus::menu_hover,
             menus::menu_point
         ])
@@ -3309,6 +3352,18 @@ mod tests {
         // still ends shown.
         assert!(BROWSER_STATE_SCRIPT.contains("animation-duration:0.01ms!important"));
         assert!(BROWSER_STATE_SCRIPT.contains("transition-duration:0.01ms!important"));
+    }
+
+    #[test]
+    fn the_store_is_told_a_language_code_or_null_and_nothing_else() {
+        assert_eq!(store_language_json(None).unwrap(), "null");
+        assert_eq!(store_language_json(Some("pt-BR")).unwrap(), "\"pt-BR\"");
+        assert!(store_language_json(Some("")).is_err());
+        assert!(store_language_json(Some("en\");alert(1)//")).is_err());
+        // The page hook the command calls, and what the page says back.
+        assert!(BROWSER_STATE_SCRIPT.contains("window.__kryoDesktopSetLanguage = (code) =>"));
+        assert!(BROWSER_STATE_SCRIPT.contains("languageApp: root.dataset.langApp || null"));
+        assert!(BROWSER_STATE_SCRIPT.contains("'data-lang-app'"));
     }
 
     /// Remote is opt-in (remote.rs): a Store page can only say it was turned
