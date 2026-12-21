@@ -290,6 +290,53 @@ pub fn steam_client_root(home: &Path) -> Option<PathBuf> {
     steam_roots(home).into_iter().find(|r| r.join("legacycompat").join("steamclient64.dll").is_file())
 }
 
+/// These dll overrides are an online layer's that loads the real Steam's
+/// client (Online-Fix, Kryoto Online).
+pub fn loads_steam_client(overrides: &str) -> bool {
+    let overrides = overrides.to_ascii_lowercase();
+    overrides.contains("onlinefix64") || overrides.contains("kryotoo")
+}
+
+/// The Proton generation in a tool's folder name: 11 for "GE-Proton11-12",
+/// "Proton 11.0" and "proton-cachyos-11.0-20261101". None for one without a
+/// number after its name ("Proton - Experimental") and for Wine.
+fn proton_major(tool: &Path) -> Option<u32> {
+    let dir = tool.parent()?.file_name()?.to_string_lossy().to_ascii_lowercase();
+    let after = &dir[dir.find("proton")? + "proton".len()..];
+    let digits: String = after.chars().skip_while(|c| !c.is_ascii_digit()).take_while(char::is_ascii_digit).collect();
+    digits.parse().ok().filter(|n| (3..100).contains(n))
+}
+
+/// The Proton generation whose Wine (11.0) crashes inside Steam's own
+/// steamclient64.dll outside Steam. The dll unloads again and Online-Fix stops
+/// with "Failed to run original Steamclient. Error code 998" (KB-0603; the same
+/// game ran under GE-Proton10-34; ValveSoftware/Proton#10282).
+const NO_STEAM_CLIENT: u32 = 11;
+
+/// For a game with such an online layer, the newest installed Proton from
+/// before that generation instead of `tool`. `None`: `tool` is fine, or there
+/// is no other.
+pub fn for_steam_client(tool: &Path, tools: &[CompatTool]) -> Option<PathBuf> {
+    if proton_major(tool) != Some(NO_STEAM_CLIENT) {
+        return None;
+    }
+    tools
+        .iter()
+        .filter(|t| t.kind == "proton")
+        .map(|t| PathBuf::from(&t.path))
+        .find(|p| proton_major(p).is_some_and(|n| (8..NO_STEAM_CLIENT).contains(&n)))
+}
+
+/// What the game's log says when it starts on that generation all the same.
+pub fn steam_client_warning(tool: &Path) -> Option<String> {
+    (proton_major(tool) == Some(NO_STEAM_CLIENT)).then(|| {
+        format!(
+            "{} cannot load Steam's client files outside Steam, which this game's online layer needs: it can stop with \"Failed to run original Steamclient. Error code 998\". Install a Proton 10 (GE-Proton10-34 works) and pick it for this game under Properties > Compatibility.",
+            tool.parent().and_then(Path::file_name).unwrap_or_default().to_string_lossy()
+        )
+    })
+}
+
 /// Linux: a game whose online layer talks to the real Steam (Online-Fix,
 /// Kryoto Online) under Proton. Proton sets the prefix up with Steam's client
 /// files from `STEAM_COMPAT_CLIENT_INSTALL_PATH`, which Steam sets for its own
@@ -300,8 +347,8 @@ pub fn steam_client_root(home: &Path) -> Option<PathBuf> {
 /// launch options line that sets the variable wins. Returns what it did, for
 /// the game's log; None when there is nothing to do or no Steam.
 pub fn steam_client_for(env: &mut Vec<(String, String)>, home: &Path) -> Option<String> {
-    let overrides = env.iter().find(|(k, _)| k == "WINEDLLOVERRIDES").map(|(_, v)| v.to_ascii_lowercase()).unwrap_or_default();
-    if !(overrides.contains("onlinefix64") || overrides.contains("kryotoo")) {
+    let overrides = env.iter().find(|(k, _)| k == "WINEDLLOVERRIDES").map(|(_, v)| v.as_str()).unwrap_or_default();
+    if !loads_steam_client(overrides) {
         return None;
     }
     let Some(steam) = steam_client_root(home) else {
@@ -844,6 +891,22 @@ mod tests {
             tag_name: "GE-Proton11-7".into(),
             assets: names.iter().map(|name| Asset { name: (*name).into(), browser_download_url: String::new() }).collect(),
         }
+    }
+
+    /// KB-0603: BodyCam with Online-Fix on GE-Proton11-12.
+    #[test]
+    fn an_online_layer_gets_a_proton_that_can_load_steams_client() {
+        let at = |n: &str| PathBuf::from("/tools").join(n).join("proton");
+        for (name, major) in [("GE-Proton11-12", Some(11)), ("Proton 11.0", Some(11)), ("proton-cachyos-11.0-20261101-slr", Some(11)), ("GE-Proton10-34-x86_64", Some(10)), ("Proton - Experimental", None), ("wine-11", None)] {
+            assert_eq!(proton_major(&at(name)), major, "{name}");
+        }
+        let tools: Vec<CompatTool> = ["GE-Proton11-12", "Proton 11.0", "GE-Proton10-34", "Proton 9.0"].iter().map(|n| CompatTool::new(n.to_string(), &at(n), "proton", false)).collect();
+        assert_eq!(for_steam_client(&at("GE-Proton11-12"), &tools), Some(at("GE-Proton10-34")));
+        assert_eq!(for_steam_client(&at("GE-Proton10-34"), &tools), None);
+        assert_eq!(for_steam_client(&at("GE-Proton11-12"), &tools[..2]), None);
+        assert!(steam_client_warning(&at("GE-Proton11-12")).unwrap().contains("998"));
+        assert!(steam_client_warning(&at("GE-Proton10-34")).is_none());
+        assert!(loads_steam_client("OnlineFix64=n;winmm=n,b") && !loads_steam_client("steam_api64=n,b"));
     }
 
     #[test]

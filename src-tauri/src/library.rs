@@ -1844,7 +1844,20 @@ fn tool_for<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame, settings: &crate
         return Ok(None);
     }
     let saved = game.compat_tool.as_deref().filter(|t| !t.trim().is_empty()).or(settings.default_compat_tool.as_deref().filter(|t| !t.trim().is_empty()));
-    crate::compat::resolve_tool(saved, &crate::compat::detect_in(crate::compat::managed_dir(app).as_deref()))
+    let tools = crate::compat::detect_in(crate::compat::managed_dir(app).as_deref());
+    let tool = crate::compat::resolve_tool(saved, &tools)?;
+    // An online layer that loads Steam's client does not run on every Proton
+    // (KB-0603). The game's own pick stays: that is the player's word on it.
+    let picked = game.compat_tool.as_deref().is_some_and(|t| !t.trim().is_empty());
+    let dir = Path::new(&game.install_dir);
+    let online = game.apply_overrides
+        && launch::wine_overrides_for(game.source.as_deref())
+            .or_else(|| launch::wine_overrides_from_files(dir, &dir.join(&game.executable)))
+            .is_some_and(crate::compat::loads_steam_client);
+    if let Some(other) = tool.as_deref().filter(|_| online && !picked).and_then(|t| crate::compat::for_steam_client(t, &tools)) {
+        return Ok(Some(other));
+    }
+    Ok(tool)
 }
 
 /// The exact line Play would run, for the Properties window.
@@ -2070,6 +2083,9 @@ fn launch_reserved(app: AppHandle, id: String, entry: Option<usize>, join_lobby:
     }
     if let (Some(log), Some(note)) = (&log, steam_note.as_deref()) {
         log.note(note);
+        if let Some(warning) = tool.as_deref().and_then(crate::compat::steam_client_warning) {
+            log.note(&warning);
+        }
     }
     let before = crate::handoff::existing();
     session.track(Path::new(&game.install_dir), &before);
