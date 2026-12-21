@@ -14,6 +14,12 @@ import { storeAnswer } from '@/lib/store-answer'
 import { setupId, WHATS_NEW_FOR } from '@/lib/whats-new'
 
 type Handler = (p: unknown) => void
+
+const previewNotices = [
+  { kind: 'achievement', title: 'Achievement unlocked', body: 'Captain Hardcore: First Blood', sound: 'achievement' },
+  { kind: 'message', title: 'Mira', body: 'you on tonight?', sound: 'message' },
+  { kind: 'call', title: 'Mira is calling', body: '', sound: null },
+]
 const listeners = new Map<string, Set<Handler>>()
 
 const remoteConsent = { signedIn: true, enabled: false, decided: false }
@@ -968,9 +974,11 @@ const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
     })
   },
   notes_import: () => 0,
-  // Notices over a game (overlay_notices.rs): there is no game in front here.
+  // Notices over a game (overlay_notices.rs): there is no game in front here,
+  // so nothing is ever taken; the notices page (window label `notices`), mounted
+  // by hand for a look, is handed one of each kind once.
   overlay_notice: () => false,
-  overlay_notices_take: () => [],
+  overlay_notices_take: () => previewNotices.splice(0),
   overlay_notices_fit: () => undefined,
   overlay_system_stats: () => ({ cpuPercent: 30 + Math.random() * 25, ramUsedBytes: 19.4e9, ramTotalBytes: 34.1e9, batteryPercent: null, batteryCharging: false }),
   overlay_audio_state: () => clone(overlayAudio),

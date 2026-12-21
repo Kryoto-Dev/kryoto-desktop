@@ -5,6 +5,7 @@ import { useT } from '@/i18n'
 import { errorText } from '@/lib/bridge'
 import { useAccount } from '@/hooks/useAccount'
 import { RichText } from '@/rich/RichText'
+import { plainRich } from '@/rich/rich-text'
 import { EmojiButton, RichTextarea } from '@/rich/RichEditor'
 import { GLOBAL_NOTES, importLegacyNotes, notes, onNotesChanged, type NoteEntry, type NoteStamp, type NotesBook, type NotesHit, type NotesShelf } from '@/lib/notes'
 import type { LibraryGame } from '@/lib/library'
@@ -68,7 +69,7 @@ export function NotesPanel({ current, games, className }: { current: LibraryGame
               {finding ? <X className="size-3.5" aria-hidden /> : <Search className="size-3.5" aria-hidden />}
             </IconButton>
           </div>
-          <div className="min-w-0 overflow-x-auto">
+          <div className="min-w-0 overflow-x-auto overflow-y-hidden">
             <Segmented<string> label={t('game.notes.whichNotes')} value={book} onChange={setBook} options={options} />
           </div>
           {finding ? (
@@ -153,7 +154,7 @@ function Switcher({ games, skip, onPick }: { games: LibraryGame[]; skip: string[
               <li key={`${h.book}:${h.entry.id}`}>
                 <button type="button" onClick={() => onPick(h.book)} className="kryo-square grid w-full min-w-0 gap-0.5 px-2 py-1.5 text-left hover:bg-secondary">
                   <span className="truncate text-[11px] font-bold text-foreground">{name(h.book, h.title)}</span>
-                  <span className="line-clamp-2 text-[11px] text-muted-foreground">{h.entry.text}</span>
+                  <span className="line-clamp-2 text-[11px] text-muted-foreground">{plainRich(h.entry.text).replace(/\s+/g, ' ')}</span>
                 </button>
               </li>
             ))}
@@ -226,7 +227,7 @@ function Composer({ book, game }: { book: string; game: LibraryGame | null }) {
         <EmojiButton target={box} value={text} onValueChange={setText} standard />
       </div>
       <div className="flex min-w-0 items-center justify-between gap-3">
-        <span className="min-w-0 truncate text-[11px] text-muted-foreground" title={will ?? undefined}>
+        <span className="min-w-0 text-[11px] leading-snug text-muted-foreground [overflow-wrap:anywhere]">
           {error ?? (will ? t('game.notes.willStamp', { build: will }) : t('game.notes.onlyHere'))}
         </span>
         <Button size="sm" variant="primary" disabled={!text.trim()} onClick={save} className="shrink-0">
@@ -355,8 +356,8 @@ function Entry({ book, entry, current }: { book: string; entry: NoteEntry; curre
       <div className="flex min-w-0 items-center justify-between gap-2">
         <p className="grid min-w-0 gap-0.5 text-[11px] leading-snug text-muted-foreground">
           {s ? (
-            <span className="flex min-w-0 items-center gap-1.5">
-              <span className={cn('truncate font-bold', other ? 'text-foreground' : 'text-muted-foreground')} title={s.source ?? undefined}>
+            <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span className={cn('min-w-0 font-bold [overflow-wrap:anywhere]', other ? 'text-foreground' : 'text-muted-foreground')}>
                 {stampLine(s, t)}
               </span>
               {other ? <span className="kryo-pill shrink-0 border border-border px-1.5 text-[10px] uppercase tracking-wider text-foreground">{t('game.notes.otherBuild')}</span> : null}
