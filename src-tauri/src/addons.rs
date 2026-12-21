@@ -384,6 +384,7 @@ pub async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate:
     replaced.extend(applied.replaced);
     replaced.sort();
     replaced.dedup();
+    let (landed_files, replaced_count) = (applied.files.clone(), replaced.len());
     let mut files = applied.files;
     files.extend(before.files);
     files.sort();
@@ -410,13 +411,40 @@ pub async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate:
         let _ = std::fs::remove_file(path);
     }
     downloads::finish_as(app, id, &game);
-    crate::logging::info("addons", &format!("{label} applied to {} ({count} files)", game.title));
+    // Which files, by their first part: "it says it applied" and nothing to look
+    // at was all there was to a report (KB-0601).
+    crate::logging::info("addons", &format!("{label} applied to {} ({count} files, {replaced_count} over the game's own): {}", game.title, landed(&landed_files)));
     let _ = app.emit("library-changed", ());
     let _ = app.emit(
         "notify",
-        downloads::Notice::new(&format!("{label} applied"), &format!("Added to {}.", game.title), Some(game.id.clone())),
+        downloads::Notice::new(&format!("{label} applied"), &added_text(&game.title, &root, count, cfg!(target_os = "linux") && brings_a_start_file(&landed_files)), Some(game.id.clone())),
     );
     Ok(())
+}
+
+/// The first few places an add-on's files went, for the log.
+fn landed(files: &[String]) -> String {
+    let mut tops: Vec<&str> = files.iter().map(|f| f.split(['/', '\\']).next().unwrap_or(f)).collect();
+    tops.sort_unstable();
+    tops.dedup();
+    let more = tops.len().saturating_sub(12);
+    let text = tops.into_iter().take(12).collect::<Vec<_>>().join(", ");
+    if more > 0 { format!("{text} and {more} more") } else { text }
+}
+
+/// A start script or AppImage among an add-on's files: Play still starts the
+/// file the game started with before.
+fn brings_a_start_file(files: &[String]) -> bool {
+    files.iter().any(|f| crate::launch::is_shell_script(f) || f.to_ascii_lowercase().ends_with(".appimage"))
+}
+
+/// What the player is told once an add-on is in: that its files are in the
+/// game already, and where, since there is nothing left to drop in by hand
+/// (KB-0601).
+fn added_text(game: &str, root: &Path, count: usize, starts: bool) -> String {
+    let files = if count == 1 { "1 file is".to_string() } else { format!("{count} files are") };
+    let start = if starts { " It brings its own start file: if Play does not use it, pick it under Properties > General." } else { "" };
+    format!("{files} in {game}'s folder, {}. Nothing to copy by hand.{start}", dunce::simplified(root).display())
 }
 
 /// A game's add-ons on kryo.to (`addons` in `/api/games/<slug>/downloads`),
@@ -809,6 +837,16 @@ fn hand_over(root: &Path, backup: &Path, replaced: bool, above: &mut InstalledAd
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_applied_add_on_says_where_its_files_are() {
+        let files = ["Run/start.sh".to_string(), "Run/a.so".into(), "readme.txt".into()];
+        assert_eq!(landed(&files), "Run, readme.txt");
+        assert!(brings_a_start_file(&files) && !brings_a_start_file(&files[1..]));
+        let said = added_text("MechWarrior 4", Path::new("/games/mw4"), 3, true);
+        assert!(said.contains("3 files are in MechWarrior 4's folder, /games/mw4") && said.contains("Properties"), "{said}");
+        assert!(!added_text("X", Path::new("/x"), 1, false).contains("Properties"));
+    }
 
     #[test]
     fn an_addon_is_queued_from_our_copy_else_a_mirror_else_left_to_the_window() {
