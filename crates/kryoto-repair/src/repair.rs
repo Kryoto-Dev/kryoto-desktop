@@ -35,6 +35,7 @@ pub async fn identify(
     client: &reqwest::Client,
     root: &Path,
     trusted_slug: Option<&str>,
+    known: Option<&GameIdentity>,
 ) -> Result<(GameIdentity, Evidence), String> {
     let evidence = detection::scan(root)?;
     let slug = trusted_slug.or_else(|| evidence.slugs.first().map(String::as_str));
@@ -42,18 +43,29 @@ pub async fn identify(
         if !detection::safe_slug(slug) {
             return Err("Invalid Kryoto game link.".into());
         }
-        let json: serde_json::Value = client
+        let res = client
             .get(format!("https://kryo.to/api/games/{slug}"))
             .send()
             .await
-            .map_err(|e| format!("Could not verify this game on Kryoto: {e}"))?
-            .error_for_status()
-            .map_err(|_| "This game is not available on Kryoto.")?
-            .json()
-            .await
-            .map_err(|_| "Kryoto's game details were unreadable.")?;
-        serde_json::from_value::<GameIdentity>(json["game"].clone())
-            .map_err(|_| "Kryoto has no valid Steam identity for this game.")?
+            .map_err(|e| format!("Could not verify this game on Kryoto: {e}"))?;
+        match unlisted(
+            res.status().as_u16(),
+            slug,
+            known,
+            evidence.appids.first(),
+        ) {
+            Some(game) => game,
+            None => {
+                let json: serde_json::Value = res
+                    .error_for_status()
+                    .map_err(|_| "This game is not available on Kryoto.")?
+                    .json()
+                    .await
+                    .map_err(|_| "Kryoto's game details were unreadable.")?;
+                serde_json::from_value::<GameIdentity>(json["game"].clone())
+                    .map_err(|_| "Kryoto has no valid Steam identity for this game.")?
+            }
+        }
     } else if let Some(id) = evidence.appids.first() {
         let json: serde_json::Value = client
             .get("https://kryo.to/api/games/resolve")
@@ -110,8 +122,31 @@ pub async fn identify(
     Ok((game, evidence))
 }
 
-pub async fn probe(root: &Path, trusted_slug: Option<&str>) -> Result<Probe, String> {
-    let (game, evidence) = identify(&release::client()?, root, trusted_slug).await?;
+/// Kryo.to does not list the game: hidden while testers have it, or taken off
+/// since. A copy Kryoto Desktop installed itself (`known`) needs no listing to
+/// be told apart: its Steam id is the one its own files carry (`found`), else
+/// the one Desktop has for it (KB-0615).
+fn unlisted(
+    status: u16,
+    slug: &str,
+    known: Option<&GameIdentity>,
+    found: Option<&String>,
+) -> Option<GameIdentity> {
+    let mut game = known
+        .filter(|g| matches!(status, 404 | 410) && g.slug == slug)?
+        .clone();
+    if let Some(id) = found {
+        game.steam_appid = id.clone();
+    }
+    detection::appid(&game.steam_appid).is_some().then_some(game)
+}
+
+pub async fn probe(
+    root: &Path,
+    trusted_slug: Option<&str>,
+    known: Option<&GameIdentity>,
+) -> Result<Probe, String> {
+    let (game, evidence) = identify(&release::client()?, root, trusted_slug, known).await?;
     let record = journal::load(root)?;
     Ok(Probe {
         game,
@@ -262,6 +297,7 @@ pub async fn apply<F: Fn(&str, Option<u8>) + Send + Sync>(
     root: &Path,
     cache: &Path,
     trusted_slug: Option<&str>,
+    known: Option<&GameIdentity>,
     source: Emulator,
     identity: &EmuIdentity,
     progress: F,
@@ -278,7 +314,7 @@ pub async fn apply<F: Fn(&str, Option<u8>) + Send + Sync>(
     detection::scan(&root)?;
     progress("Verifying the detected game on Kryoto", None);
     let client = release::client()?;
-    let (game, evidence) = identify(&client, &root, trusted_slug).await?;
+    let (game, evidence) = identify(&client, &root, trusted_slug, known).await?;
     progress(&format!("Checking {} compatibility", source.label()), None);
     let dlc = dlcs(&evidence);
     // A release published DRM-free still has Valve's own dll in place, which
@@ -464,5 +500,37 @@ mod tests {
         );
         assert!(dlcs(&evidence(base.join("nowhere/steam_api64.dll"))).is_empty());
         let _ = std::fs::remove_dir_all(&base);
+    }
+}
+
+#[cfg(test)]
+mod unlisted_tests {
+    use super::*;
+
+    #[test]
+    fn a_hidden_game_kryoto_installed_is_still_known() {
+        let game = GameIdentity {
+            slug: "under-test".into(),
+            title: "Under Test".into(),
+            steam_appid: "1234".into(),
+            source: None,
+        };
+        let id = "77".to_string();
+        for status in [404, 410] {
+            let got = unlisted(status, "under-test", Some(&game), None);
+            assert_eq!(got.unwrap().steam_appid, "1234");
+            let got = unlisted(status, "under-test", Some(&game), Some(&id));
+            assert_eq!(got.unwrap().steam_appid, "77");
+        }
+        // Listed, or kryo.to having trouble: its own answer counts.
+        assert!(unlisted(200, "under-test", Some(&game), None).is_none());
+        assert!(unlisted(503, "under-test", Some(&game), None).is_none());
+        assert!(unlisted(404, "another", Some(&game), None).is_none());
+        assert!(unlisted(404, "under-test", None, Some(&id)).is_none());
+        let blank = GameIdentity {
+            steam_appid: String::new(),
+            ..game
+        };
+        assert!(unlisted(404, "under-test", Some(&blank), None).is_none());
     }
 }

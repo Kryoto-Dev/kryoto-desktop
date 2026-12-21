@@ -922,7 +922,7 @@ pub fn fill_icons<R: Runtime>(app: &AppHandle<R>) {
 /// The Steam app a game's pictures are of: the AppID kept for it, else the
 /// one in a Steam picture's address (kryo.to's art is Steam's). Never
 /// Spacewar (480), the AppID emulators stand in with.
-fn steam_app_of(g: &LibraryGame) -> Option<String> {
+pub(crate) fn steam_app_of(g: &LibraryGame) -> Option<String> {
     let kept = g.steam_appid.as_deref().map(|a| a.chars().take_while(char::is_ascii_digit).collect::<String>());
     let seen = || [&g.cover, &g.hero, &g.header, &g.logo].into_iter().flatten().find_map(|u| crate::art::steam_app(u)).map(str::to_string);
     kept.filter(|a| !a.is_empty()).or_else(seen).filter(|a| a != "480")
