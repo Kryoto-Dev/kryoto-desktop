@@ -40,7 +40,12 @@ type Folder = {
   /** A whole drive or the home folder, added before Kryoto refused those (KB-0375). */
   warning?: string | null
 }
-type Overview = { folders: Folder[]; elsewhere: StoredGame[] }
+type Overview = {
+  folders: Folder[]
+  elsewhere: StoredGame[]
+  /** Moves that stopped partway: where the game is and what to do (KB-0605). */
+  unfinished?: string[]
+}
 type MoveProgress = { id: string; copied: number; total: number; done: boolean; error: string | null }
 
 const SEG = 48
@@ -210,6 +215,11 @@ export function StoragePane({ onChanged }: { onChanged: () => void }) {
 
   return (
     <div className="grid gap-5">
+      {data.unfinished?.map((note) => (
+        <p key={note} role="status" className="text-[11px] text-warning">
+          {note}
+        </p>
+      ))}
       <div id={anchorId('library-folders')} className="flex flex-wrap gap-2">
         {data.folders.map((f, i) => (
           <button

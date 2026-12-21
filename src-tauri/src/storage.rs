@@ -379,6 +379,9 @@ pub struct StorageOverview {
     folders: Vec<LibraryFolder>,
     /// Games added from elsewhere on the PC.
     elsewhere: Vec<StoredGame>,
+    /// Moves that stopped partway (Kryoto closed or crashed): where the game
+    /// is and what to do, one line each.
+    unfinished: Vec<String>,
 }
 
 /// Why a game another launcher keeps cannot move.
@@ -484,7 +487,7 @@ fn overview<R: Runtime>(app: &AppHandle<R>) -> Result<StorageOverview, String> {
             }),
         }
     }
-    Ok(StorageOverview { folders: out, elsewhere })
+    Ok(StorageOverview { folders: out, elsewhere, unfinished: unfinished_notes(app, &games) })
 }
 
 #[tauri::command]
@@ -624,7 +627,7 @@ struct MoveProgress {
     error: Option<String>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 struct MoveJournal {
     id: String,
     from: PathBuf,
@@ -672,15 +675,68 @@ pub fn recover_move<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     recover_paths(&journal, &game.install_dir)?;
     // Moved, and stopped before its add-ons' kept files went along.
     if same_path(&game.install_dir, &journal.new_dir) {
+        let _ = crate::moving::finish(&journal.dest);
         if let Err(e) = crate::addons::carry_backups(&journal.from, &journal.dest) {
             crate::logging::warn("storage", &format!("An interrupted move left its add-ons' kept files beside {}: {e}", journal.from.display()));
         }
     }
     if journal.from.exists() && journal.dest.exists() {
-        let extra = if same_path(&game.install_dir, &journal.new_dir) { &journal.from } else { &journal.dest };
+        let extra = if same_path(&game.install_dir, &journal.new_dir) {
+            &journal.from
+        } else {
+            // `dest` did not exist when the record was written, so it is this
+            // move's own copy: say so in it, and the next Move goes on from it.
+            if let Err(e) = crate::moving::mark(&journal.from, &journal.dest) {
+                crate::logging::warn("storage", &format!("Could not mark the unfinished copy at {}: {e}", journal.dest.display()));
+            }
+            &journal.dest
+        };
         crate::logging::warn("storage", &format!("An interrupted move kept a second folder at {}. Inspect it before removing it.", extra.display()));
+        let mut all = unfinished(&path);
+        all.retain(|j| j.id != journal.id);
+        all.push(journal);
+        save_unfinished(&path, &all)?;
     }
     std::fs::remove_file(path).map_err(|e| e.to_string())
+}
+
+/// The interrupted moves whose second folder may still be there, beside the
+/// move record `journal`.
+fn unfinished(journal: &Path) -> Vec<MoveJournal> {
+    std::fs::read(journal.with_file_name("storage-unfinished.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+fn save_unfinished(journal: &Path, all: &[MoveJournal]) -> Result<(), String> {
+    let path = journal.with_file_name("storage-unfinished.json");
+    std::fs::write(path, serde_json::to_vec(all).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+}
+
+/// What Storage says about them. One whose second folder has gone (finished,
+/// or deleted by the player) is forgotten.
+fn unfinished_notes<R: Runtime>(app: &AppHandle<R>, games: &[LibraryGame]) -> Vec<String> {
+    let Ok(path) = journal_file(app) else { return Vec::new() };
+    let all = unfinished(&path);
+    let noted: Vec<(MoveJournal, String)> = all.iter().filter_map(|j| Some((j.clone(), unfinished_note(j, games)?))).collect();
+    if noted.len() != all.len() {
+        let _ = save_unfinished(&path, &noted.iter().map(|(j, _)| j.clone()).collect::<Vec<_>>());
+    }
+    noted.into_iter().map(|(_, note)| note).collect()
+}
+
+fn unfinished_note(j: &MoveJournal, games: &[LibraryGame]) -> Option<String> {
+    let game = games.iter().find(|g| g.id == j.id)?;
+    let (from, dest) = (dunce::simplified(&j.from).display(), dunce::simplified(&j.dest).display());
+    if same_path(&game.install_dir, &j.old_dir) && crate::moving::is_partial_of(&j.from, &j.dest) {
+        Some(format!(
+            "Kryoto closed while moving {}. Nothing is lost: the game is still in {from}. Move it to {} again and Kryoto goes on from what it had copied, or delete {dest} to stay here.",
+            game.title,
+            dunce::simplified(j.dest.parent().unwrap_or(&j.dest)).display(),
+        ))
+    } else if same_path(&game.install_dir, &j.new_dir) && j.from.is_dir() {
+        Some(format!("{} was moved to {dest}, but Kryoto closed before it had removed all of the old folder. Delete {from} yourself to free its space.", game.title))
+    } else {
+        None
+    }
 }
 
 /// Rename a recovery record that can no longer be acted on to `storage-move-<time>.kept.json`, deleting nothing.
@@ -767,8 +823,16 @@ pub async fn storage_move(
     if moving.0.swap(true, Ordering::SeqCst) {
         return Err("Another game is being moved. Wait for it to finish.".into());
     }
+    // Cleared however the move ends: a panic in it blocked every later one.
+    struct Done<'a>(&'a AtomicBool);
+    impl Drop for Done<'_> {
+        fn drop(&mut self) {
+            self.0.store(false, Ordering::SeqCst);
+        }
+    }
+    let done = Done(&moving.0);
     let result = move_game(&app, &id, &to).await;
-    moving.0.store(false, Ordering::SeqCst);
+    drop(done);
     if let Err(e) = &result {
         crate::logging::error("storage", &format!("moving {id}: {e}"));
         let _ = app.emit("storage-move", MoveProgress { id, copied: 0, total: 0, done: true, error: Some(e.clone()) });
@@ -799,7 +863,9 @@ async fn move_game<R: Runtime>(app: &AppHandle<R>, id: &str, to: &str) -> Result
     if target_root.canonicalize().ok().as_deref() == from.parent() {
         return Err("It is already in that folder.".into());
     }
-    if dest.exists() {
+    // An earlier move of this game stopped partway: its copy is gone on with.
+    let resumed = crate::moving::is_partial_of(&from, &dest);
+    if dest.exists() && !resumed {
         return Err(format!("{} already exists. Rename or remove it first.", dunce::simplified(&dest).display()));
     }
     // The old folder is deleted once copied: only one that holds this game
@@ -809,11 +875,12 @@ async fn move_game<R: Runtime>(app: &AppHandle<R>, id: &str, to: &str) -> Result
     let found = crate::safe_delete::guard(&known, &game, &[game.id.as_str()], &from_disk).map_err(|why| why.replace("so Kryoto deletes nothing in it.", "so Kryoto does not move it."))?;
     let total: u64 = found.iter().map(|(_, size)| size).sum();
     if let Some((_, free)) = disk_space(&target_root) {
-        if free < total && drive_of(&target_root) != drive_of(&from) {
+        let there = if resumed { library::dir_size(&dest) } else { 0 };
+        if free < total.saturating_sub(there) && drive_of(&target_root) != drive_of(&from) {
             return Err(format!(
                 "Not enough space: {} needs {}, {} has {} free.",
                 game.title,
-                human(total),
+                human(total.saturating_sub(there)),
                 drive_of(&target_root),
                 human(free)
             ));
@@ -833,24 +900,39 @@ async fn move_game<R: Runtime>(app: &AppHandle<R>, id: &str, to: &str) -> Result
     let renamed = tauri::async_runtime::spawn_blocking(move || -> Result<bool, String> {
         std::fs::create_dir_all(dest_c.parent().unwrap_or(&dest_c)).map_err(|e| e.to_string())?;
         // Same drive: a rename, done at once.
-        if std::fs::rename(&from_c, &dest_c).is_ok() {
+        if !resumed && std::fs::rename(&from_c, &dest_c).is_ok() {
             return Ok(true);
         }
         let mut copied = 0u64;
         let mut last = std::time::Instant::now();
-        let copy = copy_tree(&from_c, &dest_c, &mut |n| {
+        let mut tell = |n| {
             copied += n;
             if last.elapsed().as_millis() > 200 {
                 last = std::time::Instant::now();
                 let _ = progress_app.emit(
                     "storage-move",
-                    MoveProgress { id: pid.clone(), copied, total, done: false, error: None },
+                    MoveProgress { id: pid.clone(), copied: copied.min(total), total, done: false, error: None },
                 );
             }
-        });
+        };
+        let copy = crate::moving::mark(&from_c, &dest_c)
+            .and_then(|()| crate::moving::copy(&from_c, &dest_c, &mut tell))
+            // Again: only what changed in the original meanwhile is copied.
+            .and_then(|_| crate::moving::copy(&from_c, &dest_c, &mut |_| {}))
+            // The original goes next, so each of its files is looked for first.
+            .and_then(|_| crate::moving::missing(&from_c, &dest_c))
+            .and_then(|missing| match missing {
+                Some(path) => Err(std::io::Error::other(format!("{} did not arrive whole", dunce::simplified(&path).display()))),
+                None => Ok(()),
+            });
         if let Err(e) = copy {
-            // Leave the original exactly as it was.
-            let _ = std::fs::remove_dir_all(&dest_c);
+            // Leave the original exactly as it was. A copy an earlier move
+            // left stays too: it can hold files kept beside the game's.
+            if resumed {
+                let _ = crate::moving::mark(&from_c, &dest_c);
+            } else {
+                let _ = std::fs::remove_dir_all(&dest_c);
+            }
             return Err(format!("Copying failed, nothing was moved: {e}"));
         }
         Ok(false)
@@ -864,6 +946,11 @@ async fn move_game<R: Runtime>(app: &AppHandle<R>, id: &str, to: &str) -> Result
         g.install_dir = new_dir.clone();
         Ok(())
     }))?;
+    if !renamed {
+        if let Err(e) = crate::moving::finish(&dest) {
+            crate::logging::warn("storage", &format!("moving {id}: the copy's marker could not be removed: {e}"));
+        }
+    }
     // Metadata now points at the verified complete destination. Only now is
     // removing the original safe; an interrupted cleanup keeps a usable game.
     let from_c = from.clone();
@@ -1237,6 +1324,30 @@ mod tests {
         recover_paths(&journal, &journal.new_dir).unwrap();
         assert!(journal.dest.join("bin/game.exe").exists());
         assert!(recover_paths(&journal, "unrelated edit").is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// KB-0605: Kryoto stopped in the middle of a copy. The game stays where
+    /// it was, Storage says so, and the next Move takes up the copy.
+    #[test]
+    fn an_interrupted_copy_is_told_and_can_be_gone_on_with() {
+        let (root, journal) = fixture();
+        let mut game = LibraryGame { id: "fixture".into(), title: "Hades".into(), install_dir: journal.old_dir.clone(), ..Default::default() };
+        crate::moving::mark(&journal.from, &journal.dest).unwrap();
+        recover_paths(&journal, &journal.old_dir).unwrap();
+        assert!(journal.from.join("bin/game.exe").exists());
+        let note = unfinished_note(&journal, std::slice::from_ref(&game)).unwrap();
+        assert!(note.contains("Nothing is lost") && note.contains("Hades"), "{note}");
+        // Gone on with and finished: nothing more to say while the old folder is gone.
+        crate::moving::copy(&journal.from, &journal.dest, &mut |_| {}).unwrap();
+        assert_eq!(crate::moving::missing(&journal.from, &journal.dest).unwrap(), None);
+        crate::moving::finish(&journal.dest).unwrap();
+        game.install_dir = journal.new_dir.clone();
+        // Stopped while the old folder was being removed.
+        assert!(unfinished_note(&journal, std::slice::from_ref(&game)).unwrap().contains("Delete"));
+        std::fs::remove_dir_all(&journal.from).unwrap();
+        assert_eq!(unfinished_note(&journal, std::slice::from_ref(&game)), None);
+        assert!(journal.dest.join("bin/game.exe").exists());
         std::fs::remove_dir_all(root).unwrap();
     }
 

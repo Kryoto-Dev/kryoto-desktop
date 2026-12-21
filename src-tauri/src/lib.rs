@@ -51,6 +51,7 @@ mod linux_pick;
 mod logging;
 mod net;
 mod menus;
+mod moving;
 mod online;
 mod online_fix;
 mod steam_check;
