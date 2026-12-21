@@ -711,7 +711,7 @@ pub async fn crack_tree(
                 }
                 let _ = make_writable(&dest);
                 std::fs::copy(file, &dest)
-                    .map_err(|e| Error::Io(format!("copying {}: {e}", dest.display())))?;
+                    .map_err(|e| Error::Io(crate::error::copy_failed(file, &dest, &e)))?;
             }
             replaced += 1;
         } else {
@@ -868,7 +868,7 @@ pub async fn crack_tree(
                 }
                 let _ = make_writable(&dest);
                 std::fs::copy(&core, &dest)
-                    .map_err(|e| Error::Io(format!("copying {}: {e}", dest.display())))?;
+                    .map_err(|e| Error::Io(crate::error::copy_failed(&core, &dest, &e)))?;
 
                 // The ini is written per EXE directory, after the Steamless
                 // pass - not here. See `online_config_dirs` for why beside the
@@ -1174,7 +1174,7 @@ fn apply_steakclient(
                 .map_err(|e| Error::Io(format!("writing {}: {e}", dest.display())))?;
         } else {
             std::fs::copy(file, &dest)
-                .map_err(|e| Error::Io(format!("copying {}: {e}", dest.display())))?;
+                .map_err(|e| Error::Io(crate::error::copy_failed(file, &dest, &e)))?;
         }
     }
 
