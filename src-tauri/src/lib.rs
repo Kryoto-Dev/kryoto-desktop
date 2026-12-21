@@ -552,8 +552,13 @@ fn shell_theme(app: tauri::AppHandle, dark: bool, shell: Option<[u8; 3]>) {
 }
 
 /// Native suppression covers the shell, popups and every Store navigation.
-#[cfg(windows)]
 fn disable_browser_menu(view: &tauri::Webview) {
+    #[cfg(target_os = "linux")]
+    let _ = view.with_webview(|w| {
+        use webkit2gtk::WebViewExt;
+        w.inner().connect_context_menu(|_, _, _, _| true);
+    });
+    #[cfg(windows)]
     let _ = view.with_webview(|w| unsafe {
         if let Ok(core) = w.controller().CoreWebView2() {
             if let Ok(settings) = core.Settings() {
@@ -2593,12 +2598,14 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .plugin(
             PluginBuilder::<tauri::Wry, ()>::new("app-context-menu")
-                .js_init_script("document.addEventListener('contextmenu', e => e.preventDefault());")
                 .on_webview_ready(|view| {
                     // Drawn at the player's text size from its first frame.
                     text_size::apply(&view);
-                    #[cfg(windows)]
-                    disable_browser_menu(&view);
+                    // No script: one would run in other sites' pages too. A
+                    // pinned site keeps its browser menu (copy, paste).
+                    if !sites::is_site_view(view.label()) {
+                        disable_browser_menu(&view);
+                    }
                 })
                 .build(),
         )
@@ -3332,7 +3339,9 @@ mod tests {
         }
         let cap: serde_json::Value = serde_json::from_str(chat_cap).unwrap();
         assert_eq!(cap["webviews"], serde_json::json!(["main"]));
-        assert_eq!(cap["windows"], serde_json::json!(["main"]));
+        // By view, never by window: the Store and pinned sites are views in the
+        // `main` window too, and a window rule would cover them (sites.rs).
+        assert!(cap.get("windows").is_none());
         assert!(cap.get("remote").is_none(), "chat must never be granted to remote URLs");
     }
 

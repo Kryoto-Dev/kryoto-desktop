@@ -13,6 +13,12 @@
 //! the system browser (`store_mount`'s pop-up handling). Mirror windows on
 //! Windows keep the full uBlock in a profile of their own (resolvers/ublock.rs).
 //!
+//! Pinned YouTube and Twitch (sites.rs) use the same filter with a switch of
+//! their own, plus the addresses those two ask ads from on their own hosts
+//! (`ad_address`). What it cannot stop is an ad inside the video itself or
+//! written into the page's own answer: Twitch's stream ads, and YouTube video
+//! ads its player already knows about when it starts.
+//!
 //! Windows: WebView2's `WebResourceRequested`, answered 403. Linux: a WebKit
 //! content filter, compiled once and kept in the app's cache.
 
@@ -30,6 +36,8 @@ const LIST: &str = include_str!("../resources/adblock/hosts.txt");
 const NEVER: &[&str] = &["challenges.cloudflare.com", "hcaptcha.com", "recaptcha.net", "localhost"];
 
 static ON: AtomicBool = AtomicBool::new(true);
+/// "Block ads on YouTube and Twitch" (sites.rs).
+static MEDIA_ON: AtomicBool = AtomicBool::new(true);
 /// The catalog's host when it is not kryo.to (Settings, Developer).
 static CATALOG: RwLock<String> = RwLock::new(String::new());
 
@@ -99,6 +107,44 @@ fn listed(host: &str, page: &str) -> bool {
     site(host) != site(page) && suffixes(host).any(|s| h.third_party.contains(s))
 }
 
+/// Where YouTube and Twitch ask for ads on hosts that also serve the site:
+/// host, then the start of the path. The network rules of the lists bundled
+/// with uBlock Origin (EasyList, uBlock filters) for those two.
+const AD_PATHS: &[(&str, &str)] = &[
+    ("youtube.com", "/pagead/"),
+    ("youtube.com", "/api/stats/ads"),
+    ("youtube.com", "/get_midroll_"),
+    ("youtube.com", "/youtubei/v1/player/ad_break"),
+    ("youtube-nocookie.com", "/pagead/"),
+    ("youtube-nocookie.com", "/api/stats/ads"),
+    ("youtube-nocookie.com", "/youtubei/v1/player/ad_break"),
+    ("google.com", "/pagead/"),
+    ("ads.youtube.com", "/"),
+    ("edge.ads.twitch.tv", "/"),
+];
+
+/// Whether an address on YouTube's or Twitch's own hosts is only for ads.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn ad_address(url: &url::Url) -> bool {
+    let host = url.host_str().unwrap_or("").to_ascii_lowercase();
+    AD_PATHS.iter().any(|(h, p)| suffixes(&host).any(|s| s == *h) && url.path().starts_with(p))
+}
+
+/// Whether a pinned YouTube or Twitch view refuses a request. Only on their
+/// own pages: signing in goes through Google's, which are left alone.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn media_refuses(request: &str, page: &str) -> bool {
+    if !MEDIA_ON.load(Ordering::Relaxed) || request == page {
+        return false;
+    }
+    let (Ok(request), Ok(page)) = (url::Url::parse(request), url::Url::parse(page)) else { return false };
+    if !matches!(request.scheme(), "http" | "https" | "ws" | "wss") || !crate::sites::is_media(&page) {
+        return false;
+    }
+    let Some(host) = request.host_str() else { return false };
+    ad_address(&request) || listed(&host.to_ascii_lowercase(), page.host_str().unwrap_or(""))
+}
+
 /// Whether the Store refuses a request for `request` from the page at `page`.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn refuses(request: &str, page: &str) -> bool {
@@ -125,7 +171,7 @@ pub fn set_enabled<R: Runtime>(app: &tauri::AppHandle<R>, on: bool) {
     #[cfg(target_os = "linux")]
     if let Some(view) = app.get_webview(crate::STORE) {
         let dir = filter_dir(app);
-        let _ = view.with_webview(move |w| linux::set(&w.inner(), on, dir));
+        let _ = view.with_webview(move |w| linux::set(&w.inner(), on, dir, false));
     }
     #[cfg(not(target_os = "linux"))]
     let _ = app;
@@ -142,15 +188,30 @@ fn filter_dir<R: Runtime>(app: &tauri::AppHandle<R>) -> Option<std::path::PathBu
 pub fn install_mirror<R: Runtime>(window: &tauri::WebviewWindow<R>) {
     let app = window.app_handle();
     let (on, dir) = (crate::settings::load(app).block_ads, filter_dir(app));
-    let _ = window.with_webview(move |w| linux::set(&w.inner(), on, dir));
+    let _ = window.with_webview(move |w| linux::set(&w.inner(), on, dir, false));
 }
 
-/// A pinned YouTube or Twitch view on Linux (sites.rs), with its own switch
-/// ("Block ads on YouTube and Twitch").
-#[cfg(target_os = "linux")]
-pub fn install_view<R: Runtime>(view: &tauri::Webview<R>, on: bool) {
-    let dir = filter_dir(view.app_handle());
-    let _ = view.with_webview(move |w| linux::set(&w.inner(), on, dir));
+/// The filter on a pinned YouTube or Twitch view (sites.rs), as it is made.
+pub fn install_media<R: Runtime>(view: &tauri::Webview<R>, on: bool) {
+    MEDIA_ON.store(on, Ordering::Relaxed);
+    #[cfg(windows)]
+    windows::install(view, media_refuses);
+    #[cfg(target_os = "linux")]
+    set_media(view, on);
+    #[cfg(not(any(windows, target_os = "linux")))]
+    let _ = view;
+}
+
+/// Settings, General, "Block ads on YouTube and Twitch", on a view that is open.
+pub fn set_media<R: Runtime>(view: &tauri::Webview<R>, on: bool) {
+    MEDIA_ON.store(on, Ordering::Relaxed);
+    #[cfg(target_os = "linux")]
+    {
+        let dir = filter_dir(view.app_handle());
+        let _ = view.with_webview(move |w| linux::set(&w.inner(), on, dir, true));
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = view;
 }
 
 /// Put the filter on the Store view, once, as it is made.
@@ -161,12 +222,12 @@ pub fn install<R: Runtime>(view: &tauri::Webview<R>, settings: &crate::settings:
         *c = catalog;
     }
     #[cfg(windows)]
-    windows::install(view);
+    windows::install(view, refuses);
     #[cfg(target_os = "linux")]
     {
         let dir = filter_dir(view.app_handle());
         let on = settings.block_ads;
-        let _ = view.with_webview(move |w| linux::set(&w.inner(), on, dir));
+        let _ = view.with_webview(move |w| linux::set(&w.inner(), on, dir, false));
     }
     #[cfg(not(any(windows, target_os = "linux")))]
     let _ = view;
@@ -179,8 +240,8 @@ mod windows {
     use webview2_com::{NavigationStartingEventHandler, WebResourceRequestedEventHandler};
     use windows::core::{w, Interface, PWSTR};
 
-    pub fn install<R: tauri::Runtime>(view: &tauri::Webview<R>) {
-        let result = view.with_webview(|w| unsafe {
+    pub fn install<R: tauri::Runtime>(view: &tauri::Webview<R>, refuses: fn(&str, &str) -> bool) {
+        let result = view.with_webview(move |w| unsafe {
             let outcome = (|| -> windows::core::Result<()> {
                 let core = w.controller().CoreWebView2()?;
                 let environment = core.cast::<ICoreWebView2_2>()?.Environment()?;
@@ -199,13 +260,21 @@ mod windows {
                 }));
                 let mut token = Default::default();
                 core.add_NavigationStarting(&nav, &mut token)?;
-                let handler = WebResourceRequestedEventHandler::create(Box::new(move |_, args| {
+                let handler = WebResourceRequestedEventHandler::create(Box::new(move |view, args| {
                     let Some(args) = args else { return Ok(()) };
                     let mut uri = PWSTR::null();
                     args.Request()?.Uri(&mut uri)?;
                     let uri = webview2_com::take_pwstr(uri);
-                    let page = page.lock().map(|p| p.clone()).unwrap_or_default();
-                    if super::refuses(&uri, &page) {
+                    let mut page = page.lock().map(|p| p.clone()).unwrap_or_default();
+                    // A view made at its page: its first load began before this did.
+                    if page.is_empty() {
+                        if let Some(view) = view {
+                            let mut at = PWSTR::null();
+                            view.Source(&mut at)?;
+                            page = webview2_com::take_pwstr(at);
+                        }
+                    }
+                    if refuses(&uri, &page) {
                         let response = environment.CreateWebResourceResponse(None, 403, w!("Blocked"), w!(""))?;
                         args.SetResponse(&response)?;
                     }
@@ -237,7 +306,7 @@ mod windows {
 /// patterns have no alternation. The top-level page is never blocked (the
 /// rules leave out `document`), so a page the player opens always opens.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-pub fn webkit_rules() -> String {
+pub fn webkit_rules(media: bool) -> String {
     let h = hosts();
     // kryo.to's pages, by the address of the page in the tab (its top URL),
     // which is what "on kryo.to" means here (adblock::tests::webkit_filter_live).
@@ -265,6 +334,12 @@ pub fn webkit_rules() -> String {
     for host in sorted(&h.allow).into_iter().chain(NEVER.iter().copied()) {
         rules.push(serde_json::json!({ "trigger": { "url-filter": filter(host) }, "action": { "type": "ignore-previous-rules" } }));
     }
+    if media {
+        for (host, path) in AD_PATHS {
+            let pattern = format!("^https?://([^/]*\\.)?{}{}", host.replace('.', "\\."), path.replace('.', "\\."));
+            rules.push(serde_json::json!({ "trigger": { "url-filter": pattern, "resource-type": types }, "action": { "type": "block" } }));
+        }
+    }
     serde_json::Value::Array(rules).to_string()
 }
 
@@ -277,8 +352,9 @@ mod linux {
     use webkit2gtk::{ffi, UserContentManagerExt, WebViewExt};
 
     thread_local! {
-        /// The compiled filter, once there is one (GTK's thread only).
-        static FILTER: RefCell<Option<*mut ffi::WebKitUserContentFilter>> = const { RefCell::new(None) };
+        /// The compiled filters, once there are any (GTK's thread only): the
+        /// Store's, and pinned YouTube and Twitch's.
+        static FILTER: RefCell<[Option<*mut ffi::WebKitUserContentFilter>; 2]> = const { RefCell::new([None, None]) };
     }
 
     struct Job {
@@ -286,6 +362,7 @@ mod linux {
         store: *mut ffi::WebKitUserContentFilterStore,
         id: String,
         rules: Option<glib::Bytes>,
+        media: bool,
     }
 
     /// The filter's name in the store: a new list compiles anew.
@@ -297,26 +374,26 @@ mod linux {
 
     #[cfg(test)]
     pub fn ready() -> bool {
-        FILTER.with(|f| f.borrow().is_some())
+        FILTER.with(|f| f.borrow()[0].is_some())
     }
 
-    pub fn set(view: &webkit2gtk::WebView, on: bool, dir: Option<PathBuf>) {
+    pub fn set(view: &webkit2gtk::WebView, on: bool, dir: Option<PathBuf>, media: bool) {
         let Some(manager) = view.user_content_manager() else { return };
         manager.remove_all_filters();
         if !on {
             return;
         }
-        if let Some(filter) = FILTER.with(|f| *f.borrow()) {
+        if let Some(filter) = FILTER.with(|f| f.borrow()[usize::from(media)]) {
             unsafe { ffi::webkit_user_content_manager_add_filter(manager.to_glib_none().0, filter) };
             return;
         }
         let Some(dir) = dir else { return };
         let _ = std::fs::create_dir_all(&dir);
-        let rules = super::webkit_rules();
+        let rules = super::webkit_rules(media);
         let id = identifier(&rules);
         unsafe {
             let store = ffi::webkit_user_content_filter_store_new(dir.to_string_lossy().as_ref().to_glib_none().0);
-            let job = Box::new(Job { manager, store, id, rules: Some(glib::Bytes::from_owned(rules.into_bytes())) });
+            let job = Box::new(Job { manager, store, id, rules: Some(glib::Bytes::from_owned(rules.into_bytes())), media });
             let id = job.id.clone();
             ffi::webkit_user_content_filter_store_load(store, id.to_glib_none().0, std::ptr::null_mut(), Some(loaded), Box::into_raw(job) as glib::ffi::gpointer);
         }
@@ -335,7 +412,7 @@ mod linux {
             ffi::webkit_user_content_manager_add_filter(job.manager.to_glib_none().0, filter);
             glib::gobject_ffi::g_object_unref(job.store as *mut _);
         }
-        FILTER.with(|f| *f.borrow_mut() = Some(filter));
+        FILTER.with(|f| f.borrow_mut()[usize::from(job.media)] = Some(filter));
     }
 
     unsafe extern "C" fn loaded(source: *mut glib::gobject_ffi::GObject, result: *mut gio::ffi::GAsyncResult, data: glib::ffi::gpointer) {
@@ -383,6 +460,37 @@ mod tests {
     }
 
     #[test]
+    fn youtube_and_twitch_ads_are_refused_by_address() {
+        let yt = "https://www.youtube.com/watch?v=x";
+        for ad in [
+            "https://www.youtube.com/pagead/adview?ai=1",
+            "https://www.youtube.com/api/stats/ads?ver=2",
+            "https://www.youtube.com/youtubei/v1/player/ad_break?prettyPrint=false",
+            "https://googleads.g.doubleclick.net/pagead/id",
+            "https://www.google.com/pagead/lvz?x=1",
+        ] {
+            assert!(media_refuses(ad, yt), "{ad}");
+        }
+        assert!(media_refuses("https://edge.ads.twitch.tv/ads?x=1", "https://www.twitch.tv/x"));
+        // The video, the player and the page itself always load, and so does signing in.
+        for ok in [
+            "https://rr1---sn-x.googlevideo.com/videoplayback?expire=1",
+            "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
+            "https://www.youtube.com/youtubei/v1/next",
+            "https://i.ytimg.com/vi/x/hq720.jpg",
+        ] {
+            assert!(!media_refuses(ok, yt), "{ok}");
+        }
+        assert!(!media_refuses("https://video-weaver.x.hls.ttvnw.net/v1/playlist/x.m3u8", "https://www.twitch.tv/x"));
+        assert!(!media_refuses("https://www.google.com/pagead/lvz", "https://accounts.google.com/signin"));
+        // Never in the Store: its own rules decide there.
+        assert!(!refuses("https://www.youtube.com/youtubei/v1/player/ad_break", yt));
+        let rules: serde_json::Value = serde_json::from_str(&webkit_rules(true)).unwrap();
+        let last = rules.as_array().unwrap().iter().rev().take(AD_PATHS.len()).filter_map(|r| r["trigger"]["url-filter"].as_str()).collect::<Vec<_>>();
+        assert!(last.contains(&"^https?://([^/]*\\.)?youtube\\.com/pagead/"));
+    }
+
+    #[test]
     fn kryoto_and_its_ads_are_never_filtered() {
         // kryo.to's own ad tag, on kryo.to.
         assert!(!refuses("https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js", "https://kryo.to/game/x"));
@@ -405,7 +513,7 @@ mod tests {
     #[test]
     fn the_list_is_bundled() {
         assert!(hosts().block.len() > 10_000);
-        let rules: serde_json::Value = serde_json::from_str(&webkit_rules()).unwrap();
+        let rules: serde_json::Value = serde_json::from_str(&webkit_rules(false)).unwrap();
         assert!(rules.as_array().unwrap().len() > 10_000);
     }
 
@@ -431,7 +539,7 @@ mod tests {
         let manager = webkit2gtk::UserContentManager::new();
         let view = webkit2gtk::WebView::with_user_content_manager(&manager);
         let dir = std::env::temp_dir().join("kryoto-adblock-live");
-        linux::set(&view, true, Some(dir));
+        linux::set(&view, true, Some(dir), false);
         let took = pump(&linux::ready, 300);
         assert!(linux::ready(), "the content filter did not compile");
         println!("content filter ready in {:.1} s ({} rules)", took.as_secs_f64(), hosts().block.len() + hosts().third_party.len());

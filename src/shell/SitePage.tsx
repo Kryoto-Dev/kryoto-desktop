@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react'
 import {
   ArrowDown,
   ArrowLeft,
@@ -6,14 +6,12 @@ import {
   ArrowUp,
   BookOpen,
   ExternalLink,
-  Globe,
   ImagePlay,
   MessageCircle,
   MessagesSquare,
   Monitor,
   Pin,
   PinOff,
-  Plus,
   Radio,
   RotateCw,
   Shrink,
@@ -25,12 +23,12 @@ import { Busy, Button, Caption, IconButton, Label, inputCls } from '@/ui'
 import { EmptyState } from '@/ui/EmptyState'
 import { CHAT } from '@/ui/ascii/scenes'
 import { noteSite } from '@/lib/popup'
-import { isTauri } from '@/lib/bridge'
+import { isTauri, on } from '@/lib/bridge'
+import { callState, subscribe } from '@/lib/calls'
 import { useI18n } from '@/i18n'
 import { MiniPlayerStrip } from '@/shell/OverlaySites'
 import {
   FLUXER_ID,
-  FLUXER_LINK_PATH,
   MAX_PINNED,
   SUGGESTED,
   isFluxer,
@@ -42,7 +40,6 @@ import {
   pinSite,
   playerSource,
   renameSite,
-  saveSites,
   siteAction,
   siteAddress,
   siteById,
@@ -56,6 +53,7 @@ import {
   useSiteState,
   useSites,
   type PinnedSite,
+  type SiteAsk,
 } from '@/lib/sites'
 
 /**
@@ -111,7 +109,7 @@ function SiteSlot({ id, url, active }: { id: string; url: string; active: boolea
       last = key
       const box = { x: r.left, y: r.top, width: r.width, height: r.height }
       noteSite(box, true)
-      siteMount(id, url, box, true)
+      siteMount(id, url, box)
         .then(() => setError(null))
         .catch((e: unknown) => setError(String(e)))
     }
@@ -157,6 +155,8 @@ function SiteSlot({ id, url, active }: { id: string; url: string; active: boolea
   )
 }
 
+const subscribeCalls = (changed: () => void) => subscribe(() => changed())
+
 /** One pinned site, open: its bar and its page. `active` false keeps it hidden (a dialog is open). */
 export function SitePage({ id, active, top }: { id: string; active: boolean; top?: ReactNode }) {
   const { t } = useI18n()
@@ -164,6 +164,20 @@ export function SitePage({ id, active, top }: { id: string; active: boolean; top
   const state = useSiteState(id)
   const [typed, setTyped] = useState<string | null>(null)
   const [playable, setPlayable] = useState(false)
+  // What the page wanted and Kryoto does not do inside: a download, a window
+  // on another site. Said here, over the page: a notice would be under it.
+  const [ask, setAsk] = useState<SiteAsk | null>(null)
+  useEffect(() => {
+    let stop: (() => void) | undefined
+    let gone = false
+    setAsk(null)
+    void on<SiteAsk>('site-ask', (a) => a.id === id && setAsk(a)).then((fn) => (gone ? fn() : (stop = fn)))
+    return () => {
+      gone = true
+      stop?.()
+    }
+  }, [id])
+  const inCall = useSyncExternalStore(subscribeCalls, () => callState().phase !== 'idle')
   const here = state?.url || site?.url || ''
   useEffect(() => {
     let alive = true
@@ -214,7 +228,52 @@ export function SitePage({ id, active, top }: { id: string; active: boolean; top
           <ExternalLink className="size-3.5" aria-hidden />
         </IconButton>
       </div>
-      <SiteSlot id={id} url={site.url} active={active} />
+      {ask ? (
+        <div role="status" className="flex min-h-9 shrink-0 items-center gap-2 border-b border-border bg-background px-3 py-1.5 text-[11px] text-foreground">
+          <span className="min-w-0 grow truncate" title={ask.url}>
+            {ask.kind === 'download' ? t('shell.sites.askDownload') : t('shell.sites.askWindow')}: <span className="text-muted-foreground">{ask.url}</span>
+          </span>
+          <Button size="sm" onClick={() => { setAsk(null); return siteOpenOutside(ask.url) }}>
+            <ExternalLink className="size-3" aria-hidden />
+            {t('shell.sites.openInBrowser')}
+          </Button>
+          <IconButton label={t('shell.sites.dismiss')} onClick={() => setAsk(null)}>
+            <X className="size-3" aria-hidden />
+          </IconButton>
+        </div>
+      ) : null}
+      {/* A Kryoto call's card is in the corner: the page, a native view over everything, makes room for it. */}
+      <div className={`flex min-h-0 grow flex-col ${inCall ? 'max-md:pb-64 md:pr-88' : ''}`}>
+        <SiteSlot id={id} url={site.url} active={active} />
+      </div>
+    </div>
+  )
+}
+
+/** Sites worth pinning that are not pinned yet: one press pins it and opens it. */
+export function SuggestedSites({ onOpen }: { onOpen: (id: string) => void }) {
+  const { t } = useI18n()
+  const { pinned } = useSites()
+  const bare = (url: string) => url.replace(/\/$/, '')
+  const have = new Set(pinned.map((s) => bare(s.url)))
+  const suggestions = SUGGESTED.filter((s) => !have.has(bare(s.url)))
+  if (!suggestions.length || pinned.length >= MAX_PINNED) return null
+  const open = async (s: (typeof SUGGESTED)[number]) => {
+    const file = await pinSite(s.url, s.title)
+    const made = file.pinned.find((p) => bare(p.url) === bare(s.url))
+    if (made) onOpen(made.id)
+  }
+  return (
+    <div className="grid gap-2">
+      <Caption>{t('shell.sites.suggested')}</Caption>
+      <div className="flex flex-wrap gap-2">
+        {suggestions.map((s) => (
+          <Button key={s.url} size="sm" onClick={() => open(s)}>
+            <SiteIcon site={s} className="size-3" />
+            {s.title}
+          </Button>
+        ))}
+      </div>
     </div>
   )
 }
@@ -237,8 +296,6 @@ export function SitesList({ onOpen }: { onOpen: (id: string) => void }) {
     setName('')
     setBad(false)
   }
-  const pinned = new Set(sites.pinned.map((s) => s.url.replace(/\/$/, '')))
-  const suggestions = SUGGESTED.filter((s) => !pinned.has(s.url.replace(/\/$/, '')))
   return (
     <div className="flex min-h-0 grow flex-col overflow-y-auto">
       <MiniPlayerStrip />
@@ -315,25 +372,7 @@ export function SitesList({ onOpen }: { onOpen: (id: string) => void }) {
           {full ? <p className="text-xs text-muted-foreground">{t('shell.sites.full', { count: MAX_PINNED })}</p> : null}
         </form>
 
-        {suggestions.length ? (
-          <div className="grid gap-2">
-            <Caption>{t('shell.sites.suggested')}</Caption>
-            <div className="flex flex-wrap gap-2">
-              {suggestions.map((s) => (
-                <Button key={s.url} size="sm" disabled={full} onClick={() => pinSite(s.url, s.title)}>
-                  <SiteIcon site={s} className="size-3" />
-                  <Plus className="size-3" aria-hidden />
-                  {s.title}
-                </Button>
-              ))}
-            </div>
-          </div>
-        ) : null}
-        {!sites.started && sites.pinned.length === 0 ? (
-          <Button size="sm" variant="ghost" className="w-fit" onClick={() => saveSites({ started: true })}>
-            {t('shell.sites.noSuggestions')}
-          </Button>
-        ) : null}
+        <SuggestedSites onOpen={onOpen} />
       </div>
     </div>
   )
@@ -385,9 +424,6 @@ export function FluxerChat({ active, signedIn, onLink, onKryotoChat }: { active:
   return <SitePage id={FLUXER_ID} active={active} top={top} />
 }
 
-/** kryo.to's page that links Fluxer to the signed-in account, for the shell's Store. */
-export { FLUXER_LINK_PATH }
-
 /** A pinned site's quick button: its mark, its name as the label, a dot for unread. */
 export function SiteButton({ site, active, onOpen, className }: { site: PinnedSite; active: boolean; onOpen: () => void; className: string }) {
   const state = useSiteState(site.id)
@@ -411,7 +447,3 @@ export function SiteButton({ site, active, onOpen, className }: { site: PinnedSi
   )
 }
 
-/** For the address bar of the Store: a page of the Store, pinned in one press. */
-export const pinPage = (url: string, title: string) => pinSite(url, title)
-
-export { Globe as SitesIcon }

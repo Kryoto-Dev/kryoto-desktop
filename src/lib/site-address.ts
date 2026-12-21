@@ -27,7 +27,9 @@ export function siteAddress(typed: string): string | null {
     const u = new URL(withScheme)
     if (u.protocol !== 'https:' && u.protocol !== 'http:') return null
     if (!u.hostname.includes('.') && u.hostname !== 'localhost') return null
-    if (['tauri.localhost', 'ipc.localhost', 'asset.localhost'].includes(u.hostname)) return null
+    // The app's own addresses (sites.rs `is_app_origin`).
+    if (u.hostname.endsWith('.localhost') && !u.port) return null
+    u.username = u.password = ''
     return u.toString()
   } catch {
     return null

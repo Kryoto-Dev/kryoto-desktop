@@ -10,28 +10,24 @@
 //!   sign-ins in `web-sites/`, YouTube and Twitch in `web-media/` (the mini
 //!   player's too), both apart from the Store's kryo.to session and the shell's.
 //! - **No Kryoto commands.** Their views are labelled `site-*` and
-//!   `player-media`/`player-chat`; no capability names them, and Tauri
-//!   refuses every command from a remote page no capability covers
+//!   `player-media`/`player-chat`; no capability names them or the window they
+//!   are in, and Tauri refuses every command no capability covers
 //!   (`no_capability_reaches_a_pinned_site`). Tauri's own IPC bootstrap is in
 //!   every view; it answers these pages with "not allowed".
-//! - **No page scripts of ours.** Nothing is added to their pages as they
-//!   load: an injected script lands in every frame, Cloudflare's checks
-//!   included (kryoto-desktop-no-page-script-plugins). The one exception is
-//!   the mini player's own buttons (play, pause, volume), which run a line on
-//!   its video when pressed, and its start, which is a kryo.to page (see
-//!   `player::BRIDGE`).
+//! - **No scripts of ours in their pages**, neither as they load
+//!   (kryoto-desktop-no-page-script-plugins) nor later: the mini player's
+//!   buttons are key presses, the web view's own mute and Windows' volume for
+//!   it. The one script is on kryo.to's own page (`player::BRIDGE`).
 //! - **Nothing reaches the app.** The app's own addresses (`tauri.localhost`,
-//!   the dev server) never load in them; other programs' links (`steam://`)
-//!   and downloads are refused, and the shell offers the browser instead, as
-//!   it does for a link to another site that wants a new window.
-//! - **Microphone and camera for Fluxer only.** Its calls get them without a
-//!   question; every other site is refused them (and locations).
-//! - **SmartScreen stays on** in their profiles (wry turns it off by default
-//!   for the app's own views).
+//!   the dev server) never load in them, frames included; other programs'
+//!   links (`steam://`) and downloads are refused, and the shell offers the
+//!   browser instead, as it does for a link to another site that wants a new
+//!   window.
+//! - **Microphone, camera and screen for Fluxer only.** Its calls get them
+//!   without a question; every other site is refused.
 //!
-//! The ad blocker for YouTube and Twitch is the bundled uBlock Origin on
-//! Windows (the mirror windows' copy, resolvers/ublock.rs) and the Store's
-//! host list on Linux (adblock.rs); it touches the `web-media` profile only.
+//! The ad blocker for YouTube and Twitch refuses requests to ad servers
+//! (adblock.rs `media_refuses`), in their views only.
 
 use serde::{Deserialize, Serialize};
 use std::sync::{LazyLock, Mutex};
@@ -48,6 +44,12 @@ const PREFIX: &str = "site-";
 /// The id of Fluxer's web app (lib/sites.ts FLUXER_APP), the chat when Fluxer
 /// is the chat provider.
 pub const FLUXER_ID: &str = "fluxer";
+
+/// Whether a web view shows somebody else's site: a pinned one, or the mini
+/// player's video or chat.
+pub fn is_site_view(label: &str) -> bool {
+    label.starts_with(PREFIX) || matches!(label, player::MEDIA | player::CHAT)
+}
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -91,11 +93,12 @@ pub fn pinnable(url: &Url) -> bool {
 /// protocols): never loaded in a pinned view, where they would run with the
 /// app's own rights.
 pub fn is_app_origin(url: &Url) -> bool {
-    if matches!(url.scheme(), "tauri" | "ipc" | "asset" | "kryoto") {
+    if matches!(url.scheme(), "tauri" | "ipc" | "asset" | "kryoto" | crate::art::SCHEME) {
         return true;
     }
     let host = url.host_str().unwrap_or("").trim_end_matches('.').to_ascii_lowercase();
-    if matches!(host.as_str(), "tauri.localhost" | "ipc.localhost" | "asset.localhost") {
+    // On Windows a custom protocol is `http://<name>.localhost`, with no port.
+    if host.ends_with(".localhost") && url.port().is_none() {
         return true;
     }
     // The dev server the shell is served from in a debug build.
@@ -144,7 +147,10 @@ pub fn clean(mut file: SitesFile) -> SitesFile {
         .pinned
         .into_iter()
         .filter_map(|mut s| {
-            let url = Url::parse(s.url.trim()).ok().filter(pinnable).filter(|u| u.as_str().len() <= 2048)?;
+            let mut url = Url::parse(s.url.trim()).ok().filter(pinnable).filter(|u| u.as_str().len() <= 2048)?;
+            // Never a name and password: the list goes to the account.
+            let _ = url.set_username("");
+            let _ = url.set_password(None);
             if !seen_urls.insert(url.as_str().trim_end_matches('/').to_string()) {
                 return None;
             }
@@ -156,7 +162,12 @@ pub fn clean(mut file: SitesFile) -> SitesFile {
                     }
                 };
             }
-            let title: String = s.title.trim().chars().filter(|c| !c.is_control()).take(60).collect();
+            // 60 as kryo.to counts them (UTF-16), or it refuses the whole list.
+            let mut units = 0;
+            let title: String = s.title.trim().chars().filter(|c| !c.is_control()).take_while(|c| {
+                units += c.len_utf16();
+                units <= 60
+            }).collect();
             s.title = if title.is_empty() { url.host_str().unwrap_or("").trim_start_matches("www.").to_string() } else { title };
             s.url = url.to_string();
             Some(s)
@@ -290,55 +301,70 @@ fn with_profile<R: Runtime>(app: &AppHandle<R>, builder: WebviewBuilder<R>, prof
         // The keyboard's media keys and Windows' media flyout reach the
         // video, and a video started by a press plays with its sound.
         Profile::Media => builder
-            .browser_extensions_enabled(true)
             .additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI --enable-features=HardwareMediaKeyHandling --autoplay-policy=no-user-gesture-required"),
     };
     Ok(builder)
 }
 
-/// Put the ad blocker on a new media view (or switch it off there), then go
-/// to `url`. Media views start blank so no page loads before the blocker.
-async fn start<R: Runtime>(view: tauri::Webview<R>, url: Url) {
-    let app = view.app_handle().clone();
-    let on = load(&app).block_ads;
-    #[cfg(windows)]
-    {
-        let _ = crate::resolvers::ublock::set_enabled(&view, on).await;
-        if on {
-            if let Err(e) = crate::resolvers::ublock::install_view(&view).await {
-                crate::logging::warn("sites", &format!("the ad blocker did not start ({e}); the page opens without it"));
-            }
-        }
-    }
-    #[cfg(target_os = "linux")]
-    crate::adblock::install_view(&view, on);
-    #[cfg(not(any(windows, target_os = "linux")))]
-    let _ = on;
-    let _ = view.navigate(url);
-}
-
 /// Switch the ad blocker in every open YouTube and Twitch view, and reload them.
 fn apply_block_ads<R: Runtime>(app: &AppHandle<R>, on: bool) {
     for view in app.webviews().into_values() {
-        let media = matches!(view.label(), player::MEDIA | player::CHAT) || (view.label().starts_with(PREFIX) && view.url().is_ok_and(|u| is_media(&u)));
-        if !media {
-            continue;
-        }
-        tauri::async_runtime::spawn(async move {
-            #[cfg(windows)]
-            {
-                let _ = crate::resolvers::ublock::set_enabled(&view, on).await;
-                if on {
-                    let _ = crate::resolvers::ublock::install_view(&view).await;
-                }
-            }
-            #[cfg(target_os = "linux")]
-            crate::adblock::install_view(&view, on);
-            #[cfg(not(any(windows, target_os = "linux")))]
-            let _ = on;
+        if is_site_view(view.label()) && view.url().is_ok_and(|u| is_media(&u)) {
+            crate::adblock::set_media(&view, on);
             let _ = view.reload();
-        });
+        }
     }
+}
+
+/// Everything a new site view gets before its first page: the permission
+/// rules, the frame and program-link guards, and the ad blocker for media.
+fn prepare<R: Runtime>(view: &tauri::Webview<R>, profile: Profile) {
+    permissions(view);
+    #[cfg(windows)]
+    guards(view);
+    if profile == Profile::Media {
+        crate::adblock::install_media(view, load(view.app_handle()).block_ads);
+    }
+}
+
+/// What the page hooks do not see on Windows: frames (the app's own pages are
+/// never framed by a site), links that start another program, and screen
+/// sharing, which is for Fluxer's calls.
+#[cfg(windows)]
+fn guards<R: Runtime>(view: &tauri::Webview<R>) {
+    let _ = view.with_webview(|w| unsafe {
+        use webview2_com::Microsoft::Web::WebView2::Win32::*;
+        use webview2_com::{LaunchingExternalUriSchemeEventHandler, NavigationStartingEventHandler, ScreenCaptureStartingEventHandler};
+        use windows::core::{Interface, PWSTR};
+        let Ok(core) = w.controller().CoreWebView2() else { return };
+        let mut token = Default::default();
+        let frames = NavigationStartingEventHandler::create(Box::new(|_, args| {
+            let Some(args) = args else { return Ok(()) };
+            let mut uri = PWSTR::null();
+            args.Uri(&mut uri)?;
+            if webview2_com::take_pwstr(uri).parse::<Url>().is_ok_and(|u| is_app_origin(&u)) {
+                args.SetCancel(true)?;
+            }
+            Ok(())
+        }));
+        let _ = core.add_FrameNavigationStarting(&frames, &mut token);
+        if let Ok(core) = core.cast::<ICoreWebView2_18>() {
+            let programs = LaunchingExternalUriSchemeEventHandler::create(Box::new(|_, args| args.map_or(Ok(()), |a| a.SetCancel(true))));
+            let _ = core.add_LaunchingExternalUriScheme(&programs, &mut token);
+        }
+        if let Ok(core) = core.cast::<ICoreWebView2_27>() {
+            let screen = ScreenCaptureStartingEventHandler::create(Box::new(|_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let mut uri = PWSTR::null();
+                args.OriginalSourceFrameInfo()?.Source(&mut uri)?;
+                if !webview2_com::take_pwstr(uri).parse::<Url>().is_ok_and(|u| is_fluxer(&u)) {
+                    args.SetCancel(true)?;
+                }
+                Ok(())
+            }));
+            let _ = core.add_ScreenCaptureStarting(&screen, &mut token);
+        }
+    });
 }
 
 /// Microphone and camera for Fluxer's calls, and nothing of the kind for
@@ -358,12 +384,10 @@ fn permissions<R: Runtime>(view: &tauri::Webview<R>) {
             let fluxer = webview2_com::take_pwstr(uri).parse::<Url>().is_ok_and(|u| is_fluxer(&u));
             let state = match kind {
                 COREWEBVIEW2_PERMISSION_KIND_MICROPHONE | COREWEBVIEW2_PERMISSION_KIND_CAMERA if fluxer => COREWEBVIEW2_PERMISSION_STATE_ALLOW,
-                COREWEBVIEW2_PERMISSION_KIND_MICROPHONE
-                | COREWEBVIEW2_PERMISSION_KIND_CAMERA
-                | COREWEBVIEW2_PERMISSION_KIND_GEOLOCATION
-                | COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS
-                | COREWEBVIEW2_PERMISSION_KIND_MULTIPLE_AUTOMATIC_DOWNLOADS => COREWEBVIEW2_PERMISSION_STATE_DENY,
-                _ => return Ok(()),
+                // A paste the page asked for (WebView2 asks the player), and
+                // sound that starts by itself.
+                COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ | COREWEBVIEW2_PERMISSION_KIND_AUTOPLAY => return Ok(()),
+                _ => COREWEBVIEW2_PERMISSION_STATE_DENY,
             };
             args.SetState(state)?;
             Ok(())
@@ -430,15 +454,28 @@ pub struct SiteAsk {
 }
 
 fn ask<R: Runtime>(app: &AppHandle<R>, id: &str, kind: &'static str, url: &Url) {
-    // Only web addresses are offered; anything else is dropped in silence.
-    if matches!(url.scheme(), "https" | "http") {
+    // Only web addresses are offered; anything else is dropped in silence, and
+    // so is a page that keeps asking.
+    static LAST: Mutex<Option<(String, std::time::Instant)>> = Mutex::new(None);
+    if pinnable(url) {
+        let Ok(mut last) = LAST.lock() else { return };
+        let key = format!("{id} {kind}");
+        if last.as_ref().is_some_and(|(k, at)| *k == key && at.elapsed().as_secs() < 3) {
+            return;
+        }
+        *last = Some((key, std::time::Instant::now()));
+        drop(last);
         let _ = app.emit_to("main", "site-ask", SiteAsk { id: id.to_string(), kind, url: url.to_string() });
     }
 }
 
-/// Where a site view may go by itself: web pages, not the app's own.
+/// Where a site view may go by itself: web pages, not the app's own. On Linux
+/// this is asked for frames too, so their written-in documents pass.
 fn may_navigate(url: &Url) -> bool {
-    (url.scheme() == "about" && url.path() == "blank") || pinnable(url)
+    match url.scheme() {
+        "blob" => url.path().parse::<Url>().is_ok_and(|inner| pinnable(&inner)),
+        _ => crate::is_internal_frame_document(url) || pinnable(url),
+    }
 }
 
 fn label(id: &str) -> String {
@@ -595,6 +632,9 @@ pub async fn site_mount(
     }
     let window = app.get_window("main").ok_or("The main window is gone.")?;
     let scale = crate::placement::shell_scale(&window, scale, viewport_width)?;
+    // One at a time: a resize while the view is being made must find it, not make another.
+    static MOUNTING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _one = MOUNTING.lock().await;
     if let Some(view) = app.get_webview(&label(&id)) {
         crate::placement::place(&view, x, y, width, height, scale)?;
         #[cfg(target_os = "linux")]
@@ -605,22 +645,20 @@ pub async fn site_mount(
             return Err("Only web pages open here.".into());
         }
         let profile = Profile::of(&target);
-        let first: Url = if profile == Profile::Media { "about:blank".parse().map_err(|_| "about:blank")? } else { target.clone() };
-        let builder = WebviewBuilder::new(label(&id), WebviewUrl::External(first)).focused(false);
+        // Straight to the page, so Back never ends on a blank one; the rules
+        // of `prepare` are on before its first answer comes.
+        let builder = WebviewBuilder::new(label(&id), WebviewUrl::External(target.clone())).focused(false);
         let builder = hooks(&app, with_profile(&app, builder, profile)?, id.clone());
         let (position, size) = crate::placement::rect(x, y, width, height, scale);
         let view = window.add_child(builder, position, size).map_err(|e| format!("could not open it ({e})"))?;
         let _ = view.hide();
-        permissions(&view);
+        prepare(&view, profile);
         #[cfg(target_os = "linux")]
         crate::linux_overlay::place(&view, x, y, width, height, scale);
         update(&app, &id, |s| {
             s.url = target.to_string();
             s.loading = true;
         });
-        if profile == Profile::Media {
-            tauri::async_runtime::spawn(start(view, target));
-        }
     }
     if visible {
         show(&app, Some(&id));
@@ -897,6 +935,9 @@ pub mod player {
         pub muted: bool,
         pub volume: f64,
         pub paused: bool,
+        /// Whether Play, Pause and the volume work from Kryoto's bar here
+        /// (Windows). Elsewhere the video's own controls do them.
+        pub controls: bool,
     }
 
     struct Live {
@@ -907,7 +948,7 @@ pub mod player {
     }
 
     static LIVE: Mutex<Live> = Mutex::new(Live {
-        state: PlayerState { open: false, title: String::new(), page: String::new(), chat_available: false, chat: false, click_through: false, muted: false, volume: 1.0, paused: false },
+        state: PlayerState { open: false, title: String::new(), page: String::new(), chat_available: false, chat: false, click_through: false, muted: false, volume: 1.0, paused: false, controls: cfg!(windows) },
         source: None,
         pending: None,
     });
@@ -982,8 +1023,12 @@ pub mod player {
             builder
         };
         let view = window.add_child(builder, PhysicalPosition::new(0, 0), PhysicalSize::new(2, 2)).map_err(|e| format!("could not open the video ({e})"))?;
-        permissions(&view);
-        tauri::async_runtime::spawn(start(view.clone(), url));
+        prepare(&view, Profile::Media);
+        if label == MEDIA {
+            #[cfg(windows)]
+            native::watch_sound(&view);
+        }
+        view.navigate(url).map_err(|e| e.to_string())?;
         Ok(view)
     }
 
@@ -1011,7 +1056,7 @@ pub mod player {
         let first = first_stop(&app, &src)?;
         let title: String = title.unwrap_or_default().chars().filter(|c| !c.is_control()).take(120).collect();
         if let Ok(mut l) = LIVE.lock() {
-            l.state = PlayerState { open: true, title, page: src.page.clone(), chat_available: src.chat.is_some(), volume: l.state.volume, ..Default::default() };
+            l.state = PlayerState { open: true, title, page: src.page.clone(), chat_available: src.chat.is_some(), volume: l.state.volume, controls: cfg!(windows), ..Default::default() };
             l.source = Some(src.clone());
         }
         if let Some(window) = app.get_window(WINDOW) {
@@ -1030,7 +1075,15 @@ pub mod player {
         let monitor = app.primary_monitor().ok().flatten();
         let scale = monitor.as_ref().map_or(1.0, |m| m.scale_factor());
         let (w, h) = (((480.0 + FRAME * 2.0) * scale) as i32, ((270.0 + BAR_HEIGHT + FRAME) * scale) as i32);
-        let [x, y, w, h] = load(&app).player.unwrap_or_else(|| {
+        // Where it was, while that is still on a screen.
+        let screens = app.available_monitors().unwrap_or_default();
+        let on_screen = |[x, y, w, _]: &[i32; 4]| {
+            screens.iter().any(|m| {
+                let (p, s) = (m.position(), m.size());
+                x + w > p.x + 80 && *x < p.x + s.width as i32 - 80 && *y >= p.y - 10 && *y < p.y + s.height as i32 - 40
+            })
+        };
+        let [x, y, w, h] = load(&app).player.filter(on_screen).unwrap_or_else(|| {
             let (mw, mh, mx, my) = monitor.as_ref().map_or((1920, 1080, 0, 0), |m| (m.size().width as i32, m.size().height as i32, m.position().x, m.position().y));
             let margin = (24.0 * scale) as i32;
             [mx + mw - w - margin, my + mh - h - margin * 3, w, h]
@@ -1050,8 +1103,14 @@ pub mod player {
         let _ = window.set_position(PhysicalPosition::new(x, y));
         let _ = window.set_size(PhysicalSize::new(w.max(260) as u32, h.max(180) as u32));
         let bar = WebviewBuilder::new(BAR, WebviewUrl::default()).background_color(tauri::window::Color(10, 10, 10, 255)).focused(false);
-        window.add_child(bar, PhysicalPosition::new(0, 0), PhysicalSize::new(w.max(1) as u32, 30)).map_err(|e| e.to_string())?;
-        media_view(&app, &window, MEDIA, first)?;
+        let made = window
+            .add_child(bar, PhysicalPosition::new(0, 0), PhysicalSize::new(w.max(1) as u32, 30))
+            .map_err(|e| e.to_string())
+            .and_then(|_| media_view(&app, &window, MEDIA, first));
+        if let Err(e) = made {
+            player_close(app.clone());
+            return Err(e);
+        }
         let events = app.clone();
         window.on_window_event(move |e| match e {
             tauri::WindowEvent::Resized(_) | tauri::WindowEvent::ScaleFactorChanged { .. } => {
@@ -1078,6 +1137,11 @@ pub mod player {
     #[tauri::command]
     pub fn player_close(app: AppHandle) {
         remember_place(&app);
+        // Windows keeps a program's volume: leave it as it was for the next one.
+        #[cfg(windows)]
+        if let Some(m) = app.get_webview(MEDIA) {
+            native::set_volume(&m, 1.0);
+        }
         if let Some(window) = app.get_window(WINDOW) {
             let _ = window.destroy();
         }
@@ -1104,34 +1168,21 @@ pub mod player {
         }
     }
 
-    /// A line run on the player's own video when a button is pressed: the
-    /// only script Kryoto ever runs in a page of YouTube's or Twitch's.
-    fn on_video(js: &str) -> String {
-        format!("(function(){{var v=document.querySelector('video');if(!v)return -1;{js}}})()")
-    }
-
-    /// The mini player's buttons: `toggle`, `play`, `pause`, `mute`, `unmute`,
+    /// The mini player's buttons: `toggle`, `mute`, `unmute`,
     /// `volume` (0 to 1), `chat` (1 on, 0 off), `clickThrough` (1 on, 0 off).
     #[tauri::command]
     pub fn player_control(app: AppHandle, action: String, value: Option<f64>) -> Result<(), String> {
         let media = app.get_webview(MEDIA);
         let on = value.unwrap_or(1.0) > 0.5;
         match action.as_str() {
-            "toggle" | "play" | "pause" => {
-                let js = match action.as_str() {
-                    "play" => "v.play()",
-                    "pause" => "v.pause()",
-                    _ => "if(v.paused)v.play();else v.pause()",
-                };
+            "toggle" => {
+                #[cfg(windows)]
                 if let Some(m) = &media {
-                    m.eval(on_video(js)).map_err(|e| e.to_string())?;
+                    native::press_play(m);
                 }
+                // At once here; `watch_sound` corrects it.
                 if let Ok(mut l) = LIVE.lock() {
-                    l.state.paused = match action.as_str() {
-                        "play" => false,
-                        "pause" => true,
-                        _ => !l.state.paused,
-                    };
+                    l.state.paused = !l.state.paused;
                 }
             }
             "mute" | "unmute" => {
@@ -1146,7 +1197,8 @@ pub mod player {
             "volume" => {
                 let v = value.unwrap_or(1.0).clamp(0.0, 1.0);
                 if let Some(m) = &media {
-                    m.eval(on_video(&format!("v.volume={v};if(v.volume>0)v.muted=false;"))).map_err(|e| e.to_string())?;
+                    #[cfg(windows)]
+                    native::set_volume(m, v as f32);
                     if v > 0.0 {
                         set_muted(m, false);
                     }
@@ -1192,44 +1244,127 @@ pub mod player {
     }
 
     /// Play a pinned YouTube or Twitch page in the mini player, from where
-    /// its video had got to (Windows: the page answers; elsewhere the video
-    /// starts where the address says). The page's own video is paused.
+    /// its video had got to (Windows). The page itself goes back to the site's
+    /// front, so nothing plays twice and the player can look around meanwhile.
     #[tauri::command]
     pub async fn site_pop_out(app: AppHandle, id: String) -> Result<(), String> {
         let view = app.get_webview(&super::label(&id)).ok_or("That site is not open.")?;
         let page = view.url().map_err(|e| e.to_string())?;
         source(&page, None).ok_or("Only a YouTube video or a Twitch channel plays in the mini player.")?;
         let title = STATES.lock().ok().and_then(|s| s.get(&id).map(|s| s.title.clone()));
-        let at = paused_at(&view).await;
-        player_open(app, page.to_string(), title, at).await
+        #[cfg(windows)]
+        let at = native::position(&view).await;
+        #[cfg(not(windows))]
+        let at = None;
+        player_open(app, page.to_string(), title, at).await?;
+        view.navigate(page.join("/").map_err(|e| e.to_string())?).map_err(|e| e.to_string())
     }
 
-    async fn paused_at<R: Runtime>(view: &tauri::Webview<R>) -> Option<u32> {
-        #[cfg(windows)]
-        {
+    /// The bar's buttons on Windows, with nothing run in the page: a key
+    /// press, Windows' own volume for the player's sound, and the web view's
+    /// report of whether it is making any.
+    #[cfg(windows)]
+    mod native {
+        use super::*;
+        use serde_json::{json, Value};
+        use webview2_com::Microsoft::Web::WebView2::Win32::*;
+        use webview2_com::{CallDevToolsProtocolMethodCompletedHandler, IsDocumentPlayingAudioChangedEventHandler};
+        use windows::core::{Interface, HSTRING};
+
+        async fn protocol<R: Runtime>(view: &tauri::Webview<R>, method: &'static str, params: Value) -> Option<Value> {
             let (tx, rx) = tokio::sync::oneshot::channel::<String>();
-            let tx = std::sync::Arc::new(Mutex::new(Some(tx)));
-            let js = on_video("v.pause();return Math.floor(v.currentTime)");
-            let _ = view.with_webview(move |w| unsafe {
-                use webview2_com::ExecuteScriptCompletedHandler;
-                let done = tx.clone();
-                let handler = ExecuteScriptCompletedHandler::create(Box::new(move |_, result| {
-                    if let Some(tx) = done.lock().ok().and_then(|mut t| t.take()) {
-                        let _ = tx.send(result);
+            let tx = Mutex::new(Some(tx));
+            view.with_webview(move |w| unsafe {
+                let handler = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |_, answer| {
+                    if let Some(tx) = tx.lock().ok().and_then(|mut t| t.take()) {
+                        let _ = tx.send(answer);
                     }
                     Ok(())
                 }));
                 if let Ok(core) = w.controller().CoreWebView2() {
-                    let _ = core.ExecuteScript(&windows::core::HSTRING::from(js), &handler);
+                    let _ = core.CallDevToolsProtocolMethod(&HSTRING::from(method), &HSTRING::from(params.to_string()), &handler);
                 }
-            });
+            })
+            .ok()?;
             let answer = tokio::time::timeout(std::time::Duration::from_secs(2), rx).await.ok()?.ok()?;
-            answer.trim().parse::<f64>().ok().filter(|t| *t > 0.0).map(|t| t as u32)
+            serde_json::from_str(&answer).ok()
         }
-        #[cfg(not(windows))]
-        {
-            let _ = view.eval(on_video("v.pause()"));
-            None
+
+        /// K, both players' own key for play and pause.
+        pub fn press_play<R: Runtime>(view: &tauri::Webview<R>) {
+            let view = view.clone();
+            tauri::async_runtime::spawn(async move {
+                let key = |kind: &str| json!({ "type": kind, "key": "k", "code": "KeyK", "text": if kind == "keyDown" { "k" } else { "" }, "windowsVirtualKeyCode": 75, "nativeVirtualKeyCode": 75 });
+                protocol(&view, "Input.dispatchKeyEvent", key("keyDown")).await;
+                protocol(&view, "Input.dispatchKeyEvent", key("keyUp")).await;
+            });
+        }
+
+        /// Seconds into a YouTube video, as its seek bar says to a screen reader.
+        pub async fn position<R: Runtime>(view: &tauri::Webview<R>) -> Option<u32> {
+            let doc = protocol(view, "DOM.getDocument", json!({ "depth": 0 })).await?;
+            let bar = protocol(view, "DOM.querySelector", json!({ "nodeId": doc["root"]["nodeId"], "selector": ".ytp-progress-bar[aria-valuenow]" })).await?;
+            let attrs = protocol(view, "DOM.getAttributes", json!({ "nodeId": bar["nodeId"] })).await?;
+            let attrs: Vec<&str> = attrs["attributes"].as_array()?.iter().filter_map(Value::as_str).collect();
+            attrs.chunks(2).find(|a| a[0] == "aria-valuenow")?.get(1)?.parse::<f64>().ok().filter(|t| *t > 0.0).map(|t| t as u32)
+        }
+
+        /// Windows' volume for the sound of YouTube and Twitch's views: they
+        /// have a browser of their own, and its helpers are asked by process.
+        pub fn set_volume<R: Runtime>(view: &tauri::Webview<R>, volume: f32) {
+            let _ = view.with_webview(move |w| unsafe {
+                let pids = (|| -> windows::core::Result<Vec<u32>> {
+                    let environment = w.controller().CoreWebView2()?.cast::<ICoreWebView2_2>()?.Environment()?;
+                    let all = environment.cast::<ICoreWebView2Environment8>()?.GetProcessInfos()?;
+                    let mut count = 0;
+                    all.Count(&mut count)?;
+                    let mut pids = Vec::new();
+                    for i in 0..count {
+                        let info = all.GetValueAtIndex(i)?;
+                        let (mut kind, mut pid) = (COREWEBVIEW2_PROCESS_KIND::default(), 0);
+                        info.Kind(&mut kind)?;
+                        info.ProcessId(&mut pid)?;
+                        if kind == COREWEBVIEW2_PROCESS_KIND_UTILITY {
+                            pids.push(pid as u32);
+                        }
+                    }
+                    Ok(pids)
+                })()
+                .unwrap_or_default();
+                std::thread::spawn(move || {
+                    for pid in pids {
+                        let _ = crate::overlay_sys::overlay_audio_session_volume(pid, volume);
+                    }
+                });
+            });
+        }
+
+        /// Play or pause on the bar follows whether the video makes sound, and
+        /// a video that starts gets the volume that was set.
+        pub fn watch_sound<R: Runtime>(view: &tauri::Webview<R>) {
+            let app = view.app_handle().clone();
+            let _ = view.with_webview(move |w| unsafe {
+                let Ok(core) = w.controller().CoreWebView2().and_then(|c| c.cast::<ICoreWebView2_8>()) else { return };
+                let handler = IsDocumentPlayingAudioChangedEventHandler::create(Box::new(move |core, _| {
+                    let Some(core) = core else { return Ok(()) };
+                    let mut playing = windows::core::BOOL::default();
+                    core.cast::<ICoreWebView2_8>()?.IsDocumentPlayingAudio(&mut playing)?;
+                    let volume = LIVE.lock().ok().map(|mut l| {
+                        l.state.paused = !playing.as_bool();
+                        l.state.volume
+                    });
+                    let app2 = app.clone();
+                    crate::system::later(&app, move || {
+                        if let (true, Some(v), Some(m)) = (playing.as_bool(), volume, app2.get_webview(MEDIA)) {
+                            set_volume(&m, v as f32);
+                        }
+                        emit(&app2);
+                    });
+                    Ok(())
+                }));
+                let mut token = Default::default();
+                let _ = core.add_IsDocumentPlayingAudioChanged(&handler, &mut token);
+            });
         }
     }
 }
@@ -1247,7 +1382,7 @@ mod tests {
     fn only_web_pages_are_pinned() {
         assert!(pinnable(&u("https://web.fluxer.app/")));
         assert!(pinnable(&u("http://192.168.1.4:8080/")));
-        for bad in ["tauri://localhost/", "http://tauri.localhost/index.html", "http://ipc.localhost/x", "file:///C:/x", "javascript:alert(1)", "steam://run/1", "data:text/html,x"] {
+        for bad in ["tauri://localhost/", "http://tauri.localhost/index.html", "http://ipc.localhost/x", "http://kimg.localhost/x", "https://tauri.localhost/", "kimg://localhost/x", "file:///C:/x", "javascript:alert(1)", "steam://run/1", "data:text/html,x"] {
             assert!(!Url::parse(bad).is_ok_and(|u| pinnable(&u)), "{bad}");
         }
     }
@@ -1277,6 +1412,12 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(many.pinned.len(), MAX_PINNED);
+        let odd = clean(SitesFile {
+            pinned: vec![PinnedSite { id: "a".into(), url: "https://me:secret@e.example/".into(), title: "\u{1f600}".repeat(60) }],
+            ..Default::default()
+        });
+        assert_eq!(odd.pinned[0].url, "https://e.example/");
+        assert_eq!(odd.pinned[0].title.encode_utf16().count(), 60);
     }
 
     #[test]
@@ -1327,32 +1468,30 @@ mod tests {
     }
 
     /// No capability gives a site view (or the mini player's video) any
-    /// command: they are remote pages, and Tauri refuses every command to a
-    /// remote page no capability lists.
+    /// command. A capability that names a window covers every view in it, and
+    /// pinned sites are views in the `main` window: a site that framed the
+    /// app's own address had the shell's commands. So none may name a window,
+    /// and the views they name are Kryoto's own.
     #[test]
     fn no_capability_reaches_a_pinned_site() {
-        for (name, text) in [
-            ("catalog", include_str!("../capabilities/catalog.json")),
-            ("chat", include_str!("../capabilities/chat.json")),
-            ("default", include_str!("../capabilities/default.json")),
-            ("tray", include_str!("../capabilities/tray.json")),
-            ("updater", include_str!("../capabilities/updater.json")),
-            ("player", include_str!("../capabilities/player.json")),
-        ] {
-            let cap: serde_json::Value = serde_json::from_str(text).unwrap();
-            let names = |k: &str| cap[k].as_array().cloned().unwrap_or_default().into_iter().filter_map(|v| v.as_str().map(str::to_string)).collect::<Vec<_>>();
-            for l in names("webviews").into_iter().chain(names("windows")) {
-                assert!(!l.starts_with(PREFIX) && !l.contains('*') && l != player::MEDIA && l != player::CHAT, "{name} names {l}");
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("capabilities");
+        let mut seen = 0;
+        for file in std::fs::read_dir(dir).unwrap().flatten().filter(|f| f.path().extension().is_some_and(|e| e == "json")) {
+            let name = file.file_name().to_string_lossy().into_owned();
+            let cap: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(file.path()).unwrap()).unwrap();
+            assert!(cap.get("windows").is_none(), "{name} names a window");
+            let views: Vec<&str> = cap["webviews"].as_array().unwrap().iter().filter_map(|v| v.as_str()).collect();
+            assert!(!views.is_empty(), "{name}");
+            for l in &views {
+                assert!(!is_site_view(l) && !l.contains(['*', '?', '[', '{']), "{name} names {l}");
             }
             if cap.get("remote").is_some() {
-                assert_eq!(names("webviews"), vec!["catalog".to_string()], "{name}: only the Store has remote pages");
-                assert!(names("windows").is_empty(), "{name}");
+                assert_eq!(views, ["catalog"], "{name}: only the Store has remote pages");
             }
+            seen += 1;
         }
-        // The player's bar is the app's own page; its capability is for that view alone.
-        let player: serde_json::Value = serde_json::from_str(include_str!("../capabilities/player.json")).unwrap();
-        assert!(player.get("remote").is_none());
-        assert!(player.get("windows").is_none());
+        assert!(seen >= 6);
+        assert!(is_site_view(&label("a1")) && is_site_view(player::MEDIA) && is_site_view(player::CHAT) && !is_site_view(player::BAR));
     }
 
     #[test]
@@ -1360,6 +1499,11 @@ mod tests {
         assert!(!may_navigate(&u("http://tauri.localhost/")));
         assert!(!may_navigate(&u("ipc://localhost/cmd")));
         assert!(may_navigate(&u("about:blank")));
+        assert!(may_navigate(&u("about:srcdoc")));
+        assert!(may_navigate(&u("blob:https://web.fluxer.app/1f")));
+        for bad in ["blob:http://tauri.localhost/1f", "about:config", "file:///C:/x", "steam://run/1", "data:text/html,x", "javascript:alert(1)", "http://kimg.localhost/x"] {
+            assert!(!may_navigate(&u(bad)), "{bad}");
+        }
         assert!(may_navigate(&u("https://accounts.google.com/")));
     }
 }

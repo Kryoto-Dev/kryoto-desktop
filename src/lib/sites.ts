@@ -25,7 +25,7 @@ export type SitesFile = {
 
 export type SiteState = { id: string; url: string; title: string; loading: boolean; canBack: boolean; canForward: boolean; badge: number | null }
 export type SiteAsk = { id: string; kind: 'download' | 'window' | 'link'; url: string }
-export type PlayerState = { open: boolean; title: string; page: string; chatAvailable: boolean; chat: boolean; clickThrough: boolean; muted: boolean; volume: number; paused: boolean }
+export type PlayerState = { open: boolean; title: string; page: string; chatAvailable: boolean; chat: boolean; clickThrough: boolean; muted: boolean; volume: number; paused: boolean; controls: boolean }
 
 export const MAX_PINNED = 24
 export const FLUXER_ID = 'fluxer'
@@ -92,13 +92,26 @@ export async function saveSites(change: Partial<SitesFile>, account = true): Pro
   const next: SitesFile = { ...file, ...change, changedAt: Date.now() }
   const saved = await call<SitesFile>('sites_save', { file: next })
   set(saved)
-  if (account && signedIn && ('pinned' in change || 'chatProvider' in change)) {
-    const body: Record<string, unknown> = {}
-    if ('pinned' in change) body.pinnedSites = saved.pinned
-    if ('chatProvider' in change) body.chatProvider = saved.chatProvider
-    void accountFetch({ method: 'PATCH', path: '/api/account/ui-preferences', body }).catch(() => {})
+  if (account && signedIn) {
+    if ('pinned' in change) unsent.pinnedSites = saved.pinned
+    if ('chatProvider' in change) unsent.chatProvider = saved.chatProvider
+    void sendChanges().catch(() => {})
   }
   return saved
+}
+
+/** Changes the account does not have yet: sent again with the next sync when a send failed. */
+let unsent: Record<string, unknown> = {}
+async function sendChanges() {
+  if (!Object.keys(unsent).length) return
+  const body = unsent
+  unsent = {}
+  try {
+    await accountFetch({ method: 'PATCH', path: '/api/account/ui-preferences', body })
+  } catch (e) {
+    unsent = { ...body, ...unsent }
+    throw e
+  }
 }
 
 export const pinSite = (url: string, title: string) => {
@@ -128,23 +141,29 @@ export function siteById(id: string): PinnedSite | null {
 // ------------------------------------------------------------ the account
 
 let signedIn = false
-let syncedFor = ''
+/** At most this often: the window coming to the front asks too. */
+const SYNC_EVERY = 60_000
 
 /**
  * Signed in, the account's copy wins when it has one (another device saved
  * it); with none yet, this PC's list goes up. Called by the shell when the
- * account is known.
+ * account is known, and it looks again when the window comes to the front, so
+ * a change on the phone is here without a restart.
  */
 export function useSitesAccountSync(username: string | null) {
   useEffect(() => {
     signedIn = !!username
-    if (!username || syncedFor === username || !isTauri()) return
-    syncedFor = username
+    unsent = {}
+    if (!username || !isTauri()) return
     let cancelled = false
+    let last = 0
     const run = async () => {
+      last = Date.now()
+      await sendChanges()
       const data = await accountFetch({ method: 'GET', path: '/api/account/ui-preferences' })
       const prefs = (data.preferences ?? null) as { pinnedSites?: PinnedSite[] | null; chatProvider?: ChatProvider | null } | null
-      if (cancelled || !prefs) return
+      // Changed here while it was asked: that change is the newer one.
+      if (cancelled || !prefs || Object.keys(unsent).length) return
       const change: Partial<SitesFile> = {}
       const push: Record<string, unknown> = {}
       if (Array.isArray(prefs.pinnedSites)) {
@@ -157,10 +176,15 @@ export function useSitesAccountSync(username: string | null) {
       if (Object.keys(push).length) await accountFetch({ method: 'PATCH', path: '/api/account/ui-preferences', body: push })
     }
     // The Store's page carries the account's requests: give it a moment to load.
-    const timer = window.setTimeout(() => void run().catch(() => { syncedFor = '' }), 4000)
+    const timer = window.setTimeout(() => void run().catch(() => {}), 4000)
+    const again = () => {
+      if (last && Date.now() - last > SYNC_EVERY) void run().catch(() => {})
+    }
+    window.addEventListener('focus', again)
     return () => {
       cancelled = true
       window.clearTimeout(timer)
+      window.removeEventListener('focus', again)
     }
   }, [username])
 }
@@ -177,8 +201,12 @@ export async function linkedFluxer(): Promise<{ name: string } | null | undefine
   }
 }
 
-/** The kryo.to page that links a Fluxer account to the signed-in Kryoto account, in one go. */
-export const FLUXER_LINK_PATH = `/api/auth/fluxer?next=${encodeURIComponent('/settings#connections')}`
+/**
+ * The kryo.to page that links a Fluxer account to the signed-in Kryoto account.
+ * Its button, not the sign-in's own address: that one, opened in a browser
+ * signed in as nobody, would make a second account instead of linking this one.
+ */
+export const FLUXER_LINK_PATH = '/settings#connections'
 
 // -------------------------------------------------------------- the views
 
@@ -216,11 +244,27 @@ export function useSiteState(id: string | null): SiteState | null {
   return id ? (states.get(id) ?? null) : null
 }
 
-export const siteMount = (id: string, url: string, rect: { x: number; y: number; width: number; height: number }, visible: boolean) =>
-  isTauri()
-    ? call<void>('site_mount', { id, url, ...rect, visible, scale: window.devicePixelRatio || null, viewportWidth: window.innerWidth })
-    : Promise.resolve()
-export const siteShow = (id: string | null) => (isTauri() ? call<void>('site_show', { id }).catch(() => {}) : Promise.resolve())
+/** The site that should be on screen now: a view that took a moment to make must not come up over the page after it. */
+let wanted: string | null = null
+export async function siteMount(id: string, url: string, rect: { x: number; y: number; width: number; height: number }) {
+  if (!isTauri()) return
+  wanted = id
+  const first = starts.get(id) ?? url
+  starts.delete(id)
+  await call<void>('site_mount', { id, url: first, ...rect, visible: true, scale: window.devicePixelRatio || null, viewportWidth: window.innerWidth })
+  if (wanted !== id) await siteShow(wanted)
+}
+export const siteShow = (id: string | null) => {
+  wanted = id
+  return isTauri() ? call<void>('site_show', { id }).catch(() => {}) : Promise.resolve()
+}
+const starts = new Map<string, string>()
+/** Open site `id` on this page of it: at once when it is open, else as its first page. Fluxer stays where it is: a call may be on. */
+export function siteStartAt(id: string, url: string) {
+  starts.set(id, url)
+  if (id === FLUXER_ID) return
+  void siteNavigate(id, url).then(() => starts.delete(id)).catch(() => {})
+}
 export const siteNavigate = (id: string, url: string) => call<void>('site_navigate', { id, url })
 export const siteAction = (id: string, action: 'back' | 'forward' | 'reload' | 'stop') => call<void>('site_action', { id, action }).catch(() => {})
 export const siteClose = (id: string) => call<void>('site_close', { id }).catch(() => {})

@@ -6,7 +6,8 @@ test('what is typed becomes a web address, or nothing', () => {
   assert.equal(siteAddress('youtube.com'), 'https://youtube.com/')
   assert.equal(siteAddress('  https://web.fluxer.app/channels  '), 'https://web.fluxer.app/channels')
   assert.equal(siteAddress('http://192.168.1.4:8080'), 'http://192.168.1.4:8080/')
-  for (const bad of ['', 'not an address', 'javascript:alert(1)', 'file:///C:/x', 'steam://run/1', 'http://tauri.localhost/', 'word']) {
+  assert.equal(siteAddress('https://me:secret@example.org/'), 'https://example.org/')
+  for (const bad of ['', 'not an address', 'javascript:alert(1)', 'file:///C:/x', 'steam://run/1', 'http://tauri.localhost/', 'http://kimg.localhost/x', 'word']) {
     assert.equal(siteAddress(bad), null, bad)
   }
 })

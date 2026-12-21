@@ -1349,7 +1349,7 @@ Object.assign(HANDLERS, {
   site_states: () => [],
   site_show: () => null,
   site_close: () => null,
-  player_state: () => ({ open: false, title: '', page: '', chatAvailable: false, chat: false, clickThrough: false, muted: false, volume: 1, paused: false }),
+  player_state: () => ({ open: false, title: '', page: '', chatAvailable: false, chat: false, clickThrough: false, muted: false, volume: 1, paused: false, controls: true }),
   player_source: () => null,
 })
 Object.assign(HANDLERS, {
