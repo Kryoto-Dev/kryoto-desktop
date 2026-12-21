@@ -68,7 +68,9 @@ export function quickExit(code: number | null | undefined, detail?: string, stea
     return [`It closed again straight away (exit code ${code}). Its last lines: ${detail} The whole log is under Properties > Logs.`, false]
   }
   return [
-    `It closed again straight away (exit code ${code}). Check the launch options and the exe in Properties.`,
+    // Most reports are games that really stop by themselves (KB-0161), so not
+    // "check the exe": the right one started, or there would be no exit code.
+    `It closed again straight away (exit code ${code}): the game started and stopped by itself with an error. Its log, under Properties > Logs, may say why. Use Repair game to check its files, and turn off any launch options you added. If it keeps closing, report it with Problem with this game? on its page.`,
     false,
   ]
 }
