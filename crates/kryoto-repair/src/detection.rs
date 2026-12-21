@@ -152,6 +152,8 @@ pub fn scan(root: &Path) -> Result<Evidence, String> {
             let name = e.file_name().to_string_lossy();
             !name.starts_with(".kryoto-repair") && !name.starts_with(".kryoto-mods")
         });
+    // Where each id and link was read, to name them when they disagree.
+    let mut said: BTreeSet<String> = BTreeSet::new();
     let mut visited = 0;
     for entry in entries {
         let e = entry.map_err(|_| "Some game files cannot be read. Check folder permissions.")?;
@@ -173,6 +175,7 @@ pub fn scan(root: &Path) -> Result<Evidence, String> {
         if !real.starts_with(&root) {
             return Err("A game file points outside the game folder. Repair was stopped.".into());
         }
+        let known = (out.appids.clone(), out.slugs.clone());
         let name = e.file_name().to_string_lossy().to_ascii_lowercase();
         let relative = e
             .path()
@@ -288,6 +291,15 @@ pub fn scan(root: &Path) -> Result<Evidence, String> {
                 }
             }
         }
+        let new: Vec<_> = out
+            .appids
+            .difference(&known.0)
+            .map(|id| format!("Steam id {id}"))
+            .chain(out.slugs.difference(&known.1).cloned())
+            .collect();
+        if !new.is_empty() {
+            said.insert(format!("{relative} says {}", new.join(", ")));
+        }
     }
     if out.executable_dirs.is_empty() {
         return Err(
@@ -301,7 +313,12 @@ pub fn scan(root: &Path) -> Result<Evidence, String> {
         );
     }
     if out.appids.len() > 1 || out.slugs.len() > 1 {
-        return Err("The folder contains conflicting game identities. Repair was stopped.".into());
+        // Which files, so the player (or whoever helps them) can see the odd
+        // one out instead of "conflicting game identities" alone (KB-0604).
+        return Err(format!(
+            "The files in this folder name more than one game, so repair was stopped and nothing was changed: {}. If one of them belongs to a mod or another game, move it out of the folder and try again.",
+            said.into_iter().take(6).collect::<Vec<_>>().join("; ")
+        ));
     }
     out.dlls.sort_by_key(|p| {
         (

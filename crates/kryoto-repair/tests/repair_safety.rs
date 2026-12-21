@@ -184,7 +184,13 @@ fn a_steam_id_alone_does_not_prove_kryoto_origin_and_conflicting_ids_stop_repair
     f.write("Kryoto.url", b"[InternetShortcut]\nURL=https://kryo.to\n");
     assert!(detection::verify_identity(&detection::scan(&f.0).unwrap(), &game, None).is_ok());
     f.write("steam_settings/configs.app.ini", b"app_id=999\n");
-    assert!(detection::scan(&f.0).is_err());
+    let said = detection::scan(&f.0).err().unwrap();
+    for part in [
+        "steam_appid.txt says Steam id 123",
+        "steam_settings/configs.app.ini says Steam id 999",
+    ] {
+        assert!(said.contains(part), "{said}");
+    }
 }
 #[test]
 fn all_clients_receive_the_same_five_sources_and_rune_archives() {
