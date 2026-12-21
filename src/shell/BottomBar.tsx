@@ -1,4 +1,4 @@
-import { Bell, Download, FileArchive, MessageCircle, Play, Plus } from '@/ui/pixel-icons'
+import { Bell, Download, FileArchive, MessageCircle, MessagesSquare, Pin, Play, Plus } from '@/ui/pixel-icons'
 import { asciiTrack } from '@/ui'
 import { formatSpeed, isWorking, phaseOf, progressOf, type Download as Dl } from '@/lib/downloads'
 import { useSettings } from '@/lib/settings'
@@ -7,6 +7,8 @@ import { NameProgress } from '@/ui/NameProgress'
 import { ToastActionButton, type Toast } from '@/shell/Toasts'
 import { useSocialBadge } from '@/hooks/useSocialBadge'
 import { useI18n } from '@/i18n'
+import { SiteButton } from '@/shell/SitePage'
+import { FLUXER_ID, useSiteState, type PinnedSite } from '@/lib/sites'
 
 const chip =
   'kryo-pill flex h-7 items-center gap-2 px-3 text-[10px] uppercase tracking-wider text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground'
@@ -26,6 +28,11 @@ export function BottomBar({
   onDownloads,
   onFriends,
   friendsActive = false,
+  fluxerChat = false,
+  sites = [],
+  siteActive = null,
+  onSite,
+  onSites,
 }: {
   downloads: Dl[]
   notice: Toast | null
@@ -38,10 +45,20 @@ export function BottomBar({
   /** None for an account friends and chat are not on for. */
   onFriends?: () => void
   friendsActive?: boolean
+  /** Fluxer is the chat (Settings, General): the chat button opens it. */
+  fluxerChat?: boolean
+  /** Pinned sites, a button each (the first few), and the list. */
+  sites?: PinnedSite[]
+  siteActive?: string | null
+  onSite?: (id: string) => void
+  onSites?: () => void
 }) {
   const design = useDesign()
   const { t } = useI18n()
-  const waitingSocial = useSocialBadge().total
+  const kryotoWaiting = useSocialBadge().total
+  // Fluxer's own count, from its page's title as a browser tab shows it.
+  const fluxerBadge = useSiteState(FLUXER_ID)?.badge ?? null
+  const waitingSocial = fluxerChat ? (fluxerBadge ?? 0) : kryotoWaiting
   const bits = !!useSettings()?.speedInBits
   const active = downloads.find(isWorking)
   const count = (status: Dl['status']) => downloads.filter((d) => d.status === status).length
@@ -103,6 +120,17 @@ export function BottomBar({
       </button>
 
       <div className="flex justify-end gap-1">
+        {onSites ? (
+          <nav aria-label={t('shell.sites.title')} className="flex items-center gap-0.5">
+            {sites.slice(0, 6).map((s) => (
+              <SiteButton key={s.id} site={s} active={siteActive === s.id} onOpen={() => onSite?.(s.id)} className={`${chip} px-2`} />
+            ))}
+            <button type="button" className={`${chip} px-2 ${siteActive === '' ? 'bg-secondary text-foreground' : ''}`} aria-label={t('shell.sites.title')} title={t('shell.sites.title')} onClick={onSites}>
+              <Pin className="size-3" aria-hidden />
+              {sites.length ? null : t('shell.sites.short')}
+            </button>
+          </nav>
+        ) : null}
         {notice ? (
           <button
             type="button"
@@ -122,11 +150,13 @@ export function BottomBar({
           aria-label={waitingSocial ? t('shell.footer.friendsNew', { count: waitingSocial }) : t('shell.footer.friends')}
           onClick={onFriends}
         >
-          {t('shell.footer.friends')}
+          {fluxerChat ? 'Fluxer' : t('shell.footer.friends')}
           {waitingSocial ? (
             <span className="kryo-pill bg-primary px-1.5 text-[10px] font-bold tabular-nums tracking-normal text-primary-foreground" aria-hidden>
               {waitingSocial > 99 ? '99+' : waitingSocial}
             </span>
+          ) : fluxerChat ? (
+            <MessagesSquare className="size-3" />
           ) : (
             <MessageCircle className="size-3" />
           )}

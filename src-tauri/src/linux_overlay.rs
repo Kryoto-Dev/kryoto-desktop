@@ -126,6 +126,11 @@ fn adopt(overlay: &gtk::Overlay, widget: &gtk::Widget) {
         parent.remove(widget);
     }
     overlay.add_overlay(widget);
+    // A pinned site (sites.rs) opens after the menu view: it goes under it,
+    // so the shell's menus still open over the page.
+    if widget.widget_name().starts_with("site-") {
+        overlay.reorder_overlay(widget, 0);
+    }
     if widget.widget_name() != crate::menus::LABEL {
         resize_edges(widget);
     }

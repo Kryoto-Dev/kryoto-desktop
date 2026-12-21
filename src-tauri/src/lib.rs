@@ -71,6 +71,7 @@ mod safe_delete;
 mod saves;
 mod screenshots;
 mod settings;
+mod sites;
 mod shortcuts;
 mod storage;
 mod system;
@@ -1335,7 +1336,7 @@ const BROWSER_STATE_SCRIPT: &str = r#"
 })();
 "#;
 
-fn open_external_url(url: &str) -> Result<(), String> {
+pub(crate) fn open_external_url(url: &str) -> Result<(), String> {
     let parsed: url::Url = url.parse().map_err(|_| "Not a valid address.".to_string())?;
     if !allowed_browser_url(&parsed) {
         return Err(block_reason(&parsed));
@@ -2257,6 +2258,11 @@ fn friend_route_allowed(method: &str, path: &str) -> bool {
         ("POST" | "DELETE", ["", "api", "blocks", n]) | ("POST" | "DELETE", ["", "api", "mutes", n]) => id(n),
         // The emoji you pick most, so the picker's "Frequently used" row follows the account.
         ("GET" | "PUT", ["", "api", "account", "emoji-usage"]) => true,
+        // Pinned sites and the chat provider follow the account (sites.rs,
+        // src/lib/sites.ts); which Fluxer account is linked, read only, so the
+        // Fluxer chat can say who to sign in as.
+        ("GET" | "PATCH", ["", "api", "account", "ui-preferences"]) => true,
+        ("GET", ["", "api", "account", "connections"]) => true,
         // The account's own profile pet, read only: the desktop pet wears the
         // sponsor's gold when that one does (App.tsx, KB-0437).
         ("GET", ["", "api", "account", "profile-layout"]) => true,
@@ -3080,6 +3086,23 @@ pub fn run() {
             overlay_sys::overlay_audio_set_mute,
             overlay_sys::overlay_audio_session_volume,
             overlay_sys::overlay_audio_session_mute,
+            sites::sites_get,
+            sites::sites_save,
+            sites::site_mount,
+            sites::site_show,
+            sites::site_navigate,
+            sites::site_action,
+            sites::site_close,
+            sites::site_mute,
+            sites::site_states,
+            sites::site_open_outside,
+            sites::player::site_pop_out,
+            sites::player::player_state,
+            sites::player::player_source,
+            sites::player::player_open,
+            sites::player::player_close,
+            sites::player::player_control,
+            sites::player::player_show_page,
             window_place::update_restart_prepare,
             window_place::relaunch_view,
             pet::pet_menu,

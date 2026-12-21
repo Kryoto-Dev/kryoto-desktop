@@ -1,10 +1,14 @@
 //! Windows mirror pages have their own profile and the official, unmodified
 //! uBlock Origin extension. Wait for its engine before visiting a file host.
+//!
+//! The YouTube and Twitch views of pinned sites (sites.rs) use the same
+//! extension in a profile of their own while "Block ads on YouTube and
+//! Twitch" is on, and switch it off in that profile while it is off.
 
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tauri::{Manager, Runtime, WebviewWindow};
+use tauri::{Manager, Runtime, Webview, WebviewWindow};
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use windows::core::{Interface, HSTRING};
 
@@ -25,7 +29,7 @@ async fn receive(receiver: tokio::sync::oneshot::Receiver<Result<Value, String>>
         .map_err(|_| "the download window closed".to_string())?
 }
 
-async fn protocol<R: Runtime>(window: &WebviewWindow<R>, method: &str, params: Value, session: Option<String>) -> Result<Value, String> {
+async fn protocol<R: Runtime>(window: &Webview<R>, method: &str, params: Value, session: Option<String>) -> Result<Value, String> {
     let (sender, receiver) = tokio::sync::oneshot::channel();
     let sender: Reply = Arc::new(Mutex::new(Some(sender)));
     let method = HSTRING::from(method);
@@ -53,6 +57,11 @@ async fn protocol<R: Runtime>(window: &WebviewWindow<R>, method: &str, params: V
 }
 
 pub async fn install<R: Runtime>(window: &WebviewWindow<R>) -> Result<(), String> {
+    install_view(window.as_ref()).await
+}
+
+/// `install` for a web view inside a window (a pinned site's).
+pub async fn install_view<R: Runtime>(window: &Webview<R>) -> Result<(), String> {
     let path = window.app_handle().path().resolve("extensions/ublock", tauri::path::BaseDirectory::Resource).map_err(|e| e.to_string())?;
     #[cfg(debug_assertions)]
     let path = if path.join("manifest.json").is_file() { path } else { std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources/ublock") };
@@ -104,4 +113,46 @@ pub async fn install<R: Runtime>(window: &WebviewWindow<R>) -> Result<(), String
     };
     let _ = protocol(window, "Target.detachFromTarget", json!({"sessionId": session}), None).await;
     outcome
+}
+
+/// Switch the extension off (or on) in this view's profile without removing
+/// it. Off: the pinned YouTube and Twitch views while their ad blocker is
+/// off. On: a switched-off copy is switched on before `install_view`, which
+/// refuses a disabled one.
+pub async fn set_enabled<R: Runtime>(view: &Webview<R>, on: bool) -> Result<(), String> {
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    let sender: Reply = Arc::new(Mutex::new(Some(sender)));
+    view.with_webview(move |w| unsafe {
+        let complete = sender.clone();
+        let result = (|| -> windows::core::Result<()> {
+            let core = w.controller().CoreWebView2()?;
+            let profile = core.cast::<ICoreWebView2_13>()?.Profile()?.cast::<ICoreWebView2Profile7>()?;
+            let handler = webview2_com::ProfileGetBrowserExtensionsCompletedHandler::create(Box::new(move |status, list| {
+                let result = (|| -> Result<Value, String> {
+                    status.map_err(|e| e.to_string())?;
+                    let Some(list) = list else { return Ok(Value::Null) };
+                    let mut count = 0u32;
+                    list.Count(&mut count).map_err(|e| e.to_string())?;
+                    for i in 0..count {
+                        let extension = list.GetValueAtIndex(i).map_err(|e| e.to_string())?;
+                        let mut name = windows::core::PWSTR::null();
+                        extension.Name(&mut name).map_err(|e| e.to_string())?;
+                        if webview2_com::take_pwstr(name).to_ascii_lowercase().contains("ublock") {
+                            let done = webview2_com::BrowserExtensionEnableCompletedHandler::create(Box::new(|_| Ok(())));
+                            extension.Enable(on, &done).map_err(|e| e.to_string())?;
+                        }
+                    }
+                    Ok(Value::Null)
+                })();
+                reply(&complete, result);
+                Ok(())
+            }));
+            profile.GetBrowserExtensions(&handler)
+        })();
+        if let Err(error) = result {
+            reply(&sender, Err(error.to_string()))
+        }
+    })
+    .map_err(|e| e.to_string())?;
+    receive(receiver).await.map(|_| ())
 }

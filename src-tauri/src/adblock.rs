@@ -145,6 +145,14 @@ pub fn install_mirror<R: Runtime>(window: &tauri::WebviewWindow<R>) {
     let _ = window.with_webview(move |w| linux::set(&w.inner(), on, dir));
 }
 
+/// A pinned YouTube or Twitch view on Linux (sites.rs), with its own switch
+/// ("Block ads on YouTube and Twitch").
+#[cfg(target_os = "linux")]
+pub fn install_view<R: Runtime>(view: &tauri::Webview<R>, on: bool) {
+    let dir = filter_dir(view.app_handle());
+    let _ = view.with_webview(move |w| linux::set(&w.inner(), on, dir));
+}
+
 /// Put the filter on the Store view, once, as it is made.
 pub fn install<R: Runtime>(view: &tauri::Webview<R>, settings: &crate::settings::Settings) {
     ON.store(settings.block_ads, Ordering::Relaxed);

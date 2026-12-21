@@ -22,7 +22,7 @@
 mod browser;
 pub mod filez;
 #[cfg(windows)]
-mod ublock;
+pub(crate) mod ublock;
 mod buzzheavier;
 pub(crate) mod gofile;
 mod mediafire;

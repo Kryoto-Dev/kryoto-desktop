@@ -179,6 +179,8 @@ commands.allow = [
   "overlay_audio_set_mute",
   "overlay_audio_session_volume",
   "overlay_audio_session_mute",
+  "sites_get", "sites_save", "site_mount", "site_show", "site_navigate", "site_action", "site_close", "site_mute", "site_states", "site_open_outside", "site_pop_out",
+  "player_state", "player_source", "player_open", "player_close", "player_control", "player_show_page",
   "update_restart_prepare",
   "relaunch_view",
   "menu_open",

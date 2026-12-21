@@ -14,6 +14,9 @@ import { downloads as downloadsApi, formatBytes, formatEta, formatSpeed, formatT
 import { formatPlaytime } from '@/lib/format'
 import { markSeen } from '@/ui/FeatureNotice'
 import type { LibraryGame } from '@/lib/library'
+import type { PinnedSite } from '@/lib/sites'
+import { OverlaySites } from '@/shell/OverlaySites'
+import { useI18n } from '@/i18n'
 
 /** The words of the overlay's notice, the same in Settings. */
 export const COMPANION_WHERE =
@@ -27,7 +30,7 @@ type AudioSession = { pid: number; name: string; volume: number; muted: boolean;
 type AudioState = { supported: boolean; deviceName: string; volume: number; muted: boolean; sessions: AudioSession[] }
 type SystemStats = { cpuPercent: number; ramUsedBytes: number; ramTotalBytes: number; batteryPercent: number | null; batteryCharging: boolean }
 
-type OverlayTab = 'game' | 'chat' | 'sound' | 'downloads'
+type OverlayTab = 'game' | 'chat' | 'sites' | 'sound' | 'downloads'
 
 /** Back to what was in front: the window goes back to how it was (companion.rs). */
 export const companionBack = () => void call('companion_back').catch(() => {})
@@ -98,6 +101,8 @@ export function CompanionOverlay({
   onBigPicture,
   onOpenFull,
   onOpenScreenshots,
+  sites,
+  sitesSlot,
 }: {
   activeGameId: string | null
   games: LibraryGame[]
@@ -114,7 +119,11 @@ export function CompanionOverlay({
   onBigPicture: (() => void) | null
   onOpenFull: () => void
   onOpenScreenshots: () => void
+  /** Pinned sites (OverlaySites), each opened by `sitesSlot`. */
+  sites: PinnedSite[]
+  sitesSlot: (id: string) => ReactNode
 }) {
+  const { t } = useI18n()
   const settings = useSettings()
   const fresh = !!settings && !settings.seenNotices.includes(SEEN)
   const [tab, setTab] = useState<OverlayTab>('game')
@@ -157,6 +166,7 @@ export function CompanionOverlay({
           options={[
             { value: 'game', label: focus ? 'Game' : 'Library' },
             { value: 'chat', label: 'Chat' },
+            { value: 'sites', label: t('shell.sites.short') },
             { value: 'sound', label: 'Sound' },
             { value: 'downloads', label: queue.length ? `Downloads ${queue.length}` : 'Downloads' },
           ]}
@@ -175,6 +185,8 @@ export function CompanionOverlay({
         <div className="relative min-h-0 grow">
           <div className="absolute inset-0 flex flex-col">{friendsSlot}</div>
         </div>
+      ) : tab === 'sites' ? (
+        <OverlaySites sites={sites} slot={sitesSlot} />
       ) : (
         <div className="flex min-h-0 grow flex-col gap-5 overflow-y-auto p-4">
           {tab === 'game' ? (

@@ -28,6 +28,8 @@ export type View =
   | { kind: 'screenshots' }
   | { kind: 'friends' }
   | { kind: 'settings'; section: SettingsSection }
+  /** A pinned site, open inside Kryoto (shell/SitePage.tsx); `id` '' is the list itself. */
+  | { kind: 'site'; id: string }
 
 export type History = { stack: View[]; index: number }
 
@@ -56,6 +58,8 @@ export function parseView(text: string | null | undefined): View | null {
       return str('slug') ? { kind: 'catalog', slug: str('slug')! } : null
     case 'settings':
       return str('section') ? { kind: 'settings', section: str('section') as SettingsSection } : null
+    case 'site':
+      return typeof v.id === 'string' && /^[a-z0-9]{0,24}$/.test(v.id) ? { kind: 'site', id: v.id } : null
     case 'home':
     case 'downloads':
     case 'screenshots':
@@ -88,6 +92,8 @@ export function sameView(a: View, b: View) {
       return a.slug === (b as typeof a).slug
     case 'settings':
       return a.section === (b as typeof a).section
+    case 'site':
+      return a.id === (b as typeof a).id
     default:
       return true
   }
