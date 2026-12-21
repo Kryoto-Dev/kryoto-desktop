@@ -2,9 +2,10 @@ import { call } from '@/lib/bridge'
 
 /**
  * Notes: the player's own lines for a game or for everything (src-tauri
- * notes.rs). Kept on this PC only, in the app's data folder; nothing is sent
- * to kryo.to. Each entry of a game's notes is stamped with the build that was
- * installed when it was written.
+ * notes.rs). Kept on this PC, in the app's data folder; a note goes to the
+ * player's Kryoto account too only when they say so (lib/notes-sync.ts). Each
+ * entry of a game's notes is stamped with the build that was installed when it
+ * was written.
  */
 
 /** The notes that belong to no game. */
@@ -33,6 +34,10 @@ export type NoteEntry = {
   stamp: NoteStamp | null
   /** Brought over from the overlay's old note box. */
   imported: boolean
+  /** On the overlay's first screen. */
+  pinned: boolean
+  /** Kept on the account too. */
+  sync: boolean
 }
 
 export type NotesBook = { id: string; title: string | null; entries: NoteEntry[] }
@@ -47,18 +52,33 @@ export function onNotesChanged(f: (book: string) => void): () => void {
   return () => listeners.delete(f)
 }
 
-function changed(book: string) {
+/** `book` changed; one starting with `*` is about every book (lib/notes-sync.ts). */
+export function notesChanged(book: string) {
   listeners.forEach((f) => f(book))
 }
+const changed = notesChanged
 
 export const notes = {
   book: (book: string) => call<NotesBook>('notes_book', { book }),
   shelves: () => call<NotesShelf[]>('notes_shelves'),
   search: (query: string) => call<NotesHit[]>('notes_search', { query }),
-  add: async (book: string, text: string) => {
-    const e = await call<NoteEntry>('notes_add', { book, text })
+  pinned: (books: string[]) => call<NotesHit[]>('notes_pinned', { books }),
+  /** `sync`: kept on the signed-in account too. */
+  add: async (book: string, text: string, sync = false) => {
+    const e = await call<NoteEntry>('notes_add', { book, text, sync })
     changed(book)
     return e
+  },
+  pin: async (book: string, id: string, pinned: boolean) => {
+    const e = await call<NoteEntry>('notes_pin', { book, id, pinned })
+    changed(book)
+    return e
+  },
+  /** Kept on the account from now on: one note, or (no `id`) every note here. */
+  share: async (book: string | null, id: string | null) => {
+    const n = await call<number>('notes_share', { book, id })
+    changed('*')
+    return n
   },
   edit: async (book: string, id: string, text: string) => {
     const e = await call<NoteEntry>('notes_edit', { book, id, text })

@@ -10,12 +10,17 @@
 //! background, the overlay's panel open, the setting off), nothing changes:
 //! the system's toast as before.
 //!
-//! The window takes no clicks and never the keyboard: it is created without
-//! focus and shown with `SWP_NOACTIVATE`, so a game in borderless full screen
-//! keeps the focus and does not minimise. It is only as big as the notices it
+//! The window never takes the keyboard: it is created without focus and shown
+//! with `SWP_NOACTIVATE`, so a game in borderless full screen keeps the focus
+//! and does not minimise. A click on a notice opens the overlay on what it is
+//! about (`overlay_notice_open`). It is only as big as the notices it
 //! shows (the page measures them, `overlay_notices_fit`) and opaque, so there
 //! is nothing see-through to draw. Like the overlay itself it cannot appear
 //! over a game in exclusive full screen.
+//!
+//! Do not disturb (`quiet`, its own key over a game, or the overlay's
+//! header): nothing is shown over the game, neither here nor by the system,
+//! except calls. What came in waits where it always does (Friends, the bell).
 //!
 //! Windows only for now, as the overlay is: elsewhere `take` says no and the
 //! system's toast goes as before.
@@ -50,7 +55,14 @@ pub struct OverlayNotices {
     pub controller: bool,
     /// Everything else the app says (an add-on applied, a save backed up).
     pub other: bool,
+    /// Do not disturb: nothing over the game but calls.
+    pub quiet: bool,
+    /// The key that turns `quiet` on and off over a game, as Settings writes keys.
+    pub quiet_key: String,
 }
+
+/// Do not disturb's key unless the player picks another.
+pub const QUIET_KEY: &str = "Ctrl+Shift+D";
 
 impl Default for OverlayNotices {
     fn default() -> Self {
@@ -68,6 +80,8 @@ impl Default for OverlayNotices {
             site: true,
             controller: true,
             other: true,
+            quiet: false,
+            quiet_key: QUIET_KEY.to_string(),
         }
     }
 }
@@ -103,6 +117,19 @@ pub struct OverlayNotice {
     /// Which of Kryoto's sounds plays with it (src/lib/sound-recipes.ts).
     /// Cleared here when the player wants none.
     pub sound: Option<String>,
+    /// The overlay's tab a click opens (`tab_of`), filled in here.
+    pub open: Option<String>,
+}
+
+/// Where a click on a notice takes the player in the overlay: its Chat for
+/// people, Downloads for a download, else the first screen (the game, its
+/// achievements and notes).
+pub fn tab_of(kind: &str) -> &'static str {
+    match kind {
+        "message" | "call" | "friendRequest" | "friendOnline" | "friendPlaying" => "chat",
+        "download" => "downloads",
+        _ => "game",
+    }
 }
 
 /// Notices waiting for the page to take them (`overlay_notices_take`).
@@ -119,14 +146,28 @@ const MAX_WAITING: usize = 8;
 pub fn take<R: Runtime>(app: &AppHandle<R>, mut notice: OverlayNotice) -> bool {
     let settings = crate::settings::load(app);
     let wanted = &settings.overlay_notices;
-    if !settings.companion || !wanted.allows(&notice.kind) || crate::companion::is_up() {
+    if !settings.companion || !wanted.on || crate::companion::is_up() {
         return false;
     }
     let Some((_, hwnd)) = crate::screenshots::game_window_in_front() else { return false };
-    let Some(rect) = corner_of(hwnd) else { return false };
+    // Do not disturb: not here, and not from the system either. Calls still come.
+    if wanted.quiet && notice.kind != "call" {
+        return true;
+    }
+    if !wanted.allows(&notice.kind) {
+        return false;
+    }
     if !wanted.sound {
         notice.sound = None;
     }
+    draw(app, hwnd, notice)
+}
+
+/// Put `notice` in the corner of the game window `hwnd`.
+#[cfg(windows)]
+fn draw<R: Runtime>(app: &AppHandle<R>, hwnd: usize, mut notice: OverlayNotice) -> bool {
+    let Some(rect) = corner_of(hwnd) else { return false };
+    notice.open = Some(tab_of(&notice.kind).to_string());
     if let Ok(mut at) = AT.lock() {
         *at = Some(rect);
     }
@@ -158,7 +199,8 @@ pub fn take<R: Runtime>(_app: &AppHandle<R>, _notice: OverlayNotice) -> bool {
 
 #[cfg(windows)]
 fn create<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
-    let window = tauri::WebviewWindowBuilder::new(app, LABEL, tauri::WebviewUrl::default())
+    // Clicks reach it (a notice opens the overlay on itself); the keyboard never does.
+    tauri::WebviewWindowBuilder::new(app, LABEL, tauri::WebviewUrl::default())
         .title("Kryoto notices")
         .inner_size(360.0, 64.0)
         .resizable(false)
@@ -173,9 +215,8 @@ fn create<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
         // Shown by `overlay_notices_fit` once the page has measured what it draws.
         .visible(false)
         .build()
-        .map_err(|e| e.to_string())?;
-    let _ = window.set_ignore_cursor_events(true);
-    Ok(())
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 /// The game's window, kept inside its monitor (a window can hang over an edge).
@@ -262,6 +303,89 @@ pub fn overlay_notices_fit(window: tauri::WebviewWindow, width: f64, height: f64
     let _ = (width, height, scale);
 }
 
+/// A notice was clicked: the overlay opens over the game on that notice's tab
+/// (`tab_of`), as its key would open it.
+#[tauri::command]
+pub fn overlay_notice_open(app: AppHandle, tab: String) {
+    use tauri::Emitter;
+    let tab = match tab.as_str() {
+        "chat" | "downloads" | "sound" => tab,
+        _ => "game".to_string(),
+    };
+    hide_now(&app);
+    let _ = app.emit_to("main", "companion-tab", tab);
+    #[cfg(windows)]
+    {
+        let (target, game) = crate::screenshots::game_window_in_front().map_or((None, None), |(id, hwnd)| (Some(hwnd), Some(id)));
+        if !crate::companion::is_up() {
+            crate::companion::pressed(&app, target, game);
+        }
+    }
+}
+
+/// Do not disturb, on or off: from Settings, the overlay, or its key over a
+/// game (then said in the game's corner, so the player sees it took). Kept in
+/// the settings, and only changed here: saving the Settings page leaves it be.
+#[tauri::command]
+pub fn overlay_quiet_set(app: AppHandle, on: bool) -> Result<bool, String> {
+    set_quiet(&app, Some(on), false)
+}
+
+/// The key was pressed over a game: the other way round, said in its corner.
+pub fn toggle_quiet<R: Runtime>(app: &AppHandle<R>) {
+    let handle = app.clone();
+    crate::system::later(app, move || {
+        if let Err(e) = set_quiet(&handle, None, true) {
+            crate::logging::warn("overlay-notices", &e);
+        }
+    });
+}
+
+fn set_quiet<R: Runtime>(app: &AppHandle<R>, on: Option<bool>, say: bool) -> Result<bool, String> {
+    use tauri::Emitter;
+    let mut settings = crate::settings::load(app);
+    let on = on.unwrap_or(!settings.overlay_notices.quiet);
+    if settings.overlay_notices.quiet != on {
+        settings.overlay_notices.quiet = on;
+        crate::settings::write(app, &settings)?;
+    }
+    let _ = app.emit_to("main", "overlay-quiet", on);
+    #[cfg(windows)]
+    if say {
+        if let Some((_, hwnd)) = crate::screenshots::game_window_in_front() {
+            let words = quiet_words(&settings, on);
+            draw(app, hwnd, OverlayNotice { kind: "quiet".into(), title: words.0, body: Some(words.1), sound: None, open: None });
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = say;
+    Ok(on)
+}
+
+/// What the corner says when the key turns Do not disturb on or off, in the
+/// player's language: the page gives the words (`overlay_quiet_words`), as
+/// Rust has no messages of its own.
+fn quiet_words(settings: &crate::settings::Settings, on: bool) -> (String, String) {
+    let words = QUIET_WORDS.lock().ok().and_then(|w| w.clone()).unwrap_or_default();
+    let key = settings.overlay_notices.quiet_key.clone();
+    let pick = |i: usize, fallback: &str| words.get(i).cloned().filter(|w| !w.is_empty()).unwrap_or_else(|| fallback.to_string()).replace("{key}", &key);
+    if on {
+        (pick(0, "Do not disturb is on"), pick(1, "Nothing shows over your games but calls. {key} turns it off."))
+    } else {
+        (pick(2, "Do not disturb is off"), pick(3, "Notifications show over your games again."))
+    }
+}
+
+/// The page's words for `quiet_words`: on title, on body, off title, off body.
+static QUIET_WORDS: Mutex<Option<Vec<String>>> = Mutex::new(None);
+
+#[tauri::command]
+pub fn overlay_quiet_words(words: Vec<String>) {
+    if let Ok(mut w) = QUIET_WORDS.lock() {
+        *w = Some(words.into_iter().take(4).map(|s| s.chars().take(200).collect()).collect());
+    }
+}
+
 /// Put the notices away now: the overlay's panel is opening over the same edge.
 #[cfg(windows)]
 pub fn hide_now<R: Runtime>(app: &AppHandle<R>) {
@@ -299,6 +423,17 @@ mod tests {
         assert_eq!(s, OverlayNotices::default());
         let s: OverlayNotices = serde_json::from_str(r#"{"on":true,"friendOnline":false}"#).unwrap();
         assert!(s.on && !s.friend_online && s.friend_playing && !s.sound);
+    }
+
+    #[test]
+    fn a_click_opens_the_tab_the_notice_is_about() {
+        assert_eq!(tab_of("message"), "chat");
+        assert_eq!(tab_of("call"), "chat");
+        assert_eq!(tab_of("download"), "downloads");
+        assert_eq!(tab_of("achievement"), "game");
+        assert_eq!(tab_of("anything"), "game");
+        let s: OverlayNotices = serde_json::from_str("{}").unwrap();
+        assert!(!s.quiet && s.quiet_key == QUIET_KEY);
     }
 
     #[test]

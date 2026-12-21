@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Globe, NotebookPen, Pencil, Search, Trash2, X } from '@/ui/pixel-icons'
+import { Cloud, Globe, NotebookPen, Pencil, Pin, PinOff, Search, Trash2, X } from '@/ui/pixel-icons'
 import { Button, Caption, IconButton, Segmented, inputCls } from '@/ui'
 import { useT } from '@/i18n'
 import { errorText } from '@/lib/bridge'
 import { useAccount } from '@/hooks/useAccount'
+import { settingsApi, useSettings } from '@/lib/settings'
+import { askLater, notNow } from '@/lib/notes-sync'
 import { RichText } from '@/rich/RichText'
 import { plainRich } from '@/rich/rich-text'
 import { EmojiButton, RichTextarea } from '@/rich/RichEditor'
@@ -50,7 +52,7 @@ export function NotesPanel({ current, games, className }: { current: LibraryGame
     setData(null)
     void importLegacyNotes().finally(load)
   }, [load])
-  useEffect(() => onNotesChanged((b) => b === book && load()), [book, load])
+  useEffect(() => onNotesChanged((b) => (b === book || b.startsWith('*')) && load()), [book, load])
 
   const title = book === GLOBAL_NOTES ? t('game.notes.global') : game ? titleWithBranch(game.title, game.steamBranch) : (data?.title ?? t('game.notes.removedGame'))
   const options = [
@@ -187,15 +189,22 @@ function Switcher({ games, skip, onPick }: { games: LibraryGame[]; skip: string[
 function Composer({ book, game }: { book: string; game: LibraryGame | null }) {
   const t = useT()
   const account = useAccount()
+  const settings = useSettings()
   const [text, setText] = useState('')
   const [error, setError] = useState<string | null>(null)
+  // The note just kept, while asking whether it goes to the account too.
+  const [asking, setAsking] = useState<string | null>(null)
   const box = useRef<HTMLTextAreaElement>(null)
+  const signedIn = !!account && !account.guest && !!account.username
+  const always = !!settings?.notesSync
   const save = async () => {
     if (!text.trim()) return
     try {
-      await notes.add(book, text)
+      const e = await notes.add(book, text, signedIn && always)
       setText('')
       setError(null)
+      // Off by default: asked once in place, never in the way of writing on.
+      if (signedIn && !always && !askLater(book)) setAsking(e.id)
     } catch (e) {
       setError(errorText(e))
     }
@@ -235,12 +244,73 @@ function Composer({ book, game }: { book: string; game: LibraryGame | null }) {
           {t('game.notes.add')}
         </Button>
       </div>
+      {asking ? <SyncAsk book={book} id={asking} onDone={() => setAsking(null)} /> : null}
     </div>
   )
 }
 
+/**
+ * After a note is kept, signed in, with notes not synced yet: keep it on the
+ * account too? This note, every note, every note from now on, or not now
+ * (not asked again for these notes for a while). In place, under the box.
+ */
+function SyncAsk({ book, id, onDone }: { book: string; id: string; onDone: () => void }) {
+  const t = useT()
+  const [error, setError] = useState<string | null>(null)
+  const answer = async (job: () => Promise<unknown>) => {
+    try {
+      await job()
+      onDone()
+    } catch (e) {
+      setError(errorText(e))
+    }
+  }
+  return (
+    <div role="group" aria-label={t('game.notes.syncAsk')} className="kryo-radius grid gap-2 border border-border bg-card p-3">
+      <p className="flex items-start gap-2 text-[11px] leading-snug text-foreground">
+        <Cloud className="mt-px size-3.5 shrink-0" aria-hidden />
+        <span>
+          <span className="font-bold">{t('game.notes.syncAsk')}</span> <span className="text-muted-foreground">{t('game.notes.syncAskHint')}</span>
+        </span>
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant="primary" onClick={() => answer(() => notes.share(book, id))}>
+          {t('game.notes.syncYes')}
+        </Button>
+        <Button size="sm" onClick={() => answer(() => notes.share(null, null))}>
+          {t('game.notes.syncAll')}
+        </Button>
+        <Button size="sm" onClick={() => answer(() => setNotesSync(true))}>
+          {t('game.notes.syncAlways')}
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => {
+            notNow(book)
+            onDone()
+          }}
+        >
+          {t('game.notes.syncNotNow')}
+        </Button>
+      </div>
+      {error ? <p className="text-[11px] text-destructive">{error}</p> : null}
+    </div>
+  )
+}
+
+/**
+ * Every note from now on goes to the account (Settings has the same switch):
+ * on, every note here goes too; off, the ones already there stay there.
+ */
+export async function setNotesSync(on: boolean) {
+  const s = await settingsApi.get()
+  await settingsApi.save({ ...s, notesSync: on })
+  if (on) await notes.share(null, null)
+}
+
 /** A game's build now, as a note written now would be marked (notes.rs `stamp_of`). */
-function stampOfGame(g: LibraryGame): NoteStamp {
+export function stampOfGame(g: LibraryGame): NoteStamp {
   return {
     version: g.version?.trim() || null,
     build: g.buildSha ? g.buildSha.slice(0, 12) : null,
@@ -251,12 +321,12 @@ function stampOfGame(g: LibraryGame): NoteStamp {
   }
 }
 
-function sameBuild(a: NoteStamp, b: NoteStamp): boolean {
+export function sameBuild(a: NoteStamp, b: NoteStamp): boolean {
   return (a.version ?? null) === (b.version ?? null) && (a.build ?? null) === (b.build ?? null) && (a.branch ?? null) === (b.branch ?? null)
 }
 
 /** "v1.4.2 · gb27 branch · build abcdef012345 · kept": the build, in words. */
-function stampLine(s: NoteStamp, t: ReturnType<typeof useT>): string {
+export function stampLine(s: NoteStamp, t: ReturnType<typeof useT>): string {
   return [
     s.version ?? t('game.notes.noVersion'),
     s.branch ? t('game.notes.branch', { branch: s.branch }) : null,
@@ -307,6 +377,7 @@ function Entry({ book, entry, current }: { book: string; entry: NoteEntry; curre
     if (await run(() => notes.edit(book, entry.id, editing))) setEditing(null)
   }
   const s = entry.stamp
+  const pin = () => run(() => notes.pin(book, entry.id, !entry.pinned))
   // Written for another build than the one installed now: said plainly, since
   // a code or a route may not hold in another version.
   const other = s && current ? !sameBuild(s, current) : false
@@ -370,9 +441,17 @@ function Entry({ book, entry, current }: { book: string; entry: NoteEntry; curre
               {t('game.notes.global')}
             </span>
           ) : null}
-          <span className="tabular-nums">
-            {entry.imported ? null : when(entry.createdAt)}
-            {entry.editedAt ? ` · ${t('game.notes.edited', { when: when(entry.editedAt) })}` : ''}
+          <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 tabular-nums">
+            <span>
+              {entry.imported ? null : when(entry.createdAt)}
+              {entry.editedAt ? ` · ${t('game.notes.edited', { when: when(entry.editedAt) })}` : ''}
+            </span>
+            {entry.sync ? (
+              <span className="flex items-center gap-1" title={t('game.notes.onAccount')}>
+                <Cloud className="size-3 shrink-0" aria-hidden />
+                <span className="sr-only">{t('game.notes.onAccount')}</span>
+              </span>
+            ) : null}
           </span>
         </p>
         {editing === null ? (
@@ -387,6 +466,9 @@ function Entry({ book, entry, current }: { book: string; entry: NoteEntry; curre
             </span>
           ) : (
             <span className="flex shrink-0 items-center gap-1">
+              <IconButton label={entry.pinned ? t('game.notes.unpin') : t('game.notes.pin')} aria-pressed={entry.pinned} onClick={pin} className="size-7">
+                {entry.pinned ? <PinOff className="size-3.5" aria-hidden /> : <Pin className="size-3.5" aria-hidden />}
+              </IconButton>
               <IconButton label={t('game.notes.edit')} onClick={() => setEditing(entry.text)} className="size-7">
                 <Pencil className="size-3.5" aria-hidden />
               </IconButton>
@@ -399,5 +481,42 @@ function Entry({ book, entry, current }: { book: string; entry: NoteEntry; curre
       </div>
       {error ? <p className="text-[11px] text-destructive">{error}</p> : null}
     </li>
+  )
+}
+
+/**
+ * The overlay's first screen: notes pinned from Global and from the game in
+ * front, above everything else, each a press away from unpinned.
+ */
+export function PinnedNotes({ game }: { game: LibraryGame | null }) {
+  const t = useT()
+  const account = useAccount()
+  const [hits, setHits] = useState<NotesHit[]>([])
+  const books = useMemo(() => [GLOBAL_NOTES, ...(game ? [game.id] : [])], [game])
+  const load = useCallback(() => {
+    void notes
+      .pinned(books)
+      .then(setHits)
+      .catch(() => setHits([]))
+  }, [books])
+  useEffect(() => load(), [load])
+  useEffect(() => onNotesChanged((b) => (books.includes(b) || b.startsWith('*')) && load()), [books, load])
+  if (!hits.length) return null
+  return (
+    <section className="grid gap-2" aria-label={t('game.notes.pinned')}>
+      <Caption>{t('game.notes.pinned')}</Caption>
+      <ul className="grid gap-px overflow-hidden border border-border bg-border kryo-radius">
+        {hits.map((h) => (
+          <li key={`${h.book}:${h.entry.id}`} className="flex min-w-0 items-start gap-2 bg-card px-3 py-2">
+            <div className="min-w-0 grow whitespace-pre-wrap text-xs leading-relaxed text-foreground [overflow-wrap:anywhere]">
+              <RichText text={h.entry.text} effects={!!account?.supporter} rank={account?.rank} />
+            </div>
+            <IconButton label={t('game.notes.unpin')} onClick={() => void notes.pin(h.book, h.entry.id, false).catch(() => {})} className="size-7 shrink-0">
+              <PinOff className="size-3.5" aria-hidden />
+            </IconButton>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }

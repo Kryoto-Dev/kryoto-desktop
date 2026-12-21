@@ -1,11 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Camera, FolderOpen } from '@/ui/pixel-icons'
 import { Button, Section, Segmented } from '@/ui'
 import { errorText } from '@/lib/bridge'
 import { isWindowsHost, library } from '@/lib/library'
 import { pickPath } from '@/lib/pick'
 import { settingsApi, type Settings } from '@/lib/settings'
-import { DEFAULT_SHOT_SETTINGS, heldLabel, isModifier, keyFromEvent, keyLabel, modifierAloneError, screenshots, type ShotSettings } from '@/lib/screenshots'
+import { DEFAULT_SHOT_SETTINGS, keyLabel, screenshots, type ShotSettings } from '@/lib/screenshots'
+import { useKeyListen } from '@/settings/useKeyListen'
 import { cn } from '@/lib/utils'
 
 /**
@@ -26,68 +27,18 @@ export function ScreenshotsSection({ s, patch, onSaved }: { s: Settings; patch: 
   const [moving, setMoving] = useState(false)
   const [note, setNote] = useState<string | null>(null)
 
-  // Listening for the new key: the next key pressed anywhere in the window.
-  // A refused key says why and keeps listening; Esc stops. Ctrl, Alt or Shift
-  // let go with no key says how to use it (Preview report #13: pressing them
-  // seemed to do nothing). Print Screen comes only as a key-up in a web view.
-  useEffect(() => {
-    if (!listening) return
-    let modifierOnly = false
-    const take = (e: KeyboardEvent) => {
-      const got = keyFromEvent(e)
-      if (!got) return
-      setHeld('')
-      if ('error' in got) {
-        setKeyError(got.error)
-        return
-      }
+  // Listening for the new key: the next key pressed anywhere in the window (useKeyListen).
+  useKeyListen(listening, {
+    onKey: (key) => {
       setListening(false)
       setKeyError(null)
-      setKeyNote(`Saved: ${keyLabel(got.key)}. It takes a screenshot while a game you started from Kryoto is in front.`)
-      set({ key: got.key })
-    }
-    const down = (e: KeyboardEvent) => {
-      e.preventDefault()
-      e.stopPropagation()
-      if (e.key === 'Escape' && !e.ctrlKey && !e.altKey && !e.shiftKey) {
-        setListening(false)
-        setHeld('')
-        return
-      }
-      if (isModifier(e.code)) {
-        modifierOnly = true
-        setKeyError(null)
-        setHeld(heldLabel(e))
-        return
-      }
-      modifierOnly = false
-      if (e.code === 'PrintScreen') return
-      take(e)
-    }
-    const up = (e: KeyboardEvent) => {
-      e.preventDefault()
-      e.stopPropagation()
-      if (e.code === 'PrintScreen') {
-        modifierOnly = false
-        take(e)
-        return
-      }
-      if (!isModifier(e.code)) return
-      setHeld(heldLabel(e))
-      if (modifierOnly && !e.ctrlKey && !e.altKey && !e.shiftKey) {
-        modifierOnly = false
-        setKeyError(modifierAloneError(e.code))
-      }
-    }
-    window.addEventListener('keydown', down, true)
-    window.addEventListener('keyup', up, true)
-    return () => {
-      window.removeEventListener('keydown', down, true)
-      window.removeEventListener('keyup', up, true)
-    }
-    // `set` changes with every render; the listener reads the latest through `shots`.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [listening, shots.key, shots.format, shots.dir])
+      setKeyNote(`Saved: ${keyLabel(key)}. It takes a screenshot while a game you started from Kryoto is in front.`)
+      set({ key })
+    },
+    onError: (why) => setKeyError(why || null),
+    onHeld: setHeld,
+    onStop: () => setListening(false),
+  })
 
   const choose = async () => {
     setNote(null)

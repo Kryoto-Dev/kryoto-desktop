@@ -76,6 +76,9 @@ pub struct Settings {
     /// Experimental, with the overlay: Kryoto's own notices drawn over the
     /// game in front instead of the system's (overlay_notices.rs). Off by default.
     pub overlay_notices: crate::overlay_notices::OverlayNotices,
+    /// Every new note goes to the signed-in account too (notes.rs). Off by
+    /// default: a note is asked about when it is kept.
+    pub notes_sync: bool,
     /// Buttons press in under the pointer, as on kryo.to.
     pub press_effect: bool,
     /// Add play time to the account on kryo.to (community statistics).
@@ -305,6 +308,7 @@ impl Default for Settings {
             auto_shortcut: true,
             companion: false,
             overlay_notices: Default::default(),
+            notes_sync: false,
             press_effect: true,
             share_playtime: true,
             connections: 16,
@@ -705,11 +709,18 @@ pub fn settings_save(app: AppHandle, mut settings: Settings) -> Result<Settings,
     // So is the text size (text_size.rs): a key can change it while this page's
     // copy is a moment old.
     settings.text_size = before.text_size;
+    // Do not disturb has its own command (overlay_notices.rs), and its key
+    // changes it while this page's copy stands still.
+    settings.overlay_notices.quiet = before.overlay_notices.quiet;
     write(&app, &settings)?;
     if before.discord != settings.discord {
         crate::discord_rpc::refresh(&app);
     }
-    if before.screenshots.key != settings.screenshots.key || before.companion != settings.companion {
+    if before.screenshots.key != settings.screenshots.key
+        || before.companion != settings.companion
+        || before.overlay_notices.on != settings.overlay_notices.on
+        || before.overlay_notices.quiet_key != settings.overlay_notices.quiet_key
+    {
         crate::screenshots::sync(&app);
     }
     if before.pet != settings.pet || before.pet_mascot != settings.pet_mascot {

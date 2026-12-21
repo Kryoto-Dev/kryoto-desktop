@@ -1,7 +1,13 @@
+import { useState } from 'react'
+import { BellOff } from '@/ui/pixel-icons'
+import { Button } from '@/ui'
 import { SwitchList, SwitchRow } from '@/ui/Choice'
 import { NewHere } from '@/ui/FeatureNotice'
 import { useT } from '@/i18n'
-import { DEFAULT_OVERLAY_NOTICES, NOTICE_KINDS, type NoticeKind, type OverlayNoticeSettings } from '@/lib/overlay-notices'
+import { DEFAULT_OVERLAY_NOTICES, NOTICE_KINDS, OVERLAY_KEY, QUIET_KEY, setQuiet, type NoticeKind, type OverlayNoticeSettings } from '@/lib/overlay-notices'
+import { DEFAULT_SHOT_SETTINGS, keyLabel } from '@/lib/screenshots'
+import { errorText } from '@/lib/bridge'
+import { useKeyListen } from '@/settings/useKeyListen'
 import type { Settings } from '@/lib/settings'
 
 /**
@@ -42,6 +48,7 @@ export function OverlayNoticesSection({ s, patch }: { s: Settings; patch: (p: Pa
           }
         />
         {v.on ? <SwitchRow checked={v.sound} onChange={(sound) => set({ sound })} label={t('settings.overlayNotices.sound')} hint={t('settings.overlayNotices.soundHint')} /> : null}
+        {v.on ? <QuietRow v={v} shotKey={s.screenshots?.key || DEFAULT_SHOT_SETTINGS.key} onKey={(quietKey) => set({ quietKey })} /> : null}
       </SwitchList>
       {v.on ? (
         <SwitchList label={t('settings.overlayNotices.kinds')}>
@@ -50,6 +57,71 @@ export function OverlayNoticesSection({ s, patch }: { s: Settings; patch: (p: Pa
           ))}
         </SwitchList>
       ) : null}
+    </div>
+  )
+}
+
+/**
+ * Do not disturb: nothing over games but calls, on and off here, from the
+ * overlay, or with its own key over a game (overlay_notices.rs). Its own
+ * command, not the page's save: the key changes it while this page is open.
+ */
+function QuietRow({ v, shotKey, onKey }: { v: OverlayNoticeSettings; shotKey: string; onKey: (key: string) => void }) {
+  const t = useT()
+  const [listening, setListening] = useState(false)
+  const [held, setHeld] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const key = v.quietKey || QUIET_KEY
+  useKeyListen(listening, {
+    onKey: (k) => {
+      // Never one the overlay or the screenshot key already has.
+      if (k === OVERLAY_KEY || k === shotKey) {
+        setError(t('settings.overlayNotices.quietKeyTaken', { key: keyLabel(k) }))
+        return
+      }
+      setListening(false)
+      setError(null)
+      onKey(k)
+    },
+    onError: (why) => setError(why || null),
+    onHeld: setHeld,
+    onStop: () => setListening(false),
+  })
+  return (
+    <div className="grid gap-2 bg-card">
+      <SwitchRow
+        checked={v.quiet}
+        onChange={(on) => void setQuiet(on).catch((e: unknown) => setError(errorText(e)))}
+        label={t('settings.overlayNotices.quiet')}
+        hint={t('settings.overlayNotices.quietHint', { key: keyLabel(key) })}
+      />
+      <div className="grid gap-1.5 px-4 pb-3 pl-11">
+        <span className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            variant={listening ? 'primary' : 'outline'}
+            aria-live="polite"
+            onClick={() => {
+              setError(null)
+              setHeld('')
+              setListening((l) => !l)
+            }}
+          >
+            <BellOff className="size-3" aria-hidden />
+            {listening ? (held ? t('settings.overlayNotices.quietKeyHeld', { held }) : t('settings.overlayNotices.quietKeyListen')) : t('settings.overlayNotices.quietKey', { key: keyLabel(key) })}
+          </Button>
+          {key !== QUIET_KEY && !listening ? (
+            <Button size="sm" variant="ghost" onClick={() => onKey(QUIET_KEY)}>
+              {t('settings.overlayNotices.quietKeyReset', { key: QUIET_KEY })}
+            </Button>
+          ) : null}
+        </span>
+        {error ? (
+          <p role="alert" className="text-[11px] text-destructive">
+            {error}
+          </p>
+        ) : null}
+      </div>
     </div>
   )
 }

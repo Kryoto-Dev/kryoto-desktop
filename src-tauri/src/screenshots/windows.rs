@@ -52,6 +52,13 @@ static THREAD: Mutex<Option<u32>> = Mutex::new(None);
 static COMPANION: AtomicBool = AtomicBool::new(false);
 /// The companion key is down and was taken.
 static COMPANION_HELD: AtomicBool = AtomicBool::new(false);
+/// Do not disturb's key (overlay_notices.rs), packed; 0 while the overlay's
+/// notices are off. Only taken over a game.
+static QUIET: AtomicU64 = AtomicU64::new(0);
+/// The Do not disturb key is down and was taken.
+static QUIET_HELD: AtomicBool = AtomicBool::new(false);
+/// Where a Do not disturb press goes, off the hook's thread.
+static QUIET_TO: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
 /// Ctrl+Shift+Tab: clashes with neither Steam's Shift+Tab nor the screenshot key.
 pub const COMPANION_KEY: Hotkey = Hotkey { vk: 0x09, ctrl: true, alt: false, shift: true };
 type CompanionPress = dyn Fn(Option<usize>, Option<String>) + Send + Sync;
@@ -104,12 +111,19 @@ pub fn sync(app: &AppHandle) {
     }));
     let toggle = app.clone();
     let _ = COMPANION_TO.set(Box::new(move |target, game_id| crate::companion::pressed(&toggle, target, game_id)));
+    let quiet = app.clone();
+    let _ = QUIET_TO.set(Box::new(move || crate::overlay_notices::toggle_quiet(&quiet)));
     let any = GAMES.get().is_some_and(|g| !g().is_empty());
     let settings = crate::settings::load(app);
     let key = parse_key(&settings.screenshots.key).ok();
     // The overlay's key is listened for as long as it is on: it also opens over Kryoto itself.
     let companion = settings.companion;
     COMPANION.store(companion, Ordering::SeqCst);
+    let quiet_key = (companion && settings.overlay_notices.on)
+        .then(|| parse_key(&settings.overlay_notices.quiet_key).ok())
+        .flatten()
+        .filter(|k| Some(*k) != key && *k != COMPANION_KEY);
+    QUIET.store(quiet_key.map(pack).unwrap_or(0), Ordering::SeqCst);
     if !any {
         crate::companion::game_ended(app);
     }
@@ -270,6 +284,26 @@ unsafe extern "system" fn on_key(code: i32, wparam: WPARAM, lparam: LPARAM) -> L
                     }
                 }
             } else if (message == WM_KEYUP || message == WM_SYSKEYUP) && COMPANION_HELD.swap(false, Ordering::SeqCst) {
+                return 1;
+            }
+        }
+        let quiet = QUIET.load(Ordering::SeqCst);
+        if quiet != 0 && kb.vkCode == unpack(quiet).vk {
+            let k = unpack(quiet);
+            let message = wparam as u32;
+            if message == WM_KEYDOWN || message == WM_SYSKEYDOWN {
+                if QUIET_HELD.load(Ordering::SeqCst) {
+                    return 1;
+                }
+                // Over a game only: anywhere else the key is not ours.
+                if pressed(VK_CONTROL) == k.ctrl && pressed(VK_MENU) == k.alt && pressed(VK_SHIFT) == k.shift && game_in_front().is_some() {
+                    if let Some(to) = QUIET_TO.get() {
+                        to();
+                    }
+                    QUIET_HELD.store(true, Ordering::SeqCst);
+                    return 1;
+                }
+            } else if (message == WM_KEYUP || message == WM_SYSKEYUP) && QUIET_HELD.swap(false, Ordering::SeqCst) {
                 return 1;
             }
         }

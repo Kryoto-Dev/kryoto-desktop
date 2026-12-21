@@ -1,14 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { Bell, Camera, Download, Gamepad2, MessageCircle, Phone, Trophy, UserPlus, Users } from '@/ui/pixel-icons'
+import { Bell, BellOff, Camera, Download, Gamepad2, MessageCircle, Phone, Trophy, UserPlus, Users } from '@/ui/pixel-icons'
 import { AsciiBar, Matrix } from '@/ui'
 import { useT } from '@/i18n'
 import { call, on } from '@/lib/bridge'
 import { stampAppliedLook, APPLIED_LOOK } from '@/lib/settings'
 import { loadCustomSounds, play, SOUNDS, type SoundName } from '@/lib/sound'
 import { OVERLAY_KEY } from '@/lib/overlay-notices'
+import { cn } from '@/lib/utils'
 
 /** One notice, as src-tauri overlay_notices.rs hands it over. */
-type OverlayNotice = { kind: string; title: string; body: string | null; sound: string | null }
+type OverlayNotice = { kind: string; title: string; body: string | null; sound: string | null; open: string | null }
 type Shown = OverlayNotice & { key: number; since: number; ms: number }
 
 /** Long enough to read a line between two moves in a game. */
@@ -28,6 +29,7 @@ const ICONS: Record<string, ReactNode> = {
   download: <Download className="size-3.5" aria-hidden />,
   screenshot: <Camera className="size-3.5" aria-hidden />,
   site: <Bell className="size-3.5" aria-hidden />,
+  quiet: <BellOff className="size-3.5" aria-hidden />,
   controller: <Gamepad2 className="size-3.5" aria-hidden />,
 }
 
@@ -108,9 +110,20 @@ export function NoticesApp() {
   return (
     <div ref={root} aria-live="polite" className="inline-grid w-[22rem] gap-px border border-border bg-border">
       {list.map((n) => (
-        <div key={n.key} className="kryo-toast grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2.5 gap-y-1.5 bg-card px-3 py-2.5">
+        <Row
+          key={n.key}
+          // A click opens the overlay on what it is about (overlay_notices.rs `tab_of`); the keyboard never comes here.
+          onOpen={
+            n.open
+              ? () => {
+                  setList((l) => l.filter((x) => x.key !== n.key))
+                  void call('overlay_notice_open', { tab: n.open }).catch(() => {})
+                }
+              : null
+          }
+        >
           <span className="mt-px text-foreground">{ICONS[n.kind] ?? <Matrix state="info" className="size-3.5 text-foreground" />}</span>
-          <p className="line-clamp-3 text-[11px] leading-snug text-foreground [overflow-wrap:anywhere]">
+          <span className="line-clamp-3 text-[11px] leading-snug text-foreground [overflow-wrap:anywhere]">
             <span className="font-bold">{n.title}</span>
             {n.body ? (
               <>
@@ -118,11 +131,23 @@ export function NoticesApp() {
                 <span className="text-muted-foreground">{n.body}</span>
               </>
             ) : null}
-          </p>
-          {n.kind === 'call' ? <p className="col-start-2 text-[11px] leading-snug text-muted-foreground">{t('shell.notices.callHint', { key: OVERLAY_KEY })}</p> : null}
+          </span>
+          {n.kind === 'call' ? <span className="col-start-2 text-[11px] leading-snug text-muted-foreground">{t('shell.notices.callHint', { key: OVERLAY_KEY })}</span> : null}
           <AsciiBar fraction={Math.max(0, 1 - (now - n.since) / n.ms)} cells={30} showPct={false} className="col-start-2 text-[9px] text-muted-foreground" />
-        </div>
+        </Row>
       ))}
     </div>
+  )
+}
+
+/** One notice: a button when a click can open what it is about. */
+function Row({ onOpen, children }: { onOpen: (() => void) | null; children: ReactNode }) {
+  const cls = 'kryo-toast grid w-full grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2.5 gap-y-1.5 bg-card px-3 py-2.5 text-left'
+  return onOpen ? (
+    <button type="button" tabIndex={-1} onClick={onOpen} className={cn(cls, 'cursor-pointer hover:bg-secondary')}>
+      {children}
+    </button>
+  ) : (
+    <div className={cls}>{children}</div>
   )
 }

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
-import { call } from '@/lib/bridge'
+import { call, on } from '@/lib/bridge'
+import { settingsApi } from '@/lib/settings'
 import type { Notice } from '@/lib/downloads'
 import type { Friend, FriendsState } from '@/hooks/useFriends'
 
@@ -31,11 +32,23 @@ export type NoticeKind =
 /** The kinds in the order Settings lists them. */
 export const NOTICE_KINDS: NoticeKind[] = ['achievement', 'message', 'call', 'friendRequest', 'friendOnline', 'friendPlaying', 'download', 'screenshot', 'site', 'controller', 'other']
 
-export type OverlayNoticeSettings = { on: boolean; sound: boolean } & Record<Exclude<NoticeKind, 'other'> | 'other', boolean>
+export type OverlayNoticeSettings = {
+  on: boolean
+  sound: boolean
+  /** Do not disturb: nothing over games but calls (overlay_notices.rs). Changed only by `setQuiet`. */
+  quiet: boolean
+  /** Its key over a game. */
+  quietKey: string
+} & Record<Exclude<NoticeKind, 'other'> | 'other', boolean>
+
+/** Do not disturb's key unless the player picks another (overlay_notices.rs `QUIET_KEY`). */
+export const QUIET_KEY = 'Ctrl+Shift+D'
 
 export const DEFAULT_OVERLAY_NOTICES: OverlayNoticeSettings = {
   on: false,
   sound: false,
+  quiet: false,
+  quietKey: QUIET_KEY,
   achievement: true,
   message: true,
   friendRequest: true,
@@ -119,4 +132,35 @@ export function useFriendNotices(state: FriendsState | null, active: boolean, wo
       else if (f.online && !was.online && !was.playing && (seen === undefined || now - seen > AWAY_MS)) overGame('friendOnline', say.current.online(name), null)
     }
   }, [state, active])
+}
+
+/**
+ * Do not disturb on or off (overlay_notices.rs `overlay_quiet_set`): from
+ * Settings and the overlay's header; its key over a game does the same
+ * natively. The settings are read again so every view shows it.
+ */
+export async function setQuiet(quiet: boolean) {
+  await call('overlay_quiet_set', { on: quiet })
+  await settingsApi.get()
+}
+
+/**
+ * The shell's part of Do not disturb: when its key changes it over a game,
+ * the settings are read again; and the native side gets the words it says in
+ * the game's corner, in the player's language.
+ */
+export function useQuietWords(words: [string, string, string, string]) {
+  const key = words.join('\u0000')
+  useEffect(() => {
+    void call('overlay_quiet_words', { words: key.split('\u0000') }).catch(() => {})
+  }, [key])
+  useEffect(() => {
+    let stop: (() => void) | undefined
+    let gone = false
+    void on<boolean>('overlay-quiet', () => void settingsApi.get().catch(() => {})).then((fn) => (gone ? fn() : (stop = fn)))
+    return () => {
+      gone = true
+      stop?.()
+    }
+  }, [])
 }

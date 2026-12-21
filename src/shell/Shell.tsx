@@ -70,7 +70,10 @@ import { InstallFolderPrompt } from '@/downloads/InstallFolderPrompt'
 import { CollectionInstall } from '@/library/CollectionInstall'
 import { usePlaytimeGate } from '@/shell/PlaytimePrompt'
 import { Toasts, useToasts, type Toast } from '@/shell/Toasts'
-import { setOverlayRoute, useFriendNotices } from '@/lib/overlay-notices'
+import { setOverlayRoute, useFriendNotices, useQuietWords } from '@/lib/overlay-notices'
+import { useNotesSync } from '@/lib/notes-sync'
+import { NotesOnPlay } from '@/notes/NotesOnPlay'
+import type { OverlayTab } from '@/shell/Companion'
 import { Sidebar } from '@/library/Sidebar'
 import { LibraryHome } from '@/library/LibraryHome'
 import { GamePage } from '@/library/GamePage'
@@ -1861,6 +1864,21 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
     playing: (name, game) => t('shell.notices.friendPlaying', { name, game }),
     name: friendName,
   })
+  // Do not disturb's words in the game's corner, in the player's language (overlay_notices.rs).
+  useQuietWords([t('shell.notices.quietOn'), t('shell.notices.quietOnBody', { key: '{key}' }), t('shell.notices.quietOffTitle'), t('shell.notices.quietOffBody')])
+  // Notes kept on the account come and go with it (lib/notes-sync.ts).
+  useNotesSync(account)
+  // A notice over a game was clicked: the overlay opens on its tab.
+  const [overlayTab, setOverlayTab] = useState<{ tab: OverlayTab; at: number } | null>(null)
+  useEffect(() => {
+    let stop: (() => void) | undefined
+    let gone = false
+    void on<OverlayTab>('companion-tab', (tab) => setOverlayTab({ tab, at: Date.now() })).then((fn) => (gone ? fn() : (stop = fn)))
+    return () => {
+      gone = true
+      stop?.()
+    }
+  }, [])
   const callerOf = (id: string) => friendsState?.friends.find((x) => x.id === id) ?? friendsState?.messageRequests.accepted.find((x) => x.id === id)
   const callerName = (id: string) => {
     const f = callerOf(id)
@@ -1914,6 +1932,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
           }
           onOpenFull={companionExpand}
           onOpenScreenshots={() => go({ kind: 'screenshots' })}
+          tabAsk={overlayTab}
         />
       ) : null}
       {companion ? null : <TitleBar
@@ -2012,6 +2031,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
         <Toasts toasts={toasts} onOpen={openToast} onDismiss={dismiss}>
           <FeatureNotice onWeb={openWeb} />
           <WriteupNudge games={lib.games} running={lib.running} signedIn={!guest} onWeb={openWeb} />
+          <NotesOnPlay games={lib.games} running={lib.running} onOpen={(id) => go({ kind: 'game', id })} />
         </Toasts>
       ) : null}
 

@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, Camera, Gamepad2, Maximize2, MessageCircle, Pause, Play, Square, Volume2, VolumeX, X } from '@/ui/pixel-icons'
+import { ArrowLeft, BellOff, Camera, Gamepad2, Maximize2, MessageCircle, Pause, Play, Square, Volume2, VolumeX, X } from '@/ui/pixel-icons'
 import { AsciiBar, Button, Caption, Card, IconButton, Label, Segmented } from '@/ui'
 import { SwitchList, SwitchRow } from '@/ui/Choice'
 import { EmptyState } from '@/ui/EmptyState'
 import { INBOX } from '@/ui/ascii/scenes'
 import { Art } from '@/library/Art'
 import { AchievementsCard } from '@/library/AchievementsCard'
-import { NotesPanel } from '@/notes/NotesPanel'
+import { NotesPanel, PinnedNotes } from '@/notes/NotesPanel'
+import { useT } from '@/i18n'
+import { setQuiet } from '@/lib/overlay-notices'
 import { call } from '@/lib/bridge'
 import { coverFor } from '@/lib/game-artwork'
 import { useSettings } from '@/lib/settings'
@@ -28,7 +30,7 @@ type AudioSession = { pid: number; name: string; volume: number; muted: boolean;
 type AudioState = { supported: boolean; deviceName: string; volume: number; muted: boolean; sessions: AudioSession[] }
 type SystemStats = { cpuPercent: number; ramUsedBytes: number; ramTotalBytes: number; batteryPercent: number | null; batteryCharging: boolean }
 
-type OverlayTab = 'game' | 'chat' | 'sound' | 'downloads'
+export type OverlayTab = 'game' | 'chat' | 'sound' | 'downloads'
 
 /** Back to what was in front: the window goes back to how it was (companion.rs). */
 export const companionBack = () => void call('companion_back').catch(() => {})
@@ -99,6 +101,7 @@ export function CompanionOverlay({
   onBigPicture,
   onOpenFull,
   onOpenScreenshots,
+  tabAsk,
 }: {
   activeGameId: string | null
   games: LibraryGame[]
@@ -115,10 +118,19 @@ export function CompanionOverlay({
   onBigPicture: (() => void) | null
   onOpenFull: () => void
   onOpenScreenshots: () => void
+  /** A notice over the game was clicked: open on its tab (overlay_notices.rs `overlay_notice_open`). */
+  tabAsk?: { tab: OverlayTab; at: number } | null
 }) {
+  const t = useT()
   const settings = useSettings()
   const fresh = !!settings && !settings.seenNotices.includes(SEEN)
-  const [tab, setTab] = useState<OverlayTab>('game')
+  // Only a click just now: the next time the key opens it, it starts on its first screen.
+  const [tab, setTab] = useState<OverlayTab>(() => (tabAsk && Date.now() - tabAsk.at < 5_000 ? tabAsk.tab : 'game'))
+  useEffect(() => {
+    if (tabAsk) setTab(tabAsk.tab)
+  }, [tabAsk])
+  // Do not disturb (Settings, Running games): said here while it is on, a press from off.
+  const quiet = !!settings?.companion && !!settings.overlayNotices?.on && !!settings.overlayNotices.quiet
 
   // Esc goes back too, unless something open on the page or a text box takes it first.
   useEffect(() => {
@@ -162,6 +174,20 @@ export function CompanionOverlay({
             { value: 'downloads', label: queue.length ? `Downloads ${queue.length}` : 'Downloads' },
           ]}
         />
+        {quiet ? (
+          <div role="status" className="kryo-radius flex items-center justify-between gap-2 border border-border px-3 py-2 text-[11px] text-foreground">
+            <span className="flex min-w-0 items-center gap-2">
+              <BellOff className="size-3.5 shrink-0" aria-hidden />
+              <span className="min-w-0">
+                <span className="font-bold">{t('shell.notices.quietOn')}</span>{' '}
+                <span className="text-muted-foreground">{t('shell.notices.quietKey', { key: settings?.overlayNotices?.quietKey || '' })}</span>
+              </span>
+            </span>
+            <Button size="sm" className="shrink-0" onClick={() => void setQuiet(false).catch(() => {})}>
+              {t('shell.notices.quietOff')}
+            </Button>
+          </div>
+        ) : null}
         {fresh ? (
           <div role="note" className="kryo-radius grid gap-2 border border-border p-3 text-[11px] leading-relaxed text-muted-foreground">
             <p>{COMPANION_WHERE}</p>
@@ -180,6 +206,7 @@ export function CompanionOverlay({
         <div className="flex min-h-0 grow flex-col gap-5 overflow-y-auto p-4">
           {tab === 'game' ? (
             <>
+              <PinnedNotes game={focus} />
               {focus ? (
                 <>
                   <NowPlaying game={focus} since={runningSince.get(focus.id)} onOpen={() => onOpenGame(focus.id)} onStop={() => onStop(focus)} onInvite={onInvite && focus.slug ? () => onInvite(focus) : null} />

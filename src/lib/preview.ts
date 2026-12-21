@@ -151,10 +151,10 @@ const games = [
 ] as Record<string, unknown>[]
 
 const running = new Set<string>()
-type PreviewNote = { id: string; text: string; createdAt: number; editedAt: number | null; stamp: Record<string, unknown> | null; imported: boolean }
+type PreviewNote = { id: string; text: string; createdAt: number; editedAt: number | null; stamp: Record<string, unknown> | null; imported: boolean; pinned?: boolean; sync?: boolean }
 /** Notes as notes.rs keeps them: one Global, one older build's, one imported. */
 const previewNotes = new Map<string, PreviewNote[]>([
-  ['global', [{ id: 'g1', text: 'Keys to remember: **F12** screenshot, **Ctrl+Shift+Tab** overlay', createdAt: Date.now() - 86_400_000 * 3, editedAt: null, stamp: null, imported: false }]],
+  ['global', [{ id: 'g1', text: 'Keys to remember: **F12** screenshot, **Ctrl+Shift+Tab** overlay', createdAt: Date.now() - 86_400_000 * 3, editedAt: null, stamp: null, imported: false, pinned: true }]],
   [
     'captain-hardcore',
     [
@@ -954,7 +954,7 @@ const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
     if (!text.trim()) throw new Error('Write something first.')
     const g = games.find((x) => x.id === a.book) as Record<string, unknown> | undefined
     const stamp = g ? { version: (g.version as string) || null, build: g.buildSha ? String(g.buildSha).slice(0, 12) : null, branch: null, source: (g.source as string) ?? null, kept: !!g.pinnedVersion, unverified: !!g.unverified } : null
-    const entry = { id: `n${Date.now().toString(36)}`, text, createdAt: Date.now(), editedAt: null, stamp, imported: false }
+    const entry = { id: `n${Date.now().toString(36)}`, text, createdAt: Date.now(), editedAt: null, stamp, imported: false, pinned: false, sync: !!a.sync }
     previewNotes.set(String(a.book), [...(previewNotes.get(String(a.book)) ?? []), entry])
     return clone(entry)
   },
@@ -974,6 +974,32 @@ const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
     })
   },
   notes_import: () => 0,
+  notes_pin: (a) => {
+    const e = previewNotes.get(String(a.book))?.find((x) => x.id === a.id)
+    if (!e) throw new Error('That note was deleted.')
+    e.pinned = !!a.pinned
+    return clone(e)
+  },
+  notes_pinned: (a) =>
+    (a.books as string[]).flatMap((book) =>
+      (previewNotes.get(book) ?? []).filter((e) => e.pinned).map((entry) => ({ book, title: games.find((g) => g.id === book)?.title ?? null, entry: clone(entry) })),
+    ),
+  // The account's copy (lib/notes-sync.ts): kept here as if it had gone up.
+  notes_account: () => undefined,
+  notes_share: (a) => {
+    let n = 0
+    for (const [book, list] of previewNotes) for (const e of list) if (!e.sync && (!a.id || (e.id === a.id && book === a.book))) (e.sync = true), n++
+    return n
+  },
+  notes_outbox: () => ({ upserts: [], deletes: [], cursor: null }),
+  notes_sent: () => undefined,
+  notes_merge: () => false,
+  overlay_notice_open: () => overlayTurn(true),
+  overlay_quiet_set: (a) => {
+    settings.overlayNotices = { ...(settings.overlayNotices as Record<string, unknown>), quiet: !!a.on }
+    return !!a.on
+  },
+  overlay_quiet_words: () => undefined,
   // Notices over a game (overlay_notices.rs): there is no game in front here,
   // so nothing is ever taken; the notices page (window label `notices`), mounted
   // by hand for a look, is handed one of each kind once.
