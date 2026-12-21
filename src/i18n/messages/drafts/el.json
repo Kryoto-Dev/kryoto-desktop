@@ -35,7 +35,7 @@
   "bigpicture.screensaver.queued": "{count, plural, one {ακόμη # σε αναμονή} other {ακόμη # σε αναμονή}}",
   "bigpicture.screensaver.settings.after": "Έναρξη προφύλαξης οθόνης μετά από",
   "bigpicture.screensaver.settings.afterBigPicture": "Στο Big Picture, έναρξη μετά από",
-  "bigpicture.screensaver.settings.hint": "Όταν το Kryoto Desktop μένει αδρανές, δείχνει προφύλαξη οθόνης σε όλη την οθόνη, στο θέμα σου. Όλα μετακινούνται λίγο κάθε τόσο, ώστε τίποτα να μη σημαδέψει την οθόνη. Οποιαδήποτε ενέργεια σε επαναφέρει· ένα κλικ στους Φίλους τους ανοίγει. Ποτέ κατά τη διάρκεια παιχνιδιού ή βίντεο, και οι λήψεις συνεχίζονται.",
+  "bigpicture.screensaver.settings.hint": "Όταν το Kryoto Desktop μένει αδρανές, δείχνει προφύλαξη οθόνης σε όλη την οθόνη, στο θέμα σου. Όλα μετακινούνται λίγο κάθε τόσο, ώστε τίποτα να μη σημαδέψει την οθόνη. Οποιαδήποτε ενέργεια σε επαναφέρει· ένα κλικ στους Φίλους τους ανοίγει. Ποτέ κατά τη διάρκεια παιχνιδιού, βίντεο ή κλήσης, και οι λήψεις συνεχίζονται.",
   "bigpicture.screensaver.settings.info.downloads": "Λήψεις και εγκαταστάσεις",
   "bigpicture.screensaver.settings.info.friends": "Συνδεδεμένοι φίλοι και τι παίζουν",
   "bigpicture.screensaver.settings.info.played": "Το παιχνίδι που έπαιξες τελευταίο",

@@ -35,7 +35,7 @@
   "bigpicture.screensaver.queued": "{count, plural, one {# til venter} other {# til venter}}",
   "bigpicture.screensaver.settings.after": "Start skjermspareren etter",
   "bigpicture.screensaver.settings.afterBigPicture": "I Big Picture, start etter",
-  "bigpicture.screensaver.settings.hint": "Står Kryoto Desktop urørt, viser det en skjermsparer over hele skjermen, i temaet ditt. Alt i den flytter seg litt av og til, så ingenting brenner seg fast. All inndata tar deg tilbake; et klikk på Venner åpner dem. Aldri mens et spill kjører eller en video spilles, og nedlastinger fortsetter.",
+  "bigpicture.screensaver.settings.hint": "Står Kryoto Desktop urørt, viser det en skjermsparer over hele skjermen, i temaet ditt. Alt i den flytter seg litt av og til, så ingenting brenner seg fast. All inndata tar deg tilbake; et klikk på Venner åpner dem. Aldri mens et spill kjører, en video spilles eller du er i en samtale, og nedlastinger fortsetter.",
   "bigpicture.screensaver.settings.info.downloads": "Nedlastinger og installasjoner",
   "bigpicture.screensaver.settings.info.friends": "Venner pålogget og hva de spiller",
   "bigpicture.screensaver.settings.info.played": "Spillet du spilte sist",

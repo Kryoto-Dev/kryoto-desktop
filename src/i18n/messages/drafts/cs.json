@@ -35,7 +35,7 @@
   "bigpicture.screensaver.queued": "{count, plural, one {čeká ještě #} few {čekají ještě #} many {čeká ještě #} other {čeká ještě #}}",
   "bigpicture.screensaver.settings.after": "Spustit spořič po",
   "bigpicture.screensaver.settings.afterBigPicture": "V Big Picture spustit po",
-  "bigpicture.screensaver.settings.hint": "Když Kryoto Desktop necháš být, zobrazí spořič přes celou obrazovku v tvém motivu. Vše se v něm občas trochu pohne, aby se nic nevypálilo. Jakýkoli vstup tě vrátí zpět; kliknutí na Přátele je otevře. Nikdy během hry nebo videa a stahování pokračuje.",
+  "bigpicture.screensaver.settings.hint": "Když Kryoto Desktop necháš být, zobrazí spořič přes celou obrazovku v tvém motivu. Vše se v něm občas trochu pohne, aby se nic nevypálilo. Jakýkoli vstup tě vrátí zpět; kliknutí na Přátele je otevře. Nikdy během hry, videa nebo hovoru a stahování pokračuje.",
   "bigpicture.screensaver.settings.info.downloads": "Stahování a instalace",
   "bigpicture.screensaver.settings.info.friends": "Přátelé online a co hrají",
   "bigpicture.screensaver.settings.info.played": "Hra, kterou jsi hrál naposledy",

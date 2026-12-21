@@ -24,6 +24,7 @@ mod phone;
 mod downloads;
 mod handoff;
 mod health;
+mod idle_saver;
 mod hatchzip;
 mod bridge;
 mod busy;
@@ -236,6 +237,10 @@ struct BrowserReport {
     /// it changes: the idle screensaver waits for it (bigpicture/Screensaver.tsx).
     #[serde(default)]
     media: Option<bool>,
+    /// Someone uses the page: sent at most twice a minute, for the same
+    /// screensaver, which sees no input of its own while the Store has it.
+    #[serde(default)]
+    input: bool,
 }
 
 fn some_account<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<Account>>, D::Error> {
@@ -755,12 +760,17 @@ const BROWSER_STATE_SCRIPT: &str = r#"
   };
 
   // Whether something plays here, for Kryoto Desktop's idle screensaver: a
-  // video or sound that is not paused, or an embedded player (YouTube and the
-  // like) that has the focus. Sent once as the page starts and again as it changes.
+  // video or sound that is not paused (not a silent loop, which is decoration),
+  // an embedded player (YouTube and the like) that has the focus, or a call in
+  // kryo.to's chat frame, which tells the page about it. Sent once as the page
+  // starts and again as it changes. Sound in any frame is heard natively too
+  // (idle_saver.rs).
   let media = null;
+  let calling = false;
   const playing = () => {
+    if (calling) return true;
     try {
-      for (const m of document.querySelectorAll('video,audio')) if (!m.paused && !m.ended) return true;
+      for (const m of document.querySelectorAll('video,audio')) if (!m.paused && !m.ended && !(m.muted && m.loop)) return true;
       const f = document.activeElement;
       return !!(f && f.tagName === 'IFRAME' && /youtube|youtu\.be|vimeo|twitch|streamable|dailymotion|kick\.com/i.test(f.src || ''));
     } catch (_) { return false; }
@@ -772,7 +782,22 @@ const BROWSER_STATE_SCRIPT: &str = r#"
   ['play', 'playing', 'pause', 'ended', 'emptied'].forEach((e) => document.addEventListener(e, tellMedia, true));
   window.addEventListener('blur', () => setTimeout(tellMedia, 50));
   window.addEventListener('focus', tellMedia);
+  // A player taken off the page (closed, or the site moved on) ends without a word.
+  setInterval(() => { if (media) tellMedia(); }, 10000);
+  if (KRYO) addEventListener('message', (e) => {
+    const d = e.data;
+    if (!d || d.kryoto !== 'chat' || d.type !== 'call') return;
+    calling = d.phase !== 'idle' && d.phase !== 'ended';
+    tellMedia();
+  });
   setTimeout(tellMedia, 0);
+  let usedAt = 0;
+  const used = (e) => {
+    if (!e.isTrusted || Date.now() - usedAt < 30000) return;
+    usedAt = Date.now();
+    send({ input: true });
+  };
+  ['pointermove', 'pointerdown', 'keydown', 'wheel'].forEach((e) => addEventListener(e, used, { capture: true, passive: true }));
 
   // This page's place in the tab's history (sessionStorage outlives loads).
   const current = location.href;
@@ -2005,6 +2030,9 @@ fn take_catalog_report(app: &tauri::AppHandle, state: BrowserReport) -> Result<(
     if let Some(playing) = state.media {
         let _ = app.emit_to("main", "store-media", playing);
     }
+    if state.input {
+        let _ = app.emit_to("main", "store-input", ());
+    }
     let same_origin = |u: &str| u.parse::<url::Url>().ok().filter(|u| u.origin() == actual.origin());
     let url = same_origin(&state.url).unwrap_or_else(|| actual.clone());
     let error = state.error.map(|v| v.trim().to_string()).filter(|v| !v.is_empty() && v != "offline");
@@ -3096,6 +3124,8 @@ pub fn run() {
             system::window_state_get,
             window_place::window_saved_get,
             window_place::window_saving,
+            window_place::window_filling,
+            idle_saver::idle_saver_now,
             companion::companion_back,
             companion::companion_expand,
             companion::companion_toggle,
@@ -3570,5 +3600,7 @@ mod tests {
         let quiet: BrowserReport = serde_json::from_str(r#"{"url":"x","loading":false}"#).unwrap();
         assert_eq!(quiet.media, None);
         assert!(BROWSER_STATE_SCRIPT.contains("send({ media: now })"));
+        let used: BrowserReport = serde_json::from_str(r#"{"url":"x","loading":false,"input":true}"#).unwrap();
+        assert!(used.input && !quiet.input);
     }
 }

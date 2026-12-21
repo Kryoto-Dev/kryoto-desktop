@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { getCurrentWindow } from '@tauri-apps/api/window'
-import { on } from '@/lib/bridge'
+import { call, on } from '@/lib/bridge'
+import { callState, subscribe as onCall } from '@/lib/calls'
 import { useDownloads } from '@/lib/downloads'
 import type { LibraryGame } from '@/lib/library'
 import { useHideAdult, useShowAdult } from '@/lib/adult'
-import { isTauri, setFullscreen } from '@/lib/window'
+import { coverScreen, isTauri } from '@/lib/window'
 import { dialogCount } from '@/ui/dialog-focus'
 import { DEFAULT_SAVER, SAVER_IDS, type SaverId } from './screensavers'
 import { SaverCanvas } from './screensavers/SaverCanvas'
@@ -32,8 +32,12 @@ import { useT } from '@/i18n'
  * Kept light and screen-safe: at most 20 frames a second, nothing drawn while
  * the window is hidden (KB-0012), and everything lit keeps moving a little,
  * so nothing sits on the same pixels. Never while a game runs, a video plays
- * (here or in the Store), a question or menu is open, or a download has
- * failed since it started watching; downloads carry on under it. Settings >
+ * (here or in the Store), a call is on or ringing, a menu is open, or a
+ * download has failed since it started watching; downloads carry on under it.
+ * In the normal window, only while that window is the one in use: never over
+ * another program, minimized or in the tray (src-tauri idle_saver.rs). A
+ * dialog left open there stays as it is under it; in Big Picture a question
+ * keeps it away. Settings >
  * Display & sound, Screensaver (settings/ScreensaverSection.tsx), turns each
  * on or off, changes each wait, picks one and what it shows, and shows it at
  * once.
@@ -53,6 +57,8 @@ const DEFAULT_IDLE_WAIT = 10
 const FPS = 20
 /** How often the idle time is looked at. */
 const CHECK_MS = 5_000
+/** How often the normal window's looks whether its window is still the one in use. */
+const FRONT_MS = 2_000
 /** Input this soon after it starts is the press that started it ("Show it now"), not someone coming back. */
 const SETTLE_MS = 600
 
@@ -101,10 +107,24 @@ export function setIdleSaverWait(minutes: number) {
   write(IDLE_WAIT_KEY, String(minutes))
 }
 
-/** A video playing in this window (the Store tells its own: `media` below). */
+/** A video playing in this window, or an embedded player, which cannot be asked (the Store tells its own: `media` below). */
 function videoPlaying(): boolean {
+  if (document.querySelector('iframe')) return true
   for (const v of document.querySelectorAll('video')) if (!v.paused && !v.ended) return true
   return false
+}
+
+/** What the page cannot see itself (src-tauri/src/idle_saver.rs). */
+type IdleNow = { front: boolean; quietMs: number | null; sound: boolean }
+const NOT_IDLE: IdleNow = { front: false, quietMs: null, sound: false }
+const idleNow = (): Promise<IdleNow> =>
+  isTauri() ? call<IdleNow>('idle_saver_now').catch(() => NOT_IDLE) : Promise.resolve({ front: true, quietMs: null, sound: false })
+
+/** A call in this window: ringing, being made or on. */
+function useInCall(): boolean {
+  const [calling, setCalling] = useState(() => callState().phase !== 'idle')
+  useEffect(() => onCall((s) => setCalling(s.phase !== 'idle')), [])
+  return calling
 }
 
 /** Which one plays: Mark unless another was picked (a choice that no longer exists, like Rain from the previews, is Mark again). */
@@ -155,9 +175,10 @@ export function Screensaver({
   const failedBefore = useRef<Set<string> | null>(null)
   if (failedBefore.current === null && downloads.length) failedBefore.current = new Set(downloads.filter((d) => d.status === 'failed').map((d) => d.id))
   const newFailure = downloads.some((d) => d.status === 'failed' && !failedBefore.current?.has(d.id))
-  const blocked = running || newFailure || media
-  const blockedRef = useRef(running || media)
-  blockedRef.current = running || media
+  const calling = useInCall()
+  const blocked = running || newFailure || media || calling
+  const blockedRef = useRef(false)
+  blockedRef.current = running || media || calling
   const downloadsRef = useRef(downloads)
   downloadsRef.current = downloads
   // The player came back after a failure: they have seen it, and it no longer
@@ -165,7 +186,12 @@ export function Screensaver({
   const back = useRef(false)
   const told = useRef(onShown)
   told.current = onShown
-  useEffect(() => told.current?.(shown), [shown])
+  useEffect(() => {
+    if (!shown) return
+    told.current?.(true)
+    // Also when this goes away under it (Big Picture opening): the Store must come back.
+    return () => told.current?.(false)
+  }, [shown])
 
   // Watching for input, and starting once it has been quiet long enough.
   useEffect(() => {
@@ -185,6 +211,23 @@ export function Screensaver({
     void on<{ lx: number; ly: number; rx: number; ry: number }>('pad-axes', (a) => {
       if (Math.max(Math.abs(a.lx), Math.abs(a.ly), Math.abs(a.rx), Math.abs(a.ry)) > 0.35) touched()
     }).then(keep)
+    // Someone in the Store, whose web view has the input to itself.
+    if (place === 'window') void on('store-input', touched).then(keep)
+    let asking = false
+    const start = async () => {
+      if (place !== 'window') return setShown(true)
+      if (asking) return
+      asking = true
+      const quietSince = lastInput.current
+      const now = await idleNow()
+      asking = false
+      // Input came while it asked.
+      if (cancelled || lastInput.current !== quietSince) return
+      const wait = minutes() * 60_000
+      if (!now.front || now.sound) lastInput.current = Date.now()
+      else if (now.quietMs !== null && now.quietMs < wait) lastInput.current = Date.now() - now.quietMs
+      else setShown(true)
+    }
     // Read each time: Settings turns it on or changes the wait without a restart.
     const check = window.setInterval(() => {
       const failed = downloadsRef.current.filter((d) => d.status === 'failed').map((d) => d.id)
@@ -193,9 +236,17 @@ export function Screensaver({
         back.current = false
       }
       const fresh = failed.some((id) => !failedBefore.current?.has(id))
-      const busy = !turnedOn() || blockedRef.current || fresh || dialogCount() > 0 || !!document.querySelector('[data-kryo-float]') || document.hidden || videoPlaying()
+      const busy =
+        !turnedOn() ||
+        blockedRef.current ||
+        fresh ||
+        (place === 'bigpicture' && dialogCount() > 0) ||
+        // One is up already: this one, or Settings' "Show it now".
+        !!document.querySelector('[data-kryo-float], [data-screensaver]') ||
+        document.hidden ||
+        videoPlaying()
       if (busy) lastInput.current = Date.now()
-      else if (Date.now() - lastInput.current >= minutes() * 60_000) setShown(true)
+      else if (Date.now() - lastInput.current >= minutes() * 60_000) void start()
     }, CHECK_MS)
     return () => {
       cancelled = true
@@ -210,6 +261,24 @@ export function Screensaver({
     if (blocked) setShown(false)
   }, [blocked])
 
+  // Another program came in front, or the window was minimized or closed to
+  // the tray, by a press the page never got: the window goes back to how it was.
+  useEffect(() => {
+    if (!shown || place !== 'window') return
+    let over = false
+    const timer = window.setInterval(() => {
+      void idleNow().then((now) => {
+        if (over || now.front) return
+        lastInput.current = Date.now()
+        setShown(false)
+      })
+    }, FRONT_MS)
+    return () => {
+      over = true
+      window.clearInterval(timer)
+    }
+  }, [shown, place])
+
   if (!shown) return null
   return (
     <Saver
@@ -221,6 +290,32 @@ export function Screensaver({
       }}
     />
   )
+}
+
+/**
+ * The rest of the press that woke it: the mouse coming up over a button behind,
+ * the click that makes, or a held Escape repeating, must not reach the app
+ * either. Until the press is let go, two seconds at most.
+ */
+function swallowRest() {
+  const events = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'auxclick', 'contextmenu', 'keydown', 'keyup'] as const
+  const stop = () => {
+    window.clearTimeout(limit)
+    events.forEach((k) => window.removeEventListener(k, eat, { capture: true }))
+  }
+  const eat = (e: Event) => {
+    // A new press, not the rest of the old one.
+    if ((e.type === 'keydown' && !(e as KeyboardEvent).repeat) || e.type === 'pointerdown') return stop()
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    // The click and the menu come right after the press is let go.
+    if (e.type === 'keyup' || e.type === 'pointerup') {
+      window.clearTimeout(limit)
+      limit = window.setTimeout(stop, 50)
+    }
+  }
+  let limit = window.setTimeout(stop, 2_000)
+  events.forEach((k) => window.addEventListener(k, eat, { capture: true }))
 }
 
 /**
@@ -255,23 +350,7 @@ export function Saver({
 
   // The whole screen: full screen while it shows, unless the window already
   // was (Big Picture), and as it was afterwards.
-  useEffect(() => {
-    if (!isTauri()) return
-    let entered = false
-    let gone = false
-    void getCurrentWindow()
-      .isFullscreen()
-      .then((fs) => {
-        if (fs || gone) return
-        entered = true
-        return setFullscreen(true)
-      })
-      .catch(() => {})
-    return () => {
-      gone = true
-      if (entered) void setFullscreen(false).catch(() => {})
-    }
-  }, [])
+  useEffect(() => coverScreen(), [])
 
   // Any input wakes it, and that input goes nowhere else: Escape or B must
   // not also leave Big Picture, A must not also open a game.
@@ -295,6 +374,7 @@ export function Saver({
       e.stopImmediatePropagation()
       if (!settled()) return
       if (friends.current && onFriendsCard(e)) friends.current()
+      swallowRest()
       wake.current()
     }
     const moved = (e: PointerEvent) => {

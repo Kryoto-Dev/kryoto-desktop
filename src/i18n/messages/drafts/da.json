@@ -35,7 +35,7 @@
   "bigpicture.screensaver.queued": "{count, plural, one {# mere venter} other {# mere venter}}",
   "bigpicture.screensaver.settings.after": "Start pauseskærmen efter",
   "bigpicture.screensaver.settings.afterBigPicture": "I Big Picture, start efter",
-  "bigpicture.screensaver.settings.hint": "Får Kryoto Desktop lov at stå, viser det en pauseskærm over hele skærmen, i dit tema. Alt i den flytter sig lidt nu og da, så intet brænder sig fast. Ethvert input bringer dig tilbage; et klik på Venner åbner dem. Aldrig mens et spil kører eller en video spiller, og downloads fortsætter.",
+  "bigpicture.screensaver.settings.hint": "Får Kryoto Desktop lov at stå, viser det en pauseskærm over hele skærmen, i dit tema. Alt i den flytter sig lidt nu og da, så intet brænder sig fast. Ethvert input bringer dig tilbage; et klik på Venner åbner dem. Aldrig mens et spil kører, en video spiller eller du er i et opkald, og downloads fortsætter.",
   "bigpicture.screensaver.settings.info.downloads": "Downloads og installationer",
   "bigpicture.screensaver.settings.info.friends": "Venner online og hvad de spiller",
   "bigpicture.screensaver.settings.info.played": "Det spil, du spillede sidst",

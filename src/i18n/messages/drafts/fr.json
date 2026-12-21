@@ -35,7 +35,7 @@
   "bigpicture.screensaver.queued": "{count, plural, one {# autre en attente} many {# autres en attente} other {# autres en attente}}",
   "bigpicture.screensaver.settings.after": "Lancer l'écran de veille après",
   "bigpicture.screensaver.settings.afterBigPicture": "Dans Big Picture, le lancer après",
-  "bigpicture.screensaver.settings.hint": "Laissé seul, Kryoto Desktop affiche un écran de veille sur tout l'écran, dans ton thème. Tout y bouge un peu de temps en temps, pour ne rien marquer sur l'écran. N'importe quelle action te ramène ; un clic sur Amis les ouvre. Jamais pendant une partie ou une vidéo, et les téléchargements continuent.",
+  "bigpicture.screensaver.settings.hint": "Laissé seul, Kryoto Desktop affiche un écran de veille sur tout l'écran, dans ton thème. Tout y bouge un peu de temps en temps, pour ne rien marquer sur l'écran. N'importe quelle action te ramène ; un clic sur Amis les ouvre. Jamais pendant une partie, une vidéo ou un appel, et les téléchargements continuent.",
   "bigpicture.screensaver.settings.info.downloads": "Téléchargements et installations",
   "bigpicture.screensaver.settings.info.friends": "Amis en ligne et ce à quoi ils jouent",
   "bigpicture.screensaver.settings.info.played": "Le dernier jeu joué",

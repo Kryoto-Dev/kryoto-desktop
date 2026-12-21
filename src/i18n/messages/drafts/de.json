@@ -35,7 +35,7 @@
   "bigpicture.screensaver.queued": "{count, plural, one {# weiteres wartet} other {# weitere warten}}",
   "bigpicture.screensaver.settings.after": "Bildschirmschoner starten nach",
   "bigpicture.screensaver.settings.afterBigPicture": "In Big Picture starten nach",
-  "bigpicture.screensaver.settings.hint": "Bleibt Kryoto Desktop unberührt, zeigt es einen Bildschirmschoner über den ganzen Bildschirm, in deinem Design. Alles darin bewegt sich ab und zu ein wenig, damit sich nichts einbrennt. Jede Eingabe holt dich zurück; ein Klick auf Freunde öffnet sie. Nie während ein Spiel läuft oder ein Video spielt, und Downloads laufen weiter.",
+  "bigpicture.screensaver.settings.hint": "Bleibt Kryoto Desktop unberührt, zeigt es einen Bildschirmschoner über den ganzen Bildschirm, in deinem Design. Alles darin bewegt sich ab und zu ein wenig, damit sich nichts einbrennt. Jede Eingabe holt dich zurück; ein Klick auf Freunde öffnet sie. Nie während ein Spiel läuft, ein Video spielt oder du in einem Anruf bist, und Downloads laufen weiter.",
   "bigpicture.screensaver.settings.info.downloads": "Downloads und Installationen",
   "bigpicture.screensaver.settings.info.friends": "Freunde online und was sie spielen",
   "bigpicture.screensaver.settings.info.played": "Das zuletzt gespielte Spiel",

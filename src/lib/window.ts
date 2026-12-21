@@ -219,18 +219,62 @@ let maximizedBeforeFullscreen = false
  * page stopped short of it and left a black strip there (KB-0302). So the window
  * is restored first, and maximized again when it leaves full screen.
  */
-export async function setFullscreen(on: boolean) {
+export function setFullscreen(on: boolean): Promise<void> {
+  return inTurn(() => fill(on))
+}
+
+/**
+ * One after another: each is several calls to the window, and a way out that
+ * overtook a way in (a screensaver woken as it started) left the window full
+ * screen, or restored where it had been maximized.
+ */
+let filling: Promise<unknown> = Promise.resolve()
+function inTurn(work: () => Promise<void>): Promise<void> {
+  const mine = filling.then(work)
+  filling = mine.catch(() => {})
+  return mine
+}
+
+async function fill(on: boolean) {
   if (!isTauri()) return
   const win = getCurrentWindow()
   if (on) {
+    if (await win.isFullscreen()) return
+    // What it passes through on the way is not the player's size (window_place.rs).
+    await call('window_filling', { on: true }).catch(() => undefined)
     maximizedBeforeFullscreen = await win.isMaximized()
     if (maximizedBeforeFullscreen) await win.toggleMaximize()
     await win.setFullscreen(true)
     return
   }
-  await win.setFullscreen(false)
-  if (maximizedBeforeFullscreen && !(await win.isMaximized())) await win.toggleMaximize()
-  maximizedBeforeFullscreen = false
+  try {
+    await win.setFullscreen(false)
+    if (maximizedBeforeFullscreen && !(await win.isMaximized())) await win.toggleMaximize()
+    maximizedBeforeFullscreen = false
+  } finally {
+    await call('window_filling', { on: false }).catch(() => undefined)
+  }
+}
+
+/**
+ * The whole screen for as long as something needs it (the screensaver), and
+ * the window as it was after: its size, place and maximized. A window that is
+ * full screen already (Big Picture) is left alone, before and after.
+ */
+export function coverScreen(): () => void {
+  let entered = false
+  let over = false
+  void inTurn(async () => {
+    if (over || !isTauri() || (await getCurrentWindow().isFullscreen())) return
+    entered = true
+    await fill(true)
+  }).catch(() => {})
+  return () => {
+    over = true
+    void inTurn(async () => {
+      if (entered) await fill(false)
+    }).catch(() => {})
+  }
 }
 /** Quit for real (the close button may only hide to the tray). */
 export const exitApp = () => (isTauri() ? call<void>('app_exit') : Promise.resolve())

@@ -35,7 +35,7 @@
   "bigpicture.screensaver.queued": "{count, plural, one {# más en espera} many {# más en espera} other {# más en espera}}",
   "bigpicture.screensaver.settings.after": "Iniciar el salvapantallas tras",
   "bigpicture.screensaver.settings.afterBigPicture": "En Big Picture, iniciarlo tras",
-  "bigpicture.screensaver.settings.hint": "Si lo dejas solo, Kryoto Desktop muestra un salvapantallas en toda la pantalla, con tu tema. Todo en él se mueve un poco de vez en cuando, para no marcar la pantalla. Cualquier acción te devuelve; un clic en Amigos los abre. Nunca mientras se ejecuta un juego o se reproduce un vídeo, y las descargas siguen.",
+  "bigpicture.screensaver.settings.hint": "Si lo dejas solo, Kryoto Desktop muestra un salvapantallas en toda la pantalla, con tu tema. Todo en él se mueve un poco de vez en cuando, para no marcar la pantalla. Cualquier acción te devuelve; un clic en Amigos los abre. Nunca mientras se ejecuta un juego, se reproduce un vídeo o estás en una llamada, y las descargas siguen.",
   "bigpicture.screensaver.settings.info.downloads": "Descargas e instalaciones",
   "bigpicture.screensaver.settings.info.friends": "Amigos en línea y a qué juegan",
   "bigpicture.screensaver.settings.info.played": "El último juego que jugaste",

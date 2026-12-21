@@ -220,8 +220,24 @@ pub fn hold(on: bool) {
     HELD.store(on, Ordering::SeqCst);
 }
 
+/// From just before the window goes full screen until it is back as it was
+/// (src/lib/window.ts). A maximized window is restored on the way in, which
+/// would be kept as the player's choice: an update installed overnight, under
+/// the screensaver, started Kryoto in a small window again.
+static FILLING: AtomicBool = AtomicBool::new(false);
+
+#[tauri::command]
+pub fn window_filling(app: AppHandle, on: bool) {
+    FILLING.store(on, Ordering::SeqCst);
+    if !on {
+        if let Some(w) = app.get_window("main") {
+            on_main_window_event(&w, &WindowEvent::Moved(Default::default()));
+        }
+    }
+}
+
 pub fn on_main_window_event<R: Runtime>(window: &tauri::Window<R>, event: &WindowEvent) {
-    if !SAVING.load(Ordering::SeqCst) || HELD.load(Ordering::SeqCst) || !matches!(event, WindowEvent::Moved(_) | WindowEvent::Resized(_)) {
+    if !SAVING.load(Ordering::SeqCst) || HELD.load(Ordering::SeqCst) || FILLING.load(Ordering::SeqCst) || !matches!(event, WindowEvent::Moved(_) | WindowEvent::Resized(_)) {
         return;
     }
     let Some(p) = current(window) else { return };
@@ -284,6 +300,8 @@ pub fn window_saving(app: AppHandle, on: bool) {
     }
     SAVING.store(on, Ordering::SeqCst);
     if on {
+        // The page starts afresh: nothing it had going is still on its way back.
+        FILLING.store(false, Ordering::SeqCst);
         if let Some(w) = app.get_window("main") {
             on_main_window_event(&w, &WindowEvent::Moved(Default::default()));
         }

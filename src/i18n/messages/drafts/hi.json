@@ -35,7 +35,7 @@
   "bigpicture.screensaver.queued": "{count, plural, one {# और इंतज़ार में} other {# और इंतज़ार में}}",
   "bigpicture.screensaver.settings.after": "स्क्रीनसेवर इतने समय बाद शुरू करें",
   "bigpicture.screensaver.settings.afterBigPicture": "Big Picture में, इतने समय बाद शुरू करें",
-  "bigpicture.screensaver.settings.hint": "अकेला छोड़ने पर Kryoto Desktop पूरी स्क्रीन पर आपकी थीम में स्क्रीनसेवर दिखाता है। उसमें सब कुछ समय-समय पर थोड़ा खिसकता है, ताकि स्क्रीन पर कोई निशान न पड़े। कोई भी इनपुट आपको वापस लाता है; दोस्त पर क्लिक करने से वे खुलते हैं। गेम या वीडियो चलते समय कभी नहीं, और डाउनलोड चलते रहते हैं।",
+  "bigpicture.screensaver.settings.hint": "अकेला छोड़ने पर Kryoto Desktop पूरी स्क्रीन पर आपकी थीम में स्क्रीनसेवर दिखाता है। उसमें सब कुछ समय-समय पर थोड़ा खिसकता है, ताकि स्क्रीन पर कोई निशान न पड़े। कोई भी इनपुट आपको वापस लाता है; दोस्त पर क्लिक करने से वे खुलते हैं। गेम, वीडियो या कॉल के दौरान कभी नहीं, और डाउनलोड चलते रहते हैं।",
   "bigpicture.screensaver.settings.info.downloads": "डाउनलोड और इंस्टॉल",
   "bigpicture.screensaver.settings.info.friends": "ऑनलाइन दोस्त और वे क्या खेल रहे हैं",
   "bigpicture.screensaver.settings.info.played": "आपका आख़िरी खेला गेम",

@@ -35,7 +35,7 @@
   "bigpicture.screensaver.queued": "{count, plural, one {# till väntar} other {# till väntar}}",
   "bigpicture.screensaver.settings.after": "Starta skärmsläckaren efter",
   "bigpicture.screensaver.settings.afterBigPicture": "I Big Picture, starta efter",
-  "bigpicture.screensaver.settings.hint": "Lämnas Kryoto Desktop orört visar det en skärmsläckare över hela skärmen, i ditt tema. Allt i den rör sig lite då och då så att inget bränns in. All inmatning tar dig tillbaka; ett klick på Vänner öppnar dem. Aldrig medan ett spel körs eller en video spelas, och nedladdningar fortsätter.",
+  "bigpicture.screensaver.settings.hint": "Lämnas Kryoto Desktop orört visar det en skärmsläckare över hela skärmen, i ditt tema. Allt i den rör sig lite då och då så att inget bränns in. All inmatning tar dig tillbaka; ett klick på Vänner öppnar dem. Aldrig medan ett spel körs, en video spelas eller du är i ett samtal, och nedladdningar fortsätter.",
   "bigpicture.screensaver.settings.info.downloads": "Nedladdningar och installationer",
   "bigpicture.screensaver.settings.info.friends": "Vänner online och vad de spelar",
   "bigpicture.screensaver.settings.info.played": "Spelet du spelade senast",

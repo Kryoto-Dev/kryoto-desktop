@@ -35,7 +35,7 @@
   "bigpicture.screensaver.queued": "{count, plural, one {încă # în așteptare} few {încă # în așteptare} other {încă # în așteptare}}",
   "bigpicture.screensaver.settings.after": "Pornește screensaverul după",
   "bigpicture.screensaver.settings.afterBigPicture": "În Big Picture, pornește-l după",
-  "bigpicture.screensaver.settings.hint": "Lăsat nefolosit, Kryoto Desktop arată un screensaver pe tot ecranul, în tema ta. Totul se mișcă puțin din când în când, ca nimic să nu se imprime pe ecran. Orice acțiune te readuce; un clic pe Prieteni îi deschide. Niciodată în timpul unui joc sau al unui videoclip, iar descărcările continuă.",
+  "bigpicture.screensaver.settings.hint": "Lăsat nefolosit, Kryoto Desktop arată un screensaver pe tot ecranul, în tema ta. Totul se mișcă puțin din când în când, ca nimic să nu se imprime pe ecran. Orice acțiune te readuce; un clic pe Prieteni îi deschide. Niciodată în timpul unui joc, al unui videoclip sau al unui apel, iar descărcările continuă.",
   "bigpicture.screensaver.settings.info.downloads": "Descărcări și instalări",
   "bigpicture.screensaver.settings.info.friends": "Prieteni online și ce joacă",
   "bigpicture.screensaver.settings.info.played": "Jocul jucat ultima dată",

@@ -35,7 +35,7 @@
   "bigpicture.screensaver.queued": "{count, plural, other {รออีก #}}",
   "bigpicture.screensaver.settings.after": "เริ่มภาพพักหน้าจอหลังจาก",
   "bigpicture.screensaver.settings.afterBigPicture": "ใน Big Picture เริ่มหลังจาก",
-  "bigpicture.screensaver.settings.hint": "เมื่อปล่อยทิ้งไว้ Kryoto Desktop จะแสดงภาพพักหน้าจอเต็มจอตามธีมของคุณ ทุกอย่างในนั้นจะขยับเล็กน้อยเป็นระยะเพื่อไม่ให้หน้าจอเกิดรอยค้าง การป้อนข้อมูลใดก็ได้จะพาคุณกลับมา คลิกที่เพื่อนเพื่อเปิด ไม่แสดงขณะเล่นเกมหรือเล่นวิดีโอ และการดาวน์โหลดยังดำเนินต่อไป",
+  "bigpicture.screensaver.settings.hint": "เมื่อปล่อยทิ้งไว้ Kryoto Desktop จะแสดงภาพพักหน้าจอเต็มจอตามธีมของคุณ ทุกอย่างในนั้นจะขยับเล็กน้อยเป็นระยะเพื่อไม่ให้หน้าจอเกิดรอยค้าง การป้อนข้อมูลใดก็ได้จะพาคุณกลับมา คลิกที่เพื่อนเพื่อเปิด ไม่แสดงขณะเล่นเกม เล่นวิดีโอ หรืออยู่ในสาย และการดาวน์โหลดยังดำเนินต่อไป",
   "bigpicture.screensaver.settings.info.downloads": "การดาวน์โหลดและการติดตั้ง",
   "bigpicture.screensaver.settings.info.friends": "เพื่อนที่ออนไลน์และเกมที่เล่น",
   "bigpicture.screensaver.settings.info.played": "เกมที่คุณเล่นล่าสุด",

@@ -35,7 +35,7 @@
   "bigpicture.screensaver.queued": "{count, plural, one {# pa ang naghihintay} other {# pa ang naghihintay}}",
   "bigpicture.screensaver.settings.after": "Simulan ang screensaver pagkalipas ng",
   "bigpicture.screensaver.settings.afterBigPicture": "Sa Big Picture, simulan pagkalipas ng",
-  "bigpicture.screensaver.settings.hint": "Kapag iniwan, nagpapakita ang Kryoto Desktop ng screensaver sa buong screen, sa iyong tema. Gumagalaw nang kaunti paminsan-minsan ang lahat dito para walang bumakat sa screen. Ibabalik ka ng kahit anong input; binubuksan ng pag-click sa Mga Kaibigan ang mga ito. Hindi kailanman habang may laro o video, at tuloy ang mga download.",
+  "bigpicture.screensaver.settings.hint": "Kapag iniwan, nagpapakita ang Kryoto Desktop ng screensaver sa buong screen, sa iyong tema. Gumagalaw nang kaunti paminsan-minsan ang lahat dito para walang bumakat sa screen. Ibabalik ka ng kahit anong input; binubuksan ng pag-click sa Mga Kaibigan ang mga ito. Hindi kailanman habang may laro, video, o tawag, at tuloy ang mga download.",
   "bigpicture.screensaver.settings.info.downloads": "Mga download at install",
   "bigpicture.screensaver.settings.info.friends": "Mga kaibigang online at ang nilalaro nila",
   "bigpicture.screensaver.settings.info.played": "Ang larong huli mong nilaro",

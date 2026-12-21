@@ -1,5 +1,7 @@
 const selector = 'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
 const fieldSelector = 'input:not([type]), input[type="text"], input[type="search"], input[type="url"], input[type="email"], input[type="password"], input[type="number"], textarea'
+/** What may be above an open dialog without being part of it. */
+const over = '[data-kryo-float], [data-screensaver]'
 const stack: HTMLElement[] = []
 const previousInert = new Map<HTMLElement, boolean>()
 const watchers = new Set<() => void>()
@@ -21,8 +23,9 @@ function isolate() {
   for (const child of document.body.children) {
     if (!(child instanceof HTMLElement)) continue
     if (!previousInert.has(child)) previousInert.set(child, child.inert)
-    // A list or menu a control in the dialog opened (ui/index.tsx `Floating`) stays usable.
-    child.inert = !!top && child !== top && !child.hasAttribute('data-kryo-float')
+    // A list or menu a control in the dialog opened (ui/index.tsx `Floating`)
+    // stays usable, and so does the screensaver over it all.
+    child.inert = !!top && child !== top && !child.matches(over)
   }
 }
 
@@ -65,7 +68,7 @@ export function containDialog(overlay: HTMLElement, dialog: HTMLElement, close: 
     }
   }
   const focus = (e: FocusEvent) => {
-    if (stack.at(-1) === overlay && !dialog.contains(e.target as Node) && !(e.target as Element).closest?.('[data-kryo-float]')) initial()
+    if (stack.at(-1) === overlay && !dialog.contains(e.target as Node) && !(e.target as Element).closest?.(over)) initial()
   }
   document.addEventListener('keydown', key)
   document.addEventListener('focusin', focus)

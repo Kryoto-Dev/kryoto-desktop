@@ -35,7 +35,7 @@
   "bigpicture.screensaver.queued": "{count, plural, other {# lagi menunggu}}",
   "bigpicture.screensaver.settings.after": "Mulai screensaver setelah",
   "bigpicture.screensaver.settings.afterBigPicture": "Di Big Picture, mulai setelah",
-  "bigpicture.screensaver.settings.hint": "Jika dibiarkan, Kryoto Desktop menampilkan screensaver di seluruh layar, sesuai temamu. Semua di dalamnya bergeser sedikit sesekali, agar tidak ada yang membekas di layar. Input apa pun membawamu kembali; klik Teman membukanya. Tidak pernah saat game atau video berjalan, dan unduhan tetap berlanjut.",
+  "bigpicture.screensaver.settings.hint": "Jika dibiarkan, Kryoto Desktop menampilkan screensaver di seluruh layar, sesuai temamu. Semua di dalamnya bergeser sedikit sesekali, agar tidak ada yang membekas di layar. Input apa pun membawamu kembali; klik Teman membukanya. Tidak pernah saat game atau video berjalan atau saat kamu dalam panggilan, dan unduhan tetap berlanjut.",
   "bigpicture.screensaver.settings.info.downloads": "Unduhan dan pemasangan",
   "bigpicture.screensaver.settings.info.friends": "Teman online dan yang mereka mainkan",
   "bigpicture.screensaver.settings.info.played": "Game yang terakhir kamu mainkan",

@@ -460,8 +460,16 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   const lookingAtStore = storeOpen && storeVisible
   useEffect(() => {
     if (!lookingAtStore) return
-    markStoreLooked()
-    return () => markStoreLooked()
+    // Not while the window is minimized or in the tray, and kept up to date for when the app is closed from here.
+    const looked = () => {
+      if (!document.hidden) markStoreLooked()
+    }
+    looked()
+    const timer = window.setInterval(looked, 60_000)
+    return () => {
+      window.clearInterval(timer)
+      looked()
+    }
   }, [lookingAtStore])
   // A guest has no kryo.to settings to show; the client's own are all there is.
   // With `anchor`, one setting in the section is scrolled to and lit

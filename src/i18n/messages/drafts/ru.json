@@ -35,7 +35,7 @@
   "bigpicture.screensaver.queued": "{count, plural, one {ещё # в очереди} few {ещё # в очереди} many {ещё # в очереди} other {ещё # в очереди}}",
   "bigpicture.screensaver.settings.after": "Включать заставку через",
   "bigpicture.screensaver.settings.afterBigPicture": "В Big Picture включать через",
-  "bigpicture.screensaver.settings.hint": "Если Kryoto Desktop оставить без дела, он показывает заставку на весь экран в вашей теме. Всё в ней время от времени немного сдвигается, чтобы ничего не выжгло экран. Любое действие возвращает обратно; щелчок по «Друзьям» открывает их. Никогда во время игры или видео, а загрузки продолжаются.",
+  "bigpicture.screensaver.settings.hint": "Если Kryoto Desktop оставить без дела, он показывает заставку на весь экран в вашей теме. Всё в ней время от времени немного сдвигается, чтобы ничего не выжгло экран. Любое действие возвращает обратно; щелчок по «Друзьям» открывает их. Никогда во время игры, видео или звонка, а загрузки продолжаются.",
   "bigpicture.screensaver.settings.info.downloads": "Загрузки и установки",
   "bigpicture.screensaver.settings.info.friends": "Друзья в сети и во что они играют",
   "bigpicture.screensaver.settings.info.played": "Игра, в которую вы играли последней",

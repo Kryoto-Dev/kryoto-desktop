@@ -35,7 +35,7 @@
   "bigpicture.screensaver.queued": "{count, plural, other {ほか # 件が待機中}}",
   "bigpicture.screensaver.settings.after": "スクリーンセーバーを開始するまで",
   "bigpicture.screensaver.settings.afterBigPicture": "Big Picture で開始するまで",
-  "bigpicture.screensaver.settings.hint": "Kryoto Desktop を操作せずにいると、テーマに合わせたスクリーンセーバーを全画面に表示します。中のものはときどき少しずつ動くので、画面に焼き付きません。どの操作でも戻ります。フレンドをクリックするとフレンドが開きます。ゲームや動画の再生中は表示せず、ダウンロードは続きます。",
+  "bigpicture.screensaver.settings.hint": "Kryoto Desktop を操作せずにいると、テーマに合わせたスクリーンセーバーを全画面に表示します。中のものはときどき少しずつ動くので、画面に焼き付きません。どの操作でも戻ります。フレンドをクリックするとフレンドが開きます。ゲーム中、動画の再生中、通話中は表示せず、ダウンロードは続きます。",
   "bigpicture.screensaver.settings.info.downloads": "ダウンロードとインストール",
   "bigpicture.screensaver.settings.info.friends": "オンラインのフレンドと遊んでいるゲーム",
   "bigpicture.screensaver.settings.info.played": "最後に遊んだゲーム",

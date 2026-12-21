@@ -4,7 +4,7 @@ import type { Stage } from './engine.ts'
  * What the screensaver shows besides its picture (SaverInfo.tsx draws it):
  * the time and date in a band at the top, and along the bottom whichever of
  * the rest have something to say. The player picks which in Settings >
- * Devices > Controller > Big Picture; all of them unless they say otherwise.
+ * Display & sound > Screensaver; all of them unless they say otherwise.
  *
  * A screensaver plays on a TV in a shared room, so what it names follows
  * titles.ts: never a hidden game, never an adult one unless the reader shows

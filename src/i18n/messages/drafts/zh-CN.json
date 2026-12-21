@@ -35,7 +35,7 @@
   "bigpicture.screensaver.queued": "{count, plural, other {还有 # 项在等待}}",
   "bigpicture.screensaver.settings.after": "屏保启动时间",
   "bigpicture.screensaver.settings.afterBigPicture": "在 Big Picture 中，启动时间",
-  "bigpicture.screensaver.settings.hint": "无人操作时，Kryoto Desktop 会按你的主题全屏显示屏保。其中的一切会不时轻微移动，避免在屏幕上留下残影。任何操作即可返回；点击好友会打开好友。游戏运行或视频播放时从不显示，下载也会继续。",
+  "bigpicture.screensaver.settings.hint": "无人操作时，Kryoto Desktop 会按你的主题全屏显示屏保。其中的一切会不时轻微移动，避免在屏幕上留下残影。任何操作即可返回；点击好友会打开好友。游戏运行、视频播放或通话时从不显示，下载也会继续。",
   "bigpicture.screensaver.settings.info.downloads": "下载和安装",
   "bigpicture.screensaver.settings.info.friends": "在线好友及其正在玩的游戏",
   "bigpicture.screensaver.settings.info.played": "你最近玩的游戏",

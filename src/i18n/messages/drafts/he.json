@@ -35,7 +35,7 @@
   "bigpicture.screensaver.queued": "{count, plural, one {עוד # ממתינים} two {עוד # ממתינים} other {עוד # ממתינים}}",
   "bigpicture.screensaver.settings.after": "הפעל שומר מסך אחרי",
   "bigpicture.screensaver.settings.afterBigPicture": "ב־Big Picture, הפעל אחרי",
-  "bigpicture.screensaver.settings.hint": "כש־Kryoto Desktop נשאר ללא שימוש, הוא מציג שומר מסך על כל המסך, בערכת הנושא שלך. הכול זז מעט מדי פעם, כדי ששום דבר לא ייצרב במסך. כל קלט מחזיר אותך; לחיצה על חברים פותחת אותם. אף פעם לא בזמן משחק או וידאו, וההורדות ממשיכות.",
+  "bigpicture.screensaver.settings.hint": "כש־Kryoto Desktop נשאר ללא שימוש, הוא מציג שומר מסך על כל המסך, בערכת הנושא שלך. הכול זז מעט מדי פעם, כדי ששום דבר לא ייצרב במסך. כל קלט מחזיר אותך; לחיצה על חברים פותחת אותם. אף פעם לא בזמן משחק, וידאו או שיחה, וההורדות ממשיכות.",
   "bigpicture.screensaver.settings.info.downloads": "הורדות והתקנות",
   "bigpicture.screensaver.settings.info.friends": "חברים מחוברים ומה הם משחקים",
   "bigpicture.screensaver.settings.info.played": "המשחק ששיחקת לאחרונה",

@@ -35,7 +35,7 @@
   "bigpicture.screensaver.queued": "{count, plural, zero {# أخرى في الانتظار} one {# أخرى في الانتظار} two {# أخرى في الانتظار} few {# أخرى في الانتظار} many {# أخرى في الانتظار} other {# أخرى في الانتظار}}",
   "bigpicture.screensaver.settings.after": "تشغيل شاشة التوقف بعد",
   "bigpicture.screensaver.settings.afterBigPicture": "في Big Picture، تشغيلها بعد",
-  "bigpicture.screensaver.settings.hint": "عند تركه دون استخدام، يعرض Kryoto Desktop شاشة توقف على الشاشة كلها، بمظهرك. يتحرك كل ما فيها قليلًا من حين لآخر حتى لا يترك أثرًا على الشاشة. أي إدخال يعيدك؛ والنقر على الأصدقاء يفتحهم. أبدًا أثناء لعبة أو فيديو، وتستمر التنزيلات.",
+  "bigpicture.screensaver.settings.hint": "عند تركه دون استخدام، يعرض Kryoto Desktop شاشة توقف على الشاشة كلها، بمظهرك. يتحرك كل ما فيها قليلًا من حين لآخر حتى لا يترك أثرًا على الشاشة. أي إدخال يعيدك؛ والنقر على الأصدقاء يفتحهم. أبدًا أثناء لعبة أو فيديو أو مكالمة، وتستمر التنزيلات.",
   "bigpicture.screensaver.settings.info.downloads": "التنزيلات والتثبيتات",
   "bigpicture.screensaver.settings.info.friends": "الأصدقاء المتصلون وما يلعبونه",
   "bigpicture.screensaver.settings.info.played": "آخر لعبة لعبتها",

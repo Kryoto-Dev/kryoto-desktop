@@ -35,7 +35,7 @@
   "bigpicture.screensaver.queued": "{count, plural, one {még # vár} other {még # vár}}",
   "bigpicture.screensaver.settings.after": "Képernyővédő indítása ennyi után",
   "bigpicture.screensaver.settings.afterBigPicture": "Big Picture-ben indítás ennyi után",
-  "bigpicture.screensaver.settings.hint": "Ha a Kryoto Desktop magára marad, képernyővédőt mutat a teljes képernyőn, a témád szerint. Időnként minden kicsit elmozdul benne, hogy semmi ne égjen be. Bármilyen bevitel visszahoz; a Barátokra kattintva megnyílnak. Soha játék vagy videó közben, és a letöltések folytatódnak.",
+  "bigpicture.screensaver.settings.hint": "Ha a Kryoto Desktop magára marad, képernyővédőt mutat a teljes képernyőn, a témád szerint. Időnként minden kicsit elmozdul benne, hogy semmi ne égjen be. Bármilyen bevitel visszahoz; a Barátokra kattintva megnyílnak. Soha játék, videó vagy hívás közben, és a letöltések folytatódnak.",
   "bigpicture.screensaver.settings.info.downloads": "Letöltések és telepítések",
   "bigpicture.screensaver.settings.info.friends": "Online barátok és amivel játszanak",
   "bigpicture.screensaver.settings.info.played": "A legutóbb játszott játék",

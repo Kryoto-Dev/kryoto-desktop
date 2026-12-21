@@ -35,7 +35,7 @@
   "bigpicture.screensaver.queued": "{count, plural, one {mais # na fila} many {mais # na fila} other {mais # na fila}}",
   "bigpicture.screensaver.settings.after": "Iniciar a proteção de tela após",
   "bigpicture.screensaver.settings.afterBigPicture": "No Big Picture, iniciar após",
-  "bigpicture.screensaver.settings.hint": "Sem uso, o Kryoto Desktop mostra uma proteção de tela na tela inteira, no seu tema. Tudo nela se mexe um pouco de vez em quando, para nada marcar a tela. Qualquer ação traz você de volta; um clique em Amigos os abre. Nunca durante um jogo ou vídeo, e os downloads continuam.",
+  "bigpicture.screensaver.settings.hint": "Sem uso, o Kryoto Desktop mostra uma proteção de tela na tela inteira, no seu tema. Tudo nela se mexe um pouco de vez em quando, para nada marcar a tela. Qualquer ação traz você de volta; um clique em Amigos os abre. Nunca durante um jogo, um vídeo ou uma chamada, e os downloads continuam.",
   "bigpicture.screensaver.settings.info.downloads": "Downloads e instalações",
   "bigpicture.screensaver.settings.info.friends": "Amigos online e o que estão jogando",
   "bigpicture.screensaver.settings.info.played": "O último jogo que você jogou",

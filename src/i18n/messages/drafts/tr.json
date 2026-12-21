@@ -35,7 +35,7 @@
   "bigpicture.screensaver.queued": "{count, plural, one {# tane daha bekliyor} other {# tane daha bekliyor}}",
   "bigpicture.screensaver.settings.after": "Ekran koruyucuyu şu süreden sonra başlat",
   "bigpicture.screensaver.settings.afterBigPicture": "Big Picture'da şu süreden sonra başlat",
-  "bigpicture.screensaver.settings.hint": "Kendi hâline bırakılan Kryoto Desktop, temanda tüm ekranı kaplayan bir ekran koruyucu gösterir. İçindeki her şey arada bir biraz kayar, böylece ekranda iz kalmaz. Herhangi bir giriş seni geri getirir; Arkadaşlar'a tıklamak onları açar. Oyun veya video oynarken asla, indirmeler de sürer.",
+  "bigpicture.screensaver.settings.hint": "Kendi hâline bırakılan Kryoto Desktop, temanda tüm ekranı kaplayan bir ekran koruyucu gösterir. İçindeki her şey arada bir biraz kayar, böylece ekranda iz kalmaz. Herhangi bir giriş seni geri getirir; Arkadaşlar'a tıklamak onları açar. Oyun veya video oynarken ya da görüşme sırasında asla, indirmeler de sürer.",
   "bigpicture.screensaver.settings.info.downloads": "İndirmeler ve kurulumlar",
   "bigpicture.screensaver.settings.info.friends": "Çevrimiçi arkadaşlar ve oynadıkları",
   "bigpicture.screensaver.settings.info.played": "En son oynadığın oyun",
