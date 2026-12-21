@@ -327,7 +327,6 @@
   "shell.webView.adblockTitle": "Ad blocker",
   "shell.webView.addToLibrary": "Add to library",
   "shell.webView.address": "Address",
-  "shell.webView.adsSwept": "Ads swept off a web page",
   "shell.webView.answeredInPlace": "Something on your network answered in its place: an internet provider's block, a DNS filter or a web filter (in a VPN app, a router, a school or work network). Kryoto itself is up.",
   "shell.webView.blockedStillWorks": "Your library and installed games still work, and the Store comes back by itself once kryo.to answers.",
   "shell.webView.browserPreview": "The browser preview cannot show it: the site refuses to be framed. Everything else works on sample data.",

@@ -286,7 +286,7 @@ function ShortOnSpace({ d }: { d: Dl }) {
   return (
     <div className="kryo-radius grid gap-3 border border-border bg-background/40 p-3">
       {/* The player's own file is never unpacked in place: that would eat it. */}
-      {d.fromFile ? null : <HatchZipExplainer compact />}
+      {d.fromFile ? null : <HatchZipExplainer />}
       <div className="flex flex-wrap gap-2">
         {!d.fromFile && !settings.extractInPlace && /^Not enough space/.test(d.error ?? '') ? (
           <Button size="sm" disabled={busy} onClick={() => turnOn()} className="w-fit">

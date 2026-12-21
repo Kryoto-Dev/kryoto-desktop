@@ -1040,7 +1040,6 @@
   "shell.webView.adblockTitle": "חוסם פרסומות",
   "shell.webView.addToLibrary": "הוספה לספרייה",
   "shell.webView.address": "כתובת",
-  "shell.webView.adsSwept": "פרסומות שנטאטאו מדף אינטרנט",
   "shell.webView.answeredInPlace": "משהו ברשת שלכם ענה במקומו: חסימה של ספק אינטרנט, מסנן DNS או מסנן אינטרנט (באפליקציית VPN, בראוטר, ברשת בית ספר או עבודה). Kryoto עצמו פועל.",
   "shell.webView.blockedStillWorks": "הספרייה והמשחקים המותקנים שלכם עדיין עובדים, והחנות חוזרת מעצמה ברגע ש-kryo.to עונה.",
   "shell.webView.browserPreview": "תצוגת הדפדפן לא יכולה להציג אותו: האתר מסרב להיות ממוסגר. כל השאר עובד על נתוני דוגמה.",

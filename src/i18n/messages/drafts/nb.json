@@ -1040,7 +1040,6 @@
   "shell.webView.adblockTitle": "Annonseblokkerer",
   "shell.webView.addToLibrary": "Legg til i bibliotek",
   "shell.webView.address": "Adresse",
-  "shell.webView.adsSwept": "Annonser feid bort fra en nettside",
   "shell.webView.answeredInPlace": "Noe på nettverket ditt svarte i stedet: en internettleverandørs blokkering, et DNS-filter eller et nettfilter (i en VPN-app, en ruter, et skole- eller jobbnettverk). Kryoto selv er oppe.",
   "shell.webView.blockedStillWorks": "Biblioteket og de installerte spillene dine fungerer fortsatt, og butikken kommer tilbake av seg selv så snart kryo.to svarer.",
   "shell.webView.browserPreview": "Nettleserforhåndsvisningen kan ikke vise det: nettstedet nekter å vises i en ramme. Alt annet fungerer med eksempeldata.",

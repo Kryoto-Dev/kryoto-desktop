@@ -1040,7 +1040,6 @@
   "shell.webView.adblockTitle": "Adblocker",
   "shell.webView.addToLibrary": "Aan bibliotheek toevoegen",
   "shell.webView.address": "Adres",
-  "shell.webView.adsSwept": "Advertenties van een webpagina geveegd",
   "shell.webView.answeredInPlace": "Iets op je netwerk antwoordde in zijn plaats: de blokkade van een internetprovider, een DNS-filter of een webfilter (in een vpn-app, een router, een school- of werknetwerk). Kryoto zelf werkt.",
   "shell.webView.blockedStillWorks": "Je bibliotheek en geïnstalleerde games werken nog, en de winkel komt vanzelf terug zodra kryo.to antwoordt.",
   "shell.webView.browserPreview": "De browserpreview kan het niet tonen: de site weigert in een frame te worden getoond. Al het andere werkt met voorbeeldgegevens.",

@@ -1040,7 +1040,6 @@
   "shell.webView.adblockTitle": "Bloqueador de anúncios",
   "shell.webView.addToLibrary": "Adicionar à biblioteca",
   "shell.webView.address": "Endereço",
-  "shell.webView.adsSwept": "Anúncios varridos de uma página web",
   "shell.webView.answeredInPlace": "Algo na sua rede respondeu no lugar dele: um bloqueio do provedor de internet, um filtro de DNS ou um filtro web (em um app de VPN, um roteador, uma rede de escola ou trabalho). O Kryoto em si está no ar.",
   "shell.webView.blockedStillWorks": "Sua biblioteca e os jogos instalados continuam funcionando, e a Loja volta sozinha quando o kryo.to responder.",
   "shell.webView.browserPreview": "A prévia do navegador não consegue mostrar: o site se recusa a ser exibido em um quadro. O resto funciona com dados de exemplo.",

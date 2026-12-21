@@ -2,8 +2,6 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { ArrowLeft, ChevronRight, FolderOpen, ScrollText } from '@/ui/pixel-icons'
 import { Button, Check, Matrix, Modal } from '@/ui'
 import { PixelSplash } from '@/ui/pixel-icons-motion'
-import { SceneMotion } from '@/ui/ascii/SceneMotion'
-import { HATCH, SCAN_SKIP, SOUND } from '@/ui/ascii/motion'
 import { WindowControls } from '@/shell/TitleBar'
 import { DefenderSection, defenderDone } from '@/settings/DefenderSection'
 import { ProtonSection, protonFound } from '@/settings/CompatPane'
@@ -433,7 +431,6 @@ function FolderStep({ extractInPlace }: { extractInPlace: boolean }) {
       </Button>
       {error ? <p className="text-[11px] text-destructive">{error}</p> : null}
       <div className="grid w-full justify-items-center gap-2 pt-2">
-        <SceneMotion scene={HATCH} className="h-12 text-muted-foreground" />
         <Check checked={extractInPlace} onChange={(v) => void save({ extractInPlace: v })} label={t('boot.setup.unpackLong')} />
       </div>
     </Page>
@@ -445,7 +442,6 @@ function UnpackStep({ extractInPlace }: { extractInPlace: boolean }) {
   const t = useT()
   return (
     <Page icon={null} title={t('boot.setup.unpackTitle')} text={t('boot.setup.unpackBody')}>
-      <SceneMotion scene={HATCH} className="h-[72px] text-muted-foreground" />
       <Check checked={extractInPlace} onChange={(v) => void save({ extractInPlace: v })} label={t('boot.setup.unpackShort')} />
     </Page>
   )
@@ -456,7 +452,6 @@ function DefenderStep() {
   const t = useT()
   return (
     <Page icon={null} title={t('boot.setup.defenderTitle')} text={t('boot.setup.defenderBody')}>
-      <SceneMotion scene={SCAN_SKIP} className="h-12 text-muted-foreground" />
       <DefenderSection compact />
     </Page>
   )
@@ -480,7 +475,6 @@ function ExtrasStep({ settings }: { settings: Settings }) {
   const [sounds, setSounds] = useState(soundsOn)
   return (
     <Page icon="Sparkles" title={t('boot.setup.extrasTitle')} text={t('boot.setup.extrasBody')}>
-      <SceneMotion scene={SOUND} className="h-9 text-muted-foreground" />
       <div className="grid w-full justify-items-start gap-2.5 text-left">
         <Check
           checked={sounds}

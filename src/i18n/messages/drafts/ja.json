@@ -1040,7 +1040,6 @@
   "shell.webView.adblockTitle": "広告ブロッカー",
   "shell.webView.addToLibrary": "ライブラリに追加",
   "shell.webView.address": "アドレス",
-  "shell.webView.adsSwept": "ウェブページから除去した広告",
   "shell.webView.answeredInPlace": "ネットワーク上の何かが代わりに応答しました：インターネットプロバイダーのブロック、DNSフィルター、またはウェブフィルター（VPNアプリ、ルーター、学校や職場のネットワーク）。Kryoto自体は稼働しています。",
   "shell.webView.blockedStillWorks": "ライブラリとインストール済みのゲームは引き続き使え、ストアはkryo.toが応答すると自動で復帰します。",
   "shell.webView.browserPreview": "ブラウザープレビューでは表示できません。サイトがフレーム表示を拒否しています。それ以外はサンプルデータで動作します。",

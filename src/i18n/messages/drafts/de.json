@@ -1040,7 +1040,6 @@
   "shell.webView.adblockTitle": "Werbeblocker",
   "shell.webView.addToLibrary": "Zur Bibliothek hinzufügen",
   "shell.webView.address": "Adresse",
-  "shell.webView.adsSwept": "Werbung von einer Webseite entfernt",
   "shell.webView.answeredInPlace": "Etwas in deinem Netzwerk hat an seiner Stelle geantwortet: die Sperre eines Internetanbieters, ein DNS-Filter oder ein Webfilter (in einer VPN-App, einem Router, einem Schul- oder Arbeitsnetzwerk). Kryoto selbst ist erreichbar.",
   "shell.webView.blockedStillWorks": "Deine Bibliothek und installierte Spiele funktionieren weiterhin, und der Store kommt von selbst zurück, sobald kryo.to antwortet.",
   "shell.webView.browserPreview": "Die Browser-Vorschau kann es nicht zeigen: Die Seite lässt sich nicht einbetten. Alles andere funktioniert mit Beispieldaten.",

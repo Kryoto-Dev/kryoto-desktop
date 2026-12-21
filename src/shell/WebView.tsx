@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowUpRight, BookOpen, Lock, LockOpen, Plus, RotateCw, ShieldBan, X, Library } from '@/ui/pixel-icons'
 import { AsciiBar, Button, Matrix, Modal } from '@/ui'
-import { SceneMotion } from '@/ui/ascii/SceneMotion'
-import { ADSWEEP } from '@/ui/ascii/motion'
 import { settingsApi, useSettings } from '@/lib/settings'
 import { logWarn } from '@/lib/log'
 import { isTauri, mountStore, openExternal, setMainPlacer, STORE_HOME } from '@/lib/window'
@@ -381,7 +379,6 @@ export function AdblockDialog({ onClose, onLearnMore }: { onClose: () => void; o
       }
     >
       <div className="grid gap-4">
-        <SceneMotion scene={ADSWEEP} className="h-[72px] text-foreground" label={t('shell.webView.adsSwept')} />
         <p className="text-xs leading-relaxed text-foreground">{t('shell.webView.adblockIntro')}</p>
         <p className="text-[11px] leading-relaxed text-muted-foreground">
           {on ? t('shell.webView.adblockIsOn') : t('shell.webView.adblockIsOff')}

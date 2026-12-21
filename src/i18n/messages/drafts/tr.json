@@ -1040,7 +1040,6 @@
   "shell.webView.adblockTitle": "Reklam engelleyici",
   "shell.webView.addToLibrary": "Kitaplığa ekle",
   "shell.webView.address": "Adres",
-  "shell.webView.adsSwept": "Bir web sayfasından süpürülen reklamlar",
   "shell.webView.answeredInPlace": "Ağındaki bir şey onun yerine yanıt verdi: bir internet sağlayıcısı engeli, bir DNS filtresi veya bir web filtresi (bir VPN uygulamasında, yönlendiricide, okul veya iş ağında). Kryoto'nun kendisi çalışıyor.",
   "shell.webView.blockedStillWorks": "Kitaplığın ve yüklü oyunların yine de çalışır ve kryo.to yanıt verdiğinde Mağaza kendiliğinden geri gelir.",
   "shell.webView.browserPreview": "Tarayıcı önizlemesi bunu gösteremez: site çerçevelenmeyi reddediyor. Geri kalan her şey örnek veriyle çalışır.",

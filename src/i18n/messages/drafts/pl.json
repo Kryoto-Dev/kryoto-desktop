@@ -1040,7 +1040,6 @@
   "shell.webView.adblockTitle": "Bloker reklam",
   "shell.webView.addToLibrary": "Dodaj do biblioteki",
   "shell.webView.address": "Adres",
-  "shell.webView.adsSwept": "Reklamy usunięte ze strony",
   "shell.webView.answeredInPlace": "Coś w twojej sieci odpowiedziało w jej miejsce: blokada dostawcy internetu, filtr DNS lub filtr sieciowy (w aplikacji VPN, routerze, sieci szkolnej lub firmowej). Samo Kryoto działa.",
   "shell.webView.blockedStillWorks": "Twoja biblioteka i zainstalowane gry nadal działają, a Sklep wróci sam, gdy kryo.to odpowie.",
   "shell.webView.browserPreview": "Podgląd w przeglądarce nie może tego pokazać: strona odmawia osadzenia. Wszystko inne działa na przykładowych danych.",

@@ -1040,7 +1040,6 @@
   "shell.webView.adblockTitle": "مانع الإعلانات",
   "shell.webView.addToLibrary": "إضافة إلى المكتبة",
   "shell.webView.address": "العنوان",
-  "shell.webView.adsSwept": "إعلانات تُكنس من صفحة ويب",
   "shell.webView.answeredInPlace": "رد شيء على شبكتك بدلًا منه: حجب من مزود إنترنت، أو مرشّح DNS، أو مرشّح ويب (في تطبيق VPN أو جهاز توجيه أو شبكة مدرسة أو عمل). Kryoto نفسه يعمل.",
   "shell.webView.blockedStillWorks": "مكتبتك وألعابك المثبّتة ما زالت تعمل، ويعود المتجر تلقائيًا بمجرد أن يستجيب kryo.to.",
   "shell.webView.browserPreview": "لا تستطيع معاينة المتصفح عرضه: الموقع يرفض أن يُعرض داخل إطار. وكل شيء آخر يعمل ببيانات تجريبية.",

@@ -1040,7 +1040,6 @@
   "shell.webView.adblockTitle": "Blokátor reklam",
   "shell.webView.addToLibrary": "Přidat do knihovny",
   "shell.webView.address": "Adresa",
-  "shell.webView.adsSwept": "Reklamy smetené z webové stránky",
   "shell.webView.answeredInPlace": "Něco v tvé síti odpovědělo místo něj: blokování poskytovatele internetu, filtr DNS nebo webový filtr (v aplikaci VPN, routeru, školní nebo pracovní síti). Samotné Kryoto funguje.",
   "shell.webView.blockedStillWorks": "Tvoje knihovna a nainstalované hry stále fungují a Obchod se vrátí sám, jakmile kryo.to odpoví.",
   "shell.webView.browserPreview": "Náhled v prohlížeči to nemůže zobrazit: web odmítá být vložen do rámu. Vše ostatní funguje na ukázkových datech.",
