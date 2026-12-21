@@ -35,6 +35,11 @@ enum Check {
     Reg(&'static str, &'static str),
     /// Every one of these files exists, relative to %SystemRoot%.
     Files(&'static [&'static str]),
+    /// %SystemRoot%\WinSxS holds a folder starting with this (Visual C++ 2005
+    /// and 2008 live only there). The MFC part is the one to look for: Windows
+    /// brings the C runtime part itself, without the policies that let a game
+    /// built with an older one find it.
+    SideBySide(&'static str),
     /// A folder under %ProgramFiles% holds an entry starting with this.
     DirPrefix(&'static str, &'static str),
 }
@@ -151,6 +156,54 @@ const RUNTIMES: &[Runtime] = &[
         install: Install::Exe("/q /norestart"),
         check: Check::Files(&[r"SysWOW64\msvcr100.dll"]),
         recommended: true,
+    },
+    Runtime {
+        id: "vc2008-x64",
+        name: "Visual C++ 2008 (64-bit)",
+        group: "Visual C++",
+        detail: "Games from around 2008 to 2010. Without it Windows says their side-by-side configuration is incorrect.",
+        url: "https://download.microsoft.com/download/5/D/8/5D8C65CB-C849-4025-8E95-C3966CAFD8AE/vcredist_x64.exe",
+        file: "vcredist_2008.x64.exe",
+        mb: 5,
+        install: Install::Exe("/q"),
+        check: Check::SideBySide("amd64_microsoft.vc90.mfc_1fc8b3b9a1e18e3b_9.0.30729."),
+        recommended: false,
+    },
+    Runtime {
+        id: "vc2008-x86",
+        name: "Visual C++ 2008 (32-bit)",
+        group: "Visual C++",
+        detail: "Games from around 2008 to 2010, 32-bit. Without it Windows says their side-by-side configuration is incorrect.",
+        url: "https://download.microsoft.com/download/5/D/8/5D8C65CB-C849-4025-8E95-C3966CAFD8AE/vcredist_x86.exe",
+        file: "vcredist_2008.x86.exe",
+        mb: 4,
+        install: Install::Exe("/q"),
+        check: Check::SideBySide("x86_microsoft.vc90.mfc_1fc8b3b9a1e18e3b_9.0.30729."),
+        recommended: false,
+    },
+    Runtime {
+        id: "vc2005-x64",
+        name: "Visual C++ 2005 (64-bit)",
+        group: "Visual C++",
+        detail: "Games from around 2006 to 2008. Without it Windows says their side-by-side configuration is incorrect.",
+        url: "https://download.microsoft.com/download/8/B/4/8B42259F-5D70-43F4-AC2E-4B208FD8D66A/vcredist_x64.EXE",
+        file: "vcredist_2005.x64.exe",
+        mb: 3,
+        install: Install::Exe("/Q"),
+        check: Check::SideBySide("amd64_microsoft.vc80.mfc_1fc8b3b9a1e18e3b_8.0.50727."),
+        recommended: false,
+    },
+    Runtime {
+        id: "vc2005-x86",
+        name: "Visual C++ 2005 (32-bit)",
+        group: "Visual C++",
+        detail: "Games from around 2006 to 2008, 32-bit. Without it Windows says their side-by-side configuration is incorrect.",
+        url: "https://download.microsoft.com/download/8/B/4/8B42259F-5D70-43F4-AC2E-4B208FD8D66A/vcredist_x86.EXE",
+        file: "vcredist_2005.x86.exe",
+        mb: 3,
+        install: Install::Exe("/Q"),
+        check: Check::SideBySide("x86_microsoft.vc80.mfc_1fc8b3b9a1e18e3b_8.0.50727."),
+        recommended: false,
     },
     Runtime {
         id: "directx",
@@ -298,13 +351,16 @@ fn installed(r: &Runtime) -> bool {
             let root = env_dir("SystemRoot", r"C:\Windows");
             files.iter().all(|f| root.join(f).is_file())
         }
-        Check::DirPrefix(dir, prefix) => {
-            let root = env_dir("ProgramFiles", r"C:\Program Files");
-            std::fs::read_dir(root.join(dir))
-                .map(|rd| rd.flatten().any(|e| e.file_name().to_string_lossy().starts_with(prefix)))
-                .unwrap_or(false)
-        }
+        Check::SideBySide(prefix) => holds_entry(&env_dir("SystemRoot", r"C:\Windows").join("WinSxS"), prefix),
+        Check::DirPrefix(dir, prefix) => holds_entry(&env_dir("ProgramFiles", r"C:\Program Files").join(dir), prefix),
     }
+}
+
+/// `dir` holds an entry whose name starts with `prefix`, whatever the case.
+fn holds_entry(dir: &Path, prefix: &str) -> bool {
+    std::fs::read_dir(dir)
+        .map(|rd| rd.flatten().any(|e| e.file_name().to_string_lossy().get(..prefix.len()).is_some_and(|s| s.eq_ignore_ascii_case(prefix))))
+        .unwrap_or(false)
 }
 
 /// Every runtime, with whether it is installed. Empty off Windows.
@@ -679,6 +735,22 @@ mod tests {
                 _ => assert!(r.url.starts_with("https://") && !r.file.is_empty(), "{}", r.id),
             }
         }
+    }
+
+    /// KB-0609: Bully needs Visual C++ 2005, which lives in WinSxS and nowhere
+    /// else. The C runtime Windows brings itself is not the redistributable.
+    #[test]
+    fn old_visual_cpp_is_offered_and_found_side_by_side() {
+        let dir = std::env::temp_dir().join(format!("kryoto-sxs-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("x86_microsoft.vc80.crt_1fc8b3b9a1e18e3b_8.0.50727.9680_none_d090cb7c44278b28")).unwrap();
+        for id in ["vc2005-x86", "vc2005-x64", "vc2008-x86", "vc2008-x64"] {
+            let r = RUNTIMES.iter().find(|r| r.id == id).unwrap_or_else(|| panic!("{id} is not offered"));
+            let Check::SideBySide(prefix) = r.check else { panic!("{id}") };
+            assert!(!holds_entry(&dir, prefix), "{id}");
+            std::fs::create_dir_all(dir.join(format!("{}6195_none_x", prefix.to_uppercase()))).unwrap();
+            assert!(holds_entry(&dir, prefix), "{id}");
+        }
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
