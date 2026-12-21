@@ -3,6 +3,7 @@ import { gameContext } from './context'
 import { ChevronDown, ChevronLeft, ChevronRight, Download as DownloadIcon, HardDrive, Play, Square } from '@/ui/pixel-icons'
 import { openSettingsSection } from '@/lib/window'
 import { Button, Check, Label, MenuButton, Segmented } from '@/ui'
+import { useI18n } from '@/i18n'
 import { capsulesFor, type LibraryGame } from '@/lib/library'
 import { formatLastPlayed, formatPlaytime } from '@/lib/format'
 import { formatBytes, isActive, isWorking, progressOf, type Download } from '@/lib/downloads'
@@ -51,6 +52,7 @@ const SORTS: Record<Sort, string> = {
   size: 'Size on disk',
 }
 const isSort = (v: string): v is Sort => v in SORTS
+const isAwaySort = (v: string): v is 'alpha' | 'added' => v === 'alpha' || v === 'added'
 
 type Filter = 'all' | SavedStatus
 const isFilter = (v: string): v is Filter => v === 'all' || (STATUSES as string[]).includes(v)
@@ -109,6 +111,9 @@ export const LibraryHome = memo(function LibraryHome({
   const [picked, setFilter] = usePersisted<Filter>('kryoto.library.filter', 'all', isFilter)
   const [notHere, setNotHere] = usePersisted<'on' | 'off'>('kryoto.library.notHere', 'off', isFlag)
   const elsewhere = notHere === 'on'
+  // Games not on this PC have no size or play time here: by name, or newest on the list first.
+  const [awaySort, setAwaySort] = usePersisted<'alpha' | 'added'>('kryoto.library.awaySort', 'alpha', isAwaySort)
+  const { t } = useI18n()
   const statusOf = useMemo(() => new Map(saved.map((e) => [e.slug, e.status])), [saved])
   const here = useMemo(() => new Set(games.map((g) => g.slug).filter(Boolean)), [games])
   const hidden = useMemo(() => new Set(hiddenSlugs), [hiddenSlugs])
@@ -136,8 +141,8 @@ export const LibraryHome = memo(function LibraryHome({
     () =>
       awayListed
         .filter((e) => inFilter(e.status, filter))
-        .sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' })),
-    [awayListed, filter],
+        .sort((a, b) => (awaySort === 'added' ? b.updatedAt.localeCompare(a.updatedAt) : 0) || a.title.localeCompare(b.title, undefined, { sensitivity: 'base' })),
+    [awayListed, filter, awaySort],
   )
   const { sizes, measuring } = useDiskSizes(shown, sort === 'size')
   const recent = useMemo(
@@ -347,6 +352,21 @@ export const LibraryHome = memo(function LibraryHome({
           <div className="flex items-center gap-3">
             <Label>Not on this PC · {awayShown.length}</Label>
             <span className="h-px grow bg-border" />
+            <MenuButton
+              align="right"
+              label={t('common.sortBy')}
+              className="kryo-pill flex h-7 items-center gap-1.5 border border-border px-3 text-[10px] uppercase tracking-wider text-muted-foreground hover:text-foreground"
+              trigger={
+                <>
+                  {t(awaySort === 'added' ? 'common.sortRecentlyAdded' : 'common.sortAZ')}
+                  <ChevronDown className="size-3" />
+                </>
+              }
+              items={[
+                { label: t('common.sortAZ'), onSelect: () => setAwaySort('alpha') },
+                { label: t('common.sortRecentlyAdded'), onSelect: () => setAwaySort('added') },
+              ]}
+            />
           </div>
           <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-4">
             {awayShown.map((e) => {

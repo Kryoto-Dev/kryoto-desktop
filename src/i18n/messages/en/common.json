@@ -1,4 +1,8 @@
 {
   "common.cancel": "Cancel",
-  "common.undo": "Undo"
+  "common.undo": "Undo",
+  "common.sortBy": "Sort",
+  "common.sortAZ": "A to Z",
+  "common.sortLastPlayed": "Last played",
+  "common.sortRecentlyAdded": "Recently added"
 }
