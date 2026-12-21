@@ -1473,14 +1473,18 @@ pub fn download_pick_folder(app: AppHandle, id: String, folder: String, always_d
     Ok(())
 }
 
-/// Settings for one download's run: its own library folder, when the player
-/// picked one that is still there, in place of the default.
-fn settings_for<R: Runtime>(app: &AppHandle<R>, id: &str) -> crate::settings::Settings {
-    let mut settings = crate::settings::load(app);
-    if let Some(dir) = edit(app, id, |_| {}).and_then(|d| d.library_dir).filter(|d| Path::new(d).is_dir()) {
-        settings.library_dir = dir;
+/// The library folder of one download's run: the one the player picked for it,
+/// made again when only the folder is gone, else the default. A picked folder
+/// that cannot be reached (its drive is not there) stops the download: it went
+/// to the default folder without a word, so 110 GB meant for D: landed on C:
+/// (KB-0381).
+fn folder_for(picked: Option<&str>, default: &str) -> Result<String, String> {
+    let Some(dir) = picked else { return Ok(default.to_string()) };
+    if Path::new(dir).is_dir() || std::fs::create_dir_all(dir).is_ok() {
+        return Ok(dir.to_string());
     }
-    settings
+    crate::logging::warn("download", "the folder picked for a download cannot be reached; it stopped instead of using the default folder");
+    Err(format!("The folder picked for this game, {dir}, cannot be reached. Connect its drive and press Retry, or choose another folder."))
 }
 
 /// The library game this not-yet-started download would install again: the
@@ -2529,7 +2533,9 @@ async fn run<R: Runtime>(app: &AppHandle<R>, id: &str, flag: &Arc<AtomicU8>) -> 
         return settle_stopped(app, id, flag);
     };
     // Settings as they are now, not as they were when it was queued.
-    let settings = settings_for(app, id);
+    let mut settings = crate::settings::load(app);
+    let picked = edit(app, id, |_| {}).and_then(|d| d.library_dir);
+    settings.library_dir = folder_for(picked.as_deref(), &settings.library_dir)?;
 
     if item.mint_at_turn {
         set_status(app, id, Status::Resolving, None);
@@ -9092,6 +9098,22 @@ mod tests {
         });
         assert!(ended.is_none() && started.elapsed().as_secs() < 10);
         assert!(child.try_wait().unwrap().is_some(), "it is gone, not left behind");
+    }
+
+    /// KB-0381: picked for D:, downloaded to C:.
+    #[test]
+    fn a_picked_folder_is_never_swapped_for_the_default() {
+        let dir = scratch("picked-folder");
+        let default = "C:/Kryoto Games";
+        assert_eq!(folder_for(None, default).unwrap(), default);
+        let gone = dir.join("Games").to_string_lossy().into_owned();
+        assert_eq!(folder_for(Some(&gone), default).unwrap(), gone);
+        assert!(Path::new(&gone).is_dir(), "made again");
+        // A file in the way stands for a drive that is not there.
+        std::fs::write(dir.join("file"), b"x").unwrap();
+        let unreachable = dir.join("file").join("Games").to_string_lossy().into_owned();
+        assert!(folder_for(Some(&unreachable), default).unwrap_err().contains(&unreachable));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
