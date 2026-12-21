@@ -115,7 +115,8 @@ test('with motion reduced, Shuffle still moves on, and keeps the one showing up 
   const child = (id: string, stillFor?: (now: Date) => number): VariantSpec => ({ id, name: id, stillFor, make: () => ({ frame: () => void drawn.push(id) }) })
   const shuffle = makeShuffle([child('still'), child('clock', () => 1_000)])
   const grid = { cols: 2, rows: 2, cells: new Uint32Array(4), view: { c0: 0, r0: 0, c1: 2, r1: 2 }, rowPitch: ROW_PITCH }
-  const scene: Scene = { grid, titles: () => [], lastPlayed: () => null, reduced: true, thumb: false, info: false, rand: seeded(7), underlay: () => {}, setScale: () => grid }
+  const told: string[] = []
+  const scene: Scene = { grid, titles: () => [], lastPlayed: () => null, reduced: true, thumb: false, info: false, rand: seeded(7), underlay: () => {}, showing: (id) => void told.push(id), setScale: () => grid }
   const runner = shuffle.make(scene)
   const now = new Date(2026, 10, 23, 9, 41)
   runner.frame(0)
@@ -127,6 +128,7 @@ test('with motion reduced, Shuffle still moves on, and keeps the one showing up 
   assert.equal(runner.stillFor?.(now), 10, 'no later than the end of its turn')
   runner.frame(SHUFFLE_MS)
   assert.notEqual(drawn.at(-1), first, 'the other one, once the turn is over')
+  assert.deepEqual(told, [first, drawn.at(-1)], 'says which one shows, so the time is not shown twice under Clock')
 
   // A Settings thumbnail does not cut to another every few seconds either.
   const thumb = shuffle.make({ ...scene, thumb: true, rand: seeded(7) })

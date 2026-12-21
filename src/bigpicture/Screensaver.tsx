@@ -168,6 +168,8 @@ export function Saver({ games, onWake, variant }: { games: readonly LibraryGame[
   const [id] = useState<SaverId>(() => variant ?? screensaverVariant())
   const [info] = useState(saverInfo)
   const [stage] = useState(() => stageFor(info))
+  // With Shuffle, the one whose turn it is: the information leaves the time out while Clock shows it.
+  const [showing, setShowing] = useState<SaverId>(id)
 
   // The whole screen: full screen while it shows, unless the window already
   // was (Big Picture), and as it was afterwards.
@@ -243,8 +245,8 @@ export function Saver({ games, onWake, variant }: { games: readonly LibraryGame[
       onClick={() => wake.current()}
       className="kryo-fade fixed inset-0 z-[950] cursor-none overflow-hidden bg-background text-foreground outline-none"
     >
-      <SaverCanvas id={id} fps={FPS} titles={titles} lastPlayed={lastPlayed} stage={stage} />
-      {stage ? <SaverInfo games={games} info={info} clock={id === 'clock'} /> : null}
+      <SaverCanvas id={id} fps={FPS} titles={titles} lastPlayed={lastPlayed} stage={stage} onShowing={setShowing} />
+      {stage ? <SaverInfo games={games} info={info} clock={showing === 'clock'} /> : null}
     </div>,
     document.body,
   )

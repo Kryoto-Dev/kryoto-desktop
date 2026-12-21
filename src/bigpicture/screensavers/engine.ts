@@ -144,6 +144,8 @@ export type Scene = {
   rand: () => number
   /** Ask for the start screen's own scene underneath (Field), or none. */
   underlay: (kind: 'splash' | null) => void
+  /** Which screensaver is drawing now (Shuffle says each time it moves on), so the information can leave out what the picture already shows. */
+  showing: (id: string) => void
   /** Lay the grid out again for another screensaver's cells (Shuffle, between two). */
   setScale: (scale: number, rowPitch?: number) => Grid
 }
@@ -236,6 +238,7 @@ export type MountOptions = {
   lastPlayed: () => string | null
   thumb?: boolean
   onUnderlay?: (kind: 'splash' | null) => void
+  onShowing?: (id: string) => void
   /** Measured for performance checks: the work of each frame, in ms. */
   onFrame?: (ms: number) => void
   /** Bands kept for the information above and below the picture; none, the whole screen is the picture's. */
@@ -339,6 +342,7 @@ export function mountSaver(canvas: HTMLCanvasElement, spec: VariantSpec, opts: M
     info: !!opts.stage,
     rand: Math.random,
     underlay: (kind) => opts.onUnderlay?.(kind),
+    showing: (id) => opts.onShowing?.(id),
     setScale: (next, rows) => {
       scale = next
       rowPitch = rows ?? ROW_PITCH

@@ -53,6 +53,7 @@ export function makeShuffle(children: readonly VariantSpec[]): VariantSpec {
       )
       let index = 0
       let spec = children.find((c) => c.id === order[0])!
+      scene.showing(spec.id)
       scene.setScale(spec.scale ?? 1, spec.rowPitch)
       let child = spec.make(scene)
       let from = 0
@@ -71,6 +72,7 @@ export function makeShuffle(children: readonly VariantSpec[]): VariantSpec {
         }
         scene.underlay(null)
         spec = children.find((c) => c.id === order[index])!
+        scene.showing(spec.id)
         scene.setScale(spec.scale ?? 1, spec.rowPitch)
         child = spec.make(scene)
         dissolve = ranks(scene.grid.cells.length, seed + index)

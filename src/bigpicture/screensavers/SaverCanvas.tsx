@@ -52,6 +52,7 @@ export function SaverCanvas({
   lastPlayed,
   thumb = false,
   stage = null,
+  onShowing,
   className,
 }: {
   id: SaverId
@@ -61,22 +62,28 @@ export function SaverCanvas({
   thumb?: boolean
   /** Bands kept for the information (SaverInfo.tsx): the picture is centred between them. */
   stage?: Stage | null
+  /** Which one is drawing: `id`, or with Shuffle the one whose turn it is. */
+  onShowing?: (id: SaverId) => void
   className?: string
 }) {
   const canvas = useRef<HTMLCanvasElement | null>(null)
   const data = useRef({ titles, lastPlayed })
   data.current = { titles, lastPlayed }
+  const showing = useRef(onShowing)
+  showing.current = onShowing
   const [underlay, setUnderlay] = useState<'splash' | null>(null)
 
   useLayoutEffect(() => {
     const el = canvas.current
     if (!el) return
+    showing.current?.(id)
     return mountSaver(el, saverSpec(id), {
       fps,
       thumb,
       titles: () => data.current.titles,
       lastPlayed: () => data.current.lastPlayed,
       onUnderlay: setUnderlay,
+      onShowing: (shown) => showing.current?.(shown as SaverId),
       stage,
       // The page server only: what each frame cost, for checking it stays cheap.
       onFrame: import.meta.env.DEV && !thumb ? countFrame : undefined,
