@@ -1,0 +1,36 @@
+[package]
+name = "kryoto-depot"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "KDN (Kryoto Delivery Network): game releases as sealed, deduplicated chunks with a signed manifest. Shared by Forge, Kryoto Desktop and the migration tool so the three never disagree on the format."
+
+[features]
+# The measuring harness only (examples/measure.rs): LZMA and BLAKE3 to compare
+# against. Nothing that ships turns this on.
+measure = ["dep:liblzma", "dep:blake3"]
+
+[dependencies]
+# SHA-256 (chunk ids, file hashes), HKDF + AES-256-GCM (sealing) and Ed25519
+# (manifest signatures). Already in Desktop and Forge.
+ring = "0.17"
+zstd = { version = "0.13", default-features = false }
+# Chunk boundaries are part of the format: a different cut gives different
+# chunk ids, so identical files stop sharing chunks with older releases and
+# Preload stops matching. Pinned; `chunker::tests::boundaries_never_move` guards it.
+fastcdc = "=3.2.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+hex = "0.4"
+walkdir = "2"
+thiserror = "2"
+
+liblzma = { version = "0.4", features = ["static"], optional = true }
+blake3 = { version = "1", optional = true }
+
+[dev-dependencies]
+tempfile = "3"
+
+[[example]]
+name = "measure"
+required-features = ["measure"]

@@ -18,7 +18,80 @@ type InstalledReport = { missing: string[]; missingCount: number }
  * Stays when the auto-fixer is off for a release (lib/autofix.ts): checking
  * files changes nothing, only swapping the emulator is held back.
  */
-export function FilesRow({ game, running, onGetFiles }: { game: LibraryGame; running: boolean; onGetFiles: () => void }) {
+export function FilesRow(props: { game: LibraryGame; running: boolean; onGetFiles: () => void }) {
+  // A KDN install has its manifest: one button checks and repairs, as Steam's does.
+  return props.game.kdnManifest ? <KdnFilesRow game={props.game} running={props.running} /> : <ArchiveFilesRow {...props} />
+}
+
+type KdnVerify = { gameId: string; stage: 'checking' | 'repairing' | 'done' | 'failed'; done: number; total: number; damaged: number; error: string | null }
+
+/**
+ * Steam's "Verify integrity of game files" for a KDN install (src-tauri kdn.rs
+ * `kdn_verify`): every release file hashed against the release's manifest, and
+ * only the broken pieces downloaded again. Files the player added are not looked at.
+ */
+function KdnFilesRow({ game, running }: { game: LibraryGame; running: boolean }) {
+  const [busy, setBusy] = useState(false)
+  const [progress, setProgress] = useState<KdnVerify | null>(null)
+  const [result, setResult] = useState<KdnVerify | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const id = game.id
+  useEffect(() => {
+    let stop: (() => void) | undefined
+    let cancelled = false
+    void on<KdnVerify>('kdn-verify', (p) => p.gameId === id && setProgress(p)).then((fn) => (cancelled ? fn() : (stop = fn)))
+    return () => {
+      cancelled = true
+      stop?.()
+    }
+  }, [id])
+  if (!isTauri()) return null
+  const verify = async () => {
+    setBusy(true)
+    setError(null)
+    setResult(null)
+    setProgress(null)
+    try {
+      setResult(await call<KdnVerify>('kdn_verify', { gameId: id }))
+    } catch (e) {
+      setError(errorText(e))
+    } finally {
+      setBusy(false)
+      setProgress(null)
+    }
+  }
+  const fraction = progress && progress.total > 0 ? progress.done / progress.total : null
+  return (
+    <Section title="Files" hint="Checks every file of the release against Kryoto's list and downloads again only the pieces that are damaged or missing. Your own files and saves are not touched.">
+      {busy ? (
+        <div role="status" aria-live="polite" className="grid gap-1.5">
+          <p className="text-xs text-muted-foreground">
+            {progress?.stage === 'repairing' ? `Repairing: ${countLine(progress.damaged, 'broken')}` : 'Checking the files'}
+          </p>
+          <AsciiBar fraction={progress?.stage === 'repairing' ? null : fraction} cells={24} />
+        </div>
+      ) : null}
+      {result && !busy ? (
+        <p role="status" className="text-xs text-foreground">
+          {result.stage === 'failed'
+            ? result.error
+            : result.damaged
+              ? `Repaired: ${result.damaged.toLocaleString('en-US')} ${result.damaged === 1 ? 'file was' : 'files were'} damaged or missing and ${result.damaged === 1 ? 'is' : 'are'} back.`
+              : 'Every file matches the release.'}
+        </p>
+      ) : null}
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant="outline" disabled={busy || running} busy={busy} onClick={() => void verify()}>
+          <ListChecks className="size-3.5" aria-hidden /> Verify integrity of game files
+        </Button>
+      </div>
+      {running ? <p className="text-[11px] text-muted-foreground">Close the game to verify its files.</p> : null}
+      {error ? <p role="alert" className="break-words text-xs text-destructive">{error}</p> : null}
+    </Section>
+  )
+}
+
+function ArchiveFilesRow({ game, running, onGetFiles }: { game: LibraryGame; running: boolean; onGetFiles: () => void }) {
   const [state, setState] = useState<FilesState | null>(null)
   const [installed, setInstalled] = useState<InstalledReport | null>(null)
   const [busy, setBusy] = useState<'check' | 'full' | 'restore' | 'download' | null>(null)

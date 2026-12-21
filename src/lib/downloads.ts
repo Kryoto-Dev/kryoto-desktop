@@ -64,6 +64,11 @@ export type Download = {
   fromFile?: boolean
   /** The player agreed to install their file although it matches nothing on kryo.to. */
   notVerified?: boolean
+  /** A KDN release, installed while it downloads (src-tauri kdn.rs): `extracted`
+   *  of `extractTotal` is what is in place, `received` of `total` the download. */
+  kdn?: { manifest: string; manifestId: string; store: string } | null
+  /** Bytes a second written to the disk (KDN rows). */
+  diskSpeed?: number
   meta: {
     title: string
     cover: string | null
@@ -128,6 +133,8 @@ export const isWorking = (d: Download) =>
 export function progressOf(d: Download): number {
   if (d.status === 'installed') return 1
   const part = d.extractTotal ? Math.min(1, d.extracted / d.extractTotal) : 0
+  // KDN: what is written is installed, so one bar from start to end (downloads.rs `overall_progress`).
+  if (d.kdn) return d.status === 'extracting' ? Math.max(0.99, part) : part
   // The player's own file: nothing to download, so checking it is the first
   // part of the bar and unpacking the rest (src-tauri downloads.rs `overall_progress`).
   if (d.fromFile) {

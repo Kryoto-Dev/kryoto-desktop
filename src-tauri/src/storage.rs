@@ -1057,6 +1057,79 @@ pub fn check_room_beside(folder: &Path, game: u64, archive: u64, what: &str) -> 
     })
 }
 
+/// Whether `path` is on a spinning hard disk, where many writes at once in
+/// different places are slow (D: on the owner's PC is one): KDN then uses
+/// fewer connections (kdn.rs `connections_for`). False when it cannot tell.
+pub fn is_hard_disk(path: &Path) -> bool {
+    static SEEN: std::sync::Mutex<Vec<(String, bool)>> = std::sync::Mutex::new(Vec::new());
+    let key = drive_of(path);
+    if let Some(hit) = SEEN.lock().ok().and_then(|s| s.iter().find(|(k, _)| *k == key).map(|(_, v)| *v)) {
+        return hit;
+    }
+    let found = seek_penalty(path).unwrap_or(false);
+    if let Ok(mut s) = SEEN.lock() {
+        s.push((key, found));
+    }
+    found
+}
+
+/// Windows: the volume's "incurs seek penalty" property, which SSDs and NVMe drives clear.
+#[cfg(windows)]
+fn seek_penalty(path: &Path) -> Option<bool> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Storage::FileSystem::{CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING};
+    use windows_sys::Win32::System::Ioctl::{
+        PropertyStandardQuery, StorageDeviceSeekPenaltyProperty, DEVICE_SEEK_PENALTY_DESCRIPTOR, IOCTL_STORAGE_QUERY_PROPERTY, STORAGE_PROPERTY_QUERY,
+    };
+    use windows_sys::Win32::System::IO::DeviceIoControl;
+    let full = std::path::absolute(path).ok()?;
+    let text = full.to_string_lossy().trim_start_matches(r"\\?\").to_string();
+    let letter = text.chars().next().filter(|c| c.is_ascii_alphabetic())?;
+    let volume: Vec<u16> = std::ffi::OsStr::new(&format!("\\\\.\\{letter}:")).encode_wide().chain(Some(0)).collect();
+    // SAFETY: a plain query on a volume handle opened for no access; every
+    // pointer is to a local of the size passed, and the handle is closed.
+    unsafe {
+        let handle = CreateFileW(volume.as_ptr(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, std::ptr::null(), OPEN_EXISTING, 0, std::ptr::null_mut());
+        if handle == INVALID_HANDLE_VALUE {
+            return None;
+        }
+        let mut query: STORAGE_PROPERTY_QUERY = std::mem::zeroed();
+        query.PropertyId = StorageDeviceSeekPenaltyProperty;
+        query.QueryType = PropertyStandardQuery;
+        let mut out: DEVICE_SEEK_PENALTY_DESCRIPTOR = std::mem::zeroed();
+        let mut got = 0u32;
+        let ok = DeviceIoControl(
+            handle,
+            IOCTL_STORAGE_QUERY_PROPERTY,
+            &query as *const _ as *const _,
+            std::mem::size_of::<STORAGE_PROPERTY_QUERY>() as u32,
+            &mut out as *mut _ as *mut _,
+            std::mem::size_of::<DEVICE_SEEK_PENALTY_DESCRIPTOR>() as u32,
+            &mut got,
+            std::ptr::null_mut(),
+        );
+        CloseHandle(handle);
+        (ok != 0).then_some(out.IncursSeekPenalty != 0)
+    }
+}
+
+/// Linux: the block device's `queue/rotational` (the partition's disk when the
+/// partition has none of its own).
+#[cfg(unix)]
+fn seek_penalty(path: &Path) -> Option<bool> {
+    use std::os::unix::fs::MetadataExt;
+    let dev = std::fs::metadata(path).ok().or_else(|| std::fs::metadata(path.parent()?).ok())?.dev();
+    let (major, minor) = (libc::major(dev), libc::minor(dev));
+    let base = PathBuf::from(format!("/sys/dev/block/{major}:{minor}"));
+    for candidate in [base.join("queue/rotational"), base.join("../queue/rotational")] {
+        if let Ok(text) = std::fs::read_to_string(&candidate) {
+            return Some(text.trim() == "1");
+        }
+    }
+    None
+}
+
 /// Before a download lands: is there room for the archive and what it unpacks
 /// to? `needed` is the caller's estimate. An error names both numbers.
 pub fn check_room(folder: &Path, needed: u64, what: &str) -> Result<(), String> {

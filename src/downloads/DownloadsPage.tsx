@@ -514,7 +514,7 @@ function Current({ d, open }: { d: Dl; open: (() => void) | null }) {
   const unpackRate = useRate(extracting ? d.extracted : null, `${d.id}:${d.status}`)
   const resolving = d.status === 'resolving'
   // The same figure as the rail and the bottom bar, so all three agree and it never runs back to nothing between phases.
-  const fraction = resolving || (extracting && !d.extractTotal) || (!extracting && !d.total) ? null : progressOf(d)
+  const fraction = d.kdn ? (d.extractTotal ? progressOf(d) : null) : resolving || (extracting && !d.extractTotal) || (!extracting && !d.total) ? null : progressOf(d)
   return (
     <section className="kryo-radius kryo-in grid grid-cols-[260px_1fr] gap-6 border border-border bg-card p-5">
       <Banner d={d} open={open} />
@@ -573,6 +573,13 @@ function Current({ d, open }: { d: Dl; open: (() => void) | null }) {
                   {unpackRate > 0 && d.extractTotal ? (
                     <Stat label="Time left" value={formatLeft((d.extractTotal - d.extracted) / unpackRate)} />
                   ) : null}
+                </>
+              ) : d.kdn ? (
+                /* KDN: downloading is installing, so the network, the disk, and what is in place. */
+                <>
+                  <Stat label="Speed" value={formatSpeed(d.speed, bits)} />
+                  <Stat label="Disk" value={formatSpeed(d.diskSpeed ?? 0, false)} />
+                  <Stat label="Installed" value={`${formatBytes(d.extracted)}${d.extractTotal ? ` / ${formatBytes(d.extractTotal)}` : ''}`} />
                 </>
               ) : (
                 <>

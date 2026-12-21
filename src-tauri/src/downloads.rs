@@ -210,6 +210,14 @@ pub struct Download {
     /// about the install afterwards must not call the download intact.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub installed_unmatched: bool,
+    /// A KDN release (kdn.rs): installed chunk by chunk while it downloads.
+    /// `total`/`received` are then the sealed bytes to download and downloaded,
+    /// `extract_total`/`extracted` the game's bytes to write and written, and
+    /// the bar follows the second (one bar, the real figure).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kdn: Option<crate::kdn::KdnRelease>,
+    /// Bytes a second written to the disk (KDN rows), shown beside the network speed.
+    pub disk_speed: u64,
 }
 
 /// The archive this row may delete: one the app downloaded. A player's own
@@ -330,7 +338,7 @@ impl Limiter {
         Self { bytes_per_sec: u64::from(mb_per_sec) * 1024 * 1024, paid_until: Mutex::new(Instant::now()) }
     }
 
-    async fn take(&self, n: u64) {
+    pub(crate) async fn take(&self, n: u64) {
         if self.bytes_per_sec == 0 {
             return;
         }
@@ -440,7 +448,7 @@ fn backoff(n: u32) -> u64 {
 /// within 20 s, before the 30 s stall check, so every range on it is not left
 /// waiting on it. Servers without HTTP/2 keep HTTP/1.1, with each connection
 /// kept for the next range.
-fn client_builder() -> reqwest::ClientBuilder {
+pub(crate) fn client_builder() -> reqwest::ClientBuilder {
     crate::net::builder()
         .user_agent(concat!("KryotoDesktop/", env!("CARGO_PKG_VERSION")))
         .tcp_nodelay(true)
@@ -642,7 +650,7 @@ impl Downloads {
     }
 }
 
-fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
@@ -707,6 +715,13 @@ pub fn taskbar_state(list: &[Download]) -> (u8, u64) {
 /// unpacking the rest.
 fn overall_progress(d: &Download) -> f64 {
     let part = d.extract_total.filter(|t| *t > 0).map(|t| (d.extracted as f64 / t as f64).min(1.0)).unwrap_or(0.0);
+    // KDN: written is installed, so one bar of the game's bytes in place.
+    if d.kdn.is_some() {
+        return match d.status {
+            Status::Extracting => 0.99_f64.max(part),
+            _ => part,
+        };
+    }
     match d.status {
         // The player's own file (from_file.rs): nothing to fetch, so checking
         // it is the first part of the bar and unpacking the rest.
@@ -752,6 +767,29 @@ fn show_on_taskbar<R: Runtime>(app: &AppHandle<R>, list: &[Download]) {
     };
     let progress = (next.0 == 1 || next.0 == 3).then_some(next.1);
     let _ = window.set_progress_bar(ProgressBarState { status: Some(status), progress });
+}
+
+/// `edit`, for kdn.rs.
+pub(crate) fn edit_row<R: Runtime>(app: &AppHandle<R>, id: &str, f: impl FnOnce(&mut Download)) -> Option<Download> {
+    edit(app, id, f)
+}
+
+/// `emit`, for kdn.rs.
+pub(crate) fn emit_pub<R: Runtime>(app: &AppHandle<R>, force: bool) {
+    emit(app, force)
+}
+
+/// `SpeedMeter` started now at zero, for kdn.rs.
+pub(crate) struct SpeedMeterPub(SpeedMeter);
+
+impl SpeedMeterPub {
+    pub(crate) fn new() -> Self {
+        SpeedMeterPub(SpeedMeter::new(Instant::now(), 0))
+    }
+
+    pub(crate) fn add(&mut self, total: u64) -> u64 {
+        self.0.add(Instant::now(), total)
+    }
 }
 
 fn edit<R: Runtime>(app: &AppHandle<R>, id: &str, f: impl FnOnce(&mut Download)) -> Option<Download> {
@@ -829,6 +867,7 @@ fn set_status<R: Runtime>(app: &AppHandle<R>, id: &str, status: Status, error: O
         d.status = status;
         d.error = error;
         d.speed = 0;
+        d.disk_speed = 0;
         if matches!(status, Status::Paused | Status::Failed | Status::Installed | Status::Canceled) {
             d.notice = None;
         }
@@ -2549,6 +2588,29 @@ async fn run<R: Runtime>(app: &AppHandle<R>, id: &str, flag: &Arc<AtomicU8>) -> 
         };
     }
 
+    // A KDN release (kryo.to lists its format as `depot`): installed chunk by
+    // chunk while it downloads (kdn.rs). An archive release, a mirror or an
+    // add-on file goes on below as before.
+    if item.mirror.is_none() && item.addon_release.is_none() && !is_dlc_link(&item.url) {
+        let item = edit(app, id, |_| {}).ok_or("The download is gone.")?;
+        let kdn = match item.kdn.clone() {
+            Some(k) => Some(k),
+            None => match item.slug.as_deref() {
+                Some(slug) => crate::kdn::release_for(app, &client, slug, item.release.as_deref()).await,
+                None => None,
+            },
+        };
+        if let Some(kdn) = kdn {
+            return match crate::kdn::run(app, id, flag, &settings, kdn).await {
+                Err(_) if flag.load(Ordering::SeqCst) != RUN => settle_stopped(app, id, flag),
+                done => done,
+            };
+        }
+        if item.url.starts_with("kdn:") {
+            return Err("This game has no KDN release on kryo.to.".into());
+        }
+    }
+
     // A mirror that fails hands the row on to the next source in the
     // player's download order (`hand_on`), and it is fetched again from there.
     let client = loop {
@@ -3313,7 +3375,7 @@ async fn sources_listing<R: Runtime>(app: &AppHandle<R>, slug: &str, settings: &
 }
 
 /// The build a row downloads, in kryo.to's listing: the version picked, else the current one.
-fn listed_build<'a>(listing: &'a serde_json::Value, release: Option<&str>) -> Option<&'a serde_json::Value> {
+pub(crate) fn listed_build<'a>(listing: &'a serde_json::Value, release: Option<&str>) -> Option<&'a serde_json::Value> {
     let releases: Vec<&serde_json::Value> = listing["releases"].as_array().into_iter().flatten().collect();
     release
         .and_then(|v| releases.iter().find(|r| r["version"].as_str() == Some(v)))
@@ -4599,7 +4661,7 @@ fn settle_stopped<R: Runtime>(app: &AppHandle<R>, id: &str, flag: &AtomicU8) -> 
 }
 
 /// Windows' error text, said in terms of what the player can do about it.
-fn explain_os_error(e: String) -> String {
+pub(crate) fn explain_os_error(e: String) -> String {
     if e.contains("os error 225") {
         return format!(
             "{e}\n\nWindows Security blocked a file in this game as a threat. Game cracks and emulators are often flagged. Allow it under Windows Security > Virus & threat protection > Protection history, or add the library folder as an exclusion, then press Retry."
@@ -6061,7 +6123,7 @@ fn claim<R: Runtime>(app: &AppHandle<R>, id: &str, dir: &Path, name: &str) -> Pa
 /// so saves stay with it, and so does one kept outside the library folders
 /// (it used to land in the default folder as a second copy, with the old one
 /// and its saves left behind); a new game into the library folder.
-fn install_dest(games: &[LibraryGame], settings: &crate::settings::Settings, item: &Download, title: &str) -> PathBuf {
+pub(crate) fn install_dest(games: &[LibraryGame], settings: &crate::settings::Settings, item: &Download, title: &str) -> PathBuf {
     let folders = crate::settings::all_folders(settings);
     item.slug
         .as_ref()

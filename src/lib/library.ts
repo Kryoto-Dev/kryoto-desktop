@@ -96,6 +96,9 @@ export type LibraryGame = {
   version: string | null
   /** The SHA-256 of the archive it came from, when kryo.to listed one (src-tauri library.rs `build_sha`). */
   buildSha?: string | null
+  /** Installed from a KDN release: its manifest id (src-tauri library.rs `kdn_manifest`). */
+  kdnManifest?: string | null
+  kdnParts?: string[]
   /** Installed from the player's own archive, which matched no file kryo.to lists (src-tauri library.rs `unverified`). */
   unverified?: boolean
   /** A build picked under Versions: while it is installed, no update is offered. */
