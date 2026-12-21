@@ -47,6 +47,52 @@ struct Inner {
     capped: bool,
     /// The last few lines the game (or Wine, Proton, umu) printed: `last_words`.
     tail: std::collections::VecDeque<String>,
+    /// Kryoto Online's own log and how long it was before this launch.
+    online: Vec<(PathBuf, u64)>,
+}
+
+/// What Kryoto Online keeps of one launch, at most, in the game's log.
+const ONLINE_MAX: u64 = 256 * 1024;
+
+/// Where Kryoto Online writes its log: the temporary folder of the Windows the
+/// game sees, which under Wine or Proton is in the prefix. One file for every
+/// game and every start, so nobody knew it was there, or which lines were this
+/// game's (KB-0602).
+fn online_logs(env: &[(String, String)]) -> Vec<(PathBuf, u64)> {
+    let mut dirs = Vec::new();
+    if cfg!(windows) {
+        dirs.push(std::env::temp_dir());
+    }
+    for (_, prefix) in env.iter().filter(|(k, _)| k == "WINEPREFIX" || k == "STEAM_COMPAT_DATA_PATH") {
+        for drive in [Path::new(prefix).join("drive_c"), Path::new(prefix).join("pfx/drive_c")] {
+            for user in std::fs::read_dir(drive.join("users")).into_iter().flatten().flatten() {
+                dirs.extend(["AppData/Local/Temp", "Temp"].map(|t| user.path().join(t)));
+            }
+        }
+    }
+    dirs.into_iter()
+        .map(|d| d.join("kryoto-online.log"))
+        .map(|p| {
+            let len = std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
+            (p, len)
+        })
+        .collect()
+}
+
+/// What was added to a log since it was `from` long: its end, at most ONLINE_MAX.
+fn added(path: &Path, from: u64) -> Option<String> {
+    use std::io::{Seek, SeekFrom};
+    let mut file = File::open(path).ok()?;
+    let len = file.metadata().ok()?.len();
+    // Shorter than before: it was deleted and written anew.
+    let from = if len < from { 0 } else { from };
+    if len == from {
+        return None;
+    }
+    file.seek(SeekFrom::Start(from.max(len.saturating_sub(ONLINE_MAX)))).ok()?;
+    let mut bytes = Vec::new();
+    file.take(ONLINE_MAX).read_to_end(&mut bytes).ok()?;
+    Some(String::from_utf8_lossy(&bytes).replace("\r\n", "\n"))
 }
 
 /// How many of the game's last lines are kept for `last_words`.
@@ -149,6 +195,16 @@ impl GameLog {
             None if followed.is_some() => "ended".to_string(),
             None => "ended without an exit code (stopped, or a crash)".to_string(),
         };
+        let online = self.0.lock().map(|g| g.online.clone()).unwrap_or_default();
+        for (path, from) in online {
+            if let Some(text) = added(&path, from) {
+                self.note(&format!("Kryoto Online's log for this start ({}):", path.display()));
+                self.write(&text);
+                if !text.ends_with('\n') {
+                    self.write("\n");
+                }
+            }
+        }
         self.note(&format!("Game {ended} after {}.", duration(seconds)));
         self.write("============= End of log =============\n");
     }
@@ -174,7 +230,7 @@ pub fn begin<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame, plan: &LaunchPl
     prune(&dir);
     let name = format!("{}.log", file_stamp());
     let file = OpenOptions::new().create(true).append(true).open(dir.join(&name)).ok()?;
-    let log = GameLog(Arc::new(Mutex::new(Inner { file, written: 0, capped: false, tail: std::collections::VecDeque::new() })));
+    let log = GameLog(Arc::new(Mutex::new(Inner { file, written: 0, capped: false, tail: std::collections::VecDeque::new(), online: online_logs(&plan.env) })));
     log.write(&header(app, game, plan, tool));
     Some(log)
 }
@@ -401,6 +457,24 @@ pub fn game_logs_folder(app: AppHandle, id: String) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// KB-0602: Kryoto Online logs every game and start into one file.
+    #[test]
+    fn kryoto_onlines_lines_of_this_start_are_in_the_games_log() {
+        let dir = std::env::temp_dir().join(format!("kryoto-online-log-{}", std::process::id()));
+        let temp = dir.join("pfx/drive_c/users/steamuser/AppData/Local/Temp");
+        std::fs::create_dir_all(&temp).unwrap();
+        let path = temp.join("kryoto-online.log");
+        std::fs::write(&path, "[1] another game\r\n").unwrap();
+        let env = [("STEAM_COMPAT_DATA_PATH".to_string(), dir.to_string_lossy().into_owned())];
+        let (found, from) = online_logs(&env).into_iter().find(|(p, _)| p.is_file() && p.starts_with(&dir)).unwrap();
+        assert_eq!(added(&found, from), None, "nothing new, nothing said");
+        OpenOptions::new().append(true).open(&path).unwrap().write_all(b"[2] no core\r\n").unwrap();
+        assert_eq!(added(&found, from).unwrap(), "[2] no core\n");
+        std::fs::write(&path, "[3] new\n").unwrap();
+        assert_eq!(added(&found, from).unwrap(), "[3] new\n", "deleted and begun again");
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn ids_and_names_cannot_climb_out() {
