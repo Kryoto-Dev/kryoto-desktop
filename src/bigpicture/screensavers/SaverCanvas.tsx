@@ -15,23 +15,17 @@ function countFrame(ms: number) {
 }
 
 /**
- * Field's start-screen scene starts over somewhere else this often, in whole
- * pixels. With motion reduced, only as often as the cells' still changes.
+ * Field's start-screen scene starts over this often. With motion reduced,
+ * only as often as the cells' still changes.
  */
 const SPLASH_MOVE_MS = 90_000
 /**
- * Where it starts over: the middle, then a step off it on each diagonal, in
- * turn (shares of the shorter side, in percent): the mark stays in the
- * middle to the eye, never on the same pixels. Field's names sit in the bands
- * above and below, clear of the mark wherever it is.
+ * How big the mark is each time it starts over, in turn: a little larger or
+ * smaller, so its edges are not lit on the same pixels for hours. The scene
+ * itself is never moved: it fills its box to the edges, and a shifted one
+ * would show where it ends.
  */
-const SPLASH_PLACES: readonly [number, number][] = [
-  [0, 0],
-  [-1, -1],
-  [1, 1],
-  [1, -1],
-  [-1, 1],
-]
+const SPLASH_FITS = [0.7, 0.66, 0.74, 0.68, 0.72] as const
 /**
  * As a screensaver, the start screen's scene draws half as often as the
  * cells around it: it redraws its whole picture each frame, and its shimmer
@@ -98,7 +92,11 @@ export function SaverCanvas({
   )
 }
 
-/** The start screen's scene, dimmed, in the stage's middle, starting over a step off it now and then. */
+/**
+ * The start screen's scene, dimmed, over the whole screen, starting over now
+ * and then with its mark a little larger or smaller. The information's bands
+ * lie over it, so they only make the mark smaller, as they do the cells.
+ */
 function Splash({ fps, moves, stage }: { fps: number; moves: boolean; stage: Stage | null }) {
   const [turn, setTurn] = useState(0)
   useEffect(() => {
@@ -106,18 +104,10 @@ function Splash({ fps, moves, stage }: { fps: number; moves: boolean; stage: Sta
     const t = window.setInterval(() => setTurn((n) => n + 1), reducedMotion() ? STILL_MS : SPLASH_MOVE_MS)
     return () => window.clearInterval(t)
   }, [moves])
-  const [x, y] = SPLASH_PLACES[turn % SPLASH_PLACES.length]!
-  const step = Math.min(window.innerWidth, window.innerHeight) / 100
+  const share = stage ? 1 - stage.top - stage.bottom : 1
   return (
-    <div
-      className="absolute inset-x-0 opacity-45"
-      style={{
-        top: `${(stage?.top ?? 0) * 100}%`,
-        bottom: `${(stage?.bottom ?? 0) * 100}%`,
-        transform: `translate(${Math.round(x * step)}px, ${Math.round(y * step)}px)`,
-      }}
-    >
-      <SplashScene key={turn} fps={fps} fit={0.7} onRevealed={() => {}} />
+    <div className="absolute inset-0 opacity-45">
+      <SplashScene key={turn} fps={fps} fit={SPLASH_FITS[turn % SPLASH_FITS.length]! * share} onRevealed={() => {}} />
     </div>
   )
 }
