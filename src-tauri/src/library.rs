@@ -971,9 +971,10 @@ pub fn library_list(app: AppHandle) -> Result<Vec<LibraryGame>, String> {
 #[tauri::command(async)]
 pub fn library_add(app: AppHandle, exe_path: String, game: LibraryGame) -> Result<LibraryGame, String> {
     let title = game.title.clone();
-    // In the log, so a report carries it: "a weird big error message" was all
-    // a player could say about one (KB-0607).
-    add_by_hand(&app, exe_path, game).inspect_err(|e| crate::logging::error("library", &format!("Add a game, {title}: {e}")))
+    // In the log on this PC, which staff can ask for: "a weird big error
+    // message" was all a player could say (KB-0607). Not an error report: the
+    // name and the path are of a game kryo.to may not list (KB-0096).
+    add_by_hand(&app, exe_path, game).inspect_err(|e| crate::logging::warn("library", &format!("Add a game, {title}: {e}")))
 }
 
 fn add_by_hand<R: Runtime>(app: &AppHandle<R>, exe_path: String, mut game: LibraryGame) -> Result<LibraryGame, String> {
