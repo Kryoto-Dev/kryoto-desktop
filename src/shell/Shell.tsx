@@ -1452,15 +1452,14 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   // There is no menu bar (owner, 2026-11-06): its pages are the tabs' own
   // (Store, Library with Downloads and Bridge, Community with Discord, Reddit
   // and YouTube), the Library's bottom bar adds a game or installs one from a
-  // file, and the rest, help and leaving, is here.
+  // file, and the rest, help, is here. What's new and Exit are the K// menu's
+  // alone (suggestion #123: the two menus listed the same things).
   const common: MenuEntry[] = [
     ...(isWindowsHost() ? [{ label: 'Kryoto Overlay', icon: <Layers />, hint: 'Ctrl+Shift+Tab', onSelect: () => companionToggle() }] : []),
     ...(account.controller ? [{ label: t('shell.menu.bigPicture'), onSelect: () => setBigPicture(true) }] : []),
     { separator: true },
     { label: t('shell.menu.support'), icon: <LifeBuoy />, onSelect: () => openWeb('/support') },
-    { label: t('shell.menu.whatsNew'), onSelect: () => setOverlay({ kind: 'news' }) },
     { label: t('shell.menu.about'), onSelect: () => setOverlay({ kind: 'about' }) },
-    { separator: true },
   ]
   // Settings always opens on General, from here, Ctrl+, the tray or a link;
   // a section with something new carries its own dot in the rail.
@@ -1470,7 +1469,6 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
         { label: t('shell.menu.settings'), icon: <SettingsIcon />, hint: 'Ctrl ,', onSelect: () => openSettings() },
         ...folded,
         ...common,
-        { label: t('shell.menu.exit'), onSelect: () => void exitApp() },
       ]
     : [
         { label: t('shell.menu.viewProfile'), icon: <User />, onSelect: () => openWeb(`/user/${username}`) },
@@ -1480,13 +1478,13 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
         { label: t('shell.menu.settings'), icon: <SettingsIcon />, hint: newSettings.length ? t('shell.menu.new') : 'Ctrl ,', onSelect: () => openSettings() },
         ...folded,
         ...common,
+        { separator: true },
         { label: t('shell.menu.signOut'), icon: <LogOut />, onSelect: leaveAccount },
-        { label: t('shell.menu.exit'), onSelect: () => void exitApp() },
       ]
 
   // The K// mark's quick menu (owner, 2026-12-04): the few things wanted
   // fast. Each one also lives where it always has (tabs, account menu,
-  // Library); this is a shortcut, not their home.
+  // Library), except What's new and Exit, which are only here (#123).
   const recent = [...shownGames]
     .filter((g) => g.lastPlayed)
     .sort((a, b) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0))
