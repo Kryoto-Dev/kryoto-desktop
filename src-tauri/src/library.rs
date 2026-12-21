@@ -29,6 +29,8 @@ pub struct LibraryGame {
     /// Player-selected pictures, preserved independently of refreshed catalog art.
     pub custom_cover: Option<String>,
     pub custom_hero: Option<String>,
+    /// The player's own logo, drawn over the banner, theirs or Steam's.
+    pub custom_logo: Option<String>,
     /// The transparent title logo drawn over the hero, when Steam has one.
     pub logo: Option<String>,
     /// The wide store header, for rows and cards.
@@ -311,7 +313,7 @@ fn drop_unstartable_entries(g: &mut LibraryGame) {
 fn keep_private(games: &[LibraryGame]) {
     let mut values = Vec::new();
     for g in games.iter().filter(|g| g.slug.is_none()) {
-        crate::art::load_directly([&g.cover, &g.hero, &g.logo, &g.header, &g.icon, &g.custom_cover, &g.custom_hero, &g.custom_icon].into_iter().flatten().cloned());
+        crate::art::load_directly([&g.cover, &g.hero, &g.logo, &g.header, &g.icon, &g.custom_cover, &g.custom_hero, &g.custom_logo, &g.custom_icon].into_iter().flatten().cloned());
         if let Some(id) = &g.steam_appid {
             crate::art::load_app_directly(id);
         }

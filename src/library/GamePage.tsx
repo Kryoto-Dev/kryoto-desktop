@@ -25,7 +25,7 @@ import { CompatibilityFacts } from '@/library/Compatibility'
 import { LibraryWriteups } from '@/library/Writeups'
 import { PlayersHere } from '@/library/PlayersHere'
 import { STATUSES, STATUS_LABEL, type SavedStatus } from '@/hooks/useSaved'
-import { automaticArtwork } from '@/lib/game-artwork'
+import { automaticArtwork, bannerLogo } from '@/lib/game-artwork'
 import { BranchTag, branchLabel } from '@/library/BranchTag'
 import { launcherName } from '@/lib/launchers'
 import { DiscordChip } from '@/library/DiscordChip'
@@ -400,7 +400,7 @@ export const GamePage = memo(function GamePage({
         thaw={going ? progressOf(going) : undefined}
         thawing={going ? isWorking(going) : false}
         banners={[game.customHero, catalog?.hero ?? game.hero, ...(catalog?.screenshots.slice(0, 1) ?? []), catalog?.header ?? game.header, game.customCover, game.cover]}
-        logo={game.customHero ? null : catalog ? catalog.logo : game.logo}
+        logo={bannerLogo(game, catalog ? catalog.logo : game.logo)}
       />
 
       <div className="k-action kryo-radius relative z-10 mx-6 -mt-2 flex flex-wrap items-center gap-6 border border-border bg-card/90 p-4 backdrop-blur">

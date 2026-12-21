@@ -1062,6 +1062,7 @@ async fn import_kept(app: &AppHandle, p: &'static dyn Provider, incoming: Vec<In
                 g.last_played = g.last_played.max(old.last_played);
                 g.custom_cover = old.custom_cover.clone();
                 g.custom_hero = old.custom_hero.clone();
+                g.custom_logo = old.custom_logo.clone();
                 g.hidden = old.hidden;
                 crate::logging::info("bridge", &format!("{}: {} joins the entry already in the library ({})", p.id(), h.title, old.title));
                 out.joined += 1;
