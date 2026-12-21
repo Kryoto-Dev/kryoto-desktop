@@ -15,6 +15,10 @@
 //! kryo.to's sign-in with Discord opens there from its start (`/api/auth/discord`),
 //! so the whole round trip, its state cookie included, is the browser's. The
 //! sign-in comes back to Kryoto by itself (`signin_handoff`).
+//!
+//! Fluxer, where Kryoto's community is since 2026-12-17, is treated the same:
+//! "Continue with Fluxer" (`/api/auth/fluxer`) and Fluxer's own pages (its
+//! sign-in, the web app, invites) open in the browser too.
 
 use url::Url;
 
@@ -44,12 +48,33 @@ pub fn is_discord_page(url: &Url) -> bool {
         .any(|d| host == *d || host.ends_with(&format!(".{d}")))
 }
 
-/// kryo.to's start of Discord's sign-in (not its callback).
-fn is_kryoto_discord_start(url: &Url) -> bool {
-    url.path().trim_end_matches('/') == "/api/auth/discord"
+/// Fluxer's web hosts: its site and sign-in, the web app, invites. Pictures
+/// come from fluxerusercontent.com, another domain, and are left alone.
+pub fn is_fluxer_page(url: &Url) -> bool {
+    if url.scheme() != "https" && url.scheme() != "http" {
+        return false;
+    }
+    let Some(host) = url.host_str() else { return false };
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    ["fluxer.com", "fluxer.app", "fluxer.gg"].iter().any(|d| host == *d || host.ends_with(&format!(".{d}")))
 }
 
-/// Pages where "Continue with Discord" signs in, rather than links an account
+/// The provider a kryo.to sign-in start belongs to, if `url` is one: the start
+/// of Fluxer's or Discord's sign-in (`/api/auth/fluxer`, `/api/auth/discord`),
+/// not its callback.
+pub fn kryoto_sign_in_start(url: &Url) -> Option<&'static str> {
+    match url.path().trim_end_matches('/') {
+        "/api/auth/fluxer" => Some("Fluxer"),
+        "/api/auth/discord" => Some("Discord"),
+        _ => None,
+    }
+}
+
+fn is_kryoto_sign_in_start(url: &Url) -> bool {
+    kryoto_sign_in_start(url).is_some()
+}
+
+/// Pages where "Continue with Fluxer/Discord" signs in, rather than links an account
 /// that is signed in already.
 fn is_sign_in_page(url: &Url) -> bool {
     let p = url.path();
@@ -59,7 +84,7 @@ fn is_sign_in_page(url: &Url) -> bool {
 /// Decide a navigation of the Store. `ours` says whether `url` is kryo.to
 /// (or the catalog address set in Settings); `from` is the page it leaves.
 pub fn route(url: &Url, ours: bool, from: Option<&Url>) -> Outside {
-    if ours && is_kryoto_discord_start(url) {
+    if ours && is_kryoto_sign_in_start(url) {
         // The sign-in box's own code (`?desktop=`): this is a sign-in whatever
         // page it seems to leave. kryo.to changes page without a load, so the
         // address the webview reports can still be the one before /login, and
@@ -72,12 +97,12 @@ pub fn route(url: &Url, ours: bool, from: Option<&Url>) -> Outside {
         // someone else, and Discord on its own there signs in (or makes an
         // account) rather than links. The page the button is on opens
         // instead, so the player links there, as whoever the browser is.
-        if let Some(page) = from.filter(|p| p.origin() == url.origin() && !is_sign_in_page(p) && !is_kryoto_discord_start(p)) {
+        if let Some(page) = from.filter(|p| p.origin() == url.origin() && !is_sign_in_page(p) && !is_kryoto_sign_in_start(p)) {
             return Outside::Browser(page.clone());
         }
         return Outside::Browser(url.clone());
     }
-    if is_discord_page(url) {
+    if is_discord_page(url) || is_fluxer_page(url) {
         return Outside::Browser(url.clone());
     }
     Outside::No
@@ -141,6 +166,27 @@ mod tests {
         assert_eq!(route(&u("https://kryo.to/api/auth/discord/callback?code=1"), true, None), Outside::No);
         // Not kryo.to's start unless it is kryo.to.
         assert_eq!(route(&u("https://example.com/api/auth/discord"), false, None), Outside::No);
+    }
+
+    #[test]
+    fn fluxer_sign_in_and_pages_open_in_the_browser_too() {
+        let start = u("https://kryo.to/api/auth/fluxer?next=%2Flibrary");
+        assert_eq!(route(&start, true, Some(&u("https://kryo.to/login?next=/library"))), Outside::Browser(start.clone()));
+        assert_eq!(kryoto_sign_in_start(&start), Some("Fluxer"));
+        assert_eq!(kryoto_sign_in_start(&u("https://kryo.to/api/auth/discord")), Some("Discord"));
+        let boxed = u("https://kryo.to/api/auth/fluxer?next=%2F&desktop=ABCDEFGH");
+        assert_eq!(route(&boxed, true, Some(&u("https://kryo.to/"))), Outside::Browser(boxed.clone()));
+        // Linking from Settings opens Settings, as for Discord.
+        let link = u("https://kryo.to/api/auth/fluxer?next=%2Fsettings%23connections");
+        let settings = u("https://kryo.to/settings#connections");
+        assert_eq!(route(&link, true, Some(&settings)), Outside::Browser(settings));
+        assert_eq!(route(&u("https://kryo.to/api/auth/fluxer/callback?code=1"), true, None), Outside::No);
+        for page in ["https://fluxer.com/oauth2/authorize?client_id=1", "https://web.fluxer.app/login", "https://fluxer.gg/vTuvmq9o", "https://FLUXER.com/channels/1/2"] {
+            assert_eq!(route(&u(page), false, None), Outside::Browser(u(page)), "{page}");
+        }
+        for page in ["https://fluxerusercontent.com/avatars/1/a.png", "https://notfluxer.com/login", "https://fluxer.com.evil.example/x", "https://kryo.to/fluxer"] {
+            assert_eq!(route(&u(page), page.starts_with("https://kryo.to"), None), Outside::No, "{page}");
+        }
     }
 
     #[test]

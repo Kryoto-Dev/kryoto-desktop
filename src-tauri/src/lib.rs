@@ -2605,24 +2605,27 @@ pub fn run() {
                     if is_internal_frame_document(url) {
                         return true;
                     }
-                    // Discord's sign-in, and any Discord page, opens in the
-                    // browser: never a password box inside Kryoto (KB-0312).
+                    // Fluxer's and Discord's sign-in, and any of their pages,
+                    // open in the browser: never a password box inside Kryoto
+                    // (KB-0312).
                     let from = webview.url().ok();
                     if let discord_web::Outside::Browser(target) = discord_web::route(url, is_kryoto(url, webview.app_handle()), from.as_ref()) {
-                        let signing_in = target.path().trim_end_matches('/') == "/api/auth/discord";
+                        let provider = discord_web::kryoto_sign_in_start(&target);
+                        let signing_in = provider.is_some();
+                        let name = provider.unwrap_or(if discord_web::is_fluxer_page(&target) { "Fluxer" } else { "Discord" });
                         // kryo.to's sign-in box waits for this sign-in itself
                         // (0.17.23 and later): the browser comes back to this PC
                         // with it (signin_handoff.rs).
                         let handed = signing_in && signin_handoff::code_in(&target).is_some();
                         let target = if handed { signin_handoff::start(webview.app_handle(), &target) } else { target };
                         let body = if handed {
-                            "Sign in with Discord in your browser. Kryoto Desktop signs in by itself when you are done."
+                            format!("Sign in with {name} in your browser. Kryoto Desktop signs in by itself when you are done.")
                         } else if signing_in {
-                            "Kryoto never shows Discord's sign-in itself. Signed in there? Choose Sign in with your phone here, and approve it in the browser."
+                            format!("Kryoto never shows {name}'s sign-in itself. Signed in there? Choose Sign in with your phone here, and approve it in the browser.")
                         } else {
-                            "Kryoto never shows Discord's sign-in itself, so Discord's pages open in your browser."
+                            format!("Kryoto never shows {name}'s sign-in itself, so {name}'s pages open in your browser.")
                         };
-                        let _ = webview.app_handle().emit("notify", downloads::Notice::new("Opened in your browser", body, None));
+                        let _ = webview.app_handle().emit("notify", downloads::Notice::new("Opened in your browser", &body, None));
                         let target = target.to_string();
                         // Off the UI thread: on Linux the opener waits to see it work.
                         std::thread::spawn(move || {
