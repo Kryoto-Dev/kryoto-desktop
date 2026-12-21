@@ -662,6 +662,31 @@ fn drain_bounded<R: std::io::Read>(mut pipe: R, cap: usize) -> String {
     String::from_utf8_lossy(&kept).into_owned()
 }
 
+/// Measuring a folder being written into, at a pace that leaves the drive to
+/// the writer: each walk waits ten times as long as the last one took, from
+/// half a second up. At most twenty seconds: on a big game on a slow drive the
+/// first walk can take a minute, and ten of those with a count that did not
+/// move read as a hang (KB-0616). Later walks find the folder in the cache.
+#[derive(Default)]
+pub struct Pace(Option<(Instant, Duration)>);
+
+impl Pace {
+    fn wait(took: Duration) -> Duration {
+        (took * 10).clamp(Duration::from_millis(500), Duration::from_secs(20))
+    }
+
+    /// The folder's size, when it is time for another walk.
+    pub fn measure(&mut self, dest: &Path, stop: &AtomicU8) -> Option<u64> {
+        if self.0.is_some_and(|(at, took)| at.elapsed() < Self::wait(took)) {
+            return None;
+        }
+        let started = Instant::now();
+        let size = dir_size_until(dest, stop);
+        self.0 = Some((Instant::now(), started.elapsed()));
+        (stop.load(Ordering::SeqCst) == crate::downloads::RUN).then_some(size)
+    }
+}
+
 /// Walk `dest` for its total bytes, stopping early if Pause or Cancel arrives
 /// (checked every 256 entries so a 100k-file HDD game never freezes Pause/Cancel).
 fn dir_size_until(path: &Path, stop: &AtomicU8) -> u64 {
@@ -754,11 +779,7 @@ fn extract_once(tool: &Path, archive: &Path, dest: &Path, keep_free: &str, total
     progress(0, total);
     let archive_size = whole;
     let mut last = Instant::now();
-    // The last walk of `dest`: when it ended and how long it took. The next
-    // one waits ten times that (at least the half second of the tick), so a
-    // walk that takes seconds on a big game never has more than a tenth of
-    // the time, while a quick one keeps the bar moving twice a second.
-    let mut walk: Option<(Instant, Duration)> = None;
+    let mut pace = Pace::default();
     // Never reported lower than before: the two readings measure different
     // things (compressed bytes gone, bytes written) and would otherwise jitter.
     let mut shown = 0u64;
@@ -798,14 +819,8 @@ fn extract_once(tool: &Path, archive: &Path, dest: &Path, keep_free: &str, total
                     None => report(consumed, None),
                 }
             }
-            let due = walk.is_none_or(|(at, took)| at.elapsed() >= (took * 10).max(Duration::from_millis(500)));
-            if due {
-                let started = Instant::now();
-                let size = dir_size_until(dest, stop);
-                walk = Some((Instant::now(), started.elapsed()));
-                if stop.load(Ordering::SeqCst) == crate::downloads::RUN {
-                    report(size, total);
-                }
+            if let Some(size) = pace.measure(dest, stop) {
+                report(size, total);
             }
         }
         std::thread::sleep(Duration::from_millis(100));
@@ -852,6 +867,14 @@ mod tests {
         assert!(out_of_memory("needed memory too big for mem_limit_kb"));
         assert!(!out_of_memory("error: extracting Game.pck: corrupted input data (LZMA2:3)"));
         assert!(!out_of_memory(""));
+    }
+
+    /// KB-0616: a slow walk never keeps the count still for minutes.
+    #[test]
+    fn the_count_is_measured_at_least_every_twenty_seconds() {
+        assert_eq!(Pace::wait(Duration::from_millis(1)), Duration::from_millis(500));
+        assert_eq!(Pace::wait(Duration::from_millis(300)), Duration::from_secs(3));
+        assert_eq!(Pace::wait(Duration::from_secs(60)), Duration::from_secs(20));
     }
 
     /// KB-0329: HatchZip's own words when it stops for space mid-unpack.

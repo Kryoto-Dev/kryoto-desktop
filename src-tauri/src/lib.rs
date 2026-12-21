@@ -32,6 +32,7 @@ mod discord_rpc;
 mod discord_web;
 mod signin_handoff;
 mod keyring_memory;
+mod unpack_watch;
 mod update_mirror;
 mod update_target;
 mod steam_art;
