@@ -3,7 +3,8 @@ import { call, isTauri } from '@/lib/bridge'
 /**
  * Screenshots of games started from Kryoto (src-tauri screenshots/): a key
  * while the game is in front saves a picture in the game's own folder,
- * `<library folder>\Screenshots\<game>\`. Kept on this PC only.
+ * `<library folder>\Screenshots\<game>\`. A supporter's also go to their
+ * kryo.to account (src-tauri screenshots/cloud.rs) and show on their other PCs.
  */
 
 export type Shot = {
@@ -28,6 +29,44 @@ export type Taken = { id: string; title: string; shot: Shot; folder: string }
 export type ShotSettings = { key: string; format: 'png' | 'jpeg'; dir: string }
 
 export const DEFAULT_SHOT_SETTINGS: ShotSettings = { key: 'F12', format: 'png', dir: '' }
+
+/** One picture on the account (kryo.to lib/cloud-shots.ts). Its token is `cloud:<id>`, for `shotSrc`. */
+export type CloudShot = {
+  id: string
+  token: string
+  title: string
+  slug: string | null
+  taken: number
+  bytes: number
+  width: number
+  height: number
+  /** The PC it was taken on. */
+  machine: string
+  onProfile: boolean
+  nsfw: boolean
+  /** One of this PC's own pictures: its token here. */
+  local: string | null
+}
+
+export type CloudView = {
+  /** Signed in, and the feature is on for the account. */
+  on: boolean
+  signedIn: boolean
+  perk: boolean
+  allowance: { totalBytes: number; maxShotBytes: number }
+  usage: { bytes: number; shots: number }
+  /** kryo.to's page where they are managed and chosen for the profile. */
+  manageUrl: string
+  shots: CloudShot[]
+}
+
+export const cloudShots = {
+  /** The account's list; sends this PC's waiting pictures in the background after. */
+  view: () => call<CloudView>('cloud_shots'),
+  /** Gone from the account, every PC and the profile at once. */
+  remove: (token: string) => call<void>('cloud_shot_delete', { token }),
+  open: (token: string) => call<void>('cloud_shot_open', { token }),
+}
 
 export const screenshots = {
   list: (id: string) => call<GameShots>('screenshots_list', { id }),
