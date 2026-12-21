@@ -10,6 +10,8 @@ import { DEFAULT_SHOT_SETTINGS, keyLabel, screenshots, shotSrc, takenLabel, type
 import { openSettingsSection } from '@/lib/window'
 import { formatBytes } from '@/lib/downloads'
 import { cn } from '@/lib/utils'
+import { useT } from '@/i18n'
+import { NotesPanel } from '@/notes/NotesPanel'
 
 /**
  * Screenshots of games started from Kryoto (src-tauri screenshots/): a game
@@ -199,7 +201,9 @@ export function ShotViewer({ title, shots, start, nsfw = false, onClose, onChang
 /**
  * A game's screenshots on its page: the newest few, a count, the folder, and
  * the key that takes them. Nothing for a game another launcher starts (Kryoto
- * cannot tell when it is in front) unless it has pictures already.
+ * cannot tell when it is in front) unless it has pictures already. Under
+ * them, the game's notes (src/notes), the same ones the overlay keeps while
+ * it runs: what you saw and what you wrote about it, together.
  */
 export function ScreenshotsCard({ game, running }: { game: LibraryGame; running: boolean }) {
   const [shots, setShots] = useState<Shot[] | null>(null)
@@ -227,14 +231,63 @@ export function ScreenshotsCard({ game, running }: { game: LibraryGame; running:
   }, [load])
   useTaken((t) => t.id === id && load())
 
-  if (error) return <Card><p className="text-xs text-destructive">{error}</p></Card>
-  if (!shots) return null
   const canTake = isWindowsHost() && !game.launcher
-  if (!shots.length && !canTake) return null
+  const pictures = !!shots && (shots.length > 0 || canTake)
+  return (
+    <Card className="k-shots grid gap-3">
+      {error ? <p className="text-xs text-destructive">{error}</p> : null}
+      {shots && pictures ? <Pictures game={game} running={running} shots={shots} folder={folder} all={all} setAll={setAll} open={open} setOpen={setOpen} onError={setError} onChanged={load} keyLabel={key} canTake={canTake} showAdult={showAdult} /> : null}
+      {pictures ? <hr className="border-border" /> : null}
+      <NotesSection game={game} />
+    </Card>
+  )
+}
+
+function NotesSection({ game }: { game: LibraryGame }) {
+  const t = useT()
+  return (
+    <div className="grid gap-3">
+      <Label>{t('game.notes.title')}</Label>
+      <NotesPanel current={game} />
+    </div>
+  )
+}
+
+function Pictures({
+  game,
+  running,
+  shots,
+  folder,
+  all,
+  setAll,
+  open,
+  setOpen,
+  onError,
+  onChanged,
+  keyLabel: key,
+  canTake,
+  showAdult,
+}: {
+  game: LibraryGame
+  running: boolean
+  shots: Shot[]
+  folder: string
+  all: boolean
+  setAll: (f: (a: boolean) => boolean) => void
+  open: number | null
+  setOpen: (i: number | null) => void
+  onError: (e: string) => void
+  onChanged: () => void
+  keyLabel: string
+  canTake: boolean
+  showAdult: boolean
+}) {
+  const setError = onError
+  const load = onChanged
   const shown = all ? shots : shots.slice(0, FIRST)
   const blur = adultBlur(game.nsfw, showAdult)
   return (
-    <Card className="k-shots grid gap-3">
+    <>
       <div className="flex items-center justify-between gap-3">
         <span className="flex items-baseline gap-2">
           <Label>Screenshots</Label>
@@ -275,7 +328,7 @@ export function ScreenshotsCard({ game, running }: { game: LibraryGame; running:
         </p>
       ) : null}
       {open !== null ? <ShotViewer title={game.title} shots={shots} start={open} nsfw={game.nsfw} onClose={() => setOpen(null)} onChanged={load} /> : null}
-    </Card>
+    </>
   )
 }
 

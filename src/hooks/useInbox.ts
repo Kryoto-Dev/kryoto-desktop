@@ -3,9 +3,12 @@ import { useCallback, useEffect, useState } from 'react'
 import { call, isTauri, on } from '@/lib/bridge'
 import { logError } from '@/lib/log'
 import { notify } from '@/lib/notify'
+import { kindOfInbox } from '@/lib/overlay-notices'
 
 export type KryoNotification = {
   id: string
+  /** kryo.to's notification type (its lib/notifications.ts): `friend.request`, `mention`... */
+  type?: string
   title: string
   body: string
   url: string | null
@@ -62,7 +65,7 @@ export function useInbox() {
         // Only what no other device showed already (a browser push, the
         // phone); and tell kryo.to, so those skip what is shown here.
         const fresh = list.filter((n) => !n.readAt && !n.shown && !seen!.has(n.id))
-        for (const n of fresh) void notify(n.title, n.body)
+        for (const n of fresh) void notify(n.title, n.body, kindOfInbox(n.type), 'notify')
         if (fresh.length && isTauri()) void call('store_notifications_shown', { ids: fresh.map((n) => n.id) }).catch(() => {})
       }
       seen = new Set([...(seen ?? []), ...list.map((n) => n.id)])

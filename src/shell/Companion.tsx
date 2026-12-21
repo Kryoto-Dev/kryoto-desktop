@@ -6,6 +6,7 @@ import { EmptyState } from '@/ui/EmptyState'
 import { INBOX } from '@/ui/ascii/scenes'
 import { Art } from '@/library/Art'
 import { AchievementsCard } from '@/library/AchievementsCard'
+import { NotesPanel } from '@/notes/NotesPanel'
 import { call } from '@/lib/bridge'
 import { coverFor } from '@/lib/game-artwork'
 import { useSettings } from '@/lib/settings'
@@ -185,7 +186,8 @@ export function CompanionOverlay({
                   <AchievementsCard game={focus} running listOnly />
                 </>
               ) : null}
-              <Notes key={focus?.id ?? 'general'} game={focus} />
+              {/* Notes (src/notes): this game's, or Global without one; the others a switch away. */}
+              <NotesPanel key={focus?.id ?? 'global'} current={focus} games={games} />
               <Recent games={games} running={running} skip={focus?.id} onOpen={onOpenGame} onPlay={onPlay} />
               <div className="flex flex-wrap gap-2">
                 <Button size="sm" onClick={onOpenScreenshots}>
@@ -247,39 +249,6 @@ function NowPlaying({ game, since, onOpen, onStop, onInvite }: { game: LibraryGa
         </Button>
       </div>
     </Card>
-  )
-}
-
-/** A few lines of your own beside the game: a code, a quest step, a server's address. Kept on this PC. */
-function Notes({ game }: { game: LibraryGame | null }) {
-  const key = `kryoto.overlay.note.${game?.id ?? 'general'}`
-  const [text, setText] = useState(() => {
-    try {
-      return localStorage.getItem(key) ?? ''
-    } catch {
-      return ''
-    }
-  })
-  return (
-    <label className="grid gap-2">
-      <Caption>{game ? 'Notes for this game' : 'Notes'}</Caption>
-      <textarea
-        value={text}
-        rows={3}
-        maxLength={10_000}
-        placeholder="A code, a quest step, a server's address. Only on this PC."
-        onChange={(e) => {
-          setText(e.target.value)
-          try {
-            if (e.target.value) localStorage.setItem(key, e.target.value)
-            else localStorage.removeItem(key)
-          } catch {
-            /* Full or blocked storage: the note stays until the overlay closes. */
-          }
-        }}
-        className="k-field kryo-radius min-h-20 w-full resize-y border border-border bg-background px-3 py-2 text-xs leading-relaxed text-foreground placeholder:text-muted-foreground focus:border-foreground focus:outline-none"
-      />
-    </label>
   )
 }
 

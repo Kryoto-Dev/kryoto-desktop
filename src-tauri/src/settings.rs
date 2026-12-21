@@ -73,6 +73,9 @@ pub struct Settings {
     /// The companion panel (Suggestion #134): Ctrl+Shift+Tab over a running
     /// game shows Kryoto's friends and chat beside it (companion.rs). Off by default.
     pub companion: bool,
+    /// Experimental, with the overlay: Kryoto's own notices drawn over the
+    /// game in front instead of the system's (overlay_notices.rs). Off by default.
+    pub overlay_notices: crate::overlay_notices::OverlayNotices,
     /// Buttons press in under the pointer, as on kryo.to.
     pub press_effect: bool,
     /// Add play time to the account on kryo.to (community statistics).
@@ -301,6 +304,7 @@ impl Default for Settings {
             start_with_system: false,
             auto_shortcut: true,
             companion: false,
+            overlay_notices: Default::default(),
             press_effect: true,
             share_playtime: true,
             connections: 16,

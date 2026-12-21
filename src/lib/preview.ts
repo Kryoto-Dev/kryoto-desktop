@@ -145,6 +145,18 @@ const games = [
 ] as Record<string, unknown>[]
 
 const running = new Set<string>()
+type PreviewNote = { id: string; text: string; createdAt: number; editedAt: number | null; stamp: Record<string, unknown> | null; imported: boolean }
+/** Notes as notes.rs keeps them: one Global, one older build's, one imported. */
+const previewNotes = new Map<string, PreviewNote[]>([
+  ['global', [{ id: 'g1', text: 'Keys to remember: **F12** screenshot, **Ctrl+Shift+Tab** overlay', createdAt: Date.now() - 86_400_000 * 3, editedAt: null, stamp: null, imported: false }]],
+  [
+    'captain-hardcore',
+    [
+      { id: 'c0', text: 'Old note from the overlay: boss is weak to fire', createdAt: Date.now() - 86_400_000 * 40, editedAt: null, stamp: null, imported: true },
+      { id: 'c1', text: 'Door code in the lab: `4471`', createdAt: Date.now() - 86_400_000 * 12, editedAt: null, stamp: { version: 'b0.9', build: '5e1f0a2b7c3d', branch: null, source: 'Steam', kept: false, unverified: false }, imported: false },
+    ],
+  ],
+])
 /** Settings > Patchbay's own server for `key`, by host, as the native side reports it. */
 function ownHost(key: 'savesEndpoint' | 'achievementsEndpoint'): string | null {
   try {
@@ -924,6 +936,42 @@ const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
   companion_toggle: () => overlayTurn(!overlayUp),
   companion_back: () => overlayTurn(false),
   companion_expand: () => overlayTurn(false),
+  // Notes (notes.rs): kept in memory here, stamped as the app stamps them.
+  notes_book: (a) => ({ id: a.book, title: games.find((g) => g.id === a.book)?.title ?? null, entries: [...(previewNotes.get(String(a.book)) ?? [])].reverse() }),
+  notes_shelves: () =>
+    [...previewNotes.entries()]
+      .filter(([id, list]) => id !== 'global' && list.length)
+      .map(([id, list]) => ({ id, title: games.find((g) => g.id === id)?.title ?? null, count: list.length, updated: Math.max(...list.map((e) => e.editedAt ?? e.createdAt)) }))
+      .sort((x, y) => y.updated - x.updated),
+  notes_add: (a) => {
+    const text = String(a.text ?? '').trimEnd()
+    if (!text.trim()) throw new Error('Write something first.')
+    const g = games.find((x) => x.id === a.book) as Record<string, unknown> | undefined
+    const stamp = g ? { version: (g.version as string) || null, build: g.buildSha ? String(g.buildSha).slice(0, 12) : null, branch: null, source: (g.source as string) ?? null, kept: !!g.pinnedVersion, unverified: !!g.unverified } : null
+    const entry = { id: `n${Date.now().toString(36)}`, text, createdAt: Date.now(), editedAt: null, stamp, imported: false }
+    previewNotes.set(String(a.book), [...(previewNotes.get(String(a.book)) ?? []), entry])
+    return clone(entry)
+  },
+  notes_edit: (a) => {
+    const e = previewNotes.get(String(a.book))?.find((x) => x.id === a.id)
+    if (!e) throw new Error('That note was deleted.')
+    e.text = String(a.text)
+    e.editedAt = Date.now()
+    return clone(e)
+  },
+  notes_remove: (a) => void previewNotes.set(String(a.book), (previewNotes.get(String(a.book)) ?? []).filter((x) => x.id !== a.id)),
+  notes_search: (a) => {
+    const words = String(a.query).toLowerCase().split(/\s+/).filter(Boolean)
+    return [...previewNotes.entries()].flatMap(([book, list]) => {
+      const title = games.find((g) => g.id === book)?.title ?? null
+      return list.filter((e) => words.length && words.every((w) => `${title ?? ''} ${e.text}`.toLowerCase().includes(w))).map((entry) => ({ book, title, entry: clone(entry) }))
+    })
+  },
+  notes_import: () => 0,
+  // Notices over a game (overlay_notices.rs): there is no game in front here.
+  overlay_notice: () => false,
+  overlay_notices_take: () => [],
+  overlay_notices_fit: () => undefined,
   overlay_system_stats: () => ({ cpuPercent: 30 + Math.random() * 25, ramUsedBytes: 19.4e9, ramTotalBytes: 34.1e9, batteryPercent: null, batteryCharging: false }),
   overlay_audio_state: () => clone(overlayAudio),
   overlay_audio_set_volume: (a) => void (overlayAudio.volume = Number(a.volume)),

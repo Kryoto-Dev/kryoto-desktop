@@ -490,11 +490,28 @@ pub fn shell_ready(ready: bool) {
 /// view, the Store's pages and Cloudflare's challenge frame included, and
 /// Turnstile reads a replaced browser API as a tampered browser. Downloads then
 /// failed with "Could not verify this browser".
+///
+/// `kind` says what it is about (overlay_notices.rs `allows`) and `sound`
+/// which of Kryoto's sounds goes with it: with the overlay's notices on, one
+/// over the game in front is drawn by Kryoto instead, and the system's toast
+/// and its sound are not sent.
 #[tauri::command(async)]
-pub fn os_notify(app: AppHandle, title: String, body: Option<String>) {
+pub fn os_notify(app: AppHandle, title: String, body: Option<String>, kind: Option<String>, sound: Option<String>) {
+    notify_system(&app, title, body, kind.as_deref().unwrap_or("other"), sound);
+}
+
+/// `os_notify` for the native side. True when Kryoto drew it over the game in
+/// front (overlay_notices.rs) rather than the system: a caller that would also
+/// bring its window up (a call ringing) leaves the game in front then.
+pub fn notify_system<R: Runtime>(app: &AppHandle<R>, title: String, body: Option<String>, kind: &str, sound: Option<String>) -> bool {
+    let body = body.filter(|b| !b.trim().is_empty());
+    let notice = crate::overlay_notices::OverlayNotice { kind: kind.to_string(), title: title.clone(), body: body.clone(), sound };
+    if crate::overlay_notices::take(app, notice) {
+        return true;
+    }
+    let app = app.clone();
     let mut note = notify_rust::Notification::new();
     note.summary(&title);
-    let body = body.filter(|b| !b.trim().is_empty());
     if let Some(body) = &body {
         note.body(body);
     }
@@ -516,6 +533,7 @@ pub fn os_notify(app: AppHandle, title: String, body: Option<String>) {
             let _ = tauri::Emitter::emit_to(&app, "main", "notify-fallback", fallback);
         }
     });
+    false
 }
 
 /// A file or folder picker is open. One at a time on Windows, where the

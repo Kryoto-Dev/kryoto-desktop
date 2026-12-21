@@ -1,4 +1,6 @@
 import { call, isTauri } from '@/lib/bridge'
+import type { NoticeKind } from '@/lib/overlay-notices'
+import type { SoundName } from '@/lib/sound'
 
 /**
  * System notifications - the ones Windows and Linux show in the corner, like a
@@ -9,10 +11,12 @@ import { call, isTauri } from '@/lib/bridge'
  * `window.Notification`: the Store's pages must keep the browser's own, or
  * Cloudflare's download check fails (see `system.rs`).
  */
-export async function notify(title: string, body?: string) {
+export async function notify(title: string, body?: string, kind: NoticeKind = 'other', sound?: SoundName) {
   if (!isTauri()) return
   try {
-    await call('os_notify', { title, body: body ?? null })
+    // `kind` and `sound`: with the overlay's notices on, Kryoto draws it over
+    // the game in front instead (lib/overlay-notices.ts), with that sound.
+    await call('os_notify', { title, body: body ?? null, kind, sound: sound ?? null })
   } catch {
     /* the system said no; the in-app list still has it */
   }

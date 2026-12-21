@@ -40,7 +40,7 @@ installWindowDrag()
 // Keep custom app menus; never expose the browser's Back/Forward/Reload menu.
 document.addEventListener('contextmenu', (e) => e.preventDefault())
 // Ctrl + / Ctrl - / Ctrl 0 and Ctrl+wheel, wherever the keyboard is (the pet draws no words).
-if (label !== 'pet') installTextSizeKeys()
+if (label !== 'pet' && label !== 'notices') installTextSizeKeys()
 
 const root = createRoot(document.getElementById('root')!)
 
@@ -57,6 +57,15 @@ async function mount() {
     root.render(
       <StrictMode>
         <PetApp />
+      </StrictMode>,
+    )
+  } else if (label === 'notices') {
+    const [{ NoticesApp }, { I18nProvider }] = await Promise.all([import('./notices/NoticesApp'), import('./i18n')])
+    root.render(
+      <StrictMode>
+        <I18nProvider>
+          <NoticesApp />
+        </I18nProvider>
       </StrictMode>,
     )
   } else if (label === 'tray') {

@@ -35,6 +35,8 @@
 
 #[cfg(windows)]
 mod windows;
+#[cfg(windows)]
+pub use windows::game_window_in_front;
 
 use base64::Engine;
 use serde::{Deserialize, Serialize};

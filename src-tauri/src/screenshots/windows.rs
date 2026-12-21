@@ -230,6 +230,21 @@ fn game_in_front() -> Option<Request> {
     Some(Request { id, hwnd: root as usize })
 }
 
+/// The running game whose window is in front, and that window, for a notice
+/// drawn over it (overlay_notices.rs). Off the hook's thread, so a miss reads
+/// the process trees again: a launcher can start the game's own process after
+/// the last snapshot.
+pub fn game_window_in_front() -> Option<(String, usize)> {
+    if GAMES.get().is_none_or(|g| g().is_empty()) || kryoto_in_front() {
+        return None;
+    }
+    if let Some(r) = game_in_front() {
+        return Some((r.id, r.hwnd));
+    }
+    refresh_trees();
+    game_in_front().map(|r| (r.id, r.hwnd))
+}
+
 unsafe extern "system" fn on_key(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code == HC_ACTION as i32 && lparam != 0 {
         // SAFETY: for HC_ACTION, Windows passes a KBDLLHOOKSTRUCT.

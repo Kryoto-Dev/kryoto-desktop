@@ -5,6 +5,7 @@ import { on } from '@/lib/bridge'
 import type { Download, DownloadStatus, Notice } from '@/lib/downloads'
 import type { ChatMessage } from '@/lib/chat'
 import { notify } from '@/lib/notify'
+import { kindOfNotice, overlayTakes } from '@/lib/overlay-notices'
 import { play } from '@/lib/sound'
 import type { SettingsTarget } from '@/lib/settings-links'
 import { cn } from '@/lib/utils'
@@ -43,7 +44,7 @@ export function useToasts() {
     // and from the system too when the window is not in front.
     void on<Notice>('notify', (n) => {
       push(n)
-      if (!document.hasFocus()) void notify(n.title, n.body)
+      if (!document.hasFocus()) void notify(n.title, n.body, kindOfNotice(n), n.sound ?? 'notify')
       // In front, the optional sound instead (lib/sound.ts).
       else play(n.sound ?? 'notify')
     }).then((fn) => (cancelled ? fn() : (stop = fn)))
@@ -97,7 +98,8 @@ function useChatSound() {
     let stop: (() => void) | undefined
     let cancelled = false
     void on<ChatMessage>('chat-message', (m) => {
-      if (!m.outgoing) play('message')
+      // Over a game the overlay's notice makes its own (when the player wants one).
+      if (!m.outgoing && !overlayTakes()) play('message')
     }).then((fn) => (cancelled ? fn() : (stop = fn)))
     return () => {
       cancelled = true

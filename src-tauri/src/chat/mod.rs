@@ -160,9 +160,13 @@ fn emitter(app: AppHandle) -> types::Emit {
                 if !focused {
                     let state = app.state::<ChatState>();
                     let name = state.people.lock().expect("people").0.iter().find(|p| p.id == user_id).map(|p| p.name.clone());
-                    crate::system::os_notify(app.clone(), format!("{} is calling", name.unwrap_or_else(|| "Someone".into())), None);
-                    let a = app.clone();
-                    crate::system::later(&app, move || crate::system::show_main(&a));
+                    // Over a game, with the overlay's notices on: the notice
+                    // says how to answer there, and the game keeps the screen.
+                    let over_game = crate::system::notify_system(&app, format!("{} is calling", name.unwrap_or_else(|| "Someone".into())), None, "call", None);
+                    if !over_game {
+                        let a = app.clone();
+                        crate::system::later(&app, move || crate::system::show_main(&a));
+                    }
                 }
             }
             let _ = app.emit_to(
@@ -182,7 +186,7 @@ fn emitter(app: AppHandle) -> types::Emit {
             // The question waits in Friends; say so when the window is not in front.
             let focused = crate::system::main_focused();
             if !focused {
-                crate::system::os_notify(app.clone(), format!("Send your chat history to {device_name}?"), Some("Open Friends in Kryoto to answer.".into()));
+                crate::system::notify_system(&app, format!("Send your chat history to {device_name}?"), Some("Open Friends in Kryoto to answer.".into()), "other", None);
             }
         }
         ChatEvent::Notify { conversation_id, sender_user, preview, group_name } => {
@@ -208,7 +212,7 @@ fn emitter(app: AppHandle) -> types::Emit {
                     (_, None) => who,
                 };
                 let body = if mode == "full" { preview } else { None };
-                crate::system::os_notify(app2, title, body);
+                crate::system::notify_system(&app2, title, body, "message", Some("message".into()));
             });
         }
     })

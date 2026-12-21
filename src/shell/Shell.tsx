@@ -70,6 +70,7 @@ import { InstallFolderPrompt } from '@/downloads/InstallFolderPrompt'
 import { CollectionInstall } from '@/library/CollectionInstall'
 import { usePlaytimeGate } from '@/shell/PlaytimePrompt'
 import { Toasts, useToasts, type Toast } from '@/shell/Toasts'
+import { setOverlayRoute, useFriendNotices } from '@/lib/overlay-notices'
 import { Sidebar } from '@/library/Sidebar'
 import { LibraryHome } from '@/library/LibraryHome'
 import { GamePage } from '@/library/GamePage'
@@ -1850,6 +1851,16 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   const overlayGame = overlay && 'id' in overlay ? gameById(overlay.id) : null
   // Voice calls ring wherever you are in the app.
   const friendsState = useFriends()
+  // Notices over a game (experimental, lib/overlay-notices.ts): while they can
+  // show, this window keeps its own sounds to itself, and friends coming
+  // online or starting a game are said there (nowhere else announces them).
+  const overGame = isWindowsHost() && !!settings?.companion && !!settings?.overlayNotices?.on && lib.running.size > 0
+  useEffect(() => setOverlayRoute(overGame), [overGame])
+  useFriendNotices(friendsState, overGame, {
+    online: (name) => t('shell.notices.friendOnline', { name }),
+    playing: (name, game) => t('shell.notices.friendPlaying', { name, game }),
+    name: friendName,
+  })
   const callerOf = (id: string) => friendsState?.friends.find((x) => x.id === id) ?? friendsState?.messageRequests.accepted.find((x) => x.id === id)
   const callerName = (id: string) => {
     const f = callerOf(id)

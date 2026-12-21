@@ -78,6 +78,8 @@ mod text_size;
 mod vr;
 mod window_place;
 mod companion;
+mod notes;
+mod overlay_notices;
 mod overlay_sys;
 
 use serde::{Deserialize, Serialize};
@@ -3075,6 +3077,16 @@ pub fn run() {
             companion::companion_state,
             companion::companion_test_press,
             overlay_sys::overlay_system_stats,
+            overlay_notices::overlay_notice,
+            overlay_notices::overlay_notices_take,
+            overlay_notices::overlay_notices_fit,
+            notes::notes_book,
+            notes::notes_shelves,
+            notes::notes_add,
+            notes::notes_edit,
+            notes::notes_remove,
+            notes::notes_search,
+            notes::notes_import,
             overlay_sys::overlay_audio_state,
             overlay_sys::overlay_audio_set_volume,
             overlay_sys::overlay_audio_set_mute,
