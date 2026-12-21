@@ -239,23 +239,42 @@ impl Kryo {
 
     /// `Ok(None)` for a 404: the feature is off for this account.
     pub(crate) async fn call(&self, method: reqwest::Method, path: &str, body: Option<serde_json::Value>) -> Result<Option<serde_json::Value>, String> {
+        let (mut status, mut answer) = self.send(method.clone(), path, body.as_ref(), None).await?;
+        // A new account, or one seen on many PCs, proves a moment of work
+        // first: done here, silently, and asked again. A proof that was not
+        // taken (expired, used) gets one more try. Until this, "Try it" on a
+        // community update always stopped here (KB-0474).
+        for _ in 0..2 {
+            if !crate::proof::asked_for(status, answer["error"].as_str()) {
+                break;
+            }
+            let (code, challenge) = self.send(reqwest::Method::GET, crate::proof::CHALLENGE_PATH, None, None).await?;
+            if !(200..300).contains(&code) {
+                return Err(refusal(code, &challenge));
+            }
+            let proof = crate::proof::answer(&challenge).await?;
+            (status, answer) = self.send(method.clone(), path, body.as_ref(), Some(&proof)).await?;
+        }
+        match status {
+            200..=299 => Ok(Some(answer)),
+            404 if answer["error"].as_str() == Some("not_found") => Ok(None),
+            _ => Err(refusal(status, &answer)),
+        }
+    }
+
+    /// One request: its status and its JSON.
+    async fn send(&self, method: reqwest::Method, path: &str, body: Option<&serde_json::Value>, proof: Option<&str>) -> Result<(u16, serde_json::Value), String> {
         let mut req =
             self.http.request(method, format!("{}{path}", self.base)).header("cookie", &self.cookie).header("x-kryo-install", &self.install);
         if let Some(body) = body {
-            req = req.json(&body);
+            req = req.json(body);
         }
-        let res = req.send().await.map_err(|e| format!("Could not reach kryo.to: {e}"))?;
+        if let Some(proof) = proof {
+            req = req.header(crate::proof::HEADER, proof);
+        }
+        let res = req.send().await.map_err(|e| format!("Could not reach kryo.to: {}", crate::logging::why(&e)))?;
         let status = res.status().as_u16();
-        let body: serde_json::Value = res.json().await.unwrap_or(serde_json::Value::Null);
-        match status {
-            200..=299 => Ok(Some(body)),
-            403 if body.get("error").and_then(|e| e.as_str()) == Some("pow_required") => {
-                Err("kryo.to wants this PC to prove itself first: start any download from the Store once, then try again.".into())
-            }
-            401 => Err("Sign in to kryo.to in Kryoto Desktop first.".into()),
-            404 if body.get("error").and_then(|e| e.as_str()) == Some("not_found") => Ok(None),
-            _ => Err(body.get("error").and_then(|e| e.as_str()).unwrap_or("kryo.to could not do that.").to_string()),
-        }
+        Ok((status, res.json().await.unwrap_or(serde_json::Value::Null)))
     }
 
     /// A screenshot onto kryo.to's filehost, through its media route.
@@ -289,6 +308,17 @@ impl Kryo {
         self.call(reqwest::Method::POST, &format!("/api/community/updates/{offer}"), Some(body))
             .await?
             .ok_or_else(|| "Community updates are not on for your account.".to_string())
+    }
+}
+
+/// What a refused request means, in words for the player.
+fn refusal(status: u16, body: &serde_json::Value) -> String {
+    match (status, body["error"].as_str()) {
+        (_, error) if crate::proof::asked_for(status, error) => "kryo.to did not take this PC's proof. Try again in a moment.".into(),
+        (401, _) => "Sign in to kryo.to in Kryoto Desktop first.".into(),
+        // A bare code (`rate_limited`) comes with its sentence beside it.
+        (_, Some(code)) if !code.contains(' ') => body["message"].as_str().unwrap_or(code).to_string(),
+        (_, error) => error.unwrap_or("kryo.to could not do that.").to_string(),
     }
 }
 
@@ -679,6 +709,55 @@ async fn upload<R: Runtime>(app: &AppHandle<R>, kryo: &Kryo, id: &str, offer: &s
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// "Try it" on a community update (KB-0474): kryo.to asks a new account
+    /// for a proof of work, and gets one without the player doing anything.
+    #[test]
+    fn a_proof_kryo_to_asks_for_is_solved_and_sent() {
+        use std::io::Write;
+        use std::sync::Arc;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+        let log = seen.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let mut request = String::new();
+                let mut buf = [0u8; 4096];
+                // Every request here has its body in or right after its head.
+                while !request.contains("\r\n\r\n") || (request.starts_with("POST") && !request.ends_with('}')) {
+                    let n = stream.read(&mut buf).unwrap();
+                    if n == 0 {
+                        break;
+                    }
+                    request.push_str(&String::from_utf8_lossy(&buf[..n]));
+                }
+                let line = request.lines().next().unwrap_or_default().to_string();
+                let proof = request.lines().find_map(|l| l.strip_prefix("x-kryo-pow: ")).map(str::to_string);
+                let (code, body) = match (line.as_str(), &proof) {
+                    ("GET /api/download/challenge HTTP/1.1", _) => ("200 OK", r#"{"nonce":"payload.sig","bits":12,"exp":1}"#),
+                    (_, None) => ("403 Forbidden", r#"{"error":"pow_required","challenge":"/api/download/challenge","bits":12}"#),
+                    (_, Some(p)) if crate::proof::holds(p, "payload.sig", 12) => ("200 OK", r#"{"build":1}"#),
+                    _ => ("403 Forbidden", r#"{"error":"pow_invalid"}"#),
+                };
+                log.lock().unwrap().push(line);
+                write!(stream, "HTTP/1.1 {code}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len()).unwrap();
+            }
+        });
+        let http = reqwest::Client::builder().no_proxy().build().unwrap();
+        let kryo = Kryo { http, base, cookie: "kryo_session=x".into(), install: "abcdef1234567890".into() };
+        let got = tauri::async_runtime::block_on(kryo.call(reqwest::Method::POST, "/api/community/source", Some(json!({ "slug": "a" }))));
+        assert_eq!(got, Ok(Some(json!({ "build": 1 }))));
+        assert_eq!(*seen.lock().unwrap(), ["POST /api/community/source HTTP/1.1", "GET /api/download/challenge HTTP/1.1", "POST /api/community/source HTTP/1.1"]);
+    }
+
+    #[test]
+    fn a_refusal_is_said_in_words() {
+        assert_eq!(refusal(429, &json!({ "error": "rate_limited", "message": "Too many challenges - wait a few minutes." })), "Too many challenges - wait a few minutes.");
+        assert_eq!(refusal(429, &json!({ "error": "You can get 3 new builds a day this way." })), "You can get 3 new builds a day this way.");
+        assert!(!refusal(403, &json!({ "error": "pow_invalid" })).contains("download from the Store"));
+    }
 
     #[test]
     fn parts_stay_under_the_bucket_limit() {

@@ -65,6 +65,7 @@ mod placement;
 mod player_name;
 mod presence;
 mod preview_report;
+mod proof;
 mod resolvers;
 mod runtimes;
 mod safe_delete;
