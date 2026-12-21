@@ -7427,6 +7427,24 @@ fn extract_7z(archive: &Path, dest: &Path, progress: &dyn Fn(u64, Option<u64>), 
 #[cfg(windows)]
 static SEVEN_ZR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
+/// Where it comes from: its own site, then its author's releases on GitHub,
+/// for a network that does not reach the first. Without it a build packed with
+/// a newer filter stopped at 85% until the player installed 7-Zip (KB-0296).
+#[cfg(windows)]
+const SEVEN_ZR_FROM: [&str; 2] = ["https://www.7-zip.org/a/7zr.exe", "https://github.com/ip7z/7zip/releases/latest/download/7zr.exe"];
+
+#[cfg(windows)]
+async fn fetch_7zr(url: &str) -> Result<Vec<u8>, String> {
+    let client = crate::net::builder()
+        .user_agent(concat!("KryotoDesktop/", env!("CARGO_PKG_VERSION")))
+        .timeout(std::time::Duration::from_secs(60))
+        .build()
+        .map_err(|e| crate::logging::why(&e))?;
+    let res = client.get(url).send().await.and_then(|r| r.error_for_status()).map_err(|e| crate::logging::why(&e))?;
+    let bytes = res.bytes().await.map_err(|e| crate::logging::why(&e))?;
+    if bytes.len() > 100_000 && bytes.starts_with(b"MZ") { Ok(bytes.to_vec()) } else { Err("not a program".into()) }
+}
+
 /// Fetch 7-Zip's official standalone console once, into the app's data folder.
 /// Best effort: without it the unpack falls back to tar.exe as before.
 #[cfg(windows)]
@@ -7441,23 +7459,16 @@ pub(crate) async fn ensure_7zr<R: Runtime>(app: &AppHandle<R>) {
         return;
     }
     let _ = std::fs::create_dir_all(&dir);
-    let fetched = async {
-        let res = crate::net::builder()
-            .user_agent(concat!("KryotoDesktop/", env!("CARGO_PKG_VERSION")))
-            .timeout(std::time::Duration::from_secs(60))
-            .build()
-            .ok()?
-            .get("https://www.7-zip.org/a/7zr.exe")
-            .send()
-            .await
-            .ok()?;
-        if !res.status().is_success() {
-            return None;
+    let mut fetched = None;
+    for url in SEVEN_ZR_FROM {
+        match fetch_7zr(url).await {
+            Ok(bytes) => {
+                fetched = Some(bytes);
+                break;
+            }
+            Err(e) => crate::logging::warn("install", &format!("could not fetch 7zr.exe from {url}: {e}")),
         }
-        let bytes = res.bytes().await.ok()?;
-        (bytes.len() > 100_000 && bytes.starts_with(b"MZ")).then_some(bytes)
     }
-    .await;
     match fetched {
         Some(bytes) => {
             let tmp = file.with_extension("part");
@@ -9098,6 +9109,24 @@ mod tests {
         });
         assert!(ended.is_none() && started.elapsed().as_secs() < 10);
         assert!(child.try_wait().unwrap().is_some(), "it is gone, not left behind");
+    }
+
+    /// KB-0296: a site that answers with a page is not 7-Zip, and says why.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_page_is_not_taken_for_7_zip() {
+        use std::io::Write;
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/7zr.exe", server.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for answer in ["200 OK", "403 Forbidden"] {
+                let (mut s, _) = server.accept().unwrap();
+                let _ = s.read(&mut [0u8; 4096]);
+                let _ = write!(s, "HTTP/1.1 {answer}\r\nContent-Length: 6\r\nConnection: close\r\n\r\n<html>");
+            }
+        });
+        assert_eq!(fetch_7zr(&url).await.unwrap_err(), "not a program");
+        assert!(fetch_7zr(&url).await.unwrap_err().contains("403"));
     }
 
     /// KB-0381: picked for D:, downloaded to C:.
