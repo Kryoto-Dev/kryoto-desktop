@@ -239,7 +239,7 @@ fn measure_game(dir: &Path, cap: u64) {
             let target = pack * MIB;
             let (mut objects, mut requests, mut in_pack, mut in_req) = (0u64, 0u64, 0u64, 0u64);
             for &len in &s.order {
-                let sealed = (len as f64 * ratio) as u64 + 17;
+                let sealed = (len as f64 * ratio) as u64 + kryoto_depot::seal::OVERHEAD as u64;
                 if in_req == 0 {
                     requests += 1;
                 }
@@ -277,7 +277,7 @@ fn zstd_pass(chunks: &[Vec<u8>], level: i32, threads: usize) -> (u64, f64, f64) 
             std::hint::black_box(back);
         }
         let d = t.elapsed().as_nanos();
-        *stored.lock().unwrap() += if keep { packed.len() as u64 } else { chunks[i].len() as u64 } + 17;
+        *stored.lock().unwrap() += if keep { packed.len() as u64 } else { chunks[i].len() as u64 } + kryoto_depot::seal::OVERHEAD as u64;
         *c_ns.lock().unwrap() += c;
         *d_ns.lock().unwrap() += d;
         Ok(())
@@ -301,7 +301,7 @@ fn lzma_pass(chunks: &[&Vec<u8>], threads: usize) -> (u64, f64, f64) {
         let mut back = Vec::new();
         liblzma::read::XzDecoder::new(packed.as_slice()).read_to_end(&mut back).unwrap();
         let d = t.elapsed().as_nanos();
-        *stored.lock().unwrap() += packed.len().min(chunks[i].len()) as u64 + 17;
+        *stored.lock().unwrap() += packed.len().min(chunks[i].len()) as u64 + kryoto_depot::seal::OVERHEAD as u64;
         *c_ns.lock().unwrap() += c;
         *d_ns.lock().unwrap() += d;
         Ok(())

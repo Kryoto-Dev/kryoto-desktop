@@ -82,6 +82,12 @@ export type Settings = {
   connections: number
   /** MB/s cap; 0 is none. */
   speedLimitMb: number
+  /** Download only from `downloadFrom` to `downloadTo`, minutes past midnight (src-tauri download_rules.rs). */
+  downloadHours: boolean
+  downloadFrom: number
+  downloadTo: number
+  /** What downloads do while a game runs. */
+  whilePlaying: 'slow' | 'pause' | 'full'
   /** Speeds shown in Mbps instead of MB/s (suggestion #105). */
   speedInBits?: boolean
   /** Where downloads come from first: mirror hosts and `kryoto` (our copy), best first. Empty is kryo.to's order (suggestion #110, lib/download-order.ts). */

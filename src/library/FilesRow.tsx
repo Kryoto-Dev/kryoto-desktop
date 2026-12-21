@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Download, ListChecks, X } from '@/ui/pixel-icons'
 import { AsciiBar, Button, Section } from '@/ui'
+import { useT } from '@/i18n'
 import { call, errorText, isTauri, on } from '@/lib/bridge'
 import { library, type LibraryGame } from '@/lib/library'
 import { alarms, checkedWhen, countLine, fileName, restoredLine, roleWords, type FileFinding, type FilesProgress, type FilesState, type RestoreProgress } from '@/lib/release-files'
@@ -19,40 +20,42 @@ type InstalledReport = { missing: string[]; missingCount: number }
  * files changes nothing, only swapping the emulator is held back.
  */
 export function FilesRow(props: { game: LibraryGame; running: boolean; onGetFiles: () => void }) {
-  // A KDN install has its manifest: one button checks and repairs, as Steam's does.
-  return props.game.kdnManifest ? <KdnFilesRow game={props.game} running={props.running} /> : <ArchiveFilesRow {...props} />
+  // A KDN install has its own check, under Installed files (`VerifyFiles`).
+  return props.game.kdnManifest ? null : <ArchiveFilesRow {...props} />
 }
 
-type KdnVerify = { gameId: string; stage: 'checking' | 'repairing' | 'done' | 'failed'; done: number; total: number; damaged: number; error: string | null }
+type Verified = { gameId: string; stage: 'checking' | 'repairing' | 'done' | 'cancelled' | 'gone' | 'failed'; done: number; total: number; damaged: number; error: string | null }
 
 /**
- * Steam's "Verify integrity of game files" for a KDN install (src-tauri kdn.rs
- * `kdn_verify`): every release file hashed against the release's manifest, and
- * only the broken pieces downloaded again. Files the player added are not looked at.
+ * Properties > Installed files, for a KDN install: Steam's "Verify integrity
+ * of game files" (src-tauri kdn.rs `kdn_verify`, suggestion #171). One button
+ * checks every file against the release's manifest and downloads the broken
+ * pieces again.
  */
-function KdnFilesRow({ game, running }: { game: LibraryGame; running: boolean }) {
+export function VerifyFiles({ game, running }: { game: LibraryGame; running: boolean }) {
+  const t = useT()
   const [busy, setBusy] = useState(false)
-  const [progress, setProgress] = useState<KdnVerify | null>(null)
-  const [result, setResult] = useState<KdnVerify | null>(null)
+  const [progress, setProgress] = useState<Verified | null>(null)
+  const [result, setResult] = useState<Verified | null>(null)
   const [error, setError] = useState<string | null>(null)
   const id = game.id
   useEffect(() => {
     let stop: (() => void) | undefined
     let cancelled = false
-    void on<KdnVerify>('kdn-verify', (p) => p.gameId === id && setProgress(p)).then((fn) => (cancelled ? fn() : (stop = fn)))
+    void on<Verified>('kdn-verify', (p) => p.gameId === id && setProgress(p)).then((fn) => (cancelled ? fn() : (stop = fn)))
     return () => {
       cancelled = true
       stop?.()
     }
   }, [id])
-  if (!isTauri()) return null
+  if (!game.kdnManifest) return null
   const verify = async () => {
     setBusy(true)
     setError(null)
     setResult(null)
     setProgress(null)
     try {
-      setResult(await call<KdnVerify>('kdn_verify', { gameId: id }))
+      setResult(await call<Verified>('kdn_verify', { gameId: id }))
     } catch (e) {
       setError(errorText(e))
     } finally {
@@ -60,32 +63,36 @@ function KdnFilesRow({ game, running }: { game: LibraryGame; running: boolean })
       setProgress(null)
     }
   }
-  const fraction = progress && progress.total > 0 ? progress.done / progress.total : null
+  const answer = !result || busy
+    ? null
+    : result.stage === 'cancelled' ? t('kdn.verify.stopped')
+    : result.stage === 'gone' ? t('kdn.verify.gone', { count: result.damaged })
+    : result.stage === 'failed' ? result.error
+    : result.damaged ? t('kdn.verify.repaired', { count: result.damaged })
+    : t('kdn.verify.clean')
   return (
-    <Section title="Files" hint="Checks every file of the release against Kryoto's list and downloads again only the pieces that are damaged or missing. Your own files and saves are not touched.">
+    <Section title={t('kdn.verify.button')} hint={t('kdn.verify.hint')}>
       {busy ? (
         <div role="status" aria-live="polite" className="grid gap-1.5">
           <p className="text-xs text-muted-foreground">
-            {progress?.stage === 'repairing' ? `Repairing: ${countLine(progress.damaged, 'broken')}` : 'Checking the files'}
+            {progress?.stage === 'repairing' ? t('kdn.verify.repairing', { count: progress.damaged }) : t('kdn.verify.checking')}
           </p>
-          <AsciiBar fraction={progress?.stage === 'repairing' ? null : fraction} cells={24} />
+          <AsciiBar fraction={progress && progress.total > 0 ? progress.done / progress.total : null} cells={24} />
         </div>
       ) : null}
-      {result && !busy ? (
-        <p role="status" className="text-xs text-foreground">
-          {result.stage === 'failed'
-            ? result.error
-            : result.damaged
-              ? `Repaired: ${result.damaged.toLocaleString('en-US')} ${result.damaged === 1 ? 'file was' : 'files were'} damaged or missing and ${result.damaged === 1 ? 'is' : 'are'} back.`
-              : 'Every file matches the release.'}
-        </p>
-      ) : null}
+      {answer ? <p role="status" className="text-xs text-foreground">{answer}</p> : null}
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="outline" disabled={busy || running} busy={busy} onClick={() => void verify()}>
-          <ListChecks className="size-3.5" aria-hidden /> Verify integrity of game files
-        </Button>
+        {busy ? (
+          <Button size="sm" variant="ghost" onClick={() => void call('kdn_verify_cancel', { gameId: id })}>
+            <X className="size-3.5" aria-hidden /> {t('common.cancel')}
+          </Button>
+        ) : (
+          <Button size="sm" variant="outline" disabled={running} onClick={() => void verify()}>
+            <ListChecks className="size-3.5" aria-hidden /> {t('kdn.verify.start')}
+          </Button>
+        )}
       </div>
-      {running ? <p className="text-[11px] text-muted-foreground">Close the game to verify its files.</p> : null}
+      {running ? <p className="text-[11px] text-muted-foreground">{t('kdn.verify.running')}</p> : null}
       {error ? <p role="alert" className="break-words text-xs text-destructive">{error}</p> : null}
     </Section>
   )

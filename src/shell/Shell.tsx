@@ -16,6 +16,7 @@ import {
   Eye,
   EyeOff,
   FolderOpen,
+  ListChecks,
   Globe,
   House,
   LayoutGrid,
@@ -149,7 +150,7 @@ type Overlay =
   /** A game's archive already on this PC, installed from where it is (downloads/InstallFromFile.tsx). */
   | { kind: 'file'; path: string; slug: string | null }
   | { kind: 'choose'; id: string }
-  | { kind: 'props'; id: string; tab?: 'versions' | 'logs' | 'repair' | 'controller' }
+  | { kind: 'props'; id: string; tab?: 'versions' | 'logs' | 'repair' | 'controller' | 'files' }
   | { kind: 'uninstall'; id: string }
   | { kind: 'about' }
   /** The built-in ad blocker, from its shield in the address pill. */
@@ -1068,6 +1069,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
     { label: t('game.menu.removeFromLibrary'), icon: <Trash2 />, danger: true, onSelect: () => setOverlay({ kind: 'uninstall', id: g.id }) },
   ] : [
     { label: t('game.menu.emulatorFixes'), icon: <Wrench />, disabled: lib.running.has(g.id), onSelect: () => setOverlay({ kind: 'props', id: g.id, tab: 'repair' }) },
+    ...(g.kdnManifest ? [{ label: t('kdn.verify.start'), icon: <ListChecks />, disabled: lib.running.has(g.id), onSelect: () => setOverlay({ kind: 'props', id: g.id, tab: 'files' }) }] : []),
     { label: t('game.menu.properties'), icon: <SettingsIcon />, onSelect: () => setOverlay({ kind: 'props', id: g.id }) },
     ...hideItems(g),
     ...discordItem(g),

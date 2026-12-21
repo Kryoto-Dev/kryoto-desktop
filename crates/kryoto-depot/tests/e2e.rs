@@ -4,7 +4,7 @@ use kryoto_depot::build::{build, Options};
 use kryoto_depot::diff::diff;
 use kryoto_depot::install::{Install, PROGRESS_FILE};
 use kryoto_depot::local::LocalChunks;
-use kryoto_depot::manifest::{Manifest, Part, Signer, DEV_SEED};
+use kryoto_depot::manifest::{Manifest, Part, Signer, DEV_GAME_KEY, DEV_SEED};
 use kryoto_depot::store::{FolderStore, Index, Source};
 use kryoto_depot::{verify, Error};
 use std::collections::BTreeMap;
@@ -112,13 +112,13 @@ fn publish(src: &Path, store: &FolderStore, opts: &Options) -> (Arc<Manifest>, S
     index.absorb(&manifest);
     store.save_index(&index).unwrap();
     let key = Signer::from_seed(&DEV_SEED).unwrap();
-    let envelope = manifest.sign(&key).unwrap();
-    let (opened, id) = Manifest::open(&envelope, &[key.public_key()]).unwrap();
+    let envelope = manifest.sign(&DEV_GAME_KEY, &key).unwrap();
+    let (opened, id) = Manifest::open(&envelope, &[key.public_key()], &DEV_GAME_KEY).unwrap();
     (Arc::new(opened), id)
 }
 
 fn all_files(m: &Manifest, parts: &[String]) -> Vec<u32> {
-    (0..m.files.len() as u32).filter(|&i| Manifest::wanted(&m.files[i as usize], parts)).collect()
+    m.files_of(parts)
 }
 
 #[test]
@@ -156,7 +156,7 @@ fn repeats_are_stored_once_across_games() {
     // The second game installs from chunks the first one uploaded.
     let dest = tmp.path().join("dest");
     let key = Signer::from_seed(&DEV_SEED).unwrap();
-    let (mb, id) = Manifest::open(&mb.sign(&key).unwrap(), &[key.public_key()]).unwrap();
+    let (mb, id) = Manifest::open(&mb.sign(&DEV_GAME_KEY, &key).unwrap(), &[key.public_key()], &DEV_GAME_KEY).unwrap();
     let mb = Arc::new(mb);
     Install::begin(mb.clone(), &id, &dest, all_files(&mb, &[])).unwrap().run(&store, 2, None).unwrap();
     assert_eq!(hashes(&dest), hashes(&b));
@@ -270,7 +270,7 @@ fn another_signers_manifest_is_refused() {
     let (m, _) = build(&src, &options(), &Index::default(), &store).unwrap();
     let stranger = Signer::from_seed(&[9u8; 32]).unwrap();
     let ours = Signer::from_seed(&DEV_SEED).unwrap();
-    assert!(matches!(Manifest::open(&m.sign(&stranger).unwrap(), &[ours.public_key()]), Err(Error::BadSignature)));
+    assert!(matches!(Manifest::open(&m.sign(&DEV_GAME_KEY, &stranger).unwrap(), &[ours.public_key()], &DEV_GAME_KEY), Err(Error::BadSignature)));
 }
 
 #[test]
@@ -342,7 +342,7 @@ fn verify_finds_and_repairs_only_broken_chunks() {
     let dest = tmp.path().join("dest");
     let parts = m.default_parts();
     Install::begin(m.clone(), &id, &dest, all_files(&m, &parts)).unwrap().run(&store, 4, None).unwrap();
-    assert!(verify::check(&m, &dest, &parts, None, &|_| {}).unwrap().damaged.is_empty());
+    assert!(verify::check(&m, &dest, &all_files(&m, &parts), None, &|_| {}).unwrap().damaged.is_empty());
 
     // One flipped byte deep in the big file, a deleted script, a cut exe, a grown config.
     let pak = dest.join("Data/pak0.pak");
@@ -355,7 +355,7 @@ fn verify_finds_and_repairs_only_broken_chunks() {
     write(&dest, "Data/empty.cfg", b"not empty any more");
     write(&dest, "Mods/mine.txt", b"the player's own");
 
-    let report = verify::check(&m, &dest, &parts, None, &|_| {}).unwrap();
+    let report = verify::check(&m, &dest, &all_files(&m, &parts), None, &|_| {}).unwrap();
     assert_eq!(report.damaged.len(), 4, "{:?}", report.damaged);
     let pak_entry = report.damaged.iter().find(|d| m.files[d.file as usize].path == "Data/pak0.pak").unwrap();
     assert_eq!(pak_entry.chunks.len(), 1, "one chunk of the big file, not all of it");
@@ -368,7 +368,7 @@ fn verify_finds_and_repairs_only_broken_chunks() {
     let mut want = hashes(&src);
     want.insert("Mods/mine.txt".into(), hex::encode(ring::digest::digest(&ring::digest::SHA256, b"the player's own").as_ref()));
     assert_eq!(hashes(&dest), want);
-    assert!(verify::check(&m, &dest, &parts, None, &|_| {}).unwrap().damaged.is_empty());
+    assert!(verify::check(&m, &dest, &all_files(&m, &parts), None, &|_| {}).unwrap().damaged.is_empty());
 }
 
 #[test]
@@ -413,4 +413,128 @@ fn unticked_parts_are_not_installed() {
     let d = diff(&m, &[], &m, &["dlc:1".to_string()]);
     assert_eq!(d.to_write().len(), 1);
     assert!(d.changed.is_empty() && d.removed.is_empty());
+}
+
+/// Bytes the store serves instead of its own, once per key.
+struct Wrong<'a> {
+    inner: &'a FolderStore,
+    /// The range asked for is answered with another chunk's sealed bytes.
+    swap: std::sync::Mutex<Option<(String, Vec<u8>)>>,
+}
+
+impl Source for Wrong<'_> {
+    fn get(&self, key: &str, offset: u64, len: u64) -> kryoto_depot::Result<Vec<u8>> {
+        let mut swap = self.swap.lock().unwrap();
+        if swap.as_ref().is_some_and(|(k, _)| k == key) {
+            return Ok(swap.take().unwrap().1);
+        }
+        self.inner.get(key, offset, len)
+    }
+}
+
+#[test]
+fn another_chunk_served_under_the_right_name_is_refused_and_asked_for_again() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("src");
+    game(&src);
+    let store = FolderStore::new(tmp.path().join("store")).unwrap();
+    let (m, id) = publish(&src, &store, &Options { pack_target: None, ..options() });
+    let key_of = |i: usize| kryoto_depot::store::chunk_key(&m.chunks[i].id);
+    let other = std::fs::read(store.path(&key_of(1))).unwrap();
+    let wrong = Wrong { inner: &store, swap: std::sync::Mutex::new(Some((key_of(0), other))) };
+    let dest = tmp.path().join("dest");
+    Install::begin(m.clone(), &id, &dest, all_files(&m, &m.default_parts())).unwrap().run(&wrong, 4, None).unwrap();
+    assert!(wrong.swap.lock().unwrap().is_none(), "the wrong chunk was served");
+    assert_eq!(hashes(&dest), hashes(&src));
+}
+
+#[test]
+fn after_the_pc_went_down_small_files_are_checked_before_they_are_trusted() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("src");
+    game(&src);
+    let store = FolderStore::new(tmp.path().join("store")).unwrap();
+    let (m, id) = publish(&src, &store, &options());
+    let dest = tmp.path().join("dest");
+    let files = all_files(&m, &m.default_parts());
+    let install = Install::begin(m.clone(), &id, &dest, files.clone()).unwrap();
+    for f in install.plan(8 << 20, 0) {
+        install.accept_range(&f, &store.get(&f.key, f.offset, f.len).unwrap()).unwrap();
+    }
+    install.checkpoint().unwrap();
+    assert!(install.is_complete());
+    drop(install);
+    // A power cut left a small file at its full size but empty, as NTFS does.
+    let script = dest.join("Data/Scripts/s200.lua");
+    let len = std::fs::metadata(&script).unwrap().len() as usize;
+    std::fs::write(&script, vec![0u8; len]).unwrap();
+    // The app only restarted: nothing is read again.
+    assert!(Install::resumes(&m, &id, &dest, &files));
+    // The PC restarted: the empty file is found out.
+    let path = dest.join(PROGRESS_FILE);
+    let mut saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    saved["boot"] = "another start".into();
+    std::fs::write(&path, saved.to_string()).unwrap();
+    let again = Install::begin(m.clone(), &id, &dest, files.clone()).unwrap();
+    assert_eq!(again.remaining().len(), 1);
+    again.run(&store, 2, None).unwrap();
+    assert_eq!(hashes(&dest), hashes(&src));
+    // Another selection of files is another install.
+    assert!(!Install::resumes(&m, &id, &dest, &files[1..]));
+}
+
+#[test]
+fn a_game_installed_before_kdn_is_taken_over_where_it_is() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("src");
+    game(&src);
+    let store = FolderStore::new(tmp.path().join("store")).unwrap();
+    let (m, id) = publish(&src, &store, &options());
+    let old = tmp.path().join("Game");
+    game(&old);
+    // The player modded one script, and the big file lost its middle.
+    write(&old, "Data/Scripts/s010.lua", b"modded");
+    let mut pak = std::fs::read(old.join("Data/pak0.pak")).unwrap();
+    pak[5 << 20] ^= 1;
+    write(&old, "Data/pak0.pak", &pak);
+    let all = all_files(&m, &m.default_parts());
+    let seen = AtomicU64::new(0);
+    let adopted = kryoto_depot::local::adopt(&m, &old, &all, None, &|n| seen.store(n, Ordering::SeqCst)).unwrap();
+    assert!(seen.load(Ordering::SeqCst) > 0);
+    let left: Vec<u32> = all.iter().copied().filter(|f| !adopted.same.contains(f)).collect();
+    let names: Vec<&str> = left.iter().map(|&f| m.files[f as usize].path.as_str()).collect();
+    assert_eq!(names, vec!["Data/Scripts/s010.lua", "Data/pak0.pak"]);
+    let staging = tmp.path().join(".Game.installing");
+    let install = Install::begin(m.clone(), &id, &staging, left).unwrap();
+    install.fill_from(&adopted.chunks, None, &|_| {}).unwrap();
+    assert_eq!(install.remaining().len(), 2, "one chunk of the big file and the modded script");
+    install.run(&store, 2, None).unwrap();
+    assert_eq!(hashes(&staging)["Data/pak0.pak"], hashes(&src)["Data/pak0.pak"]);
+}
+
+#[test]
+fn a_skipped_folder_is_not_read_into() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("src");
+    game(&src);
+    let store = FolderStore::new(tmp.path().join("store")).unwrap();
+    let opts = Options { skip: &|p| p == "Data/Scripts", ..options() };
+    let (m, _) = build(&src, &opts, &Index::default(), &store).unwrap();
+    assert!(!m.files.iter().any(|f| f.path.starts_with("Data/Scripts")));
+    assert!(m.files.iter().any(|f| f.path == "Data/pak0.pak"));
+}
+
+#[test]
+fn a_failing_store_fails_the_build() {
+    struct Full;
+    impl kryoto_depot::store::Sink for Full {
+        fn put(&self, _: &str, _: &[u8]) -> kryoto_depot::Result<()> {
+            Err(Error::Other("storage is full".into()))
+        }
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("src");
+    game(&src);
+    let e = build(&src, &options(), &Index::default(), &Full).unwrap_err();
+    assert_eq!(e.to_string(), "storage is full");
 }

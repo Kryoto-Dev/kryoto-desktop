@@ -218,6 +218,13 @@ pub struct Download {
     pub kdn: Option<crate::kdn::KdnRelease>,
     /// Bytes a second written to the disk (KDN rows), shown beside the network speed.
     pub disk_speed: u64,
+    /// Why it waits or goes slowly (download_rules.rs); none when nothing holds it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hold: Option<crate::download_rules::Hold>,
+    /// "Download now" was pressed while it was held: the hours and a running
+    /// game do not hold this one.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub regardless: bool,
 }
 
 /// The archive this row may delete: one the app downloaded. A player's own
@@ -325,26 +332,51 @@ const WRITE_BUFFER: usize = 4 * 1024 * 1024;
 /// than it could write, crawled at a few KB/s while the disk caught up -
 /// banking more - and went round again.
 pub struct Limiter {
-    bytes_per_sec: u64,
+    /// Bytes a second; 0 is no cap, `HELD` is nothing at all for now.
+    bytes_per_sec: AtomicU64,
+    /// Kept below the line's own speed by the rules (download_rules.rs), so
+    /// going slowly is no sign of a connection in trouble.
+    held_back: std::sync::atomic::AtomicBool,
     /// When the bytes taken so far will have been paid for.
     paid_until: Mutex<Instant>,
 }
+
+const HELD: u64 = u64::MAX;
 
 /// How far ahead of the cap a burst may run: a second's worth.
 const LIMIT_BURST: std::time::Duration = std::time::Duration::from_secs(1);
 
 impl Limiter {
     pub fn new(mb_per_sec: u32) -> Self {
-        Self { bytes_per_sec: u64::from(mb_per_sec) * 1024 * 1024, paid_until: Mutex::new(Instant::now()) }
+        Self { bytes_per_sec: AtomicU64::new(u64::from(mb_per_sec) * 1024 * 1024), held_back: Default::default(), paid_until: Mutex::new(Instant::now()) }
+    }
+
+    /// Another cap from now on, in MB/s (0 is none); `None` lets nothing through.
+    pub(crate) fn set(&self, mb_per_sec: Option<u32>) {
+        self.bytes_per_sec.store(mb_per_sec.map_or(HELD, |mb| u64::from(mb) * 1024 * 1024), Ordering::SeqCst);
+    }
+
+    pub(crate) fn hold_back(&self, on: bool) {
+        self.held_back.store(on, Ordering::SeqCst);
+    }
+
+    pub(crate) fn is_held_back(&self) -> bool {
+        self.held_back.load(Ordering::SeqCst)
     }
 
     pub(crate) async fn take(&self, n: u64) {
-        if self.bytes_per_sec == 0 {
+        let mut rate = self.bytes_per_sec.load(Ordering::SeqCst);
+        // Pause and Cancel lift the hold (`download_rules::govern`).
+        while rate == HELD {
+            tokio::time::sleep(STOP_POLL).await;
+            rate = self.bytes_per_sec.load(Ordering::SeqCst);
+        }
+        if rate == 0 {
             return;
         }
         let wait = {
             let mut paid = self.paid_until.lock().unwrap_or_else(|p| p.into_inner());
-            limit_wait(&mut paid, Instant::now(), n, self.bytes_per_sec)
+            limit_wait(&mut paid, Instant::now(), n, rate)
         };
         if !wait.is_zero() {
             tokio::time::sleep(wait).await;
@@ -367,7 +399,7 @@ const STOP_POLL: std::time::Duration = std::time::Duration::from_millis(250);
 /// opened again. Without it a connection that went quiet without closing (a
 /// router dropping state, a server restarting behind a proxy) waited forever:
 /// the download sat at 0 B/s until the player paused and resumed it by hand.
-const STALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+pub(crate) const STALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// A download whose connections slow to a crawl without stopping: many hosts
 /// throttle a connection the longer it runs, and only a Pause and Resume (new
@@ -417,14 +449,14 @@ const ANSWER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 /// Tries in a row, without a byte arriving, before a download gives up and
 /// waits for the player. Spaced out (`backoff`), they ride out a few minutes
 /// of lost connection; any progress starts the count again.
-const MAX_FAILURES: u32 = 10;
+pub(crate) const MAX_FAILURES: u32 = 10;
 
 /// Tries for one range on its own connection before the whole transfer
 /// steps back and starts again from where every range got to.
 const RANGE_RETRIES: u32 = 3;
 
 /// Seconds to wait before try `n` (from 1): 2, 4, 8, 16, 30, then a minute.
-fn backoff(n: u32) -> u64 {
+pub(crate) fn backoff(n: u32) -> u64 {
     match n {
         0 | 1 => 2,
         2 => 4,
@@ -637,6 +669,12 @@ pub struct Downloads {
 }
 
 impl Downloads {
+    /// The KDN manifests unfinished rows are being installed from.
+    pub(crate) fn manifests_in_use(&self) -> Vec<String> {
+        let Ok(list) = self.list.lock() else { return Vec::new() };
+        list.iter().filter(|d| !matches!(d.status, Status::Installed | Status::Canceled)).filter_map(|d| Some(d.kdn.as_ref()?.manifest_id.clone())).collect()
+    }
+
     pub fn new() -> Self {
         Self {
             list: Mutex::new(Vec::new()),
@@ -2555,7 +2593,12 @@ async fn run<R: Runtime>(app: &AppHandle<R>, id: &str, flag: &Arc<AtomicU8>) -> 
         }
     }
 
-    let Some(_turn) = wait_for_turn(app, id, flag).await else {
+    // Not outside the download hours, nor while a game runs if so chosen; the
+    // player's own file downloads nothing.
+    if !item.from_file && !crate::download_rules::may_start(app, id, flag).await {
+        return settle_stopped(app, id, flag);
+    }
+    let Some(turn) = wait_for_turn(app, id, flag).await else {
         return settle_stopped(app, id, flag);
     };
     // Settings as they are now, not as they were when it was queued.
@@ -2593,15 +2636,8 @@ async fn run<R: Runtime>(app: &AppHandle<R>, id: &str, flag: &Arc<AtomicU8>) -> 
     // add-on file goes on below as before.
     if item.mirror.is_none() && item.addon_release.is_none() && !is_dlc_link(&item.url) {
         let item = edit(app, id, |_| {}).ok_or("The download is gone.")?;
-        let kdn = match item.kdn.clone() {
-            Some(k) => Some(k),
-            None => match item.slug.as_deref() {
-                Some(slug) => crate::kdn::release_for(app, &client, slug, item.release.as_deref()).await,
-                None => None,
-            },
-        };
-        if let Some(kdn) = kdn {
-            return match crate::kdn::run(app, id, flag, &settings, kdn).await {
+        if let Some(kdn) = crate::kdn::release_of_row(app, &client, &item).await {
+            return match crate::kdn::run(app, id, flag, &settings, kdn, turn).await {
                 Err(_) if flag.load(Ordering::SeqCst) != RUN => settle_stopped(app, id, flag),
                 done => done,
             };
@@ -2726,7 +2762,7 @@ async fn fetch_source<R: Runtime>(
             }
         }
         set_status(app, id, Status::Downloading, None);
-        let limiter = Arc::new(Limiter::new(settings.speed_limit_mb));
+        let (limiter, _governor) = crate::download_rules::govern(app, id, flag);
         // filez.stream: ciphertext by the host's grants, opened chunk by chunk here.
         let filez = if is_mirror { edit(app, id, |_| {}).and_then(|d| crate::resolvers::filez::file_for(&d.url)) } else { None };
         let done = match filez {
@@ -4462,7 +4498,7 @@ fn power_throttling(process: windows_sys::Win32::Foundation::HANDLE, on: bool) -
 
 /// Holding the turn; giving it back wakes whoever is next. While it is held
 /// the work runs at full speed behind other windows (`FullSpeed`).
-struct Turn<R: Runtime> {
+pub(crate) struct Turn<R: Runtime> {
     app: AppHandle<R>,
     _speed: FullSpeed,
 }
@@ -4488,14 +4524,15 @@ fn next_in_line<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
     let alive: Vec<String> = state.controls.lock().ok()?.keys().cloned().collect();
     let list = state.list.lock().ok()?;
     list.iter()
-        .filter(|d| d.status == Status::Queued && alive.contains(&d.id))
+        // One that waits for its hours, or for its game to close, is not in the way.
+        .filter(|d| d.status == Status::Queued && alive.contains(&d.id) && d.hold.is_none())
         .min_by_key(|d| queue_key(d))
         .map(|d| d.id.clone())
 }
 
 /// Wait until it is this download's turn. None when it was paused or
 /// cancelled while it waited.
-async fn wait_for_turn<R: Runtime>(app: &AppHandle<R>, id: &str, flag: &AtomicU8) -> Option<Turn<R>> {
+pub(crate) async fn wait_for_turn<R: Runtime>(app: &AppHandle<R>, id: &str, flag: &AtomicU8) -> Option<Turn<R>> {
     let state = app.state::<Downloads>();
     loop {
         if flag.load(Ordering::SeqCst) != RUN {
@@ -4626,7 +4663,7 @@ fn clear_leftovers(archive: Option<String>, staging: Option<String>) {
 /// Only ever an unpack's own staging folder (`.Title.installing`): the row's
 /// `staging` is read back from a file, and a damaged one must never name a
 /// player's folder (KB-0375).
-fn throw_away(dir: PathBuf) {
+pub(crate) fn throw_away(dir: PathBuf) {
     if !is_staging(&dir) {
         crate::logging::warn("download", &format!("not deleting {}: not an unpack's staging folder", dir.display()));
         return;
@@ -5863,7 +5900,10 @@ async fn transfer_parallel<R: Runtime>(
         let speed = meter.add(Instant::now(), sum);
         // Throttled to a crawl: stop the connections (what they have is
         // counted as on a pause) and let `fetch_all` start new ones.
-        if watch_slow && slow.note(Instant::now(), speed, item.total.unwrap_or(whole).saturating_sub(sum)) {
+        // Slow because a game is running or it is not time yet: not a crawl.
+        if limiter.is_held_back() {
+            slow = SlowWatch::new(Instant::now());
+        } else if watch_slow && slow.note(Instant::now(), speed, item.total.unwrap_or(whole).saturating_sub(sum)) {
             crawled = true;
             stop.store(HALT, Ordering::SeqCst);
             continue;
@@ -6358,6 +6398,43 @@ async fn fetch_range(
     Ok(())
 }
 
+/// Before a release goes over an installed game: an old repair backup must
+/// never restore files over a newer release. Holds the fixer's own lock,
+/// which the caller keeps through installation and library saving. The
+/// achievements switch is Kryoto's own, not a choice made in Repair: it comes
+/// out here, the release goes in, and it goes back on after (`true`).
+pub(crate) fn set_repair_aside<R: Runtime>(app: &AppHandle<R>, dest: &Path, existing: Option<&LibraryGame>) -> Result<(Option<kryoto_repair::journal::Lock>, bool), String> {
+    let mut achievements_back = false;
+    let repair_lock = if dest.join(".kryoto-repair").exists() {
+        let guard = kryoto_repair::journal::lock(dest)?;
+        if let Some(mut record) = kryoto_repair::journal::load(dest)?.filter(|r| r.state != "undone") {
+            let switch = existing.and_then(|g| g.repair.as_ref()).is_some_and(|r| r.achievements);
+            if !switch || record.state != "applied" {
+                return Err("Undo the game's repair under Properties > Repair before installing another release.".into());
+            }
+            record.restore(dest)?;
+            achievements_back = true;
+            // As Undo leaves it, so a failed install still reads true.
+            if let Some(before) = existing {
+                let _ = library::update(app, |games| {
+                    if let Some(g) = games.iter_mut().find(|g| g.id == before.id) {
+                        if let Some(previous) = g.repair.take() {
+                            g.online = previous.previous_online;
+                            g.source = previous.previous_source;
+                            g.apply_overrides = previous.previous_overrides;
+                        }
+                    }
+                    Ok(())
+                });
+            }
+        }
+        Some(guard)
+    } else {
+        None
+    };
+    Ok((repair_lock, achievements_back))
+}
+
 /// Unpack into the library folder, find the exe, and list the game.
 async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate::settings::Settings, flag: &Arc<AtomicU8>) -> Result<(), String> {
     if flag.load(Ordering::SeqCst) != RUN {
@@ -6383,6 +6460,7 @@ async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate::set
     // what it replaces is copied there first, so it can be undone
     // (game_update.rs). No folder chosen, no copies, as before.
     let from_version = existing.as_ref().and_then(|g| g.version.clone());
+    let from_manifest = existing.as_ref().and_then(|g| g.kdn_manifest.clone());
     let update_backup = existing
         .as_ref()
         .filter(|_| !settings.update_backup_dir.trim().is_empty())
@@ -6391,38 +6469,7 @@ async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate::set
     // Over an installed game: nothing else changes its folder meanwhile, a
     // Move, Uninstall or add-on included, until it is saved (dropped below).
     let busy = existing.as_ref().map(|g| crate::busy::enter(&g.id, "being updated")).transpose()?;
-    // An old repair backup must never restore files over a newer release.
-    // Keep the same lock as the fixer through installation and library saving.
-    // The achievements switch is Kryoto's own, not a choice made in Repair:
-    // it comes out here, the release goes in, and it goes back on after.
-    let mut achievements_back = false;
-    let repair_lock = if dest.join(".kryoto-repair").exists() {
-        let guard = kryoto_repair::journal::lock(&dest)?;
-        if let Some(mut record) = kryoto_repair::journal::load(&dest)?.filter(|r| r.state != "undone") {
-            let switch = existing.as_ref().and_then(|g| g.repair.as_ref()).is_some_and(|r| r.achievements);
-            if !switch || record.state != "applied" {
-                return Err("Undo the game's repair under Properties > Repair before installing another release.".into());
-            }
-            record.restore(&dest)?;
-            achievements_back = true;
-            // As Undo leaves it, so a failed install still reads true.
-            if let Some(before) = existing.as_ref() {
-                let _ = library::update(app, |games| {
-                    if let Some(g) = games.iter_mut().find(|g| g.id == before.id) {
-                        if let Some(previous) = g.repair.take() {
-                            g.online = previous.previous_online;
-                            g.source = previous.previous_source;
-                            g.apply_overrides = previous.previous_overrides;
-                        }
-                    }
-                    Ok(())
-                });
-            }
-        }
-        Some(guard)
-    } else {
-        None
-    };
+    let (repair_lock, achievements_back) = set_repair_aside(app, &dest, existing.as_ref())?;
     let parent = dest.parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from(&settings.library_dir));
     let staging = parent.join(format!(".{}.installing", plain_name(&title, item.slug.as_deref())));
     // An unpack in place to carry on from, with what it unpacked gone: the
@@ -6569,6 +6616,10 @@ async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate::set
                     from_version: from_version.clone(),
                     to_version: to_version.clone(),
                 })?;
+                if from_manifest.is_some() {
+                    j.from_manifest = from_manifest.clone();
+                    let _ = j.save();
+                }
                 j.previous = crate::game_update::remember(data, &j);
                 Some(j)
             }
@@ -7020,7 +7071,7 @@ fn staged_files(top: &Path) -> Vec<String> {
 
 /// `rel`, a path in the folder the install went into, as a path in the
 /// game's root, `/`-separated; None when it is outside the root.
-fn from_root(dest: &Path, root: &Path, rel: &str) -> Option<String> {
+pub(crate) fn from_root(dest: &Path, root: &Path, rel: &str) -> Option<String> {
     Some(dest.join(rel).strip_prefix(root).ok()?.to_string_lossy().replace('\\', "/"))
 }
 
@@ -7639,6 +7690,14 @@ pub fn download_install_anyway(app: AppHandle, id: String) -> Result<(), String>
 #[tauri::command]
 pub fn download_move(app: AppHandle, state: State<'_, Downloads>, id: String, to: String) -> Result<(), String> {
     let active = state.active.lock().ok().and_then(|a| a.clone());
+    if to == "now" {
+        // Download now is also the way past the download hours and a running game.
+        let held = edit(&app, &id, |d| d.regardless = true).is_some_and(|d| d.hold.is_some());
+        if held && active.as_deref() == Some(id.as_str()) {
+            emit(&app, true);
+            return Ok(());
+        }
+    }
     let mut order = waiting_order(&app, active.as_deref());
     let Some(at) = order.iter().position(|x| x == &id) else {
         return Err("That download is not waiting.".into());

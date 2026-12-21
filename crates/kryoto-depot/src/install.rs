@@ -6,10 +6,14 @@
 //! into every place the manifest puts it ([`Install::accept`]): downloading and
 //! installing are one step, and the files grow as they download.
 //!
-//! [`Install::checkpoint`] makes the written bytes durable and only then saves
-//! which chunks are done (in `.kdn-progress` inside the folder being written),
-//! so after a pause, a crash or a power cut [`Install::begin`] carries on with
-//! only the missing chunks, and never trusts a chunk the disk did not confirm.
+//! [`Install::checkpoint`] saves which chunks are done (in `.kdn-progress`
+//! inside the folder being written), so after a pause, a crash or a power cut
+//! [`Install::begin`] carries on with only the missing chunks. What was written
+//! survives the app being killed by itself; only the PC going down can lose
+//! it. Files of [`FLUSHED`] bytes or more are flushed to the disk before their
+//! chunks are recorded. Flushing each of a game's 50,000 small files would take
+//! longer than the download on a hard disk, so theirs are recorded as they are,
+//! and read back and checked if the PC was restarted since.
 //!
 //! The network side is the caller's: [`Install::plan`] says which ranges of
 //! which stored objects to fetch, and [`Install::run`] is a plain driver for a
@@ -29,6 +33,10 @@ use std::sync::{Arc, Mutex};
 /// The progress file inside the folder being written.
 pub const PROGRESS_FILE: &str = ".kdn-progress";
 
+/// Files this big are flushed at every checkpoint; smaller ones are checked
+/// after a restart of the PC instead.
+pub const FLUSHED: u64 = 1 << 20;
+
 /// One request: a range of one stored object holding one or more chunks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Fetch {
@@ -46,8 +54,11 @@ struct Saved {
     /// The files being written, so another selection (other parts ticked)
     /// starts over rather than trusting the wrong list.
     files: Vec<u32>,
-    /// One bit per chunk of the manifest, hex: written and on the disk.
+    /// One bit per chunk of the manifest, hex: written.
     done: String,
+    /// Which start of the PC it was saved in (`boot_id`).
+    #[serde(default)]
+    boot: Option<String>,
 }
 
 pub struct Install {
@@ -60,7 +71,11 @@ pub struct Install {
     /// Every chunk to write, in the order the files want them.
     order: Vec<u32>,
     done: Mutex<Vec<bool>>,
+    /// Big files written to since the last checkpoint.
     touched: Mutex<HashSet<u32>>,
+    /// One checkpoint at a time: a second one finding nothing left to flush
+    /// must not record chunks the first is still flushing.
+    checkpointing: Mutex<()>,
     handles: Mutex<Vec<(u32, Arc<std::fs::File>)>>,
     keep_progress: bool,
     written: AtomicU64,
@@ -71,6 +86,16 @@ pub struct Install {
 const OPEN_FILES: usize = 64;
 
 impl Install {
+    /// Whether `root` holds this very install, begun before. When it does not,
+    /// whatever is in there is something else's leftovers, for the caller to
+    /// clear before `begin`: `begin` never deletes a file it does not know.
+    pub fn resumes(manifest: &Manifest, manifest_id: &str, root: &Path, files: &[u32]) -> bool {
+        let mut files = files.to_vec();
+        files.sort_unstable();
+        files.dedup();
+        read_progress(root, manifest_id, &files, manifest.chunks.len()).is_some()
+    }
+
     /// Start, or carry on, writing `files` (manifest indexes) of `manifest`
     /// into `root`. A progress file for the same manifest and files is taken
     /// up: its chunks count as written, and files that went missing or changed
@@ -81,13 +106,11 @@ impl Install {
         install.order = order_of(&install.manifest, &install.files, &install.targets);
         install.total = install.target_bytes();
         std::fs::create_dir_all(root)?;
-        let saved = install.load_progress();
+        let saved = read_progress(root, &install.manifest_id, &install.files, install.manifest.chunks.len());
         let mut done = vec![false; install.manifest.chunks.len()];
         let mut lost: HashSet<u32> = HashSet::new();
-        if let Some(bits) = &saved {
-            for (i, d) in done.iter_mut().enumerate() {
-                *d = bits.get(i).copied().unwrap_or(false);
-            }
+        if let Some((bits, _)) = &saved {
+            done.copy_from_slice(bits);
         }
         for &fi in &install.files {
             let f = &install.manifest.files[fi as usize];
@@ -98,7 +121,7 @@ impl Install {
                     std::fs::create_dir_all(dir)?;
                 }
                 let file = std::fs::OpenOptions::new().create(true).write(true).truncate(true).open(&path)?;
-                file.set_len(f.size).map_err(|e| Error::other(format!("{}: {e}", f.path)))?;
+                reserve(&file, f.size).map_err(|e| Error::other(format!("{}: {e}", f.path)))?;
                 lost.insert(fi);
             }
         }
@@ -109,6 +132,9 @@ impl Install {
                     done[c as usize] = false;
                 }
             }
+        }
+        if saved.as_ref().is_some_and(|(_, same_boot)| !same_boot) {
+            install.doubt_small_files(&mut done);
         }
         for d in &install.manifest.dirs {
             std::fs::create_dir_all(join(root, d))?;
@@ -132,7 +158,17 @@ impl Install {
             if let Some(dir) = path.parent() {
                 std::fs::create_dir_all(dir)?;
             }
-            let file = std::fs::OpenOptions::new().create(true).write(true).truncate(false).open(&path)?;
+            // A file marked read-only is still the release's to put back.
+            #[cfg(windows)]
+            if let Ok(meta) = std::fs::metadata(&path) {
+                let mut p = meta.permissions();
+                if p.readonly() {
+                    #[allow(clippy::permissions_set_readonly_false)]
+                    p.set_readonly(false);
+                    let _ = std::fs::set_permissions(&path, p);
+                }
+            }
+            let file = std::fs::OpenOptions::new().create(true).write(true).truncate(false).open(&path).map_err(|e| Error::other(format!("{}: {e}", f.path)))?;
             if file.metadata()?.len() != f.size {
                 file.set_len(f.size)?;
             }
@@ -151,6 +187,21 @@ impl Install {
         Ok(install)
     }
 
+    /// The PC went down since the progress was saved: chunks in files too
+    /// small to have been flushed count only if they are really there.
+    fn doubt_small_files(&self, done: &mut [bool]) {
+        for (&c, places) in &self.targets {
+            if !done[c as usize] {
+                continue;
+            }
+            let chunk = &self.manifest.chunks[c as usize];
+            done[c as usize] = places.iter().all(|&(fi, offset)| {
+                let f = &self.manifest.files[fi as usize];
+                f.size >= FLUSHED || crate::local::read_chunk(&join(&self.root, &f.path), offset, &chunk.id, chunk.size).is_some()
+            });
+        }
+    }
+
     fn plain(manifest: Arc<Manifest>, manifest_id: &str, root: &Path, mut files: Vec<u32>, keep_progress: bool) -> Install {
         files.sort_unstable();
         files.dedup();
@@ -163,6 +214,7 @@ impl Install {
             order: Vec::new(),
             done: Mutex::new(Vec::new()),
             touched: Mutex::new(HashSet::new()),
+            checkpointing: Mutex::new(()),
             handles: Mutex::new(Vec::new()),
             keep_progress,
             written: AtomicU64::new(0),
@@ -326,8 +378,11 @@ impl Install {
         let mut wrote = 0u64;
         for &(fi, offset) in places {
             let file = self.handle(fi)?;
-            write_at(&file, plain, offset).map_err(|e| Error::other(format!("writing {}: {e}", self.manifest.files[fi as usize].path)))?;
-            self.touched.lock().unwrap_or_else(|p| p.into_inner()).insert(fi);
+            let f = &self.manifest.files[fi as usize];
+            write_at(&file, plain, offset).map_err(|e| Error::other(format!("writing {}: {e}", f.path)))?;
+            if f.size >= FLUSHED {
+                self.touched.lock().unwrap_or_else(|p| p.into_inner()).insert(fi);
+            }
             wrote += plain.len() as u64;
         }
         // Done only once it is written, so a checkpoint never records a chunk
@@ -361,20 +416,25 @@ impl Install {
 
     /// Put what was written on the disk itself, then record it as done.
     pub fn checkpoint(&self) -> Result<()> {
+        let _one = self.checkpointing.lock().unwrap_or_else(|p| p.into_inner());
         let done = self.done_now();
-        let touched: Vec<u32> = self.touched.lock().unwrap_or_else(|p| p.into_inner()).drain().collect();
-        for fi in touched {
-            let file = self.handle(fi)?;
-            file.sync_data()?;
+        let mut touched: Vec<u32> = self.touched.lock().unwrap_or_else(|p| p.into_inner()).drain().collect();
+        while let Some(fi) = touched.pop() {
+            if let Err(e) = self.handle(fi).and_then(|f| Ok(f.sync_data()?)) {
+                // Still to flush: the next checkpoint must not take them as done.
+                let mut left = self.touched.lock().unwrap_or_else(|p| p.into_inner());
+                left.insert(fi);
+                left.extend(touched);
+                return Err(e);
+            }
         }
-        if self.keep_progress {
-            self.save_progress(&done)?;
-        }
-        Ok(())
+        self.save_progress(&done)
     }
 
-    /// Every chunk is in: sync, mark executables, check every size, and drop
-    /// the progress file.
+    /// Every chunk is in: sync, mark executables and check every size. The
+    /// progress file stays until the files are where they belong
+    /// ([`forget_progress`]), so a finished download waiting to be moved into
+    /// place is not fetched again.
     pub fn finish(&self) -> Result<()> {
         let left = self.remaining().len();
         if left > 0 {
@@ -396,18 +456,7 @@ impl Install {
                 std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode | 0o755))?;
             }
         }
-        let _ = std::fs::remove_file(self.root.join(PROGRESS_FILE));
         Ok(())
-    }
-
-    fn load_progress(&self) -> Option<Vec<bool>> {
-        let bytes = std::fs::read(self.root.join(PROGRESS_FILE)).ok()?;
-        let saved: Saved = serde_json::from_slice(&bytes).ok()?;
-        if saved.manifest != self.manifest_id || saved.files != self.files {
-            return None;
-        }
-        let raw = hex::decode(saved.done).ok()?;
-        Some((0..self.manifest.chunks.len()).map(|i| raw.get(i / 8).is_some_and(|b| b & (1 << (i % 8)) != 0)).collect())
     }
 
     fn save_progress(&self, done: &[bool]) -> Result<()> {
@@ -420,7 +469,7 @@ impl Install {
                 raw[i / 8] |= 1 << (i % 8);
             }
         }
-        let saved = Saved { manifest: self.manifest_id.clone(), files: self.files.clone(), done: hex::encode(raw) };
+        let saved = Saved { manifest: self.manifest_id.clone(), files: self.files.clone(), done: hex::encode(raw), boot: boot_id() };
         let json = serde_json::to_vec(&saved).map_err(|e| Error::other(e.to_string()))?;
         let path = self.root.join(PROGRESS_FILE);
         let tmp = self.root.join(format!("{PROGRESS_FILE}.tmp"));
@@ -464,8 +513,81 @@ impl Install {
         if !self.is_complete() {
             return Err(Error::other(format!("{} chunks could not be fetched", self.remaining().len())));
         }
-        self.finish()
+        self.finish()?;
+        forget_progress(&self.root);
+        Ok(())
     }
+}
+
+/// The files are in place: the progress file has done its work.
+pub fn forget_progress(root: &Path) {
+    let _ = std::fs::remove_file(root.join(PROGRESS_FILE));
+}
+
+/// The chunks a progress file in `root` says are written, and whether the PC
+/// has stayed up since. None when there is none for this manifest and these files.
+fn read_progress(root: &Path, manifest_id: &str, files: &[u32], chunks: usize) -> Option<(Vec<bool>, bool)> {
+    let saved: Saved = serde_json::from_slice(&std::fs::read(root.join(PROGRESS_FILE)).ok()?).ok()?;
+    if saved.manifest != manifest_id || saved.files != files {
+        return None;
+    }
+    let raw = hex::decode(saved.done).ok()?;
+    let done = (0..chunks).map(|i| raw.get(i / 8).is_some_and(|b| b & (1 << (i % 8)) != 0)).collect();
+    Some((done, same_boot(boot_id(), saved.boot)))
+}
+
+/// Ids are equal; start times are, give or take the clock being set right
+/// (set further, the small files are read back for nothing, which is harmless).
+fn same_boot(now: Option<String>, then: Option<String>) -> bool {
+    match (now, then) {
+        (Some(a), Some(b)) => match (a.parse::<i64>(), b.parse::<i64>()) {
+            (Ok(a), Ok(b)) => a.abs_diff(b) <= 10,
+            _ => a == b,
+        },
+        _ => false,
+    }
+}
+
+/// This start of the PC, the same until it goes down. None when it cannot be
+/// told, which only means small files are read back on every resume.
+#[cfg(target_os = "linux")]
+fn boot_id() -> Option<String> {
+    std::fs::read_to_string("/proc/sys/kernel/random/boot_id").ok().map(|t| t.trim().to_string())
+}
+
+/// Windows has no such id that is always kept (the prefetcher's counter stops
+/// when its service is off): the second it started, by the clock.
+#[cfg(windows)]
+fn boot_id() -> Option<String> {
+    // SAFETY: takes nothing and only returns a count.
+    let up = unsafe { windows_sys::Win32::System::SystemInformation::GetTickCount64() } / 1000;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
+    Some(now.saturating_sub(up).to_string())
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn boot_id() -> Option<String> {
+    None
+}
+
+/// Make `file` `size` bytes long with the room really taken. Windows does that
+/// for a plain `set_len`; on Linux that makes a hole that fills the disk up
+/// halfway through the download, so the blocks are asked for (a file system
+/// that cannot, like some network ones, gets the hole).
+fn reserve(file: &std::fs::File, size: u64) -> std::io::Result<()> {
+    #[cfg(target_os = "linux")]
+    if size > 0 {
+        use std::os::fd::AsRawFd;
+        // SAFETY: a plain call on a file that is open for writing.
+        let code = unsafe { libc::fallocate64(file.as_raw_fd(), 0, 0, size as i64) };
+        if code != 0 {
+            let e = std::io::Error::last_os_error();
+            if !matches!(e.raw_os_error(), Some(libc::EOPNOTSUPP | libc::ENOSYS | libc::EINVAL)) {
+                return Err(e);
+            }
+        }
+    }
+    file.set_len(size)
 }
 
 /// Each chunk once, in the order of the first file and offset it goes to.

@@ -52,16 +52,18 @@ function listing(slug, base) {
     format: 'depot',
     size: rel.downloadSize,
     installSize: rel.installSize,
-    hashes: [],
+    // The build's id, as an archive's checksum is: how an install knows it is out of date.
+    hashes: [{ sha256: rel.manifestId }],
     kdn: {
       manifestId: rel.manifestId,
       manifest: `${base}/kdn/manifests/${rel.manifestId}.kdnm`,
       store: `${base}/kdn/`,
+      gameKey: rel.gameKey,
       // What kryo.to will send: a short-lived token the store checks. The stand-in takes any.
       token: 'standin',
     },
   }
-  return { title: rel.title ?? slug, version: rel.version, releases: [release], hashes: [], links: [] }
+  return { title: rel.title ?? slug, version: rel.version, releases: [release], hashes: release.hashes, links: [] }
 }
 
 http

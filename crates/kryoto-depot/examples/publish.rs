@@ -5,7 +5,7 @@
 //! cargo run --release --example publish -- <game folder> <store folder> <slug> [version] [--objects]
 
 use kryoto_depot::build::{build, Options};
-use kryoto_depot::manifest::{Signer, DEV_SEED};
+use kryoto_depot::manifest::{Signer, DEV_GAME_KEY, DEV_SEED};
 use kryoto_depot::store::{manifest_key, FolderStore, Sink};
 use std::path::Path;
 
@@ -28,8 +28,8 @@ fn main() {
     manifest.release = Some(format!("{slug}-{}", version.clone().unwrap_or_else(|| "1".into())));
     manifest.created = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let key = Signer::from_seed(&DEV_SEED).expect("dev key");
-    let envelope = manifest.sign(&key).expect("sign");
-    let (_, id) = kryoto_depot::Manifest::open(&envelope, &[key.public_key()]).expect("reopen");
+    let envelope = manifest.sign(&DEV_GAME_KEY, &key).expect("sign");
+    let (_, id) = kryoto_depot::Manifest::open(&envelope, &[key.public_key()], &DEV_GAME_KEY).expect("reopen");
     store.put(&manifest_key(&id), &envelope).expect("store manifest");
     index.absorb(&manifest);
     store.save_index(&index).expect("index");
@@ -38,6 +38,7 @@ fn main() {
         "release": manifest.release,
         "version": version,
         "manifestId": id,
+        "gameKey": DEV_GAME_KEY.hex(),
         "downloadSize": manifest.download_size(),
         "installSize": manifest.install_size(),
     });

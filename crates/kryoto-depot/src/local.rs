@@ -75,10 +75,11 @@ impl LocalChunks {
             let Ok(file) = std::fs::File::open(&path) else { continue };
             let reader = std::io::BufReader::with_capacity(4 << 20, file);
             let mut found = Vec::new();
-            chunk_stream(reader, params, |p| {
+            // A file that stops being readable gives the chunks read so far.
+            let _ = chunk_stream(reader, params, |p| {
                 found.push((p.id, p.offset, p.data.len() as u32));
                 Ok(())
-            })?;
+            });
             for (id, offset, len) in found {
                 out.add(id, Place { path: path.clone(), offset, len });
             }
@@ -89,17 +90,69 @@ impl LocalChunks {
     /// The chunk's bytes from the first place that still holds them.
     pub fn read(&self, id: &ChunkId) -> Option<Vec<u8>> {
         for place in self.map.get(id)? {
-            let Ok(mut f) = std::fs::File::open(&place.path) else { continue };
-            if f.seek(SeekFrom::Start(place.offset)).is_err() {
-                continue;
-            }
-            let mut buf = vec![0u8; place.len as usize];
-            if f.read_exact(&mut buf).is_ok() && ChunkId::of(&buf) == *id {
-                return Some(buf);
+            if let Some(bytes) = read_chunk(&place.path, place.offset, id, place.len) {
+                return Some(bytes);
             }
         }
         None
     }
+}
+
+/// `len` bytes of `path` at `offset`, if they are chunk `id`.
+pub(crate) fn read_chunk(path: &Path, offset: u64, id: &ChunkId, len: u32) -> Option<Vec<u8>> {
+    let mut f = std::fs::File::open(path).ok()?;
+    f.seek(SeekFrom::Start(offset)).ok()?;
+    let mut buf = vec![0u8; len as usize];
+    f.read_exact(&mut buf).ok()?;
+    (ChunkId::of(&buf) == *id).then_some(buf)
+}
+
+/// What a folder already has of a release: a Preload fetched from Steam, or a
+/// game installed from an archive before KDN.
+#[derive(Debug, Default, Clone)]
+pub struct Adopted {
+    /// Files (manifest indexes) that are the release's, byte for byte: left alone.
+    pub same: Vec<u32>,
+    /// The chunks found in the files that are not.
+    pub chunks: LocalChunks,
+}
+
+/// Read each of `files` that is in `dir` under the release's path, once: cut
+/// the release's way, it gives both the file's hash and its chunk ids.
+/// `progress` gets the bytes read so far. A file that cannot be read is
+/// simply not there.
+pub fn adopt(manifest: &Manifest, dir: &Path, files: &[u32], stop: Option<&AtomicBool>, progress: &dyn Fn(u64)) -> Result<Adopted> {
+    let stopped = || stop.is_some_and(|s| s.load(Ordering::SeqCst));
+    let mut out = Adopted::default();
+    let mut read = 0u64;
+    for &fi in files {
+        if stopped() {
+            return Err(crate::Error::Stopped);
+        }
+        let f = &manifest.files[fi as usize];
+        let path = join(dir, &f.path);
+        if !std::fs::metadata(&path).is_ok_and(|m| m.is_file()) {
+            continue;
+        }
+        let Ok(file) = std::fs::File::open(&path) else { continue };
+        let mut found = Vec::new();
+        let cut = chunk_stream(std::io::BufReader::with_capacity(4 << 20, file), manifest.chunking, |p| {
+            read += p.data.len() as u64;
+            progress(read);
+            found.push((p.id, p.offset, p.data.len() as u32));
+            if stopped() {
+                return Err(crate::Error::Stopped);
+            }
+            Ok(())
+        });
+        match cut {
+            Ok((hash, size)) if size == f.size && hex::encode(hash) == f.sha256 => out.same.push(fi),
+            Err(crate::Error::Stopped) => return Err(crate::Error::Stopped),
+            // What was read before an error is still good: `read` checks it again.
+            _ => found.into_iter().for_each(|(id, offset, len)| out.chunks.add(id, Place { path: path.clone(), offset, len })),
+        }
+    }
+    Ok(out)
 }
 
 /// `dir` joined with a manifest path.

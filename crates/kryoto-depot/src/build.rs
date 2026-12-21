@@ -97,14 +97,20 @@ pub fn list(dir: &Path, skip: &dyn Fn(&str) -> bool) -> Result<(Vec<(String, std
     let mut files = Vec::new();
     let mut dirs = Vec::new();
     let mut links = 0;
-    for entry in walkdir::WalkDir::new(dir).sort_by_file_name().min_depth(1) {
+    let mut walk = walkdir::WalkDir::new(dir).sort_by_file_name().min_depth(1).into_iter();
+    while let Some(entry) = walk.next() {
         let entry = entry.map_err(|e| Error::other(format!("reading {}: {e}", dir.display())))?;
         let rel = entry.path().strip_prefix(dir).map_err(|e| Error::other(e.to_string()))?;
-        let rel = rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
+        let names: Option<Vec<&str>> = rel.components().map(|c| c.as_os_str().to_str()).collect();
+        // A name that is not text cannot be put in a manifest and come back the same.
+        let rel = names.ok_or_else(|| Error::other(format!("{} has a name that is not valid text", rel.display())))?.join("/");
+        let kind = entry.file_type();
         if skip(&rel) {
+            if kind.is_dir() {
+                walk.skip_current_dir();
+            }
             continue;
         }
-        let kind = entry.file_type();
         if kind.is_symlink() {
             links += 1;
         } else if kind.is_dir() {
@@ -154,7 +160,9 @@ pub fn build(dir: &Path, options: &Options, known: &Index, sink: &dyn Sink) -> R
     let threads = options.threads.max(1);
     let (job_tx, job_rx) = mpsc::sync_channel::<Job>(threads * 2);
     let job_rx = Mutex::new(job_rx);
-    let (done_tx, done_rx) = mpsc::channel::<Sealed>();
+    // Bounded too: an upload slower than the disk must hold the reading back,
+    // not pile the sealed game up in memory.
+    let (done_tx, done_rx) = mpsc::sync_channel::<Sealed>(threads * 2);
     let mut new_stats = (0u64, 0u64, 0u64, 0u64); // chunks, plain, sealed, packs
 
     std::thread::scope(|scope| {
@@ -213,6 +221,9 @@ pub fn build(dir: &Path, options: &Options, known: &Index, sink: &dyn Sink) -> R
                 waiting.insert(s.seq, s);
                 while let Some(s) = waiting.remove(&next) {
                     next += 1;
+                    if failed.load(Ordering::SeqCst) {
+                        continue;
+                    }
                     if let Err(e) = store(s, &mut packer, &mut in_pack, &mut stats) {
                         fail(e);
                     }

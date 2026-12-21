@@ -46,33 +46,37 @@ impl Report {
     }
 }
 
-/// Check the files of `parts` in `dir`. `progress` gets the plain bytes read so far.
-pub fn check(manifest: &Manifest, dir: &Path, parts: &[String], stop: Option<&AtomicBool>, progress: &dyn Fn(u64)) -> Result<Report> {
+/// Check `files` (manifest indexes) in `dir`. `progress` gets the plain bytes read so far.
+pub fn check(manifest: &Manifest, dir: &Path, files: &[u32], stop: Option<&AtomicBool>, progress: &dyn Fn(u64)) -> Result<Report> {
     let mut report = Report::default();
     let mut read = 0u64;
-    for (i, f) in manifest.files.iter().enumerate() {
-        if !Manifest::wanted(f, parts) {
-            continue;
-        }
+    for &i in files {
+        let f = &manifest.files[i as usize];
         if stop.is_some_and(|s| s.load(Ordering::SeqCst)) {
             return Err(Error::Stopped);
         }
         report.files += 1;
         let path = join(dir, &f.path);
         let all = || (0..f.chunks.len()).collect::<Vec<_>>();
-        let Ok(meta) = std::fs::metadata(&path) else {
-            report.damaged.push(Damaged { file: i as u32, chunks: all(), missing: true });
+        let Some(meta) = std::fs::metadata(&path).ok().filter(|m| m.is_file()) else {
+            report.damaged.push(Damaged { file: i, chunks: all(), missing: true });
             continue;
         };
-        if meta.len() == f.size && whole_matches(&path, &f.sha256, &mut read, progress)? {
-            report.bytes += f.size;
+        report.bytes += f.size;
+        let before = read;
+        if meta.len() == f.size && whole_matches(&path, &f.sha256, stop, &mut read, progress)? {
             continue;
         }
+        read = before + f.size;
+        progress(read);
         // Chunk by chunk: what does not match is fetched again. A file of the
         // wrong length is cut or grown to the right one by the repair.
         let mut bad = Vec::new();
-        let mut file = std::fs::File::open(&path)?;
+        let mut file = std::fs::File::open(&path).map_err(|e| Error::other(format!("{}: {e}", f.path)))?;
         for (n, (c, offset)) in manifest.placements(f).enumerate() {
+            if stop.is_some_and(|s| s.load(Ordering::SeqCst)) {
+                return Err(Error::Stopped);
+            }
             let chunk = &manifest.chunks[c as usize];
             let mut buf = vec![0u8; chunk.size as usize];
             let fine = offset + u64::from(chunk.size) <= meta.len()
@@ -83,29 +87,35 @@ pub fn check(manifest: &Manifest, dir: &Path, parts: &[String], stop: Option<&At
                 bad.push(n);
             }
         }
-        // Right bytes, wrong length (extra bytes at the end): listed with no
-        // chunks, and the repair trims it to its size.
+        // Every chunk right but not the whole: extra bytes at the end, and the
+        // repair, with nothing to fetch, trims the file to its size.
         if bad.is_empty() && meta.len() == f.size {
             continue;
         }
-        report.bytes += f.size;
-        report.damaged.push(Damaged { file: i as u32, chunks: bad, missing: false });
+        report.damaged.push(Damaged { file: i, chunks: bad, missing: false });
     }
     Ok(report)
 }
 
-fn whole_matches(path: &Path, sha256: &str, read: &mut u64, progress: &dyn Fn(u64)) -> Result<bool> {
-    let mut f = std::fs::File::open(path)?;
+/// Whether the whole file is `sha256`. A part of the disk that cannot be read
+/// is a file that does not match: chunk by chunk then says which part.
+fn whole_matches(path: &Path, sha256: &str, stop: Option<&AtomicBool>, read: &mut u64, progress: &dyn Fn(u64)) -> Result<bool> {
+    let mut f = std::fs::File::open(path).map_err(|e| Error::other(format!("{}: {e}", path.display())))?;
     let mut hasher = Hasher::default();
     let mut buf = vec![0u8; 1 << 20];
     loop {
-        let n = f.read(&mut buf)?;
-        if n == 0 {
-            break;
+        if stop.is_some_and(|s| s.load(Ordering::SeqCst)) {
+            return Err(Error::Stopped);
         }
+        let n = match f.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => return Ok(false),
+        };
         hasher.update(&buf[..n]);
         *read += n as u64;
         progress(*read);
     }
-    Ok(hex::encode(hasher.finish()).eq_ignore_ascii_case(sha256))
+    Ok(hex::encode(hasher.finish()) == sha256)
 }

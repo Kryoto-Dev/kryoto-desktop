@@ -8,8 +8,9 @@
 //!   derived from its id. Whoever has a release's manifest can open its chunks;
 //!   storage alone holds only ciphertext under names that do not give the id away.
 //! - A [`manifest`] lists every file, its SHA-256 and its chunks, and where each
-//!   chunk is stored (its own object, or a range of a [`pack`]). kryo.to signs it
-//!   (Ed25519) and the apps trust no other.
+//!   chunk is stored (its own object, or a range of a [`pack`]). It is sealed
+//!   under its game's own key ([`seal::GameKey`]); kryo.to signs it (Ed25519)
+//!   and the apps trust no other.
 //! - [`build`] turns a folder into chunks and a manifest (Forge, the move).
 //! - [`install`] writes a folder from a manifest: preallocated files, chunks
 //!   written in place as they arrive, verified, resumable ([`install::Install`]).
@@ -34,6 +35,7 @@ pub mod verify;
 
 pub use id::ChunkId;
 pub use manifest::Manifest;
+pub use seal::GameKey;
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex};
@@ -48,6 +50,8 @@ pub enum Error {
     BadChunk(String),
     #[error("the manifest is not signed by Kryoto")]
     BadSignature,
+    #[error("the game's key does not open the manifest")]
+    WrongKey,
     #[error("the manifest is damaged: {0}")]
     BadManifest(String),
     #[error("{0}")]
