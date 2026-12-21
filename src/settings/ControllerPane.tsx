@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { BatteryCharging, BatteryMedium, Gamepad2, RotateCcw, Vibrate } from '@/ui/pixel-icons'
 import { Button, Caption, Check, Dropdown, Matrix, Section, Segmented } from '@/ui'
 import { PadArtView, PadBadge, type Callout } from '@/controller/PadArtView'
@@ -6,7 +6,7 @@ import { PadSetup } from '@/controller/PadSetup'
 import { errorText } from '@/lib/bridge'
 import { openExternal } from '@/lib/window'
 import { clearPadRequest, savePadConfig, usePadInput, usePadStore } from '@/hooks/usePads'
-import { isWindowsHost, library, type LibraryGame } from '@/lib/library'
+import { isWindowsHost } from '@/lib/library'
 import {
   actsAs,
   assign,
@@ -26,24 +26,7 @@ import {
 } from '@/lib/pad'
 import { PAD_FAMILIES, type PadControl, type PadFamily } from '@/lib/pad-art'
 import { cn } from '@/lib/utils'
-import {
-  Saver,
-  SCREENSAVER_WAITS,
-  screensaverOn,
-  screensaverVariant,
-  screensaverWait,
-  setScreensaverOn,
-  setScreensaverVariant,
-  setScreensaverWait,
-  useSaverTitles,
-} from '@/bigpicture/Screensaver'
-import { SAVERS, type SaverId } from '@/bigpicture/screensavers'
-import { SaverCanvas } from '@/bigpicture/screensavers/SaverCanvas'
-import { INFO_IDS, saverInfo, setSaverInfo, type InfoId } from '@/bigpicture/screensavers/info'
-import { useT } from '@/i18n'
 
-/** Settings' screensaver pictures: small, so a few frames a second is plenty. */
-const THUMB_FPS = 8
 
 /**
  * Settings > Devices, Controller (kryo.to feature flag `controller`): the pads that are
@@ -408,137 +391,10 @@ export function ControllerPane() {
           {config.navigate ? <NavLegend family={family} /> : null}
         </Section>
       ) : null}
-      <BigPictureSection />
     </>
   )
 }
 
-/**
- * Big Picture's screensaver (bigpicture/Screensaver.tsx): on, which one, what
- * it shows besides its picture, after how long, and a way to see it now. Each
- * choice is a small live picture of itself in the reader's theme, drawn only
- * while this section is on screen.
- */
-function BigPictureSection() {
-  const t = useT()
-  const [on, setOn] = useState(screensaverOn)
-  const [wait, setWait] = useState(screensaverWait)
-  const [which, setWhich] = useState(screensaverVariant)
-  const [info, setInfo] = useState<Set<InfoId>>(saverInfo)
-  const [now, setNow] = useState(false)
-  const [games, setGames] = useState<LibraryGame[]>([])
-  const { titles, lastPlayed } = useSaverTitles(games)
-  const tiles = useRef<HTMLDivElement | null>(null)
-  const [seen, setSeen] = useState(false)
-
-  useEffect(() => {
-    let live = true
-    void library
-      .list()
-      .then((list) => live && setGames(list))
-      .catch(() => {})
-    return () => {
-      live = false
-    }
-  }, [])
-  // The pictures move only while you can see them.
-  useEffect(() => {
-    const el = tiles.current
-    if (!el || !on) return
-    const watch = new IntersectionObserver(([entry]) => setSeen(!!entry?.isIntersecting))
-    watch.observe(el)
-    return () => watch.disconnect()
-  }, [on])
-
-  const pick = (id: SaverId) => {
-    setWhich(id)
-    setScreensaverVariant(id)
-  }
-  const toggleInfo = (id: InfoId, shown: boolean) => {
-    const next = new Set(info)
-    if (shown) next.add(id)
-    else next.delete(id)
-    setInfo(next)
-    setSaverInfo(next)
-  }
-
-  return (
-    <Section title={t('bigpicture.screensaver.settings.title')} hint={t('bigpicture.screensaver.settings.hint')}>
-      <Check
-        checked={on}
-        onChange={(v) => {
-          setOn(v)
-          setScreensaverOn(v)
-        }}
-        label={t('bigpicture.screensaver.settings.on')}
-      />
-      {on ? (
-        <>
-          <div ref={tiles} role="radiogroup" aria-label={t('bigpicture.screensaver.settings.picture')} className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            {SAVERS.map((s, i) => {
-              const id = s.id as SaverId
-              const chosen = which === id
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  role="radio"
-                  aria-checked={chosen}
-                  tabIndex={chosen ? 0 : -1}
-                  title={t(`bigpicture.screensaver.hint.${id}`)}
-                  onClick={() => pick(id)}
-                  onKeyDown={(e) => {
-                    const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0
-                    if (!step) return
-                    e.preventDefault()
-                    const next = SAVERS[(i + step + SAVERS.length) % SAVERS.length]!
-                    pick(next.id as SaverId)
-                    e.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="radio"]').item((i + step + SAVERS.length) % SAVERS.length)?.focus()
-                  }}
-                  className={cn(
-                    'kryo-radius group grid gap-2 border p-2 text-left transition-colors',
-                    chosen ? 'border-primary' : 'border-border hover:border-foreground/40',
-                  )}
-                >
-                  <span className="kryo-radius relative block aspect-video overflow-hidden border border-border/60 bg-background">
-                    {seen && !now ? <SaverCanvas id={id} fps={THUMB_FPS} titles={titles} lastPlayed={lastPlayed} thumb /> : null}
-                  </span>
-                  <span className={cn('px-1 text-[10px] font-bold uppercase tracking-wider', chosen ? 'text-foreground' : 'text-muted-foreground')}>
-                    {t(`bigpicture.screensaver.name.${id}`)}
-                  </span>
-                </button>
-              )
-            })}
-          </div>
-          <Caption>{t(`bigpicture.screensaver.hint.${which}`)}</Caption>
-          <div role="group" aria-label={t('bigpicture.screensaver.settings.shows')} className="grid gap-2">
-            <span className="text-[10px] uppercase tracking-wider text-muted-foreground">{t('bigpicture.screensaver.settings.shows')}</span>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {INFO_IDS.map((id) => (
-                <Check key={id} checked={info.has(id)} onChange={(v) => toggleInfo(id, v)} label={t(`bigpicture.screensaver.settings.info.${id}`)} />
-              ))}
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <Segmented
-              label={t('bigpicture.screensaver.settings.after')}
-              value={String(wait)}
-              options={SCREENSAVER_WAITS.map((m) => ({ value: String(m), label: t('bigpicture.screensaver.settings.minutes', { count: m }) }))}
-              onChange={(v) => {
-                setWait(Number(v))
-                setScreensaverWait(Number(v))
-              }}
-            />
-            <Button size="sm" onClick={() => setNow(true)}>
-              {t('bigpicture.screensaver.settings.showNow')}
-            </Button>
-          </div>
-        </>
-      ) : null}
-      {now ? <Saver games={games} variant={which} onWake={() => setNow(false)} /> : null}
-    </Section>
-  )
-}
 
 /**
  * Two Joy-Cons (suggestion #79): on either half, the offer to use them as one

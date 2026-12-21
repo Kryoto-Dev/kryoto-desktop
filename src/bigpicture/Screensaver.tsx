@@ -15,9 +15,10 @@ import { SaverInfo } from './SaverInfo'
 import { useT } from '@/i18n'
 
 /**
- * Big Picture's screensaver (suggestion #107): after a few minutes with no
- * button, key, click or pointer, one of Kryoto's screensavers plays over the
- * whole screen (screensavers/: Mark, the default, Clock, Field, Snake, or all
+ * The screensavers (suggestion #107): after a few minutes with no button,
+ * key, click or pointer, in Big Picture (on by default) or in the normal
+ * window (off until the player turns it on, owner 2026-12-21), one of
+ * Kryoto's screensavers plays over the whole screen (screensavers/: Mark, the default, Clock, Field, Snake, or all
  * of them in turn), with the information the player picked around it
  * (SaverInfo.tsx: the time, downloads, updates, friends, the game played
  * last, what is new in the store). Any input leaves it, and only wakes the
@@ -30,10 +31,12 @@ import { useT } from '@/i18n'
  *
  * Kept light and screen-safe: at most 20 frames a second, nothing drawn while
  * the window is hidden (KB-0012), and everything lit keeps moving a little,
- * so nothing sits on the same pixels. Never while a game runs, a question or
- * menu is open, or a download has failed since Big Picture opened. Settings >
- * Devices > Controller, Big Picture, picks one, what it shows, turns it off,
- * changes the wait, and shows it at once.
+ * so nothing sits on the same pixels. Never while a game runs, a video plays
+ * (here or in the Store), a question or menu is open, or a download has
+ * failed since it started watching; downloads carry on under it. Settings >
+ * Display & sound, Screensaver (settings/ScreensaverSection.tsx), turns each
+ * on or off, changes each wait, picks one and what it shows, and shows it at
+ * once.
  */
 
 const ON_KEY = 'kryo:bp-screensaver'
@@ -41,6 +44,11 @@ const WAIT_KEY = 'kryo:bp-screensaver-minutes'
 const WHICH_KEY = 'kryo:bp-screensaver-variant'
 export const SCREENSAVER_WAITS = [2, 5, 10, 20] as const
 const DEFAULT_WAIT = 5
+/** The normal window's: off until turned on, and a longer wait (owner, 2026-12-21). */
+const IDLE_ON_KEY = 'kryo:idle-screensaver'
+const IDLE_WAIT_KEY = 'kryo:idle-screensaver-minutes'
+export const IDLE_WAITS = [5, 10, 20, 30] as const
+const DEFAULT_IDLE_WAIT = 10
 /** Full screen, at most this many frames a second (KB-0012). */
 const FPS = 20
 /** How often the idle time is looked at. */
@@ -78,6 +86,27 @@ export function screensaverWait(): number {
 export function setScreensaverWait(minutes: number) {
   write(WAIT_KEY, String(minutes))
 }
+/** The normal window's screensaver: off unless turned on. */
+export function idleSaverOn(): boolean {
+  return read(IDLE_ON_KEY) === 'on'
+}
+export function setIdleSaverOn(on: boolean) {
+  write(IDLE_ON_KEY, on ? 'on' : 'off')
+}
+export function idleSaverWait(): number {
+  const n = Number(read(IDLE_WAIT_KEY))
+  return (IDLE_WAITS as readonly number[]).includes(n) ? n : DEFAULT_IDLE_WAIT
+}
+export function setIdleSaverWait(minutes: number) {
+  write(IDLE_WAIT_KEY, String(minutes))
+}
+
+/** A video playing in this window (the Store tells its own: `media` below). */
+function videoPlaying(): boolean {
+  for (const v of document.querySelectorAll('video')) if (!v.paused && !v.ended) return true
+  return false
+}
+
 /** Which one plays: Mark unless another was picked (a choice that no longer exists, like Rain from the previews, is Mark again). */
 export function screensaverVariant(): SaverId {
   const v = read(WHICH_KEY)
@@ -97,22 +126,55 @@ export function useSaverTitles(games: readonly LibraryGame[]) {
   )
 }
 
-export function Screensaver({ games, running }: { games: LibraryGame[]; running: boolean }) {
+/**
+ * Watches for the player leaving the app alone and shows the screensaver.
+ * `place` says which setting it follows: Big Picture's, or the normal
+ * window's. `media`: something plays in the Store. `onShown` tells the shell,
+ * which takes the Store's layer down under it.
+ */
+export function Screensaver({
+  games,
+  running,
+  place = 'bigpicture',
+  media = false,
+  onShown,
+  onFriends,
+}: {
+  games: readonly LibraryGame[]
+  running: boolean
+  place?: 'bigpicture' | 'window'
+  media?: boolean
+  onShown?: (shown: boolean) => void
+  onFriends?: () => void
+}) {
   const [shown, setShown] = useState(false)
   const lastInput = useRef(Date.now())
   const { list: downloads } = useDownloads()
-  // Failures already there when Big Picture opened were seen; a new one needs looking at.
+  // Failures already there when it started watching were seen; a new one needs
+  // looking at, and keeps it away (or ends it) until the player is back.
   const failedBefore = useRef<Set<string> | null>(null)
   if (failedBefore.current === null && downloads.length) failedBefore.current = new Set(downloads.filter((d) => d.status === 'failed').map((d) => d.id))
   const newFailure = downloads.some((d) => d.status === 'failed' && !failedBefore.current?.has(d.id))
-  const blocked = running || newFailure
-  const blockedRef = useRef(blocked)
-  blockedRef.current = blocked
+  const blocked = running || newFailure || media
+  const blockedRef = useRef(running || media)
+  blockedRef.current = running || media
+  const downloadsRef = useRef(downloads)
+  downloadsRef.current = downloads
+  // The player came back after a failure: they have seen it, and it no longer
+  // keeps the screensaver away (the normal window's watches all session long).
+  const back = useRef(false)
+  const told = useRef(onShown)
+  told.current = onShown
+  useEffect(() => told.current?.(shown), [shown])
 
   // Watching for input, and starting once it has been quiet long enough.
   useEffect(() => {
-    if (!screensaverOn()) return
-    const touched = () => (lastInput.current = Date.now())
+    const turnedOn = place === 'window' ? idleSaverOn : screensaverOn
+    const minutes = place === 'window' ? idleSaverWait : screensaverWait
+    const touched = () => {
+      lastInput.current = Date.now()
+      back.current = true
+    }
     const events = ['keydown', 'pointerdown', 'pointermove', 'wheel', 'touchstart'] as const
     events.forEach((e) => window.addEventListener(e, touched, { capture: true, passive: true }))
     const stops: (() => void)[] = []
@@ -123,11 +185,17 @@ export function Screensaver({ games, running }: { games: LibraryGame[]; running:
     void on<{ lx: number; ly: number; rx: number; ry: number }>('pad-axes', (a) => {
       if (Math.max(Math.abs(a.lx), Math.abs(a.ly), Math.abs(a.rx), Math.abs(a.ry)) > 0.35) touched()
     }).then(keep)
-    const wait = screensaverWait() * 60_000
+    // Read each time: Settings turns it on or changes the wait without a restart.
     const check = window.setInterval(() => {
-      const busy = blockedRef.current || dialogCount() > 0 || !!document.querySelector('[data-kryo-float]') || document.hidden
+      const failed = downloadsRef.current.filter((d) => d.status === 'failed').map((d) => d.id)
+      if (back.current || failedBefore.current === null) {
+        failedBefore.current = new Set(failed)
+        back.current = false
+      }
+      const fresh = failed.some((id) => !failedBefore.current?.has(id))
+      const busy = !turnedOn() || blockedRef.current || fresh || dialogCount() > 0 || !!document.querySelector('[data-kryo-float]') || document.hidden || videoPlaying()
       if (busy) lastInput.current = Date.now()
-      else if (Date.now() - lastInput.current >= wait) setShown(true)
+      else if (Date.now() - lastInput.current >= minutes() * 60_000) setShown(true)
     }, CHECK_MS)
     return () => {
       cancelled = true
@@ -135,7 +203,7 @@ export function Screensaver({ games, running }: { games: LibraryGame[]; running:
       stops.forEach((f) => f())
       window.clearInterval(check)
     }
-  }, [])
+  }, [place])
 
   // Something that needs the player ends it at once.
   useEffect(() => {
@@ -146,6 +214,7 @@ export function Screensaver({ games, running }: { games: LibraryGame[]; running:
   return (
     <Saver
       games={games}
+      onFriends={onFriends}
       onWake={() => {
         lastInput.current = Date.now()
         setShown(false)
@@ -159,11 +228,24 @@ export function Screensaver({ games, running }: { games: LibraryGame[]; running:
  * Big Picture shows it when left alone; Settings' "Show it now" shows it at
  * once, with the one picked there.
  */
-export function Saver({ games, onWake, variant }: { games: readonly LibraryGame[]; onWake: () => void; variant?: SaverId }) {
+export function Saver({
+  games,
+  onWake,
+  onFriends,
+  variant,
+}: {
+  games: readonly LibraryGame[]
+  onWake: () => void
+  /** A click or tap on the Friends card wakes it there: to Friends. */
+  onFriends?: () => void
+  variant?: SaverId
+}) {
   const t = useT()
   const box = useRef<HTMLDivElement | null>(null)
   const wake = useRef(onWake)
   wake.current = onWake
+  const friends = useRef(onFriends)
+  friends.current = onFriends
   const { titles, lastPlayed } = useSaverTitles(games)
   const [id] = useState<SaverId>(() => variant ?? screensaverVariant())
   const [info] = useState(saverInfo)
@@ -199,10 +281,21 @@ export function Saver({ games, onWake, variant }: { games: readonly LibraryGame[
     const opened = performance.now()
     const settled = () => performance.now() - opened > SETTLE_MS
     const start = { x: -1, y: -1 }
+    // The names on the Friends card are not links to profiles: any click
+    // wakes the screensaver, so a link could never be followed. The card as a
+    // whole takes you to Friends instead, where every name links. The owner's
+    // exception to the profile-link rule, for the screensaver only (2026-12-21).
+    const onFriendsCard = (e: Event) => {
+      if (!(e instanceof PointerEvent) || e.type !== 'pointerdown') return false
+      const card = box.current?.querySelector('[data-saver-friends]')?.getBoundingClientRect()
+      return !!card && e.clientX >= card.left && e.clientX <= card.right && e.clientY >= card.top && e.clientY <= card.bottom
+    }
     const swallow = (e: Event) => {
       e.preventDefault()
       e.stopImmediatePropagation()
-      if (settled()) wake.current()
+      if (!settled()) return
+      if (friends.current && onFriendsCard(e)) friends.current()
+      wake.current()
     }
     const moved = (e: PointerEvent) => {
       // A mouse that only settles is not someone coming back.

@@ -126,7 +126,7 @@ export function SaverInfo({ games, info, clock }: { games: readonly LibraryGame[
     )
     if (online.length) {
       cards.push(
-        <Card key="friends" label={t('bigpicture.screensaver.friends', { count: online.length })}>
+        <Card key="friends" friends label={t('bigpicture.screensaver.friends', { count: online.length })}>
           {online.slice(0, LINES).map((f) => (
             <span key={f.id} className="flex min-w-0 items-baseline gap-[0.6em]" style={{ fontSize: SIZE.text }}>
               <span className="truncate text-foreground/90">{f.name}</span>
@@ -216,9 +216,12 @@ function phaseKey(d: Download): string {
 }
 
 /** One piece of information: a small heading and a few lines, in the app's own card. */
-function Card({ label, children }: { label: string; children: ReactNode }) {
+function Card({ label, children, friends = false }: { label: string; children: ReactNode; friends?: boolean }) {
   return (
-    <section className="k-card kryo-radius grid min-w-0 content-start gap-[0.7vmin] border border-border bg-card/90 px-[1.8vmin] py-[1.5vmin]" style={{ flex: `0 1 ${SIZE.card}` }}>
+    <section
+      // Screensaver.tsx: a click here wakes it on Friends.
+      data-saver-friends={friends ? '' : undefined}
+      className="k-card kryo-radius grid min-w-0 content-start gap-[0.7vmin] border border-border bg-card/90 px-[1.8vmin] py-[1.5vmin]" style={{ flex: `0 1 ${SIZE.card}` }}>
       <h3 className="k-eyebrow m-0 truncate uppercase tracking-[0.25em] text-muted-foreground" style={{ fontSize: SIZE.label }}>
         {label}
       </h3>

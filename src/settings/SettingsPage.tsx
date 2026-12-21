@@ -38,6 +38,7 @@ import { GameUpdatesSection } from '@/settings/GameUpdatesSection'
 import { DownloadOrderSection } from '@/settings/DownloadOrderSection'
 import { DefenderSection } from '@/settings/DefenderSection'
 import { anchorId, revealSetting } from '@/lib/settings-links'
+import { ScreensaverSection } from './ScreensaverSection'
 import { useSettled } from '@/hooks/useSettled'
 
 /**
@@ -447,6 +448,7 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
             <LookSection signedIn={!account.guest} theme={s.theme ?? 'account'} onTheme={(v) => set('theme', v)} />
             <LanguageSection />
             <GraphicsSection s={s} set={set} />
+            <ScreensaverSection bigPicture={!!account.controller} />
             {/* kryo.to's Mascot choice (Appearance), for the pet on the desktop: Off is its "hide". */}
             <div className="grid gap-3">
               <ChoiceGroup label="Desktop pet" anchor="desktop-pet">

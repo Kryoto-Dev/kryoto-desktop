@@ -232,6 +232,10 @@ struct BrowserReport {
     /// the account has the friends feature.
     #[serde(default)]
     friends: Option<serde_json::Value>,
+    /// Whether a video or an embedded player in use plays on the page, sent as
+    /// it changes: the idle screensaver waits for it (bigpicture/Screensaver.tsx).
+    #[serde(default)]
+    media: Option<bool>,
 }
 
 fn some_account<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<Account>>, D::Error> {
@@ -749,6 +753,26 @@ const BROWSER_STATE_SCRIPT: &str = r#"
       if (location.href + '\n' + document.title !== sent) report(null);
     }, 150);
   };
+
+  // Whether something plays here, for Kryoto Desktop's idle screensaver: a
+  // video or sound that is not paused, or an embedded player (YouTube and the
+  // like) that has the focus. Sent once as the page starts and again as it changes.
+  let media = null;
+  const playing = () => {
+    try {
+      for (const m of document.querySelectorAll('video,audio')) if (!m.paused && !m.ended) return true;
+      const f = document.activeElement;
+      return !!(f && f.tagName === 'IFRAME' && /youtube|youtu\.be|vimeo|twitch|streamable|dailymotion|kick\.com/i.test(f.src || ''));
+    } catch (_) { return false; }
+  };
+  const tellMedia = () => {
+    const now = playing();
+    if (now !== media) { media = now; send({ media: now }); }
+  };
+  ['play', 'playing', 'pause', 'ended', 'emptied'].forEach((e) => document.addEventListener(e, tellMedia, true));
+  window.addEventListener('blur', () => setTimeout(tellMedia, 50));
+  window.addEventListener('focus', tellMedia);
+  setTimeout(tellMedia, 0);
 
   // This page's place in the tab's history (sessionStorage outlives loads).
   const current = location.href;
@@ -1976,6 +2000,10 @@ fn take_catalog_report(app: &tauri::AppHandle, state: BrowserReport) -> Result<(
         if let Some(lists) = state.collections {
             collections::report(&app, lists);
         }
+    }
+    // Any site the Store shows: only a yes or no, nothing about what plays.
+    if let Some(playing) = state.media {
+        let _ = app.emit_to("main", "store-media", playing);
     }
     let same_origin = |u: &str| u.parse::<url::Url>().ok().filter(|u| u.origin() == actual.origin());
     let url = same_origin(&state.url).unwrap_or_else(|| actual.clone());
@@ -3533,5 +3561,14 @@ mod tests {
         assert!(matches!(out.account, Some(None)));
         let none: BrowserReport = serde_json::from_str(r#"{"url":"x","loading":false}"#).unwrap();
         assert!(none.account.is_none());
+    }
+
+    #[test]
+    fn the_store_says_when_something_plays_for_the_idle_screensaver() {
+        let playing: BrowserReport = serde_json::from_str(r#"{"url":"x","loading":false,"media":true}"#).unwrap();
+        assert_eq!(playing.media, Some(true));
+        let quiet: BrowserReport = serde_json::from_str(r#"{"url":"x","loading":false}"#).unwrap();
+        assert_eq!(quiet.media, None);
+        assert!(BROWSER_STATE_SCRIPT.contains("send({ media: now })"));
     }
 }

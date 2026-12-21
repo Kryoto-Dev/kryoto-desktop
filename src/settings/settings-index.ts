@@ -60,6 +60,7 @@ export const SETTING_INDEX: SettingEntry[] = [
           keywords: 'still backgrounds animations welcome wall store moving reduce motion cpu software',
         },
       ]),
+  { section: 'display', anchor: 'screensaver', label: 'Screensaver', keywords: 'screensaver idle away clock big picture tv burn in left alone' },
   { section: 'display', label: 'Desktop pet', keywords: 'pet mascot companion overlay size right click hide' },
   { section: 'display', label: 'Sounds', keywords: 'audio sound effects notification mute' },
   { section: 'display', label: 'Volume', keywords: 'volume loud quiet audio level' },
@@ -111,7 +112,7 @@ export const SETTING_INDEX: SettingEntry[] = [
   { section: 'devices', label: 'Buttons', keywords: 'remap remapping mapping bindings buttons assignments' },
   { section: 'devices', label: 'In games', keywords: 'virtual controller xinput rumble in game controls' },
   { section: 'devices', label: 'Using a controller', keywords: 'guide shortcuts how to use controller navigation' },
-  { section: 'devices', label: 'Big Picture', keywords: 'big picture tv couch fullscreen screensaver controller mode' },
+  { section: 'devices', label: 'Big Picture', keywords: 'big picture tv couch fullscreen controller mode' },
 
   // ── Chat & calls ──────────────────────────────────────────────────────
   { section: 'chat', label: 'Messages', keywords: 'read receipts typing indicators gifs chat messaging' },

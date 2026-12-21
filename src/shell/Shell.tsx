@@ -131,6 +131,8 @@ import {
 const FriendsPage = lazy(() => import('@/friends/FriendsPage').then((m) => ({ default: m.FriendsPage })))
 const SettingsPage = lazy(() => import('@/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })))
 const BigPicture = lazy(() => import('@/bigpicture/BigPicture').then((m) => ({ default: m.BigPicture })))
+// The normal window's screensaver (off until turned on in Settings > Display & sound).
+const IdleScreensaver = lazy(() => import('@/bigpicture/Screensaver').then((m) => ({ default: m.Screensaver })))
 const DownloadsPage = lazy(() => import('@/downloads/DownloadsPage').then((m) => ({ default: m.DownloadsPage })))
 const ScreenshotsPage = lazy(() => import('@/library/ScreenshotsPage').then((m) => ({ default: m.ScreenshotsPage })))
 const Bridge = lazy(() => import('@/library/Bridge').then((m) => ({ default: m.Bridge })))
@@ -409,6 +411,20 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   const [bigPicture, setBigPicture] = useState(false)
   // The overlay over a game holds them back too: a question would cover it.
   useEffect(() => holdPrompts(bigPicture || companion), [bigPicture, companion])
+  // The normal window's screensaver is up: the Store's native layer goes down
+  // under it, as for Big Picture. And whether something plays in the Store (a
+  // trailer, an embedded player in use), which keeps it from starting.
+  const [idleSaver, setIdleSaver] = useState(false)
+  const [storeMedia, setStoreMedia] = useState(false)
+  useEffect(() => {
+    let stop: (() => void) | undefined
+    let gone = false
+    void on<boolean>('store-media', (playing) => setStoreMedia(!!playing)).then((fn) => (gone ? fn() : (stop = fn)))
+    return () => {
+      gone = true
+      stop?.()
+    }
+  }, [])
   // Menus open in their own window over the Store; only dialogs hide it, every
   // one of them: the Store is a native layer and would cover any it left up.
   const dialogs = useDialogCount()
@@ -433,6 +449,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
     (view.kind === 'web' || (view.kind === 'settings' && isWebSection(view.section))) &&
     !dialogs &&
     !bigPicture &&
+    !idleSaver &&
     !page.error &&
     !page.retrying &&
     // A page asked for that has not come: the view still shows the one before.
@@ -2223,6 +2240,18 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
         </Modal>
       ) : null}
       {account.voice ? <CallOverlay nameOf={callerName} avatarOf={callerAvatar} usernameOf={id => callerOf(id)?.username ?? null} /> : null}
+      {!bigPicture && !companion ? (
+        <Suspense fallback={null}>
+          <IdleScreensaver
+            place="window"
+            games={lib.games}
+            running={lib.running.size > 0}
+            media={storeMedia}
+            onShown={setIdleSaver}
+            onFriends={account.friends && !guest ? () => go({ kind: 'friends' }) : undefined}
+          />
+        </Suspense>
+      ) : null}
       {bigPicture ? (
         <Suspense fallback={null}>
           <BigPicture
