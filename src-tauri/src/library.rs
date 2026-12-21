@@ -969,7 +969,14 @@ pub fn library_list(app: AppHandle) -> Result<Vec<LibraryGame>, String> {
 /// Add a game from an exe on disk. `game` carries whatever the caller already
 /// knows (title, kryo.to link, Steam entries); the folder is worked out here.
 #[tauri::command(async)]
-pub fn library_add(app: AppHandle, exe_path: String, mut game: LibraryGame) -> Result<LibraryGame, String> {
+pub fn library_add(app: AppHandle, exe_path: String, game: LibraryGame) -> Result<LibraryGame, String> {
+    let title = game.title.clone();
+    // In the log, so a report carries it: "a weird big error message" was all
+    // a player could say about one (KB-0607).
+    add_by_hand(&app, exe_path, game).inspect_err(|e| crate::logging::error("library", &format!("Add a game, {title}: {e}")))
+}
+
+fn add_by_hand<R: Runtime>(app: &AppHandle<R>, exe_path: String, mut game: LibraryGame) -> Result<LibraryGame, String> {
     let exe = PathBuf::from(&exe_path);
     if !exe.is_file() {
         return Err(format!("{exe_path} is not a file."));
@@ -984,7 +991,7 @@ pub fn library_add(app: AppHandle, exe_path: String, mut game: LibraryGame) -> R
     game.apply_overrides = true;
     game.added_at = now();
     game.added_by_hand = true;
-    update(&app, |games| {
+    update(app, |games| {
         let base = game.slug.clone().unwrap_or_else(|| slugify(&game.title));
         let mut id = base.clone();
         let mut n = 2;
