@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { capDelay, capReady, dot, FULL, glyph, HALF, INK_ALPHA, isGlyph, levelOf, LOW, PEAK, pitchFor, restSpots, ROW_PITCH, type Scene, seeded, stageRows, STILL_MS, TRACE, type VariantSpec, wholeBacking } from './engine.ts'
-import { daysAgo, friendsOnline, INFO_IDS, newSince, playedAmount, shiftAt, stageFor } from './info.ts'
+import { daysAgo, friendsOnline, INFO_IDS, newSince, playedAmount, quietTitle, shiftAt, stageFor } from './info.ts'
 import { MARK_CELLS, MARK_COLS, MARK_DOTS, MARK_ROWS } from './mark-data.ts'
 import { cellInk } from './matrix-ink.ts'
 import { clockDigits, COLON, NUMERAL_H, NUMERAL_W, NUMERALS } from './numerals.ts'
@@ -227,6 +227,12 @@ test('new in the store: added after the last look, by when it went live, never a
     { slug: 'd', title: 'Created only', created_at: '2026-12-20T15:00:00Z' },
   ]
   assert.deepEqual(newSince(games, since).map((g) => g.slug), ['a', 'd'])
+})
+
+test('titles on the screensaver keep their words, not their emoji', () => {
+  assert.equal(quietTitle('Road 96 🛣️'), 'Road 96')
+  assert.equal(quietTitle('👨‍👩‍👧 Family Night'), 'Family Night')
+  assert.equal(quietTitle('🎮'), '🎮', 'a title that is only emoji stays as it is')
 })
 
 test('the game played last and how long, said plainly', () => {
