@@ -67,8 +67,8 @@ pub struct Entry {
     pub pinned: bool,
     /// Kept on the account too.
     pub sync: bool,
-    /// The account (its username, lower case) a synced entry belongs to; it
-    /// shows only while that account is signed in here.
+    /// The account (its K// id, which a new username does not change) a synced
+    /// entry belongs to; it shows only while that account is signed in here.
     pub owner: Option<String>,
     /// Changed since the account last took it.
     pub dirty: bool,
@@ -129,7 +129,7 @@ pub struct NotesHit {
 }
 
 static STORE: Mutex<Option<Stored>> = Mutex::new(None);
-/// The account signed in here (lower-case username), told by the page.
+/// The account signed in here (its id), told by the page.
 static OWNER: Mutex<Option<String>> = Mutex::new(None);
 
 fn owner() -> Option<String> {
@@ -236,7 +236,9 @@ fn view(id: &str, book: Option<&Book>, owner: Option<&str>) -> NotesBook {
 
 /// A change to an entry: marked for the account when it is kept there.
 fn touched(e: &mut Entry) {
-    e.updated_at = now_ms();
+    // Always later than the change it follows, also one another PC made with a
+    // clock ahead of this one: the account would refuse it as the older change.
+    e.updated_at = now_ms().max(e.updated_at + 1);
     if e.sync {
         e.dirty = true;
     }
@@ -475,18 +477,17 @@ pub fn notes_import(app: AppHandle, notes: Vec<(String, String)>) -> Result<usiz
 
 /* ── the account's copy ───────────────────────────────────────────── */
 
-/// Lower case, as accounts are told apart here.
-fn owner_key(username: &str) -> Option<String> {
-    let u = username.trim().to_lowercase();
-    (!u.is_empty() && u.len() <= 64 && !u.chars().any(char::is_control)).then_some(u)
+/// An account's id, digits only.
+fn owner_key(id: &str) -> Option<String> {
+    (!id.is_empty() && id.len() <= 20 && id.bytes().all(|b| b.is_ascii_digit())).then(|| id.to_string())
 }
 
 /// Who is signed in here (`None` signed out or a guest): their synced notes
 /// show, nobody else's.
 #[tauri::command]
-pub fn notes_account(username: Option<String>) {
+pub fn notes_account(id: Option<String>) {
     if let Ok(mut o) = OWNER.lock() {
-        *o = username.as_deref().and_then(owner_key);
+        *o = id.as_deref().and_then(owner_key);
     }
 }
 
@@ -537,6 +538,9 @@ pub struct Shared {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Outbox {
+    /// Whose it is; the page hands it back with every step, so notes read for
+    /// one account never go to another that signed in meanwhile.
+    pub account: Option<String>,
     pub upserts: Vec<Shared>,
     pub deletes: Vec<String>,
     /// Where reading the account's changes goes on from.
@@ -567,6 +571,7 @@ pub fn notes_outbox(app: AppHandle) -> Result<Outbox, String> {
 
 fn outbox_of(s: &Stored, who: &str) -> Outbox {
     Outbox {
+        account: Some(who.to_string()),
         upserts: s
             .books
             .iter()
@@ -579,8 +584,8 @@ fn outbox_of(s: &Stored, who: &str) -> Outbox {
 
 /// The account took these: no longer waiting, unless changed again since.
 #[tauri::command(async)]
-pub fn notes_sent(app: AppHandle, upserts: Vec<(String, u64)>, deletes: Vec<String>) -> Result<(), String> {
-    let Some(who) = owner() else { return Ok(()) };
+pub fn notes_sent(app: AppHandle, account: String, upserts: Vec<(String, u64)>, deletes: Vec<String>) -> Result<(), String> {
+    let Some(who) = owner().filter(|o| *o == account) else { return Ok(()) };
     with(&app, true, |s| {
         sent(s, &who, &upserts, &deletes);
         Ok(())
@@ -602,8 +607,8 @@ fn sent(s: &mut Stored, who: &str, upserts: &[(String, u64)], deletes: &[String]
 /// here (unless this PC changed the entry later), deletes remove at once.
 /// Says whether anything here changed.
 #[tauri::command(async)]
-pub fn notes_merge(app: AppHandle, entries: Vec<Shared>, cursor: Option<String>) -> Result<bool, String> {
-    let Some(who) = owner() else { return Ok(false) };
+pub fn notes_merge(app: AppHandle, account: String, entries: Vec<Shared>, cursor: Option<String>) -> Result<bool, String> {
+    let Some(who) = owner().filter(|o| *o == account) else { return Ok(false) };
     with(&app, true, |s| Ok(merge(s, &who, entries, cursor)))
 }
 
@@ -629,11 +634,20 @@ fn merge(s: &mut Stored, who: &str, entries: Vec<Shared>, cursor: Option<String>
             continue;
         }
         let text = clean_text(&r.text);
-        if text.trim().is_empty() {
+        // Deleted here a moment ago, the account not told yet: it stays gone.
+        if text.trim().is_empty() || s.gone.iter().any(|(o, id)| o == who && *id == r.id) {
             continue;
         }
         if let Some((bid, i)) = &at {
-            let e = &s.books[bid].entries[*i];
+            // The same note, kept here before it was synced from another PC (its
+            // folder was copied over): it is the account's from now on.
+            let e = &mut s.books.get_mut(bid).expect("found above").entries[*i];
+            if e.owner.is_none() {
+                e.owner = Some(who.to_string());
+                e.sync = true;
+                e.dirty = e.updated_at > r.updated_at;
+                changed = true;
+            }
             // Not this account's, or this PC has it as new or newer: kept as it is
             // (a later change made here goes up at the next sync and wins there too).
             if e.owner.as_deref() != Some(who) || e.updated_at >= r.updated_at {
@@ -714,11 +728,12 @@ mod tests {
 
     #[test]
     fn synced_notes_show_only_to_their_account() {
-        let mine = note("a", Some("mira"), 1);
+        let mine = note("a", Some("7"), 1);
         let local = note("b", None, 1);
-        assert!(visible(&mine, Some("mira")) && !visible(&mine, Some("sam")) && !visible(&mine, None));
+        assert!(visible(&mine, Some("7")) && !visible(&mine, Some("8")) && !visible(&mine, None));
         assert!(visible(&local, None) && visible(&local, Some("sam")));
-        assert_eq!(owner_key(" Mira "), Some("mira".into()));
+        assert_eq!(owner_key("7351"), Some("7351".into()));
+        assert!(owner_key("mira").is_none() && owner_key("").is_none());
         assert!(valid_id("18c2-ab01") && !valid_id("a b") && !valid_id(""));
     }
 
@@ -758,6 +773,34 @@ mod tests {
         assert!(!merge(&mut s, "sam", vec![theirs("b", 70, "", true)], None));
         assert!(merge(&mut s, "mira", vec![theirs("a", 70, "", true), theirs("b", 70, "", true)], None));
         assert!(!s.books.contains_key("g"));
+    }
+
+    #[test]
+    fn a_note_deleted_here_does_not_come_back_before_the_account_knows() {
+        let mut s = Stored::default();
+        s.gone.push(("7".into(), "a".into()));
+        let r = Shared { id: "a".into(), book: "g".into(), text: "old".into(), updated_at: 9, ..Default::default() };
+        assert!(!merge(&mut s, "7", vec![r], None));
+        assert!(s.books.is_empty());
+    }
+
+    #[test]
+    fn a_change_is_always_later_than_the_one_before() {
+        // Another PC's clock was an hour ahead when it wrote this.
+        let ahead = now_ms() + 3_600_000;
+        let mut e = note("a", Some("7"), ahead);
+        touched(&mut e);
+        assert!(e.updated_at > ahead && e.dirty);
+    }
+
+    #[test]
+    fn a_copied_note_becomes_the_accounts() {
+        let mut s = Stored::default();
+        s.books.entry("g".into()).or_default().entries.push(note("a", None, 5));
+        let r = Shared { id: "a".into(), book: "g".into(), text: "note a".into(), created_at: 5, updated_at: 5, ..Default::default() };
+        assert!(merge(&mut s, "7", vec![r], None));
+        let e = &s.books["g"].entries[0];
+        assert!(s.books["g"].entries.len() == 1 && e.sync && !e.dirty && e.owner.as_deref() == Some("7"));
     }
 
     #[test]

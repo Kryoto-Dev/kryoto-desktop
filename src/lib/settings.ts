@@ -76,8 +76,8 @@ export type Settings = {
   companion?: boolean
   /** Experimental, with the overlay: Kryoto's own notices over the game in front (lib/overlay-notices.ts). */
   overlayNotices?: import('@/lib/overlay-notices').OverlayNoticeSettings
-  /** Every new note goes to the account too (src-tauri notes.rs). Off by default: each is asked about. */
-  notesSync?: boolean
+  /** Accounts (ids) whose notes all go to the account too (lib/notes-sync.ts `syncsAll`). None by default: each note is asked about. */
+  notesSync?: string[]
   /** Buttons press in under the pointer. */
   pressEffect: boolean
   /** Add play time to the kryo.to account. */

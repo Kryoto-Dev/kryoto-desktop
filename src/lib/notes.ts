@@ -38,23 +38,25 @@ export type NoteEntry = {
   pinned: boolean
   /** Kept on the account too. */
   sync: boolean
+  /** The account has not got its latest change yet. */
+  dirty: boolean
 }
 
 export type NotesBook = { id: string; title: string | null; entries: NoteEntry[] }
 export type NotesShelf = { id: string; title: string | null; count: number; updated: number }
 export type NotesHit = { book: string; title: string | null; entry: NoteEntry }
 
-const listeners = new Set<(book: string) => void>()
+const listeners = new Set<(book: string, now: boolean) => void>()
 
 /** Something changed in `book`: every open view of it reads it again (the overlay and the game page share it). */
-export function onNotesChanged(f: (book: string) => void): () => void {
+export function onNotesChanged(f: (book: string, now: boolean) => void): () => void {
   listeners.add(f)
   return () => listeners.delete(f)
 }
 
-/** `book` changed; one starting with `*` is about every book (lib/notes-sync.ts). */
-export function notesChanged(book: string) {
-  listeners.forEach((f) => f(book))
+/** `book` changed; one starting with `*` is about every book (lib/notes-sync.ts). `now`: the account hears of it at once (a delete). */
+export function notesChanged(book: string, now = false) {
+  listeners.forEach((f) => f(book, now))
 }
 const changed = notesChanged
 
@@ -87,7 +89,7 @@ export const notes = {
   },
   remove: async (book: string, id: string) => {
     await call('notes_remove', { book, id })
-    changed(book)
+    changed(book, true)
   },
 }
 

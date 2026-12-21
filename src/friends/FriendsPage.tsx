@@ -102,8 +102,8 @@ export function FriendsPage({
   onProfile: () => void
   /** Open a kryo.to page (a profile, privacy settings). */
   onWeb: (path: string) => void
-  /** A `kryoto://chat/<username>` link to open (`at` makes each one new). */
-  chatWith?: { username: string; at: number } | null
+  /** A `kryoto://chat/<username>` link to open, or a conversation a notice was about (a person's id, `g:<group>`); `at` makes each one new. */
+  chatWith?: { username: string; at: number } | { id: string; at: number } | null
   /** Library games that can be invited to. */
   games?: InviteGame[]
   onJoinInvite?: (invite: Invite) => void
@@ -313,6 +313,10 @@ export function FriendsPage({
   useEffect(() => {
     if (!chatWith || handledLink.current === chatWith.at || !live || !chatOn) return
     handledLink.current = chatWith.at
+    if ('id' in chatWith) {
+      setSelected(chatWith.id)
+      return
+    }
     const name = chatWith.username.toLowerCase()
     const known = [...state.friends, ...strangers.requests, ...strangers.chats].find((p) => p.username.toLowerCase() === name)
     if (known) {

@@ -8,7 +8,8 @@ import { Art } from '@/library/Art'
 import { AchievementsCard } from '@/library/AchievementsCard'
 import { NotesPanel, PinnedNotes } from '@/notes/NotesPanel'
 import { useT } from '@/i18n'
-import { setQuiet } from '@/lib/overlay-notices'
+import { QUIET_KEY, setQuiet } from '@/lib/overlay-notices'
+import { keyLabel } from '@/lib/screenshot-keys'
 import { call } from '@/lib/bridge'
 import { coverFor } from '@/lib/game-artwork'
 import { useSettings } from '@/lib/settings'
@@ -30,7 +31,9 @@ type AudioSession = { pid: number; name: string; volume: number; muted: boolean;
 type AudioState = { supported: boolean; deviceName: string; volume: number; muted: boolean; sessions: AudioSession[] }
 type SystemStats = { cpuPercent: number; ramUsedBytes: number; ramTotalBytes: number; batteryPercent: number | null; batteryCharging: boolean }
 
-export type OverlayTab = 'game' | 'chat' | 'sound' | 'downloads'
+type OverlayTab = 'game' | 'chat' | 'sound' | 'downloads'
+/** What a clicked notice asks for (overlay_notices.rs `overlay_notice_open`): a tab, and what on it. */
+export type OverlayAsk = { tab: OverlayTab | 'site'; about: string | null; at: number }
 
 /** Back to what was in front: the window goes back to how it was (companion.rs). */
 export const companionBack = () => void call('companion_back').catch(() => {})
@@ -101,7 +104,7 @@ export function CompanionOverlay({
   onBigPicture,
   onOpenFull,
   onOpenScreenshots,
-  tabAsk,
+  ask,
 }: {
   activeGameId: string | null
   games: LibraryGame[]
@@ -118,17 +121,17 @@ export function CompanionOverlay({
   onBigPicture: (() => void) | null
   onOpenFull: () => void
   onOpenScreenshots: () => void
-  /** A notice over the game was clicked: open on its tab (overlay_notices.rs `overlay_notice_open`). */
-  tabAsk?: { tab: OverlayTab; at: number } | null
+  /** A notice over the game was clicked: open on its tab. */
+  ask?: OverlayAsk | null
 }) {
   const t = useT()
   const settings = useSettings()
   const fresh = !!settings && !settings.seenNotices.includes(SEEN)
-  // Only a click just now: the next time the key opens it, it starts on its first screen.
-  const [tab, setTab] = useState<OverlayTab>(() => (tabAsk && Date.now() - tabAsk.at < 5_000 ? tabAsk.tab : 'game'))
+  const [tab, setTab] = useState<OverlayTab>(ask && ask.tab !== 'site' ? ask.tab : 'game')
+  // The shell forgets it when the overlay closes: the key opens the first screen.
   useEffect(() => {
-    if (tabAsk) setTab(tabAsk.tab)
-  }, [tabAsk])
+    if (ask && ask.tab !== 'site') setTab(ask.tab)
+  }, [ask])
   // Do not disturb (Settings, Running games): said here while it is on, a press from off.
   const quiet = !!settings?.companion && !!settings.overlayNotices?.on && !!settings.overlayNotices.quiet
 
@@ -180,7 +183,7 @@ export function CompanionOverlay({
               <BellOff className="size-3.5 shrink-0" aria-hidden />
               <span className="min-w-0">
                 <span className="font-bold">{t('shell.notices.quietOn')}</span>{' '}
-                <span className="text-muted-foreground">{t('shell.notices.quietKey', { key: settings?.overlayNotices?.quietKey || '' })}</span>
+                <span className="text-muted-foreground">{t('shell.notices.quietKey', { key: keyLabel(settings?.overlayNotices?.quietKey || QUIET_KEY) })}</span>
               </span>
             </span>
             <Button size="sm" className="shrink-0" onClick={() => void setQuiet(false).catch(() => {})}>
@@ -210,7 +213,7 @@ export function CompanionOverlay({
               {focus ? (
                 <>
                   <NowPlaying game={focus} since={runningSince.get(focus.id)} onOpen={() => onOpenGame(focus.id)} onStop={() => onStop(focus)} onInvite={onInvite && focus.slug ? () => onInvite(focus) : null} />
-                  <AchievementsCard game={focus} running listOnly />
+                  <AchievementsCard game={focus} running listOnly mark={ask?.tab === 'game' ? ask.about : null} />
                 </>
               ) : null}
               {/* Notes (src/notes): this game's, or Global without one; the others a switch away. */}

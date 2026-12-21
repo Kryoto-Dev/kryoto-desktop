@@ -119,15 +119,21 @@ pub struct OverlayNotice {
     pub sound: Option<String>,
     /// The overlay's tab a click opens (`tab_of`), filled in here.
     pub open: Option<String>,
+    /// What exactly it is about, for that tab to open on: a conversation (a
+    /// friend's id, `g:<group id>`), an achievement's name, a kryo.to
+    /// notification's id.
+    pub about: Option<String>,
 }
 
 /// Where a click on a notice takes the player in the overlay: its Chat for
 /// people, Downloads for a download, else the first screen (the game, its
-/// achievements and notes).
+/// achievements and notes). A kryo.to notification opens its page, which needs
+/// the full window (`site`).
 pub fn tab_of(kind: &str) -> &'static str {
     match kind {
         "message" | "call" | "friendRequest" | "friendOnline" | "friendPlaying" => "chat",
         "download" => "downloads",
+        "site" => "site",
         _ => "game",
     }
 }
@@ -146,14 +152,18 @@ const MAX_WAITING: usize = 8;
 pub fn take<R: Runtime>(app: &AppHandle<R>, mut notice: OverlayNotice) -> bool {
     let settings = crate::settings::load(app);
     let wanted = &settings.overlay_notices;
-    if !settings.companion || !wanted.on || crate::companion::is_up() {
+    if !settings.companion || !wanted.on {
         return false;
     }
-    let Some((_, hwnd)) = crate::screenshots::game_window_in_front() else { return false };
+    let (panel, front) = (crate::companion::is_up(), crate::screenshots::game_window_in_front());
     // Do not disturb: not here, and not from the system either. Calls still come.
-    if wanted.quiet && notice.kind != "call" {
+    if wanted.quiet && notice.kind != "call" && (panel || front.is_some()) {
         return true;
     }
+    if panel {
+        return false;
+    }
+    let Some((_, hwnd)) = front else { return false };
     if !wanted.allows(&notice.kind) {
         return false;
     }
@@ -303,17 +313,24 @@ pub fn overlay_notices_fit(window: tauri::WebviewWindow, width: f64, height: f64
     let _ = (width, height, scale);
 }
 
-/// A notice was clicked: the overlay opens over the game on that notice's tab
-/// (`tab_of`), as its key would open it.
+/// A notice was clicked: the overlay opens over the game on what it is about
+/// (`tab_of`, `about`), as its key would open it.
 #[tauri::command]
-pub fn overlay_notice_open(app: AppHandle, tab: String) {
+pub fn overlay_notice_open(app: AppHandle, tab: String, about: Option<String>) {
     use tauri::Emitter;
     let tab = match tab.as_str() {
-        "chat" | "downloads" | "sound" => tab,
+        "chat" | "downloads" | "site" => tab,
         _ => "game".to_string(),
     };
+    let about = about.filter(|a| !a.is_empty() && a.len() <= 200 && !a.chars().any(char::is_control));
+    #[cfg(windows)]
     hide_now(&app);
-    let _ = app.emit_to("main", "companion-tab", tab);
+    let _ = app.emit_to("main", "companion-tab", serde_json::json!({ "tab": tab, "about": about }));
+    if tab == "site" {
+        let handle = app.clone();
+        crate::system::later(&app, move || crate::system::show_main(&handle));
+        return;
+    }
     #[cfg(windows)]
     {
         let (target, game) = crate::screenshots::game_window_in_front().map_or((None, None), |(id, hwnd)| (Some(hwnd), Some(id)));
@@ -354,7 +371,7 @@ fn set_quiet<R: Runtime>(app: &AppHandle<R>, on: Option<bool>, say: bool) -> Res
     if say {
         if let Some((_, hwnd)) = crate::screenshots::game_window_in_front() {
             let words = quiet_words(&settings, on);
-            draw(app, hwnd, OverlayNotice { kind: "quiet".into(), title: words.0, body: Some(words.1), sound: None, open: None });
+            draw(app, hwnd, OverlayNotice { kind: "quiet".into(), title: words.0, body: Some(words.1), ..Default::default() });
         }
     }
     #[cfg(not(windows))]
@@ -432,6 +449,7 @@ mod tests {
         assert_eq!(tab_of("download"), "downloads");
         assert_eq!(tab_of("achievement"), "game");
         assert_eq!(tab_of("anything"), "game");
+        assert_eq!(tab_of("site"), "site");
         let s: OverlayNotices = serde_json::from_str("{}").unwrap();
         assert!(!s.quiet && s.quiet_key == QUIET_KEY);
     }

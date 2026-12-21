@@ -73,13 +73,16 @@
   "game.notes.switch": "Other notes and search",
   "game.notes.syncAll": "Yes, all notes",
   "game.notes.syncAlways": "Yes, always",
-  "game.notes.syncAsk": "Keep this note on your account?",
+  "game.notes.syncAsk": "Sync this note to your account?",
   "game.notes.syncAskHint": "Then it shows on every PC you sign in on. Only you can see it.",
   "game.notes.syncNotNow": "Not now",
   "game.notes.syncYes": "Yes",
   "game.notes.title": "Notes",
   "game.notes.unpin": "Unpin",
+  "game.notes.waiting": "Waiting to sync to your account",
   "game.notes.whichNotes": "Which notes",
   "game.notes.willStamp": "Marked with {build}. Kept on this PC only.",
+  "game.notes.willStampAccount": "Marked with {build}. Synced to your account.",
+  "game.notes.willSync": "Synced to your account.",
   "game.notes.write": "Write a note"
 }

@@ -3,6 +3,8 @@ import { call, isTauri, on } from '@/lib/bridge'
 import type { AccountAppearance, CatalogAppearance } from '@/lib/settings'
 
 export type Account = {
+  /** The account's number on kryo.to, which a new username does not change. */
+  id?: string
   username: string
   displayName: string | null
   avatarUrl: string | null
@@ -94,7 +96,7 @@ export function useAccount(): Account | null | undefined {
   const [account, setAccount] = useState<Account | null | undefined>(() =>
     isTauri()
       ? remembered()
-      : { username: 'mira', displayName: 'Mira', avatarUrl: null, appearance: null, kryos: null, chat: true, friends: true, groups: true, room: true, voice: true, controller: true, cloudSaves: true, languages: true, looking: true },
+      : { id: '7', username: 'mira', displayName: 'Mira', avatarUrl: null, appearance: null, kryos: null, chat: true, friends: true, groups: true, room: true, voice: true, controller: true, cloudSaves: true, languages: true, looking: true },
   )
   useEffect(() => {
     let stop: (() => void) | undefined

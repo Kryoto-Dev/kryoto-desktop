@@ -2246,13 +2246,20 @@ fn store_carry_done(app: tauri::AppHandle, webview: tauri::Webview, id: String, 
     library::carry_sent(&app, &id, &key)
 }
 
-/// `notes`, or `notes?since=<cursor>` with a cursor kryo.to gave (digits, a dot, a dash).
+/// `notes?as=<account id>`, with `&since=<cursor>` once kryo.to gave one: digits both.
 fn notes_query_allowed(rest: &str) -> bool {
-    match rest.strip_prefix("notes") {
-        Some("") => true,
-        Some(q) => q.strip_prefix("?since=").is_some_and(|c| !c.is_empty() && c.len() <= 40 && c.bytes().all(|b| b.is_ascii_digit() || b == b'.' || b == b'-')),
-        None => false,
+    let digits = |s: &str| !s.is_empty() && s.len() <= 20 && s.bytes().all(|b| b.is_ascii_digit());
+    let Some(q) = rest.strip_prefix("notes?as=") else { return false };
+    match q.split_once("&since=") {
+        None => digits(q),
+        Some((who, since)) => digits(who) && digits(since),
     }
+}
+
+/// The most a request's body may be: notes go up several at a time
+/// (src/lib/notes-sync.ts `portions`), everything else here is a few words.
+fn friend_body_max(path: &str) -> usize {
+    if path == "/api/account/notes" { 512 * 1024 } else { 4096 }
 }
 
 /// Whether the friends list may send this request: only the routes behind its
@@ -2344,7 +2351,7 @@ fn store_friend_fetch(
         None | Some(serde_json::Value::Null) => "undefined".to_string(),
         Some(v @ serde_json::Value::Object(_)) => {
             let text = v.to_string();
-            if text.len() > 4096 {
+            if text.len() > friend_body_max(&path) {
                 return Err("That is too long.".into());
             }
             serde_json::to_string(&text).map_err(|e| e.to_string())?
@@ -2372,8 +2379,10 @@ fn store_friend_fetch(
 fn store_friend_done(app: tauri::AppHandle, webview: tauri::Webview, result: serde_json::Value) -> Result<(), String> {
     from_kryoto_store(&app, &webview)?;
     // A game's Players answer (12 playing, 10 played, its Find players posts)
-    // passes 16 KB on a busy game; past the cap the shell would only time out.
-    if result.to_string().len() > 64 * 1024 || !result.get("id").is_some_and(|v| v.is_string()) {
+    // passes 16 KB on a busy game, and a page of notes is up to about 120,000
+    // characters (kryo.to lib/desktop-notes.ts CHARS_PER_READ, up to 4 bytes
+    // each); past the cap the shell would only time out.
+    if result.to_string().len() > 1024 * 1024 || !result.get("id").is_some_and(|v| v.is_string()) {
         return Err("Not an answer.".into());
     }
     app.emit_to("main", "store-friend-done", result).map_err(|e| e.to_string())
@@ -3214,13 +3223,13 @@ mod tests {
             ("PATCH", "/api/friends/42"),
             ("POST", "/api/blocks/42"),
             ("DELETE", "/api/mutes/42"),
-            ("GET", "/api/account/notes"),
-            ("GET", "/api/account/notes?since=1766340000123-42"),
+            ("GET", "/api/account/notes?as=42"),
+            ("GET", "/api/account/notes?as=42&since=7351234567890123456"),
             ("POST", "/api/account/notes"),
         ] {
             assert!(friend_route_allowed(m, p), "{m} {p}");
         }
-        for (m, p) in [("GET", "/api/account/notes?since=x&y=1"), ("DELETE", "/api/account/notes"), ("GET", "/api/account/notesx")] {
+        for (m, p) in [("GET", "/api/account/notes"), ("GET", "/api/account/notes?as=42&since=x"), ("GET", "/api/account/notes?as=42&since=1&y=1"), ("DELETE", "/api/account/notes"), ("GET", "/api/account/notesx")] {
             assert!(!friend_route_allowed(m, p), "{m} {p}");
         }
         for (m, p) in [

@@ -76,9 +76,10 @@ pub struct Settings {
     /// Experimental, with the overlay: Kryoto's own notices drawn over the
     /// game in front instead of the system's (overlay_notices.rs). Off by default.
     pub overlay_notices: crate::overlay_notices::OverlayNotices,
-    /// Every new note goes to the signed-in account too (notes.rs). Off by
-    /// default: a note is asked about when it is kept.
-    pub notes_sync: bool,
+    /// Accounts (ids) whose notes all go to the account too (notes.rs). None by
+    /// default: a note is asked about when it is kept. Per account, so another
+    /// person signing in on this PC is asked for themselves.
+    pub notes_sync: Vec<String>,
     /// Buttons press in under the pointer, as on kryo.to.
     pub press_effect: bool,
     /// Add play time to the account on kryo.to (community statistics).
@@ -308,7 +309,7 @@ impl Default for Settings {
             auto_shortcut: true,
             companion: false,
             overlay_notices: Default::default(),
-            notes_sync: false,
+            notes_sync: Vec::new(),
             press_effect: true,
             share_playtime: true,
             connections: 16,

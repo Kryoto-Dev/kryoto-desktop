@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Cloud, Globe, NotebookPen, Pencil, Pin, PinOff, Search, Trash2, X } from '@/ui/pixel-icons'
+import { Cloud, CloudUpload, Globe, NotebookPen, Pencil, Pin, PinOff, Search, Trash2, X } from '@/ui/pixel-icons'
 import { Button, Caption, IconButton, Segmented, inputCls } from '@/ui'
 import { useT } from '@/i18n'
 import { errorText } from '@/lib/bridge'
 import { useAccount } from '@/hooks/useAccount'
-import { settingsApi, useSettings } from '@/lib/settings'
-import { askLater, notNow } from '@/lib/notes-sync'
+import { useSettings } from '@/lib/settings'
+import { askLater, notesAccount, notNow, syncAlways, syncsAll } from '@/lib/notes-sync'
 import { RichText } from '@/rich/RichText'
 import { plainRich } from '@/rich/rich-text'
 import { EmojiButton, RichTextarea } from '@/rich/RichEditor'
@@ -195,16 +195,16 @@ function Composer({ book, game }: { book: string; game: LibraryGame | null }) {
   // The note just kept, while asking whether it goes to the account too.
   const [asking, setAsking] = useState<string | null>(null)
   const box = useRef<HTMLTextAreaElement>(null)
-  const signedIn = !!account && !account.guest && !!account.username
-  const always = !!settings?.notesSync
+  const who = notesAccount(account)
+  const always = syncsAll(settings, who)
   const save = async () => {
     if (!text.trim()) return
     try {
-      const e = await notes.add(book, text, signedIn && always)
+      const e = await notes.add(book, text, always)
       setText('')
       setError(null)
       // Off by default: asked once in place, never in the way of writing on.
-      if (signedIn && !always && !askLater(book)) setAsking(e.id)
+      if (who && !always && !askLater(book)) setAsking(e.id)
     } catch (e) {
       setError(errorText(e))
     }
@@ -237,14 +237,14 @@ function Composer({ book, game }: { book: string; game: LibraryGame | null }) {
       </div>
       <div className="flex min-w-0 items-center justify-between gap-3">
         <span className="min-w-0 text-[11px] leading-snug text-muted-foreground [overflow-wrap:anywhere]">
-          {error ?? (will ? t('game.notes.willStamp', { build: will }) : t('game.notes.onlyHere'))}
+          {error ?? (will ? t(always ? 'game.notes.willStampAccount' : 'game.notes.willStamp', { build: will }) : t(always ? 'game.notes.willSync' : 'game.notes.onlyHere'))}
         </span>
         <Button size="sm" variant="primary" disabled={!text.trim()} onClick={save} className="shrink-0">
           <NotebookPen className="size-3" aria-hidden />
           {t('game.notes.add')}
         </Button>
       </div>
-      {asking ? <SyncAsk book={book} id={asking} onDone={() => setAsking(null)} /> : null}
+      {asking && who && !always ? <SyncAsk who={who} book={book} id={asking} onDone={() => setAsking(null)} /> : null}
     </div>
   )
 }
@@ -254,7 +254,7 @@ function Composer({ book, game }: { book: string; game: LibraryGame | null }) {
  * account too? This note, every note, every note from now on, or not now
  * (not asked again for these notes for a while). In place, under the box.
  */
-function SyncAsk({ book, id, onDone }: { book: string; id: string; onDone: () => void }) {
+function SyncAsk({ who, book, id, onDone }: { who: string; book: string; id: string; onDone: () => void }) {
   const t = useT()
   const [error, setError] = useState<string | null>(null)
   const answer = async (job: () => Promise<unknown>) => {
@@ -280,7 +280,7 @@ function SyncAsk({ book, id, onDone }: { book: string; id: string; onDone: () =>
         <Button size="sm" onClick={() => answer(() => notes.share(null, null))}>
           {t('game.notes.syncAll')}
         </Button>
-        <Button size="sm" onClick={() => answer(() => setNotesSync(true))}>
+        <Button size="sm" onClick={() => answer(() => syncAlways(who))}>
           {t('game.notes.syncAlways')}
         </Button>
         <Button
@@ -297,16 +297,6 @@ function SyncAsk({ book, id, onDone }: { book: string; id: string; onDone: () =>
       {error ? <p className="text-[11px] text-destructive">{error}</p> : null}
     </div>
   )
-}
-
-/**
- * Every note from now on goes to the account (Settings has the same switch):
- * on, every note here goes too; off, the ones already there stay there.
- */
-export async function setNotesSync(on: boolean) {
-  const s = await settingsApi.get()
-  await settingsApi.save({ ...s, notesSync: on })
-  if (on) await notes.share(null, null)
 }
 
 /** A game's build now, as a note written now would be marked (notes.rs `stamp_of`). */
@@ -447,9 +437,9 @@ function Entry({ book, entry, current }: { book: string; entry: NoteEntry; curre
               {entry.editedAt ? ` · ${t('game.notes.edited', { when: when(entry.editedAt) })}` : ''}
             </span>
             {entry.sync ? (
-              <span className="flex items-center gap-1" title={t('game.notes.onAccount')}>
-                <Cloud className="size-3 shrink-0" aria-hidden />
-                <span className="sr-only">{t('game.notes.onAccount')}</span>
+              <span className="flex items-center gap-1" title={t(entry.dirty ? 'game.notes.waiting' : 'game.notes.onAccount')}>
+                {entry.dirty ? <CloudUpload className="size-3 shrink-0" aria-hidden /> : <Cloud className="size-3 shrink-0" aria-hidden />}
+                <span className="sr-only">{t(entry.dirty ? 'game.notes.waiting' : 'game.notes.onAccount')}</span>
               </span>
             ) : null}
           </span>

@@ -65,7 +65,7 @@ export function useInbox() {
         // Only what no other device showed already (a browser push, the
         // phone); and tell kryo.to, so those skip what is shown here.
         const fresh = list.filter((n) => !n.readAt && !n.shown && !seen!.has(n.id))
-        for (const n of fresh) void notify(n.title, n.body, kindOfInbox(n.type), 'notify')
+        for (const n of fresh) void notify(n.title, n.body, kindOfInbox(n.type), 'notify', kindOfInbox(n.type) === 'site' ? n.id : undefined)
         if (fresh.length && isTauri()) void call('store_notifications_shown', { ids: fresh.map((n) => n.id) }).catch(() => {})
       }
       seen = new Set([...(seen ?? []), ...list.map((n) => n.id)])

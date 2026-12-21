@@ -4,7 +4,7 @@ import { Button, Caption, IconButton } from '@/ui'
 import { useT } from '@/i18n'
 import { useAccount } from '@/hooks/useAccount'
 import { RichText } from '@/rich/RichText'
-import { notes, type NoteEntry } from '@/lib/notes'
+import { notes, type NoteEntry, type NoteStamp } from '@/lib/notes'
 import type { LibraryGame } from '@/lib/library'
 import { sameBuild, stampLine, stampOfGame } from '@/notes/NotesPanel'
 
@@ -41,7 +41,7 @@ export function NotesOnPlay({ games, running, onOpen }: { games: LibraryGame[]; 
   const t = useT()
   const account = useAccount()
   const before = useRef<Set<string> | null>(null)
-  const [shown, setShown] = useState<{ game: LibraryGame; entries: NoteEntry[]; build: string } | null>(null)
+  const [shown, setShown] = useState<{ game: LibraryGame; entries: NoteEntry[]; old: NoteStamp; build: string } | null>(null)
 
   useEffect(() => {
     const prev = before.current
@@ -60,7 +60,7 @@ export function NotesOnPlay({ games, running, onOpen }: { games: LibraryGame[]; 
         .then((b) => {
           const newest = b.entries.find((e) => e.stamp)
           if (!newest?.stamp || sameBuild(newest.stamp, now)) return
-          setShown({ game, entries: b.entries.slice(0, SHOWN), build })
+          setShown({ game, entries: b.entries.slice(0, SHOWN), old: newest.stamp, build })
         })
         .catch(() => {})
     }
@@ -71,7 +71,6 @@ export function NotesOnPlay({ games, running, onOpen }: { games: LibraryGame[]; 
     markSeen(shown.game.id, shown.build)
     setShown(null)
   }
-  const old = shown.entries.find((e) => e.stamp)?.stamp
   const installed = stampLine(stampOfGame(shown.game), t)
   return (
     <aside
@@ -88,7 +87,7 @@ export function NotesOnPlay({ games, running, onOpen }: { games: LibraryGame[]; 
       <div className="grid gap-1">
         <p className="text-sm font-bold text-foreground">{t('game.notes.onPlayTitle', { game: shown.game.title })}</p>
         <p className="text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
-          {t('game.notes.onPlayBuilds', { old: old ? stampLine(old, t) : t('game.notes.noVersion'), now: installed })}
+          {t('game.notes.onPlayBuilds', { old: stampLine(shown.old, t), now: installed })}
         </p>
       </div>
       <ul className="grid gap-px overflow-hidden border border-border bg-border kryo-radius">

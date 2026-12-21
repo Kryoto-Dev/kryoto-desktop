@@ -473,7 +473,7 @@ pub fn watch<R: Runtime>(app: AppHandle<R>, game: &LibraryGame, roots: Roots) {
                         "achievement-unlocked",
                         serde_json::json!({ "gameId": id, "name": u.name, "displayName": name, "icon": a.and_then(|a| a.icon.clone()) }),
                     );
-                    let _ = app.emit("notify", crate::downloads::Notice::new(&format!("Achievement unlocked: {name}"), &body, Some(id.clone())).sound("achievement"));
+                    let _ = app.emit("notify", crate::downloads::Notice::new(&format!("Achievement unlocked: {name}"), &body, Some(id.clone())).sound("achievement").about(&u.name));
                 }
             }
             if !running {
@@ -499,7 +499,7 @@ fn watch_local<R: Runtime>(app: AppHandle<R>, game: &LibraryGame, local: ach::lo
                 let _ = app.emit("notify", crate::downloads::Notice::new(
                     &format!("Achievement unlocked: {}", a.display_name),
                     if a.description.is_empty() { &title } else { &a.description }, Some(id.clone())
-                ).sound("achievement"));
+                ).sound("achievement").about(&u.name));
             }
             if !running { break; }
         }

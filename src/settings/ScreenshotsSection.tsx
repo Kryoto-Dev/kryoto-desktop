@@ -8,6 +8,8 @@ import { settingsApi, type Settings } from '@/lib/settings'
 import { DEFAULT_SHOT_SETTINGS, keyLabel, screenshots, type ShotSettings } from '@/lib/screenshots'
 import { useKeyListen } from '@/settings/useKeyListen'
 import { cn } from '@/lib/utils'
+import { useT } from '@/i18n'
+import { QUIET_KEY } from '@/lib/overlay-notices'
 
 /**
  * Settings > Running games > Screenshots (src-tauri screenshots/): the key, the
@@ -19,6 +21,7 @@ export function ScreenshotsSection({ s, patch, onSaved }: { s: Settings; patch: 
   const set = (p: Partial<ShotSettings>) => patch({ screenshots: { ...shots, ...p } })
   const sep = isWindowsHost() ? '\\' : '/'
   const folder = shots.dir || `${s.libraryDir.replace(/[\\/]+$/, '')}${sep}Screenshots`
+  const t = useT()
   const [listening, setListening] = useState(false)
   const [keyError, setKeyError] = useState<string | null>(null)
   const [keyNote, setKeyNote] = useState<string | null>(null)
@@ -30,6 +33,11 @@ export function ScreenshotsSection({ s, patch, onSaved }: { s: Settings; patch: 
   // Listening for the new key: the next key pressed anywhere in the window (useKeyListen).
   useKeyListen(listening, {
     onKey: (key) => {
+      // Do not disturb's key already (OverlayNoticesSection refuses this one the same way).
+      if (s.companion && s.overlayNotices?.on && key === (s.overlayNotices.quietKey || QUIET_KEY)) {
+        setKeyError(t('settings.overlayNotices.quietKeyTaken', { key: keyLabel(key) }))
+        return
+      }
       setListening(false)
       setKeyError(null)
       setKeyNote(`Saved: ${keyLabel(key)}. It takes a screenshot while a game you started from Kryoto is in front.`)

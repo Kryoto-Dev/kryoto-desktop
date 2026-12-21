@@ -9,7 +9,7 @@ import { OVERLAY_KEY } from '@/lib/overlay-notices'
 import { cn } from '@/lib/utils'
 
 /** One notice, as src-tauri overlay_notices.rs hands it over. */
-type OverlayNotice = { kind: string; title: string; body: string | null; sound: string | null; open: string | null }
+type OverlayNotice = { kind: string; title: string; body: string | null; sound: string | null; open: string | null; about: string | null }
 type Shown = OverlayNotice & { key: number; since: number; ms: number }
 
 /** Long enough to read a line between two moves in a game. */
@@ -36,7 +36,8 @@ const ICONS: Record<string, ReactNode> = {
 /**
  * Notices over a game (experimental, src-tauri overlay_notices.rs): a small
  * window of Kryoto's at the corner of the game in front, in place of the
- * system's toast. It takes no clicks and never the keyboard. Each notice is
+ * system's toast. A click on one opens the overlay on it; the keyboard never
+ * comes here. Each notice is
  * the app's own toast line (shell/Toasts.tsx: an icon, the words in bold, the
  * rest after them) with an ASCII bar running down the time it stays.
  */
@@ -116,8 +117,9 @@ export function NoticesApp() {
           onOpen={
             n.open
               ? () => {
-                  setList((l) => l.filter((x) => x.key !== n.key))
-                  void call('overlay_notice_open', { tab: n.open }).catch(() => {})
+                  // All of them: the overlay says the rest, at the same edge.
+                  setList([])
+                  void call('overlay_notice_open', { tab: n.open, about: n.about }).catch(() => {})
                 }
               : null
           }

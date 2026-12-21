@@ -98,8 +98,8 @@ export function overlayTakes(): boolean {
 }
 
 /** Shown only over a game, never as a system toast (a friend coming online). */
-function overGame(kind: NoticeKind, title: string, body: string | null) {
-  void call('overlay_notice', { notice: { kind, title, body, sound: 'notify' } }).catch(() => {})
+function overGame(kind: NoticeKind, title: string, body: string | null, about: string) {
+  void call('overlay_notice', { notice: { kind, title, body, sound: 'notify', about } }).catch(() => {})
 }
 
 /** A friend seen online again only counts after this long away (their "online" is "active in the last few minutes"). */
@@ -128,8 +128,8 @@ export function useFriendNotices(state: FriendsState | null, active: boolean, wo
       // The first list is how things are, not news; and only while it could show.
       if (!prev || !was || !active || f.muted) continue
       const name = say.current.name(f)
-      if (f.playing && f.playing.slug !== was.playing?.slug) overGame('friendPlaying', say.current.playing(name, f.playing.title), null)
-      else if (f.online && !was.online && !was.playing && (seen === undefined || now - seen > AWAY_MS)) overGame('friendOnline', say.current.online(name), null)
+      if (f.playing && f.playing.slug !== was.playing?.slug) overGame('friendPlaying', say.current.playing(name, f.playing.title), null, f.id)
+      else if (f.online && !was.online && !was.playing && (seen === undefined || now - seen > AWAY_MS)) overGame('friendOnline', say.current.online(name), null, f.id)
     }
   }, [state, active])
 }

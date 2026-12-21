@@ -63,7 +63,7 @@ function useCloudStatus() {
  * into Repair; a game published DRM-free gets one button that turns them on;
  * a game with no achievements, or no Steam API to report any, needs no card.
  */
-export function AchievementsCard({ game, running = false, listOnly = false }: { game: LibraryGame; running?: boolean; /** Only the list, when there is one: in the overlay over the game, what would have to be fixed first cannot be. */ listOnly?: boolean }) {
+export function AchievementsCard({ game, running = false, listOnly = false, mark = null }: { game: LibraryGame; running?: boolean; /** Only the list, when there is one: in the overlay over the game, what would have to be fixed first cannot be. */ listOnly?: boolean; /** The achievement a notice was about, by its name: brought into view and framed. */ mark?: string | null }) {
   const [data, setData] = useState<GameAchievements | null>(null)
   const [all, setAll] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -126,6 +126,12 @@ export function AchievementsCard({ game, running = false, listOnly = false }: { 
     try { localStorage.setItem(ignoreKey, notice) } catch { /* Still hide it for this visit. */ }
   }
 
+  // Asked for one further down the list: the whole list.
+  const markAt = mark && data ? data.list.findIndex((a) => a.name === mark) : -1
+  useEffect(() => {
+    if (markAt >= SHOWN) setAll(true)
+  }, [markAt])
+
   const shown = data ? (all ? data.list : data.list.slice(0, SHOWN)) : []
 
   return (
@@ -164,7 +170,7 @@ export function AchievementsCard({ game, running = false, listOnly = false }: { 
           </div>
           <AsciiBar fraction={data.unlocked / data.total} cells={32} />
           <ul className="grid gap-2">
-            {shown.map((a) => <Row key={a.name} a={a} />)}
+            {shown.map((a) => <Row key={a.name} a={a} marked={a.name === mark} />)}
           </ul>
           {data.list.length > SHOWN ? (
             <Button size="sm" variant="outline" className="justify-self-start" onClick={() => setAll((v) => !v)}>
@@ -255,7 +261,11 @@ function TurnOn({ game, available, running }: { game: LibraryGame; available: nu
  * A locked hidden achievement keeps its secret until it is clicked: the row is
  * then a button, and a second click hides it again (kryo.to suggestion #78).
  */
-function Row({ a }: { a: GameAchievement }) {
+function Row({ a, marked = false }: { a: GameAchievement; marked?: boolean }) {
+  const item = useRef<HTMLLIElement>(null)
+  useEffect(() => {
+    if (marked) item.current?.scrollIntoView({ block: 'center' })
+  }, [marked])
   const [revealed, setRevealed] = useState(false)
   const hiddenLocked = a.hidden && !a.unlocked
   const secret = hiddenLocked && !revealed
@@ -288,10 +298,10 @@ function Row({ a }: { a: GameAchievement }) {
       </span>
     </>
   )
-  const grid = cn('grid grid-cols-[40px_1fr_auto] items-center gap-3', !a.unlocked && 'opacity-60')
-  if (!hiddenLocked) return <li className={grid}>{body}</li>
+  const grid = cn('grid grid-cols-[40px_1fr_auto] items-center gap-3', !a.unlocked && 'opacity-60', marked && 'outline outline-1 outline-offset-4 outline-foreground')
+  if (!hiddenLocked) return <li ref={item} className={grid}>{body}</li>
   return (
-    <li>
+    <li ref={item}>
       <button
         type="button"
         aria-expanded={revealed}

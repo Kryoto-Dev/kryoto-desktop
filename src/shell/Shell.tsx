@@ -73,7 +73,7 @@ import { Toasts, useToasts, type Toast } from '@/shell/Toasts'
 import { setOverlayRoute, useFriendNotices, useQuietWords } from '@/lib/overlay-notices'
 import { useNotesSync } from '@/lib/notes-sync'
 import { NotesOnPlay } from '@/notes/NotesOnPlay'
-import type { OverlayTab } from '@/shell/Companion'
+import type { OverlayAsk } from '@/shell/Companion'
 import { Sidebar } from '@/library/Sidebar'
 import { LibraryHome } from '@/library/LibraryHome'
 import { GamePage } from '@/library/GamePage'
@@ -1868,17 +1868,30 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   useQuietWords([t('shell.notices.quietOn'), t('shell.notices.quietOnBody', { key: '{key}' }), t('shell.notices.quietOffTitle'), t('shell.notices.quietOffBody')])
   // Notes kept on the account come and go with it (lib/notes-sync.ts).
   useNotesSync(account)
-  // A notice over a game was clicked: the overlay opens on its tab.
-  const [overlayTab, setOverlayTab] = useState<{ tab: OverlayTab; at: number } | null>(null)
+  // A notice over a game was clicked: the overlay opens on what it is about;
+  // a kryo.to notification on its page, in the full window.
+  const [overlayAsk, setOverlayAsk] = useState<OverlayAsk | null>(null)
+  const openNotificationRef = useRef(openNotification)
+  openNotificationRef.current = openNotification
+  const inboxRef = useRef(inbox)
+  inboxRef.current = inbox
   useEffect(() => {
     let stop: (() => void) | undefined
     let gone = false
-    void on<OverlayTab>('companion-tab', (tab) => setOverlayTab({ tab, at: Date.now() })).then((fn) => (gone ? fn() : (stop = fn)))
+    void on<Omit<OverlayAsk, 'at'>>('companion-tab', (a) => {
+      if (a.tab !== 'site') return setOverlayAsk({ ...a, at: Date.now() })
+      const n = inboxRef.current.notifications.find((x) => x.id === a.about)
+      openNotificationRef.current(n?.url ?? null, n?.id)
+    }).then((fn) => (gone ? fn() : (stop = fn)))
     return () => {
       gone = true
       stop?.()
     }
   }, [])
+  // Closed: the next time the key opens it, it starts on its first screen.
+  useEffect(() => {
+    if (!companion) setOverlayAsk(null)
+  }, [companion])
   const callerOf = (id: string) => friendsState?.friends.find((x) => x.id === id) ?? friendsState?.messageRequests.accepted.find((x) => x.id === id)
   const callerName = (id: string) => {
     const f = callerOf(id)
@@ -1901,7 +1914,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
                 account={account}
                 onProfile={guest ? signIn : () => openWeb(`/user/${username}`)}
                 onWeb={openWeb}
-                chatWith={chatWith}
+                chatWith={overlayAsk?.tab === 'chat' && overlayAsk.about ? { id: overlayAsk.about, at: overlayAsk.at } : chatWith}
                 games={inviteGames}
                 onJoinInvite={joinInvite}
               />
@@ -1932,7 +1945,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
           }
           onOpenFull={companionExpand}
           onOpenScreenshots={() => go({ kind: 'screenshots' })}
-          tabAsk={overlayTab}
+          ask={overlayAsk}
         />
       ) : null}
       {companion ? null : <TitleBar

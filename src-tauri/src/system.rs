@@ -496,16 +496,17 @@ pub fn shell_ready(ready: bool) {
 /// over the game in front is drawn by Kryoto instead, and the system's toast
 /// and its sound are not sent.
 #[tauri::command(async)]
-pub fn os_notify(app: AppHandle, title: String, body: Option<String>, kind: Option<String>, sound: Option<String>) {
-    notify_system(&app, title, body, kind.as_deref().unwrap_or("other"), sound);
+pub fn os_notify(app: AppHandle, title: String, body: Option<String>, kind: Option<String>, sound: Option<String>, about: Option<String>) {
+    notify_system(&app, title, body, kind.as_deref().unwrap_or("other"), sound, about);
 }
 
 /// `os_notify` for the native side. True when Kryoto drew it over the game in
 /// front (overlay_notices.rs) rather than the system: a caller that would also
-/// bring its window up (a call ringing) leaves the game in front then.
-pub fn notify_system<R: Runtime>(app: &AppHandle<R>, title: String, body: Option<String>, kind: &str, sound: Option<String>) -> bool {
+/// bring its window up (a call ringing) leaves the game in front then. `about`:
+/// what a click on that notice opens (`OverlayNotice::about`).
+pub fn notify_system<R: Runtime>(app: &AppHandle<R>, title: String, body: Option<String>, kind: &str, sound: Option<String>, about: Option<String>) -> bool {
     let body = body.filter(|b| !b.trim().is_empty());
-    let notice = crate::overlay_notices::OverlayNotice { kind: kind.to_string(), title: title.clone(), body: body.clone(), sound };
+    let notice = crate::overlay_notices::OverlayNotice { kind: kind.to_string(), title: title.clone(), body: body.clone(), sound, open: None, about };
     if crate::overlay_notices::take(app, notice) {
         return true;
     }

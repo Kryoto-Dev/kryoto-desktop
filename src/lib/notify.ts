@@ -11,12 +11,12 @@ import type { SoundName } from '@/lib/sound'
  * `window.Notification`: the Store's pages must keep the browser's own, or
  * Cloudflare's download check fails (see `system.rs`).
  */
-export async function notify(title: string, body?: string, kind: NoticeKind = 'other', sound?: SoundName) {
+export async function notify(title: string, body?: string, kind: NoticeKind = 'other', sound?: SoundName, about?: string) {
   if (!isTauri()) return
   try {
     // `kind` and `sound`: with the overlay's notices on, Kryoto draws it over
-    // the game in front instead (lib/overlay-notices.ts), with that sound.
-    await call('os_notify', { title, body: body ?? null, kind, sound: sound ?? null })
+    // the game in front instead (lib/overlay-notices.ts), with that sound; a click on it opens the overlay on `about`.
+    await call('os_notify', { title, body: body ?? null, kind, sound: sound ?? null, about: about ?? null })
   } catch {
     /* the system said no; the in-app list still has it */
   }

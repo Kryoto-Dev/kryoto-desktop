@@ -44,7 +44,7 @@ export function useToasts() {
     // and from the system too when the window is not in front.
     void on<Notice>('notify', (n) => {
       push(n)
-      if (!document.hasFocus()) void notify(n.title, n.body, kindOfNotice(n), n.sound ?? 'notify')
+      if (!document.hasFocus()) void notify(n.title, n.body, kindOfNotice(n), n.sound ?? 'notify', n.about)
       // In front, the optional sound instead (lib/sound.ts).
       else play(n.sound ?? 'notify')
     }).then((fn) => (cancelled ? fn() : (stop = fn)))
