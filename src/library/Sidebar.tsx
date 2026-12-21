@@ -3,8 +3,9 @@ import { artSrc, reportArt } from '@/lib/art'
 import { coverFor } from '@/lib/game-artwork'
 import { iconsFor } from '@/lib/game-icon'
 import { usePersisted } from '@/hooks/usePersisted'
-import { ChevronDown, ChevronRight, CircleCheck, Check, Download as DownloadIcon, ExternalLink, EyeOff, Home, ListChecks, Plus, Search, Square, Trash2, X } from '@/ui/pixel-icons'
-import { ContextMenu, asciiTrack, Dropdown, type MenuEntry } from '@/ui'
+import { ChevronDown, ChevronRight, CircleCheck, ArrowDownUp, Check, Download as DownloadIcon, ExternalLink, EyeOff, Home, ListChecks, Plus, Search, Square, Trash2, X } from '@/ui/pixel-icons'
+import { ContextMenu, asciiTrack, Dropdown, MenuButton, type MenuEntry } from '@/ui'
+import { useI18n } from '@/i18n'
 import { FittedTitle } from '@/ui/Picture'
 import { isActive, isWorking, progressOf, type Download } from '@/lib/downloads'
 import { capsulesFor, type LibraryGame } from '@/lib/library'
@@ -23,6 +24,7 @@ import { requestPath } from '@/lib/game-help'
 
 type Shelf = 'installed' | 'saved' | SavedStatus
 
+const isOrder = (v: string): v is 'alpha' | 'recent' => v === 'alpha' || v === 'recent'
 const isShelf = (v: string): v is Shelf => v === 'installed' || v === 'saved' || (STATUSES as string[]).includes(v)
 
 /** The search, kept while the client is open (the Library remounts on every visit). */
@@ -125,6 +127,10 @@ export const Sidebar = memo(function Sidebar({
   }
   const lists = useCollections()
   const [menu, setMenu] = useState<{ collection: Collection; missing: number; x: number; y: number } | null>(null)
+  // The list's order: by name under its groups, or one list by when each was
+  // last played, the other launchers' games among Kryoto's (suggestion #162).
+  const [order, setOrder] = usePersisted<'alpha' | 'recent'>('kryoto.library.railSort', 'alpha', isOrder)
+  const { t } = useI18n()
   const list = useMemo(
     () =>
       games
@@ -134,6 +140,8 @@ export const Sidebar = memo(function Sidebar({
   )
   const secretGames = useMemo(() => list.filter((g) => g.hidden), [list])
   const shownGames = useMemo(() => list.filter((g) => !g.hidden), [list])
+  // A stable sort over the list by name: games never played stay A to Z at the end.
+  const recentGames = useMemo(() => [...shownGames].sort((a, b) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0)), [shownGames])
   const own = useMemo(() => shownGames.filter((g) => !g.launcher), [shownGames])
   // This PC's games under the status they have on kryo.to (Playing, On Hold...),
   // in the order the site lists them; the ones with none come last.
@@ -171,14 +179,18 @@ export const Sidebar = memo(function Sidebar({
             .sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' })),
     [shelved, shelf, q],
   )
+  const ordered = useMemo(
+    () => (order === 'recent' ? [...shelfEntries].sort((a, b) => (bySlug.get(b.slug)?.lastPlayed ?? 0) - (bySlug.get(a.slug)?.lastPlayed ?? 0)) : shelfEntries),
+    [order, shelfEntries, bySlug],
+  )
   const missingSlugs = useMemo(() => [...shelfEntries, ...secretSaved].filter((e) => !bySlug.has(e.slug)).map((e) => e.slug), [shelfEntries, secretSaved, bySlug])
   const isAdult = useAdultFlags(missingSlugs)
   // Hiding adult games on kryo.to leaves the ones saved there off this list
   // too; one installed here stays, blurred, under Installed.
   const hideAdult = useHideAdult()
   const listed = useMemo(
-    () => (hideAdult ? shelfEntries.filter((e) => bySlug.has(e.slug) || !isAdult(e.slug)) : shelfEntries),
-    [hideAdult, shelfEntries, bySlug, isAdult],
+    () => (hideAdult ? ordered.filter((e) => bySlug.has(e.slug) || !isAdult(e.slug)) : ordered),
+    [hideAdult, ordered, bySlug, isAdult],
   )
   // Selecting games on a kryo.to shelf to move them all at once (suggestion #70).
   const [picks, setPicks] = useState<Set<string> | null>(null)
@@ -393,7 +405,8 @@ export const Sidebar = memo(function Sidebar({
           <Home className="size-3.5" />
           Home
         </button>
-        <label className="kryo-pill flex h-9 items-center gap-2 border border-border bg-background px-3 text-muted-foreground focus-within:border-foreground">
+        <div className="flex min-w-0 gap-2">
+        <label className="kryo-pill flex h-9 min-w-0 grow items-center gap-2 border border-border bg-background px-3 text-muted-foreground focus-within:border-foreground">
           <Search className="size-3.5 shrink-0" />
           <input
             id="library-search"
@@ -410,6 +423,17 @@ export const Sidebar = memo(function Sidebar({
             className="kryo-square min-w-0 grow bg-transparent text-xs text-foreground outline-none placeholder:text-muted-foreground"
           />
         </label>
+        <MenuButton
+          align="right"
+          label={t('common.sortBy')}
+          className={cn('kryo-pill grid size-9 shrink-0 place-items-center border transition-colors hover:text-foreground', order === 'recent' ? 'border-foreground text-foreground' : 'border-border text-muted-foreground')}
+          trigger={<ArrowDownUp className="size-3.5" aria-hidden />}
+          items={[
+            { label: t('common.sortAZ'), icon: order === 'alpha' ? <Check /> : undefined, onSelect: () => setOrder('alpha') },
+            { label: t('common.sortLastPlayed'), icon: order === 'recent' ? <Check /> : undefined, onSelect: () => setOrder('recent') },
+          ]}
+        />
+        </div>
       </div>
 
       {shelfOptions.length > 1 ? (
@@ -469,7 +493,13 @@ export const Sidebar = memo(function Sidebar({
             {listed.length === 0 ? <p className="px-2 py-3 text-xs text-muted-foreground">Nothing here.</p> : null}
           </>
         ) : null}
-        {shelf === 'installed'
+        {shelf === 'installed' && order === 'recent' ? (
+          <>
+            <Group label={t('common.sortLastPlayed')} count={recentGames.length} open={isOpen('recent', true)} onToggle={() => flip('recent')} />
+            {isOpen('recent', true) ? recentGames.map(gameRow) : null}
+          </>
+        ) : null}
+        {shelf === 'installed' && order === 'alpha'
           ? ownGroups.map((group) => (
               <Fragment key={group.id}>
                 <Group label={group.label} count={group.games.length} open={isOpen(group.id, true)} onToggle={() => flip(group.id)} />
@@ -477,7 +507,7 @@ export const Sidebar = memo(function Sidebar({
               </Fragment>
             ))
           : null}
-        {shelf === 'installed'
+        {shelf === 'installed' && order === 'alpha'
           ? launchers.map((l) => {
               const kept = shownGames.filter((g) => g.launcher === l)
               const name = launcherName(l) ?? l
