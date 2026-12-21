@@ -221,8 +221,8 @@ export function Screensaver({
       const quietSince = lastInput.current
       const now = await idleNow()
       asking = false
-      // Input came while it asked.
-      if (cancelled || lastInput.current !== quietSince) return
+      // Input came, or a game started, while it asked.
+      if (cancelled || blockedRef.current || lastInput.current !== quietSince) return
       const wait = minutes() * 60_000
       if (!now.front || now.sound) lastInput.current = Date.now()
       else if (now.quietMs !== null && now.quietMs < wait) lastInput.current = Date.now() - now.quietMs
