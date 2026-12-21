@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { SplashScene } from '@/boot/SplashScene'
 import { reducedMotion } from '@/lib/motion'
 import { cn } from '@/lib/utils'
-import { mountSaver, STILL_MS } from './engine'
+import { mountSaver, STILL_MS, type Stage } from './engine'
 import { saverSpec, type SaverId } from './index'
 
 /** In the page server only: frames drawn and their cost, read from the console as `__kryoSaverFrames`. */
@@ -20,16 +20,17 @@ function countFrame(ms: number) {
  */
 const SPLASH_MOVE_MS = 90_000
 /**
- * Where it starts over: the middle, then four places a modest step from it,
- * in turn (vw, vh). Field's names sit in the bands above and below, clear of
- * the mark wherever it is.
+ * Where it starts over: the middle, then a step off it on each diagonal, in
+ * turn (shares of the shorter side, in percent): the mark stays in the
+ * middle to the eye, never on the same pixels. Field's names sit in the bands
+ * above and below, clear of the mark wherever it is.
  */
 const SPLASH_PLACES: readonly [number, number][] = [
   [0, 0],
-  [-5, -4],
-  [5, 4],
-  [5, -4],
-  [-5, 4],
+  [-1, -1],
+  [1, 1],
+  [1, -1],
+  [-1, 1],
 ]
 /**
  * As a screensaver, the start screen's scene draws half as often as the
@@ -50,6 +51,7 @@ export function SaverCanvas({
   titles,
   lastPlayed,
   thumb = false,
+  stage = null,
   className,
 }: {
   id: SaverId
@@ -57,6 +59,8 @@ export function SaverCanvas({
   titles: readonly string[]
   lastPlayed: string | null
   thumb?: boolean
+  /** Bands kept for the information (SaverInfo.tsx): the picture is centred between them. */
+  stage?: Stage | null
   className?: string
 }) {
   const canvas = useRef<HTMLCanvasElement | null>(null)
@@ -73,21 +77,22 @@ export function SaverCanvas({
       titles: () => data.current.titles,
       lastPlayed: () => data.current.lastPlayed,
       onUnderlay: setUnderlay,
+      stage,
       // The page server only: what each frame cost, for checking it stays cheap.
       onFrame: import.meta.env.DEV && !thumb ? countFrame : undefined,
     })
-  }, [id, fps, thumb])
+  }, [id, fps, thumb, stage])
 
   return (
     <div className={cn('absolute inset-0 overflow-hidden', className)}>
-      {underlay === 'splash' ? <Splash fps={Math.max(1, Math.round(fps * SPLASH_FPS_SHARE))} moves={!thumb} /> : null}
+      {underlay === 'splash' ? <Splash fps={Math.max(1, Math.round(fps * SPLASH_FPS_SHARE))} moves={!thumb} stage={stage} /> : null}
       <canvas ref={canvas} aria-hidden className="pointer-events-none text-foreground" />
     </div>
   )
 }
 
-/** The start screen's scene, dimmed, starting over somewhere new now and then. */
-function Splash({ fps, moves }: { fps: number; moves: boolean }) {
+/** The start screen's scene, dimmed, in the stage's middle, starting over a step off it now and then. */
+function Splash({ fps, moves, stage }: { fps: number; moves: boolean; stage: Stage | null }) {
   const [turn, setTurn] = useState(0)
   useEffect(() => {
     if (!moves) return
@@ -95,8 +100,16 @@ function Splash({ fps, moves }: { fps: number; moves: boolean }) {
     return () => window.clearInterval(t)
   }, [moves])
   const [x, y] = SPLASH_PLACES[turn % SPLASH_PLACES.length]!
+  const step = Math.min(window.innerWidth, window.innerHeight) / 100
   return (
-    <div className="absolute inset-0 opacity-45" style={{ transform: `translate(${Math.round((x * window.innerWidth) / 100)}px, ${Math.round((y * window.innerHeight) / 100)}px)` }}>
+    <div
+      className="absolute inset-x-0 opacity-45"
+      style={{
+        top: `${(stage?.top ?? 0) * 100}%`,
+        bottom: `${(stage?.bottom ?? 0) * 100}%`,
+        transform: `translate(${Math.round(x * step)}px, ${Math.round(y * step)}px)`,
+      }}
+    >
       <SplashScene key={turn} fps={fps} fit={0.7} onRevealed={() => {}} />
     </div>
   )

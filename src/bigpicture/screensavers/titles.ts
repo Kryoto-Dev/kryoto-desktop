@@ -32,11 +32,19 @@ export function saverTitles(games: readonly TitleSource[], adult: { show: boolea
 }
 
 /** The game played last, among the ones that may be shown; none if nothing was played. */
+export function lastPlayedGame<G extends TitleSource>(games: readonly G[], adult: { show: boolean; hide: boolean }): G | null {
+  const adultOk = adult.show && !adult.hide
+  let best: G | null = null
+  for (const g of games) {
+    if (!g.lastPlayed || g.hidden || (g.nsfw && !adultOk) || !g.title.trim()) continue
+    if (!best || g.lastPlayed > (best.lastPlayed ?? 0)) best = g
+  }
+  return best
+}
+
+/** Its title. */
 export function lastPlayedTitle(games: readonly TitleSource[], adult: { show: boolean; hide: boolean }): string | null {
-  const shown = new Set(saverTitles(games, adult))
-  let best: TitleSource | null = null
-  for (const g of games) if (g.lastPlayed && shown.has(g.title.trim()) && (!best || g.lastPlayed > (best.lastPlayed ?? 0))) best = g
-  return best ? best.title.trim() : null
+  return lastPlayedGame(games, adult)?.title.trim() ?? null
 }
 
 /** A title in the screensavers' type: capitals, plain ASCII, cut to fit. */

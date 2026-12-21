@@ -1,28 +1,39 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { getCurrentWindow } from '@tauri-apps/api/window'
 import { on } from '@/lib/bridge'
 import { useDownloads } from '@/lib/downloads'
 import type { LibraryGame } from '@/lib/library'
 import { useHideAdult, useShowAdult } from '@/lib/adult'
+import { isTauri, setFullscreen } from '@/lib/window'
 import { dialogCount } from '@/ui/dialog-focus'
 import { DEFAULT_SAVER, SAVER_IDS, type SaverId } from './screensavers'
 import { SaverCanvas } from './screensavers/SaverCanvas'
+import { saverInfo, stageFor } from './screensavers/info'
 import { lastPlayedTitle, saverTitles } from './screensavers/titles'
+import { SaverInfo } from './SaverInfo'
 import { useT } from '@/i18n'
 
 /**
  * Big Picture's screensaver (suggestion #107): after a few minutes with no
- * button, key, click or pointer, one of Kryoto's screensavers plays on black
- * (screensavers/: Mark, the default, Clock, Field, Snake, or all of
- * them in turn). Any input leaves it, and only wakes the screen: that press
- * does nothing else.
+ * button, key, click or pointer, one of Kryoto's screensavers plays over the
+ * whole screen (screensavers/: Mark, the default, Clock, Field, Snake, or all
+ * of them in turn), with the information the player picked around it
+ * (SaverInfo.tsx: the time, downloads, updates, friends, the game played
+ * last, what is new in the store). Any input leaves it, and only wakes the
+ * screen: that press does nothing else.
+ *
+ * It is drawn in the reader's theme: its colours, light or dark, and the
+ * design's cards and case. The window goes full screen for it (Big Picture
+ * already is; "Show it now" in Settings is not), on whichever monitor the
+ * window is on, and back as it was after.
  *
  * Kept light and screen-safe: at most 20 frames a second, nothing drawn while
- * the window is hidden (KB-0012), and everything lit keeps moving, so nothing
- * sits on the same pixels. Never while a game runs, a question or menu is
- * open, or a download has failed since Big Picture opened. Settings > Devices >
- * Controller, Big Picture, picks one, turns it off, changes the wait, and
- * shows it at once.
+ * the window is hidden (KB-0012), and everything lit keeps moving a little,
+ * so nothing sits on the same pixels. Never while a game runs, a question or
+ * menu is open, or a download has failed since Big Picture opened. Settings >
+ * Devices > Controller, Big Picture, picks one, what it shows, turns it off,
+ * changes the wait, and shows it at once.
  */
 
 const ON_KEY = 'kryo:bp-screensaver'
@@ -155,6 +166,28 @@ export function Saver({ games, onWake, variant }: { games: readonly LibraryGame[
   wake.current = onWake
   const { titles, lastPlayed } = useSaverTitles(games)
   const [id] = useState<SaverId>(() => variant ?? screensaverVariant())
+  const [info] = useState(saverInfo)
+  const [stage] = useState(() => stageFor(info))
+
+  // The whole screen: full screen while it shows, unless the window already
+  // was (Big Picture), and as it was afterwards.
+  useEffect(() => {
+    if (!isTauri()) return
+    let entered = false
+    let gone = false
+    void getCurrentWindow()
+      .isFullscreen()
+      .then((fs) => {
+        if (fs || gone) return
+        entered = true
+        return setFullscreen(true)
+      })
+      .catch(() => {})
+    return () => {
+      gone = true
+      if (entered) void setFullscreen(false).catch(() => {})
+    }
+  }, [])
 
   // Any input wakes it, and that input goes nowhere else: Escape or B must
   // not also leave Big Picture, A must not also open a game.
@@ -208,9 +241,10 @@ export function Saver({ games, onWake, variant }: { games: readonly LibraryGame[
       data-screensaver={id}
       // A controller's A clicks what has focus (lib/pad-nav.ts): this.
       onClick={() => wake.current()}
-      className="kryo-night kryo-fade fixed inset-0 z-[950] cursor-none overflow-hidden bg-black text-foreground outline-none"
+      className="kryo-fade fixed inset-0 z-[950] cursor-none overflow-hidden bg-background text-foreground outline-none"
     >
-      <SaverCanvas id={id} fps={FPS} titles={titles} lastPlayed={lastPlayed} />
+      <SaverCanvas id={id} fps={FPS} titles={titles} lastPlayed={lastPlayed} stage={stage} />
+      {stage ? <SaverInfo games={games} info={info} clock={id === 'clock'} /> : null}
     </div>,
     document.body,
   )

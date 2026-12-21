@@ -109,6 +109,7 @@ import { useI18n } from '@/i18n'
 import { logError, logWarn } from '@/lib/log'
 import { flushPlays, isExpectedReportError, reportPlay } from '@/lib/play-reports'
 import { syncPlaytime } from '@/lib/playtime-sync'
+import { markStoreLooked, noteUpdates } from '@/bigpicture/screensavers/info'
 import { DISCORD_URL, REDDIT_URL, SOURCE_URL, YOUTUBE_URL } from '@/lib/community'
 import { PROBLEM_LABEL, problemPath, requestPath } from '@/lib/game-help'
 import { entryIsVr, entryLabel, folderName, gameLogs, isWindowsHost, knowsBuild, library, plainPath, playTarget, type LibraryGame } from '@/lib/library'
@@ -438,6 +439,13 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
     !page.wait &&
     !(storeBlocked && storeOpen) &&
     !settings?.recoveryError
+  // When the Store was last on screen: the screensaver's "New in the store" counts from it (bigpicture/SaverInfo.tsx).
+  const lookingAtStore = storeOpen && storeVisible
+  useEffect(() => {
+    if (!lookingAtStore) return
+    markStoreLooked()
+    return () => markStoreLooked()
+  }, [lookingAtStore])
   // A guest has no kryo.to settings to show; the client's own are all there is.
   // With `anchor`, one setting in the section is scrolled to and lit
   // (lib/settings-links.ts); `at` makes asking for the same one again count.
@@ -821,6 +829,11 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
     if (g.pinnedVersion && g.pinnedVersion === g.version) return null
     return latest
   }
+  // The screensaver's "Updates ready" names the same games (bigpicture/SaverInfo.tsx).
+  useEffect(() => {
+    noteUpdates(lib.games.filter((g) => updateFor(g) !== null).map((g) => g.id))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lib.games, latestBySlug])
   /**
    * Our own copy of a game, through its Store page's download sheet. `update`
    * says the press was the app's own (Get the update, Reinstall, Switch): the

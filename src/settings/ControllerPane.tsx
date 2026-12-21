@@ -37,8 +37,10 @@ import {
   setScreensaverWait,
   useSaverTitles,
 } from '@/bigpicture/Screensaver'
-import { SAVER_HINTS, SAVERS, type SaverId } from '@/bigpicture/screensavers'
+import { SAVERS, type SaverId } from '@/bigpicture/screensavers'
 import { SaverCanvas } from '@/bigpicture/screensavers/SaverCanvas'
+import { INFO_IDS, saverInfo, setSaverInfo, type InfoId } from '@/bigpicture/screensavers/info'
+import { useT } from '@/i18n'
 
 /** Settings' screensaver pictures: small, so a few frames a second is plenty. */
 const THUMB_FPS = 8
@@ -412,14 +414,17 @@ export function ControllerPane() {
 }
 
 /**
- * Big Picture's screensaver (bigpicture/Screensaver.tsx): on, which one, after
- * how long, and a way to see it now. Each choice is a small live picture of
- * itself, drawn only while this section is on screen.
+ * Big Picture's screensaver (bigpicture/Screensaver.tsx): on, which one, what
+ * it shows besides its picture, after how long, and a way to see it now. Each
+ * choice is a small live picture of itself in the reader's theme, drawn only
+ * while this section is on screen.
  */
 function BigPictureSection() {
+  const t = useT()
   const [on, setOn] = useState(screensaverOn)
   const [wait, setWait] = useState(screensaverWait)
   const [which, setWhich] = useState(screensaverVariant)
+  const [info, setInfo] = useState<Set<InfoId>>(saverInfo)
   const [now, setNow] = useState(false)
   const [games, setGames] = useState<LibraryGame[]>([])
   const { titles, lastPlayed } = useSaverTitles(games)
@@ -449,20 +454,27 @@ function BigPictureSection() {
     setWhich(id)
     setScreensaverVariant(id)
   }
+  const toggleInfo = (id: InfoId, shown: boolean) => {
+    const next = new Set(info)
+    if (shown) next.add(id)
+    else next.delete(id)
+    setInfo(next)
+    setSaverInfo(next)
+  }
 
   return (
-    <Section title="Big Picture" hint="Left alone, Big Picture shows a screensaver, everything in it moving now and then so nothing marks a TV. Any button brings it back. Never while a game runs.">
+    <Section title={t('bigpicture.screensaver.settings.title')} hint={t('bigpicture.screensaver.settings.hint')}>
       <Check
         checked={on}
         onChange={(v) => {
           setOn(v)
           setScreensaverOn(v)
         }}
-        label="Show a screensaver when Big Picture is left alone"
+        label={t('bigpicture.screensaver.settings.on')}
       />
       {on ? (
         <>
-          <div ref={tiles} role="radiogroup" aria-label="Screensaver" className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          <div ref={tiles} role="radiogroup" aria-label={t('bigpicture.screensaver.settings.picture')} className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             {SAVERS.map((s, i) => {
               const id = s.id as SaverId
               const chosen = which === id
@@ -473,7 +485,7 @@ function BigPictureSection() {
                   role="radio"
                   aria-checked={chosen}
                   tabIndex={chosen ? 0 : -1}
-                  title={SAVER_HINTS[id]}
+                  title={t(`bigpicture.screensaver.hint.${id}`)}
                   onClick={() => pick(id)}
                   onKeyDown={(e) => {
                     const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0
@@ -488,27 +500,37 @@ function BigPictureSection() {
                     chosen ? 'border-primary' : 'border-border hover:border-foreground/40',
                   )}
                 >
-                  <span className="kryo-night kryo-radius relative block aspect-video overflow-hidden bg-black">
+                  <span className="kryo-radius relative block aspect-video overflow-hidden border border-border/60 bg-background">
                     {seen && !now ? <SaverCanvas id={id} fps={THUMB_FPS} titles={titles} lastPlayed={lastPlayed} thumb /> : null}
                   </span>
-                  <span className={cn('px-1 text-[10px] font-bold uppercase tracking-wider', chosen ? 'text-foreground' : 'text-muted-foreground')}>{s.name}</span>
+                  <span className={cn('px-1 text-[10px] font-bold uppercase tracking-wider', chosen ? 'text-foreground' : 'text-muted-foreground')}>
+                    {t(`bigpicture.screensaver.name.${id}`)}
+                  </span>
                 </button>
               )
             })}
           </div>
-          <Caption>{SAVER_HINTS[which]}</Caption>
+          <Caption>{t(`bigpicture.screensaver.hint.${which}`)}</Caption>
+          <div role="group" aria-label={t('bigpicture.screensaver.settings.shows')} className="grid gap-2">
+            <span className="text-[10px] uppercase tracking-wider text-muted-foreground">{t('bigpicture.screensaver.settings.shows')}</span>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {INFO_IDS.map((id) => (
+                <Check key={id} checked={info.has(id)} onChange={(v) => toggleInfo(id, v)} label={t(`bigpicture.screensaver.settings.info.${id}`)} />
+              ))}
+            </div>
+          </div>
           <div className="flex flex-wrap items-center gap-3">
             <Segmented
-              label="Start the screensaver after"
+              label={t('bigpicture.screensaver.settings.after')}
               value={String(wait)}
-              options={SCREENSAVER_WAITS.map((m) => ({ value: String(m), label: `${m} min` }))}
+              options={SCREENSAVER_WAITS.map((m) => ({ value: String(m), label: t('bigpicture.screensaver.settings.minutes', { count: m }) }))}
               onChange={(v) => {
                 setWait(Number(v))
                 setScreensaverWait(Number(v))
               }}
             />
             <Button size="sm" onClick={() => setNow(true)}>
-              Show it now
+              {t('bigpicture.screensaver.settings.showNow')}
             </Button>
           </div>
         </>

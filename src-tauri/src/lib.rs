@@ -968,7 +968,7 @@ const BROWSER_STATE_SCRIPT: &str = r#"
             })
             .then(([f, h]) => send({ friends: {
               hidden: (h.usernames || []).slice(0, 5000).map(String),
-              friends: (f.friends || []).slice(0, 500).map((p) => Object.assign(face(p), { favourite: !!p.favourite, nickname: p.nickname || null, muted: !!p.muted, online: !!p.online, playing: p.playing && typeof p.playing.slug === 'string' ? { slug: p.playing.slug, title: String(p.playing.title || p.playing.slug), cover: p.playing.cover || null } : null })),
+              friends: (f.friends || []).slice(0, 500).map((p) => Object.assign(face(p), { favourite: !!p.favourite, nickname: p.nickname || null, muted: !!p.muted, online: !!p.online, playing: p.playing && typeof p.playing.slug === 'string' ? { slug: p.playing.slug, title: String(p.playing.title || p.playing.slug), cover: p.playing.cover || null, nsfw: !!p.playing.nsfw } : null })),
               incoming: (f.incoming || []).slice(0, 100).map((p) => Object.assign(face(p), { requestId: p.requestId })),
               outgoing: (f.outgoing || []).length,
               sent: (f.outgoing || []).slice(0, 100).map((p) => Object.assign(face(p), { requestId: p.requestId })),

@@ -22,7 +22,7 @@ export type Friend = FriendFace & {
   /** Active in the last few minutes, if they share it. */
   online?: boolean
   /** What Kryoto Desktop says they are playing, if they share it. */
-  playing?: { slug: string; title: string; cover: string | null } | null
+  playing?: { slug: string; title: string; cover: string | null; /** kryo.to marks the game adult. */ nsfw?: boolean } | null
 }
 export type FriendsState = {
   friends: Friend[]
