@@ -438,9 +438,9 @@ svg.kp-splash > path { animation: kp-rise .26s cubic-bezier(.2,.7,.3,1) backward
 svg.kp-splash > path.kp-lines { animation: kp-in .3s ease-out .5s backwards }
 @keyframes kp-rise { from { opacity: 0; transform: translateY(1px) } }
 @keyframes kp-in { from { opacity: 0 } }
-[data-motion="reduced"] :is(svg.kp-spin path.kp-m, svg.kp-splash > path) { animation: none }
+[data-motion="reduced"] :is(svg.kp-spin path.kp-m, svg.kp-splash > path) { animation: none !important }
 @media (prefers-reduced-motion: reduce) {
-  :is(svg.kp-spin path.kp-m, svg.kp-splash > path):not([data-motion="full"] *) { animation: none }
+  :is(svg.kp-spin path.kp-m, svg.kp-splash > path):not([data-motion="full"] *) { animation: none !important }
 }
 `
 
@@ -544,7 +544,8 @@ export function PixelSplash({
       ) : null}
       {grid.map((row, y) =>
         row.some(Boolean) ? (
-          <path key={y} d={gridPaths(grid.map((r, i) => (i === y ? r : [])))[0]} style={{ '--kp-row': GRID - 1 - y } as CSSProperties} />
+          // A hair taller than a row, so no line shows between rows where a cell is not a whole number of pixels.
+          <path key={y} d={gridPaths(grid.map((r, i) => (i === y ? r : [])))[0].replaceAll('v1h', 'v1.06h')} style={{ '--kp-row': GRID - 1 - y } as CSSProperties} />
         ) : null,
       )}
     </svg>
