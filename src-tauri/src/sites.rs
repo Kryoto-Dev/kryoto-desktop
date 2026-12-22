@@ -815,6 +815,8 @@ pub mod player {
     //! profile), plus Twitch's chat beside it when asked (`player-chat`).
 
     use super::*;
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+    use std::time::{Duration, Instant};
     use tauri::{PhysicalPosition, PhysicalSize};
 
     pub const WINDOW: &str = "player";
@@ -822,8 +824,82 @@ pub mod player {
     pub const MEDIA: &str = "player-media";
     pub const CHAT: &str = "player-chat";
     /// The bar's height and the frame around the video, in logical pixels.
-    const BAR_HEIGHT: f64 = 34.0;
+    const BAR_HEIGHT: f64 = 48.0;
     const FRAME: f64 = 4.0;
+    /// On Windows the video fills the window and the bar lies over its top only
+    /// while somebody points at it, so nothing but the video is over the game.
+    /// Elsewhere the pointer cannot always be asked for (Wayland), so the bar
+    /// keeps its own strip above the video.
+    const FLOATS: bool = cfg!(windows);
+    /// How long the bar stays after the pointer stopped on the video, and after it left.
+    const RESTS: Duration = Duration::from_millis(2500);
+    const LEAVES: Duration = Duration::from_millis(700);
+    static BAR_SHOWN: AtomicBool = AtomicBool::new(true);
+    /// Which player window the pointer is followed for: a player closed and
+    /// opened again quickly must not be followed twice.
+    static FOLLOWING: AtomicU64 = AtomicU64::new(0);
+
+    /// Whether the bar shows: not over a player that lets clicks through, always
+    /// while the pointer is on the bar itself, and a moment after it last moved.
+    pub fn bar_wanted(click_through: bool, inside: bool, on_bar: bool, still: Duration) -> bool {
+        !click_through && (on_bar || still < if inside { RESTS } else { LEAVES })
+    }
+
+    /// Windows 11 draws the player's rounded corners and its thin light
+    /// outline, whatever corners the main window has. Windows 10 refuses both
+    /// and keeps a square window.
+    #[cfg(windows)]
+    fn outline<R: Runtime>(window: &tauri::Window<R>) {
+        use windows_sys::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE};
+        let Ok(hwnd) = window.hwnd() else { return };
+        // DWMWCP_ROUND, and a light grey (COLORREF 0x00BBGGRR).
+        let (round, border): (i32, u32) = (2, 0x0070_7070);
+        // SAFETY: a live window handle and pointers to 4-byte values.
+        unsafe {
+            DwmSetWindowAttribute(hwnd.0 as _, DWMWA_WINDOW_CORNER_PREFERENCE as u32, (&round as *const i32).cast(), 4);
+            DwmSetWindowAttribute(hwnd.0 as _, DWMWA_BORDER_COLOR as u32, (&border as *const u32).cast(), 4);
+        }
+    }
+
+    /// Show and hide the bar as the pointer comes and goes. The video is another
+    /// site's page and is given no script, so the pointer is asked of the system.
+    fn follow_pointer<R: Runtime>(app: &AppHandle<R>) {
+        if !FLOATS {
+            return;
+        }
+        BAR_SHOWN.store(true, Ordering::Relaxed);
+        let me = FOLLOWING.fetch_add(1, Ordering::Relaxed) + 1;
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let mut last = None;
+            // A little longer as it opens, so the buttons are seen to be there.
+            let mut moved = Instant::now() + Duration::from_secs(2);
+            loop {
+                tokio::time::sleep(Duration::from_millis(120)).await;
+                if FOLLOWING.load(Ordering::Relaxed) != me {
+                    return;
+                }
+                let Some(window) = app.get_window(WINDOW) else { return };
+                let (Ok(at), Ok(from), Ok(size)) = (app.cursor_position(), window.inner_position(), window.inner_size()) else { continue };
+                let (x, y) = (at.x - f64::from(from.x), at.y - f64::from(from.y));
+                let inside = x >= 0.0 && y >= 0.0 && x < f64::from(size.width) && y < f64::from(size.height);
+                let on_bar = inside && y < (BAR_HEIGHT + FRAME) * window.scale_factor().unwrap_or(1.0);
+                if last != Some((at.x, at.y)) {
+                    if inside && last.is_some() {
+                        moved = moved.max(Instant::now());
+                    }
+                    last = Some((at.x, at.y));
+                }
+                let click_through = LIVE.lock().map(|l| l.state.click_through).unwrap_or(false);
+                let want = bar_wanted(click_through, inside, on_bar, Instant::now().saturating_duration_since(moved));
+                if BAR_SHOWN.swap(want, Ordering::Relaxed) != want {
+                    if let Some(bar) = app.get_webview(BAR) {
+                        let _ = if want { bar.show() } else { bar.hide() };
+                    }
+                }
+            }
+        });
+    }
 
     /// What the mini player plays, made from a YouTube or Twitch page.
     #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -977,19 +1053,23 @@ pub mod player {
         let (bar, frame) = ((BAR_HEIGHT * scale).round() as u32, (FRAME * scale).round() as u32);
         let chat = LIVE.lock().map(|l| l.state.chat).unwrap_or(false) && app.get_webview(CHAT).is_some();
         let inner_w = size.width.saturating_sub(frame * 2).max(1);
-        let inner_h = size.height.saturating_sub(bar + frame).max(1);
+        // Where the video starts: under the bar's strip, or behind the bar.
+        let top = if FLOATS { frame } else { bar };
+        let inner_h = size.height.saturating_sub(top + frame).max(1);
         let chat_w = if chat { (inner_w * 2 / 5).clamp((260.0 * scale) as u32, (420.0 * scale) as u32).min(inner_w / 2) } else { 0 };
         if let Some(v) = app.get_webview(BAR) {
-            let _ = v.set_position(PhysicalPosition::new(0, 0));
-            let _ = v.set_size(PhysicalSize::new(size.width.max(1), bar));
+            // Over the video, never over Twitch's chat beside it.
+            let (at, width) = if FLOATS { (frame as i32, inner_w.saturating_sub(chat_w)) } else { (0, size.width) };
+            let _ = v.set_position(PhysicalPosition::new(at, at));
+            let _ = v.set_size(PhysicalSize::new(width.max(1), bar));
         }
         if let Some(v) = app.get_webview(MEDIA) {
-            let _ = v.set_position(PhysicalPosition::new(frame as i32, bar as i32));
+            let _ = v.set_position(PhysicalPosition::new(frame as i32, top as i32));
             let _ = v.set_size(PhysicalSize::new(inner_w.saturating_sub(chat_w).max(1), inner_h));
         }
         if let Some(v) = app.get_webview(CHAT) {
             if chat {
-                let _ = v.set_position(PhysicalPosition::new((frame + inner_w - chat_w) as i32, bar as i32));
+                let _ = v.set_position(PhysicalPosition::new((frame + inner_w - chat_w) as i32, top as i32));
                 let _ = v.set_size(PhysicalSize::new(chat_w.max(1), inner_h));
                 let _ = v.show();
             } else {
@@ -1075,7 +1155,7 @@ pub mod player {
         }
         let monitor = app.primary_monitor().ok().flatten();
         let scale = monitor.as_ref().map_or(1.0, |m| m.scale_factor());
-        let (w, h) = (((480.0 + FRAME * 2.0) * scale) as i32, ((270.0 + BAR_HEIGHT + FRAME) * scale) as i32);
+        let (w, h) = (((480.0 + FRAME * 2.0) * scale) as i32, ((270.0 + FRAME + if FLOATS { FRAME } else { BAR_HEIGHT }) * scale) as i32);
         // Where it was, while that is still on a screen.
         let screens = app.available_monitors().unwrap_or_default();
         let on_screen = |[x, y, w, _]: &[i32; 4]| {
@@ -1104,10 +1184,9 @@ pub mod player {
         let _ = window.set_position(PhysicalPosition::new(x, y));
         let _ = window.set_size(PhysicalSize::new(w.max(260) as u32, h.max(180) as u32));
         let bar = WebviewBuilder::new(BAR, WebviewUrl::default()).background_color(tauri::window::Color(10, 10, 10, 255)).focused(false);
-        let made = window
-            .add_child(bar, PhysicalPosition::new(0, 0), PhysicalSize::new(w.max(1) as u32, 30))
-            .map_err(|e| e.to_string())
-            .and_then(|_| media_view(&app, &window, MEDIA, first));
+        // The video first: a view made later lies above it, and the bar has to.
+        let made = media_view(&app, &window, MEDIA, first)
+            .and_then(|_| window.add_child(bar, PhysicalPosition::new(0, 0), PhysicalSize::new(w.max(1) as u32, BAR_HEIGHT as u32)).map_err(|e| e.to_string()));
         if let Err(e) = made {
             player_close(app.clone());
             return Err(e);
@@ -1129,7 +1208,11 @@ pub mod player {
             _ => {}
         });
         layout(&app);
+        let _ = window.set_background_color(Some(tauri::window::Color(10, 10, 10, 255)));
+        #[cfg(windows)]
+        outline(&window);
         let _ = window.show();
+        follow_pointer(&app);
         emit(&app);
         Ok(())
     }
@@ -1377,6 +1460,17 @@ mod tests {
 
     fn u(s: &str) -> Url {
         s.parse().unwrap()
+    }
+
+    #[test]
+    fn the_players_bar_comes_and_goes_with_the_pointer() {
+        use std::time::Duration;
+        let ms = Duration::from_millis;
+        assert!(player::bar_wanted(false, true, false, ms(200)), "moving over the video");
+        assert!(!player::bar_wanted(false, true, false, ms(3000)), "resting on the video");
+        assert!(player::bar_wanted(false, true, true, ms(9000)), "resting on the bar");
+        assert!(player::bar_wanted(false, false, false, ms(300)) && !player::bar_wanted(false, false, false, ms(900)), "gone from the player");
+        assert!(!player::bar_wanted(true, true, true, ms(0)), "clicks go through to the game");
     }
 
     #[test]
