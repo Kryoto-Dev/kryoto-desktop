@@ -96,70 +96,40 @@ function game(appid: number, title: string, extra: Record<string, unknown> = {})
 }
 
 const games = [
-  game(1190600, 'Captain Hardcore', {
-    executable: 'Captain Hardcore.exe',
-    entries: [
-      { executable: 'Captain Hardcore.exe', arguments: '', workingdir: '', description: '', oslist: 'windows', type: 'vr' },
-      {
-        executable: 'Captain Hardcore.exe',
-        arguments: '-nohmd',
-        workingdir: '',
-        description: 'Captain Hardcore Desktop Mode',
-        oslist: 'windows',
-        type: 'default',
-      },
-    ],
-    source: 'Steam (DRM-free)',
-    playtimeSeconds: 5400,
-    lastPlayed: now() - 86400 * 4,
-    short: 'A VR action game with a desktop mode behind -nohmd.',
-    developer: 'AntiZero Games',
-    nsfw: true,
-    version: 'b20488383',
-  }),
-  game(367520, 'Hollow Knight', {
-    // Steam's square icon for the Library list; the other games draw their covers there.
-    icon: 'https://shared.akamai.steamstatic.com/community_assets/images/apps/367520/f6ab055c2366237200b1a31cccbd6cf81e436d72.jpg',
-    playtimeSeconds: 162000,
-    lastPlayed: now() - 3600 * 3,
-    source: 'Steam (DRM-free)',
-    // One of its DLC already in (the Add-ons & DLC card, previewAddons below).
-    addons: [{ label: 'DLC: Hidden Dreams', file: 'Hollow Knight DLC - Hidden Dreams - Kryoto.7z', files: ['DLC/hidden_dreams.pak'], replaced: [], installedAt: now() - 86400 * 5 }],
-  }),
-  game(504230, 'Celeste', { playtimeSeconds: 30000, lastPlayed: now() - 86400 * 9 }),
-  game(1145360, 'Hades', { playtimeSeconds: 72000, lastPlayed: now() - 86400 * 30, source: 'Steam + Kryoto Online', launcher: 'steam' }),
-  // Installed from the player's own file, which matched nothing kryo.to lists.
-  game(413150, 'Stardew Valley', { playtimeSeconds: 0, version: '1.6', unverified: true }),
-  // One Steam game, two listings: the public build and the gb27 beta.
-  game(2027330, 'GoreBox', { steamBranch: 'public', playtimeSeconds: 7200, lastPlayed: now() - 86400 * 2 }),
-  game(2027330, 'GoreBox27 (early access)', { steamBranch: 'gb27', playtimeSeconds: 3600, lastPlayed: now() - 86400 }),
-  // A beta listed under the very same name: only its tag tells them apart.
-  game(2027330, 'GoreBox', {
-    id: 'gorebox-public-beta',
-    slug: 'gorebox-public-beta',
-    steamBranch: 'public-beta',
-    installDir: 'C:\\Users\\you\\Kryoto Games\\GoreBox (public beta)',
-    playtimeSeconds: 1080,
-    lastPlayed: now() - 86400 * 3,
-  }),
-  game(105600, 'Terraria', {
-    launcher: 'steam',
-    playtimeSeconds: 900,
-    lastPlayed: now() - 86400 * 60,
-    source: 'Steam + online-fix',
-  }),
+  game(1091500, "Cyberpunk 2077", { playtimeSeconds: 147600, lastPlayed: now() - 8640 }),
+  game(1245620, "ELDEN RING", { playtimeSeconds: 316800, lastPlayed: now() - 86400 }),
+  game(367520, "Hollow Knight", { playtimeSeconds: 162000, lastPlayed: now() - 172800 }),
+  game(2050650, "Resident Evil 4", { playtimeSeconds: 68400, lastPlayed: now() - 259200 }),
+  game(1593500, "God of War", { playtimeSeconds: 93600, lastPlayed: now() - 432000 }),
+  game(1145360, "Hades", { playtimeSeconds: 187200, lastPlayed: now() - 518400 }),
+  game(12210, "Grand Theft Auto IV: The Complete Edition", { playtimeSeconds: 118800, lastPlayed: now() - 691200 }),
+  game(413150, "Stardew Valley", { playtimeSeconds: 432000, lastPlayed: now() - 777600 }),
+  game(1817070, "Marvel’s Spider-Man Remastered", { playtimeSeconds: 79200, lastPlayed: now() - 1036800 }),
+  game(753640, "Outer Wilds", { playtimeSeconds: 86400, lastPlayed: now() - 1209600 }),
+  game(294100, "RimWorld", { playtimeSeconds: 756000, lastPlayed: now() - 1296000 }),
+  game(504230, "Celeste", { playtimeSeconds: 61200, lastPlayed: now() - 1555200 }),
+  game(284160, "BeamNG.drive", { playtimeSeconds: 230400, lastPlayed: now() - 1728000 }),
+  game(108600, "Project Zomboid", { playtimeSeconds: 342000, lastPlayed: now() - 1900800 }),
+  game(292030, "The Witcher 3: Wild Hunt", { playtimeSeconds: 504000, lastPlayed: now() - 2160000 }),
+  game(1174180, "Red Dead Redemption 2", { playtimeSeconds: 277200, lastPlayed: now() - 2419200 }),
+  game(105600, "Terraria", { playtimeSeconds: 648000, lastPlayed: now() - 2851200 }),
+  game(264710, "Subnautica", { playtimeSeconds: 136800, lastPlayed: now() - 3456000 }),
+  game(268910, "Cuphead", { playtimeSeconds: 75600, lastPlayed: now() - 3801600 }),
+  game(945360, "Among Us", { playtimeSeconds: 43200, lastPlayed: now() - 4406400 }),
+  game(1086940, "Baldur's Gate 3", { playtimeSeconds: 475200, lastPlayed: now() - 5184000 }),
+  game(1144200, "Ready or Not", { playtimeSeconds: 104400, lastPlayed: now() - 6048000 }),
 ] as Record<string, unknown>[]
 
 const running = new Set<string>()
 type PreviewNote = { id: string; text: string; createdAt: number; editedAt: number | null; stamp: Record<string, unknown> | null; imported: boolean; pinned?: boolean; sync?: boolean; dirty?: boolean }
 /** Notes as notes.rs keeps them: one Global, one older build's, one imported. */
 const previewNotes = new Map<string, PreviewNote[]>([
-  ['global', [{ id: 'g1', text: 'Keys to remember: **F12** screenshot, **Ctrl+Shift+Tab** overlay', createdAt: Date.now() - 86_400_000 * 3, editedAt: null, stamp: null, imported: false, pinned: true }]],
+  ['global', []],
   [
-    'captain-hardcore',
+    games[0].id as string,
     [
-      { id: 'c0', text: 'Old note from the overlay: boss is weak to fire', createdAt: Date.now() - 86_400_000 * 40, editedAt: null, stamp: null, imported: true },
-      { id: 'c1', text: 'Door code in the lab: `4471`', createdAt: Date.now() - 86_400_000 * 12, editedAt: null, stamp: { version: 'b0.9', build: '5e1f0a2b7c3d', branch: null, source: 'Steam', kept: false, unverified: false }, imported: false },
+      { id: 'c1', text: '**Next:** meet Judy at the dam, then sell the spare rifles', createdAt: Date.now() - 3_600_000 * 5, editedAt: null, stamp: null, imported: false, pinned: true },
+      { id: 'c0', text: 'Garage code: `2077`. Save before the elevator.', createdAt: Date.now() - 86_400_000 * 2, editedAt: null, stamp: null, imported: false },
     ],
   ],
 ])
@@ -234,7 +204,7 @@ const settings: Record<string, unknown> = {
   cloudSavesFind: 'precise',
   cloudSavesShare: true,
   cloudSavesKeepLocal: 5,
-  pet: true,
+  pet: false,
   petMascot: 'telly',
   petSize: 'normal',
   discord: {
@@ -266,12 +236,12 @@ const LOG = [
 
 const dl = (over: Record<string, unknown>) => ({
   id: 'dl-1',
-  slug: 'hades-ii',
+  slug: 'cyberpunk-2077',
   url: 'https://dl.kryo.to/d/preview',
-  fileName: 'Hades II - Kryoto.7z',
+  fileName: 'Cyberpunk 2077 - Kryoto.7z',
   archivePath: '',
-  total: 11_200_000_000,
-  received: 3_900_000_000,
+  total: 78_548_067_271,
+  received: 71_900_000_000,
   speed: 38_000_000,
   extracted: 0,
   extractTotal: null,
@@ -282,14 +252,14 @@ const dl = (over: Record<string, unknown>) => ({
   addedAt: now() - 600,
   finishedAt: null,
   meta: {
-    title: 'Hades II',
-    cover: steam(1145350, 'library_600x900.jpg'),
-    hero: steam(1145350, 'library_hero.jpg'),
+    title: 'Cyberpunk 2077',
+    cover: steam(1091500, 'library_600x900.jpg'),
+    hero: steam(1091500, 'library_hero.jpg'),
     executable: 'Hades2.exe',
     entries: [],
     source: 'Steam + gbe_fork',
     version: 'b1',
-    sizeBytes: 11_200_000_000,
+    sizeBytes: 78_548_067_271,
   },
   ...over,
 })
@@ -326,23 +296,6 @@ const downloadList: Record<string, unknown>[] = [
       title: 'Celeste',
       cover: steam(504230, 'library_600x900.jpg'),
       hero: steam(504230, 'library_hero.jpg'),
-    },
-  }),
-  // Its checksum failed; the archive is kept for Install anyway.
-  dl({
-    id: 'dl-2',
-    slug: 'schedule-i',
-    status: 'failed',
-    received: 2_075_315_145,
-    total: 2_075_315_145,
-    speed: 0,
-    hashMismatch: true,
-    error: "The archive from Kryoto's file host (dl.kryo.to) doesn't match kryo.to's checksum. Install it anyway, or Retry to download it again.",
-    meta: {
-      ...dl({}).meta,
-      title: 'Schedule I',
-      cover: steam(3164500, 'library_600x900.jpg'),
-      hero: steam(3164500, 'library_hero.jpg'),
     },
   }),
 ]
@@ -641,7 +594,7 @@ const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
   },
   store_refresh_account: () => null,
   // Community updates (src-tauri community_offer.rs): the first game has a newer build, half played.
-  community_offer_state: (a) => (a.id === games[0]?.id
+  community_offer_state: (a) => (a.id === games[5]?.id
     ? { shown: true, toVersion: '1.4.2', kryotoVersion: '1.4.0', playedSeconds: 420, needSeconds: 600, exitCode: 0, shots: [], autoShots: true, offerId: null, offerState: null, reasons: [] }
     : { shown: false }),
   // The second game: Steam has a newer build to try.
@@ -1076,7 +1029,7 @@ const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
       running.delete(id)
       if (g) g.playtimeSeconds = (g.playtimeSeconds as number) + 600
       previewBus.emit('game-state', { id, running: false, seconds: 600, code: 0 })
-    }, 6000)
+    }, 6000000)
     return null
   },
   game_stop: (a) => {
@@ -1440,7 +1393,7 @@ const previewFixLookups = new Map<string, unknown>()
 const previewRepairs = new Map<string, { source: unknown; online: unknown; report: { game: { title: string; slug: string }; source: string; version: string; warnings: string[] } }>()
 
 // Pinned sites (lib/sites.ts): the list works; the pages themselves only open in the app.
-let previewSites: Record<string, unknown> = { pinned: [], started: false, blockAds: true, chatProvider: 'kryoto', player: null, changedAt: 0 }
+let previewSites: Record<string, unknown> = { pinned: [{ id: 'fluxer', url: 'https://web.fluxer.app/', title: 'Fluxer' }, { id: 's1', url: 'https://www.youtube.com/', title: 'YouTube' }, { id: 's2', url: 'https://www.twitch.tv/', title: 'Twitch' }, { id: 's3', url: 'https://www.pcgamingwiki.com/', title: 'PCGamingWiki' }], started: true, blockAds: true, chatProvider: 'kryoto', player: null, changedAt: 0 }
 Object.assign(HANDLERS, {
   sites_get: () => clone(previewSites),
   sites_save: (a: Record<string, unknown>) => { previewSites = { ...(a.file as Record<string, unknown>), player: previewSites.player }; previewBus.emit('sites-changed', clone(previewSites)); return clone(previewSites) },

@@ -1,6 +1,5 @@
 import { PixelBar } from '@/ui/pixel-scene'
 import { Bell, Download, FileArchive, MessageCircle, MessagesSquare, Pin, Play, Plus } from '@/ui/pixel-icons'
-import { asciiTrack } from '@/ui'
 import { formatSpeed, isWorking, phaseOf, progressOf, type Download as Dl } from '@/lib/downloads'
 import { useSettings } from '@/lib/settings'
 import { leaves } from '@/ui/leave'

@@ -7,7 +7,7 @@ import { reducedMotion } from '@/lib/motion'
 import { useUpdates } from '@/lib/updates'
 import { useHideAdult, useShowAdult } from '@/lib/adult'
 import { friendName, useFriends } from '@/hooks/useFriends'
-import { asciiTrack } from '@/ui'
+import { PixelBar } from '@/ui/pixel-scene'
 import { useI18n } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { STILL_MS } from './screensavers/engine'
@@ -91,7 +91,7 @@ export function SaverInfo({ games, info, clock }: { games: readonly LibraryGame[
         <Card key="downloads" label={t(phaseKey(d))}>
           <Line strong>{hidden ? t('bigpicture.screensaver.aGame') : quietTitle(d.meta.title)}</Line>
           <span className="flex items-baseline gap-[0.8em] whitespace-pre" style={{ fontSize: SIZE.text }}>
-            <span className="kryo-ascii-art text-foreground/80">{asciiTrack(fraction, 16)}</span>
+            <PixelBar at={fraction} cells={16} />
             <span className="tabular-nums text-muted-foreground">{Math.floor(fraction * 100)}%</span>
           </span>
           {active.length > 1 ? <Line muted>{t('bigpicture.screensaver.queued', { count: active.length - 1 })}</Line> : null}
