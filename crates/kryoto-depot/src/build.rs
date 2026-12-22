@@ -97,9 +97,13 @@ struct Sealed {
     bytes: Vec<u8>,
 }
 
+/// What `list` finds: the files (relative path, full path, size), the empty
+/// folders, and how many links were left out.
+pub type Listing = (Vec<(String, std::path::PathBuf, u64)>, Vec<String>, u64);
+
 /// Every file under `dir`, relative and `/`-separated, in name order; and the
 /// empty folders.
-pub fn list(dir: &Path, skip: &dyn Fn(&str) -> bool) -> Result<(Vec<(String, std::path::PathBuf, u64)>, Vec<String>, u64)> {
+pub fn list(dir: &Path, skip: &dyn Fn(&str) -> bool) -> Result<Listing> {
     let mut files = Vec::new();
     let mut dirs = Vec::new();
     let mut links = 0;
@@ -215,7 +219,7 @@ pub fn build(dir: &Path, options: &Options, known: &dyn Known, sink: &dyn Sink) 
                     Some(p) => {
                         in_pack.push(s.index);
                         if let Some(closed) = p.add(s.id, &s.bytes, sink)? {
-                            place(&closed, in_pack, &chunks, &pack_index);
+                            place(&closed, in_pack, chunks, &pack_index);
                             stats.3 += 1;
                         }
                     }
@@ -239,7 +243,7 @@ pub fn build(dir: &Path, options: &Options, known: &dyn Known, sink: &dyn Sink) 
                 if let Some(p) = packer.as_mut() {
                     match p.close(sink) {
                         Ok(Some(closed)) => {
-                            place(&closed, &mut in_pack, &chunks, &pack_index);
+                            place(&closed, &mut in_pack, chunks, &pack_index);
                             stats.3 += 1;
                         }
                         Ok(None) => {}

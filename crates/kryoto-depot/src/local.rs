@@ -21,6 +21,9 @@ pub struct Place {
     pub len: u32,
 }
 
+/// Which files `LocalChunks::scan` reads, by relative path and size.
+pub type Worth<'a> = &'a dyn Fn(&str, u64) -> bool;
+
 #[derive(Debug, Default, Clone)]
 pub struct LocalChunks {
     map: HashMap<ChunkId, Vec<Place>>,
@@ -62,7 +65,7 @@ impl LocalChunks {
     /// from an archive, then matches a manifest by chunk id. `only` limits it
     /// to the files worth reading (those with the same path as the release's,
     /// or any size the release has); none reads everything.
-    pub fn scan(dir: &Path, params: Params, only: Option<&dyn Fn(&str, u64) -> bool>, stop: Option<&AtomicBool>) -> Result<Self> {
+    pub fn scan(dir: &Path, params: Params, only: Option<Worth>, stop: Option<&AtomicBool>) -> Result<Self> {
         let (files, _, _) = crate::build::list(dir, &|_| false)?;
         let mut out = LocalChunks::default();
         for (rel, path, size) in files {
