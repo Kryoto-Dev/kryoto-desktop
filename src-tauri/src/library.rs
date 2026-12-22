@@ -1464,6 +1464,9 @@ pub fn library_save(app: AppHandle, game: LibraryGame) -> Result<LibraryGame, St
         }
         // Only applying and undoing change these, never the Properties window.
         next.addons = slot.addons.clone();
+        // An install that ended while the window was open wrote these.
+        next.kdn_manifest = slot.kdn_manifest.clone();
+        next.kdn_parts = slot.kdn_parts.clone();
         next.asked_pack = slot.asked_pack.clone();
         next.online = slot.online.clone();
         let had_repair = next.repair.is_some() || slot.repair.is_some();

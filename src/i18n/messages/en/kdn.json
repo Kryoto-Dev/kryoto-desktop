@@ -33,7 +33,7 @@
   "kdn.parts.queued": "Waiting its turn in Downloads",
   "kdn.parts.reading": "Reading the DLC and languages",
   "kdn.parts.title": "DLC and languages",
-  "kdn.parts.undone": "Its DLC and languages were changed. The files that took out are backed up.",
+  "kdn.parts.undone": "Its DLC and languages were changed. Undo puts them back as they were.",
   "kdn.playing.full": "Full speed",
   "kdn.playing.hint": "Slowly is 2 MB/s, so online games keep their connection.",
   "kdn.playing.pause": "Pause",

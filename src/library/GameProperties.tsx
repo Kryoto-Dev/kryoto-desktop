@@ -8,7 +8,8 @@ import { DiscordChip } from '@/library/DiscordChip'
 import { GAME_LANGUAGES, PLAYER_NAME_MAX } from '@/lib/settings'
 import { CompatPicker } from '@/settings/CompatPicker'
 import { errorText, isTauri } from '@/lib/bridge'
-import { formatBytes } from '@/lib/downloads'
+import { downloads, formatBytes } from '@/lib/downloads'
+import { kdnText } from '@/lib/kdn-text'
 import {
   PRESETS,
   fetchCatalogGame,
@@ -128,11 +129,17 @@ export function GameProperties({
     void library.diskSize(draft.installDir).then(setSize).catch(() => setSize(0))
   }, [tab, size, draft.installDir])
 
+  const t = useT()
+  /** DLC and languages ticked anew in Installed files; null: as they are. */
+  const [parts, setParts] = useState<ReadonlySet<string> | null>(null)
+
   async function save() {
     setBusy(true)
     setError(null)
     try {
-      onSaved(await library.save(draft))
+      const saved = await library.save(draft)
+      if (parts) await downloads.setParts(game.id, [...parts])
+      onSaved(saved)
     } catch (e) {
       setError(errorText(e))
     } finally {
@@ -212,7 +219,7 @@ export function GameProperties({
       fill
       footer={
         <>
-          {error ? <p className="grow text-xs text-destructive">{error}</p> : <span className="grow" />}
+          {error ? <p className="grow text-xs text-destructive">{kdnText(t, error)}</p> : <span className="grow" />}
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
@@ -412,7 +419,7 @@ export function GameProperties({
 
         {tab === 'files' ? (
           <>
-            <PartsSection game={game} />
+            <PartsSection game={game} picked={parts} onPick={setParts} />
             <VerifyFiles game={game} running={false} />
             <Section title="Size on disk">
               <p className="text-sm text-foreground">{size == null ? 'Measuring...' : formatBytes(size)}</p>
@@ -513,13 +520,17 @@ export function GameProperties({
 }
 
 /** Its DLC and languages, as in the Add-ons & DLC card; nothing for a game without any. */
-function PartsSection({ game }: { game: LibraryGame }) {
+function PartsSection({ game, picked, onPick }: { game: LibraryGame; picked: ReadonlySet<string> | null; onPick: (next: ReadonlySet<string> | null) => void }) {
   const t = useT()
   const parts = useGameParts(game)
   if (!parts.length) return null
   return (
     <Section title={t('kdn.parts.title')} hint={t('kdn.parts.hint')}>
-      <GameParts game={game} choices={parts} />
+      <GameParts game={game} choices={parts} draft={{
+          picked,
+          // Ticked back to what is installed: nothing to save.
+          onPick: (next) => onPick(parts.every((c) => next.has(c.id) === c.ticked) ? null : next),
+        }} />
     </Section>
   )
 }

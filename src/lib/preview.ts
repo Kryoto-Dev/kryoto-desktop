@@ -1331,6 +1331,7 @@ const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
     downloadList.unshift(dl({ id, slug: PARTS_GAME, url: `kdn:${PARTS_GAME}`, parts: picked, status: 'downloading', kdn: { manifest: '', manifestId: 'preview', store: '' }, received: 0, total: 700_000_000, extracted: 0, extractTotal: 900_000_000 }))
     previewBus.emit('downloads', clone(downloadList))
     setTimeout(() => {
+      partsBefore = previewParts.filter((p) => p.ticked).map((p) => p.id)
       for (const p of previewParts) p.ticked = picked.includes(p.id)
       const g = games.find((x) => x.slug === PARTS_GAME)
       if (g) Object.assign(g, { kdnParts: picked })
@@ -1340,6 +1341,18 @@ const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
       previewBus.emit('library-changed', null)
     }, 6000)
     return id
+  },
+  game_update_backup: (a) => {
+    const g = games.find((x) => x.slug === PARTS_GAME)
+    return a.slug === PARTS_GAME && partsBefore && g ? { from_version: g.version, to_version: g.version, created_at: now(), files: 12, bytes: 200_000_000, dir: '', state: 'applied', parts: true } : null
+  },
+  game_update_undo: () => {
+    for (const p of previewParts) p.ticked = partsBefore?.includes(p.id) ?? p.ticked
+    const g = games.find((x) => x.slug === PARTS_GAME)
+    if (g && partsBefore) Object.assign(g, { kdnParts: partsBefore })
+    partsBefore = null
+    previewBus.emit('library-changed', null)
+    return null
   },
   download_pick_folder: (a) => {
     const d = downloadList.find((x) => x.id === a.id)
@@ -1370,6 +1383,8 @@ const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
 }
 
 const PARTS_GAME = 'hollow-knight'
+/** What was installed before the last change of parts, for the page's Undo. */
+let partsBefore: string[] | null = null
 const previewParts = [
   { id: 'lang:english', name: 'English', ticked: true, installSize: 1_100_000_000, downloadSize: 800_000_000 },
   { id: 'lang:german', name: 'German', ticked: false, installSize: 1_200_000_000, downloadSize: 900_000_000 },

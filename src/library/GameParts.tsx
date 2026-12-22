@@ -30,11 +30,15 @@ export function useGameParts(game: LibraryGame): PartChoice[] {
  * Properties: tick and untick, then Apply. The ticked ones download, the
  * unticked ones' files go, as an update (src-tauri kdn.rs `kdn_set_parts`), so
  * the game stays playable until the end and Undo update takes it back.
+ *
+ * `draft`: Properties keeps the ticks with its other changes, and its Save
+ * applies them (there is no Apply here then).
  */
-export function GameParts({ game, choices }: { game: LibraryGame; choices: PartChoice[] }) {
+export function GameParts({ game, choices, draft }: { game: LibraryGame; choices: PartChoice[]; draft?: { picked: ReadonlySet<string> | null; onPick: (next: ReadonlySet<string>) => void } }) {
   const t = useT()
   const { list } = useDownloads()
-  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
+  const [own, setPicked] = useState<ReadonlySet<string>>(new Set())
+  const picked = draft?.picked ?? own
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => setPicked(new Set(choices.filter((c) => c.ticked).map((c) => c.id))), [choices])
@@ -52,7 +56,7 @@ export function GameParts({ game, choices }: { game: LibraryGame; choices: PartC
   }
   return (
     <div data-game-parts className="grid gap-3">
-      <PartsPicker choices={choices} picked={picked} onPick={setPicked} disabled={busy || (!!going && going.status !== 'failed')} />
+      <PartsPicker choices={choices} picked={picked} onPick={draft?.onPick ?? setPicked} disabled={busy || (!!going && going.status !== 'failed')} />
       {going && going.status !== 'failed' ? (
         <div role="status" className="flex flex-wrap items-center gap-3">
           <Caption className="normal-case tracking-normal">
@@ -71,7 +75,7 @@ export function GameParts({ game, choices }: { game: LibraryGame; choices: PartC
           <Caption className="grow normal-case tracking-normal">
             {[added.length ? t('kdn.parts.adds', { size: sum(added, 'downloadSize') }) : '', removed.length ? t('kdn.parts.frees', { size: sum(removed, 'installSize') }) : ''].filter(Boolean).join(' · ')}
           </Caption>
-          <span className="ml-auto flex items-center gap-2">
+          <span className={draft ? 'hidden' : 'ml-auto flex items-center gap-2'}>
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => setPicked(new Set(choices.filter((c) => c.ticked).map((c) => c.id)))}>
               {t('common.cancel')}
             </Button>
