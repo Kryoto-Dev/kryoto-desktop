@@ -164,7 +164,9 @@ pub fn take<R: Runtime>(app: &AppHandle<R>, mut notice: OverlayNotice) -> bool {
         return false;
     }
     let Some((_, hwnd)) = front else { return false };
-    if !wanted.allows(&notice.kind) {
+    // No window of Kryoto's can appear over exclusive full screen: the
+    // system's toast goes (and a call brings Kryoto up), so nothing is lost.
+    if !wanted.allows(&notice.kind) || exclusive_full_screen() {
         return false;
     }
     if !wanted.sound {
@@ -194,6 +196,15 @@ fn draw<R: Runtime>(app: &AppHandle<R>, hwnd: usize, mut notice: OverlayNotice) 
             // The page takes what waits as it loads.
             if let Err(e) = create(&handle) {
                 crate::logging::warn("overlay-notices", &e);
+                // Said nowhere otherwise: what waited goes the system's way
+                // instead, and a call brings Kryoto up as it would without notices.
+                let missed: Vec<OverlayNotice> = WAITING.lock().map(|mut w| w.drain(..).collect()).unwrap_or_default();
+                for n in missed {
+                    crate::system::system_toast(&handle, &n.title, n.body.as_deref());
+                    if n.kind == "call" {
+                        crate::system::show_main(&handle);
+                    }
+                }
             }
             return;
         }
@@ -227,6 +238,17 @@ fn create<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
         .build()
         .map(|_| ())
         .map_err(|e| e.to_string())
+}
+
+/// A game holds the screen in exclusive full screen (Direct3D), where no other
+/// window shows. Borderless full screen is not this: notices show there.
+#[cfg(windows)]
+fn exclusive_full_screen() -> bool {
+    use windows_sys::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_RUNNING_D3D_FULL_SCREEN};
+    let mut state = 0;
+    // SAFETY: a plain query into a local.
+    let ok = unsafe { SHQueryUserNotificationState(&mut state) } == 0;
+    ok && state == QUNS_RUNNING_D3D_FULL_SCREEN
 }
 
 /// The game's window, kept inside its monitor (a window can hang over an edge).
