@@ -275,7 +275,7 @@ export function effectiveLook(s: Settings, account: { appearance?: AccountAppear
   const accountTheme = a?.theme === 'light' || a?.theme === 'system' ? a.theme : 'dark'
   const theme = choice === 'account' ? catalog?.theme ?? accountTheme : choice
   const season = s.followAccount && catalog?.season && SEASON_IDS.has(catalog.season) ? catalog.season : null
-  if (!s.followAccount) return { theme, palette: s.palette, radius: s.radius, font: s.font, showAdult: s.showAdult, classicIcons: catalog?.icons === 'classic', ...lookOptions(s, null, null) }
+  if (!s.followAccount) return { theme, palette: s.palette, radius: s.radius, font: s.font, showAdult: s.showAdult, classicIcons: catalog?.icons ? catalog.icons === 'classic' : undefined, ...lookOptions(s, null, null) }
   const palette = catalog?.palette ?? a?.palette ?? s.palette
   const radius = catalog?.radius ?? a?.radius ?? s.radius
   const font = catalog?.font ?? a?.typeface ?? s.font
@@ -288,7 +288,7 @@ export function effectiveLook(s: Settings, account: { appearance?: AccountAppear
     showAdult: a ? !a.nsfwBlur && !a.nsfwHide : s.showAdult,
     hideAdult: a?.nsfwHide === true,
     reducedMotion: (catalog?.motion ?? a?.motion) === 'reduced',
-    classicIcons: catalog?.icons === 'classic',
+    classicIcons: catalog?.icons ? catalog.icons === 'classic' : undefined,
     ...lookOptions(s, a, catalog),
   }
 }
@@ -402,17 +402,16 @@ export const LOOK_STORAGE: Record<keyof LookOptions, string> = {
 export function stampLook(o: Partial<LookOptions>, keep = true) {
   const html = document.documentElement
   html.dataset.design = o.design === 'classic' ? 'classic' : 'shelf'
-  // Shelf draws Classic's line icons (pixel-icons-motion.tsx shows them under
-  // data-icons="classic"); Classic keeps the reader's own icon choice, which
-  // applyLook stamps after this in the main window.
-  if (html.dataset.design === 'shelf') html.dataset.icons = 'classic'
-  else if (!keep) {
-    try {
-      if (localStorage.getItem('kryo-icons') !== 'classic') delete html.dataset.icons
-    } catch {
-      delete html.dataset.icons
-    }
+  // Pixel icons in both designs, unless the reader picked the Classic line icons
+  // (kryo.to's lib/icon-style.ts). applyLook keeps that choice under `kryo-icons`.
+  let icons: string | null = null
+  try {
+    icons = localStorage.getItem('kryo-icons')
+  } catch {
+    /* blocked: pixel */
   }
+  if (icons === 'classic') html.dataset.icons = 'classic'
+  else delete html.dataset.icons
   for (const key of ['density', 'contrast', 'transparency'] as const) {
     const v = o[key]
     if (v && v !== LOOK_DEFAULTS[key]) html.dataset[key] = v
@@ -455,8 +454,18 @@ export function applyLook(s: Pick<Settings, 'palette' | 'radius' | 'font'> & Par
   html.style.colorScheme = dark && html.dataset.os !== 'linux' ? 'dark' : 'light'
   if (s.reducedMotion) html.dataset.motion = 'reduced'
   else delete html.dataset.motion
-  if (s.classicIcons || html.dataset.design === 'shelf') html.dataset.icons = 'classic'
-  else delete html.dataset.icons
+  // Unknown until the Store has said it: the last known choice stays (stampLook).
+  if (s.classicIcons !== undefined) {
+    if (s.classicIcons) html.dataset.icons = 'classic'
+    else delete html.dataset.icons
+    if (keep) {
+      try {
+        localStorage.setItem('kryo-icons', s.classicIcons ? 'classic' : 'pixel')
+      } catch {
+        /* blocked: this window only */
+      }
+    }
+  }
   html.dataset.palette = s.palette || 'monochrome'
   html.dataset.radius = s.radius || 'pill'
   if (s.season && SEASON_IDS.has(s.season)) html.dataset.season = s.season
