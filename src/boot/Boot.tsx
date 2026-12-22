@@ -4,9 +4,8 @@ import { ProfileLink, TeamName } from '@/ui/TeamName'
 import { ArrowLeft, Minus, RotateCw, X } from '@/ui/pixel-icons'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { AsciiBar, Button, Matrix } from '@/ui'
-import { AsciiArt } from '@/ui/ascii/AsciiArt'
 import { CoverWall, onWallShown, WALL_SHAPE, WALL_START, wallShown } from '@/ui/CoverWall'
-import { WORDMARK } from '@/ui/ascii/cells'
+import { KryoMark, KryoMarkReveal } from '@/ui/kryo-motion/KryoMark'
 import { SplashScene } from '@/boot/SplashScene'
 import { RuntimesPrompt, useStartupRuntimes } from '@/boot/RuntimesPrompt'
 import { settledOn, signInShows, SIGN_IN_PATIENCE_MS } from '@/boot/sign-in-page'
@@ -206,13 +205,12 @@ export function Welcome({
         )}
       >
         <div className="grid justify-items-center gap-3">
-          <AsciiArt
-            lines={WORDMARK}
-            mode={signingIn ? 'still' : 'reveal'}
-            revealMs={1300}
-            className={cn('drop-shadow-[0_4px_24px_rgba(0,0,0,0.8)] transition-all duration-500', signingIn ? 'h-9' : 'h-20')}
-            label="kryo.to"
-          />
+          {/* The opening's K//, which the splash has just left over this same wall. */}
+          {signingIn ? (
+            <KryoMark className="h-9 text-foreground drop-shadow-[0_4px_24px_rgba(0,0,0,0.8)]" />
+          ) : (
+            <KryoMarkReveal className="h-20 text-foreground drop-shadow-[0_4px_24px_rgba(0,0,0,0.8)]" />
+          )}
           {!signingIn ? <p className="text-[11px] uppercase tracking-[0.5em] text-foreground/70">Desktop</p> : null}
         </div>
 
