@@ -427,11 +427,11 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
             </SwitchList>
             <SitesSettings />
             {account.looking && !account.guest ? (
-              <Section title="Show me to others playing the same game" anchor="same-game" hint="Who sees you in Playing now and Played on a game's page. Anonymous and private profiles never show, nor games you hid. The same setting as on kryo.to's Friends page.">
+              <Section among="groups" title="Show me to others playing the same game" anchor="same-game" hint="Who sees you in Playing now and Played on a game's page. Anonymous and private profiles never show, nor games you hid. The same setting as on kryo.to's Friends page.">
                 <SameGameSetting />
               </Section>
             ) : null}
-            <Section title="Setup" hint={`Where games go, ${isWindowsHost() ? 'Windows Security' : 'Proton for Windows games'} and the extras, one step at a time.`}>
+            <Section among="groups" title="Setup" hint={`Where games go, ${isWindowsHost() ? 'Windows Security' : 'Proton for Windows games'} and the extras, one step at a time.`}>
               <Button className="w-fit" onClick={openSetup}>
                 <Wand2 className="size-3.5" />
                 Open setup
