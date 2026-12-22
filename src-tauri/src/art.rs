@@ -427,7 +427,7 @@ pub async fn game_images_folder(app: AppHandle, id: String) -> Result<String, St
     let pictures = [
         ("cover", game.custom_cover.clone().or(game.cover.clone())),
         ("banner", game.custom_hero.clone().or(game.hero.clone())),
-        ("logo", game.logo.clone()),
+        ("logo", game.custom_logo.clone().or(game.logo.clone())),
         ("header", game.header.clone()),
         ("icon", game.custom_icon.clone().or(game.icon.clone())),
     ];

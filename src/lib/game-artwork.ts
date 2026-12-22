@@ -10,6 +10,7 @@ export type Artwork = {
   icon?: string | null
   customCover?: string | null
   customHero?: string | null
+  customLogo?: string | null
   customIcon?: string | null
 }
 export type ArtMatch = { appid: string; title: string; cover: string | null }
@@ -64,3 +65,5 @@ export function importArtwork(path: string): Promise<string> {
 /** Prefer the player's picture in every library layout. */
 export const coverFor = (game: Artwork) => game.customCover ?? game.cover
 export const heroFor = (game: Artwork) => game.customHero ?? game.hero
+/** Their own logo sits on any banner; Steam's is left off a banner of theirs, which may carry the name already. */
+export const bannerLogo = (game: Artwork, steam: string | null | undefined) => game.customLogo ?? (game.customHero ? null : steam)

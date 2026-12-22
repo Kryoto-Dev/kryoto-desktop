@@ -66,6 +66,8 @@ export type LibraryGame = {
   hero: string | null
   customCover?: string | null
   customHero?: string | null
+  /** The player's own logo for the banner. */
+  customLogo?: string | null
   /** Steam's small square icon, for the Library list; the cover stands in without one. */
   icon?: string | null
   customIcon?: string | null

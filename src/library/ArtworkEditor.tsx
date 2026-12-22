@@ -4,25 +4,27 @@ import { Button, Section, inputCls } from '@/ui'
 import { errorText, isTauri } from '@/lib/bridge'
 import { pickPath } from '@/lib/pick'
 import { artSrc } from '@/lib/art'
-import { coverFor, fetchArtwork, heroFor, importArtwork, searchArtwork, titleKey, type Artwork, type ArtMatch } from '@/lib/game-artwork'
+import { bannerLogo, coverFor, fetchArtwork, heroFor, importArtwork, searchArtwork, titleKey, type Artwork, type ArtMatch } from '@/lib/game-artwork'
 import { iconsFor } from '@/lib/game-icon'
 import { cn } from '@/lib/utils'
 import { Art } from '@/library/Art'
 import { adultBlur, useShowAdult } from '@/lib/adult'
 import { Picture, TitleCard } from '@/ui/Picture'
 
-type Slot = 'customCover' | 'customHero' | 'customIcon'
+type Slot = 'customCover' | 'customHero' | 'customIcon' | 'customLogo'
 
 const PICK_TITLE: Record<Slot, string> = {
   customCover: 'Choose a cover picture',
   customHero: 'Choose a banner picture',
   customIcon: 'Choose an icon picture',
+  customLogo: 'Choose a logo picture',
 }
 
 /**
- * The three pictures a game has, each in its own shape. The icon is the square
+ * The pictures a game has, each in its own shape. The icon is the square
  * one on the Library list; without one the list draws the cover, so that is
- * what its box shows until a picture is chosen.
+ * what its box shows until a picture is chosen. The logo is drawn over the
+ * banner on the game's page, so its box sits under the banner's.
  */
 function slots(value: Artwork) {
   const [icon, ...iconFallback] = iconsFor(value)
@@ -30,6 +32,7 @@ function slots(value: Artwork) {
     { slot: 'customCover', label: 'Cover', src: coverFor(value), fallback: [value.cover, value.header], shape: 'aspect-[2/3]' },
     { slot: 'customHero', label: 'Banner', src: heroFor(value), fallback: [value.hero, value.header, coverFor(value)], shape: 'aspect-[96/31]' },
     { slot: 'customIcon', label: 'Icon', src: icon, fallback: [...iconFallback, value.header], shape: 'aspect-square' },
+    { slot: 'customLogo', label: 'Logo', src: bannerLogo(value, value.logo), fallback: [], shape: 'aspect-[96/31]' },
   ] as const satisfies readonly { slot: Slot; label: string; src: string | null | undefined; fallback: (string | null | undefined)[]; shape: string }[]
 }
 
@@ -54,7 +57,7 @@ export function ArtworkEditor({ title, value, adult = false, onChange, onBusy }:
   async function useSteam(match: ArtMatch, signal?: AbortSignal) {
     const art = await fetchArtwork(match.appid, signal)
     signal?.throwIfAborted()
-    onChange({ ...art, customCover: null, customHero: null, customIcon: null })
+    onChange({ ...art, customCover: null, customHero: null, customIcon: null, customLogo: null })
     setMatches(null)
     setNote(`Using Steam artwork for ${match.title}.`)
   }
@@ -106,8 +109,8 @@ export function ArtworkEditor({ title, value, adult = false, onChange, onBusy }:
     <Section title="Artwork" hint="Choose Steam artwork or your own pictures. Custom pictures are copied into Kryoto's app storage and kept when the artwork cache is cleared.">
       <div className="grid grid-cols-[7rem_1fr_7rem] items-start gap-4">
         {slots(value).map(({ slot, label, src, fallback, shape }) => (
-          <div key={slot} className="grid min-w-0 gap-2">
-            <Art src={src} fallback={fallback} title={label} adult={adult} className={cn(shape, 'w-full object-cover')} />
+          <div key={slot} className={cn('grid min-w-0 gap-2', slot === 'customLogo' && 'col-start-2')}>
+            <Art src={src} fallback={fallback} title={label} adult={adult} className={cn(shape, 'w-full', slot === 'customLogo' ? 'object-contain' : 'object-cover')} />
             <span className="text-xs font-bold text-foreground">{label}</span>
             <Button size="sm" disabled={busy || !isTauri()} aria-label={`Choose ${label.toLowerCase()} picture`} onClick={() => choose(slot)}>
               <ImagePlus className="size-3.5" /> Choose picture
