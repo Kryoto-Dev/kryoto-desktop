@@ -312,6 +312,7 @@ const collectionsPreview: { collections: { id: string; name: string; href: strin
       : [],
 }
 
+const LOCKED = 'KDN is open to supporters only for now, and that may change. Become a supporter, or carry on with the mirrors: they are slower and need room for the archive as well.'
 const downloadList: Record<string, unknown>[] = [
   dl({}),
   dl({
@@ -331,6 +332,19 @@ const downloadList: Record<string, unknown>[] = [
     },
   }),
   // Its checksum failed; the archive is kept for Install anyway.
+  // KDN is for supporters now (src-tauri downloads.rs `Locked`): the sentence, Learn more, and the mirrors.
+  dl({
+    id: 'dl-locked',
+    slug: 'hades-ii',
+    url: 'release:hades-ii',
+    status: 'failed',
+    received: 0,
+    total: 0,
+    speed: 0,
+    error: LOCKED,
+    locked: { message: LOCKED, learnMore: '/faq#kdn' },
+    meta: { ...dl({}).meta, title: 'Hades II', version: null },
+  }),
   dl({
     id: 'dl-2',
     slug: 'schedule-i',
@@ -1310,6 +1324,13 @@ const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
     downloadList.unshift(dl({ id, slug: a.slug, fromFile: true, archivePath: a.path, status: 'verifying', received: 2_400_000_000, total: 2_400_000_000, extracted: 600_000_000, extractTotal: 2_400_000_000 }))
     previewBus.emit('downloads', clone(downloadList))
     return id
+  },
+  kdn_install: () => false,
+  download_take_mirror: (a) => {
+    const d = downloadList.find((x) => x.id === a.id)
+    if (d) Object.assign(d, { status: 'downloading', locked: null, error: null, mirror: { page: 'https://pixeldrain.com/u/preview', host: 'Pixeldrain' } })
+    previewBus.emit('downloads', clone(downloadList))
+    return null
   },
   download_resume: (a) => {
     const d = downloadList.find((x) => x.id === a.id)

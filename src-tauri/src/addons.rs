@@ -232,6 +232,130 @@ pub(crate) fn take_back(addons: &mut [InstalledAddon], root: &Path, dest: &Path,
     }
 }
 
+/// A file of the game that changed underneath an add-on (`Under`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Kept {
+    /// Relative to the game's own folder, as the add-ons' lists.
+    pub path: String,
+    /// The build before had it: the add-on kept that copy.
+    pub had: bool,
+}
+
+/// A KDN game update beneath its KDN add-ons. An add-on lies over the game, so
+/// where both have a file, the add-on's stays in the game and the new build's
+/// becomes what it keeps: Remove then gives the new build whole. (Beneath an
+/// add-on from an archive the update writes over it as ever, `shipped`: a fix
+/// from before may be in the new build itself.)
+pub(crate) struct Under {
+    /// The update's files, out of its staging until the rest is in.
+    hold: PathBuf,
+    /// Each with whether the new build has it.
+    files: Vec<(Kept, bool)>,
+}
+
+impl Under {
+    /// `gone`: files the new build no longer has, relative to `dest`.
+    pub fn plan(list: &[InstalledAddon], root: &Path, staging: &Path, dest: &Path, gone: &[String]) -> Result<Under, String> {
+        let (root, dest) = (dunce::simplified(root), dunce::simplified(dest));
+        let hold = staging.with_extension("under");
+        let _ = std::fs::remove_dir_all(&hold);
+        let gone: std::collections::BTreeSet<String> = gone.iter().map(|g| crate::release_files::key(g)).collect();
+        let mut files: Vec<(Kept, bool)> = Vec::new();
+        for rel in list.iter().flat_map(|a| &a.files) {
+            let owners = || list.iter().filter(|a| a.files.contains(rel));
+            if files.iter().any(|(k, _)| k.path == *rel) || owners().any(|a| a.kdn_manifest.is_none()) {
+                continue;
+            }
+            let Some(inside) = downloads::from_root(root, dest, rel) else { continue };
+            let new = crate::launch::inside(staging, &inside)?;
+            let had = owners().next().is_some_and(|a| a.replaced.contains(rel));
+            if new.is_file() {
+                let to = crate::launch::inside(&hold, rel)?;
+                place(&new, &to).map_err(|e| format!("Could not set {rel} aside for its add-on: {e}"))?;
+                files.push((Kept { path: rel.clone(), had }, true));
+            } else if had && gone.contains(&crate::release_files::key(&inside)) {
+                files.push((Kept { path: rel.clone(), had }, false));
+            }
+        }
+        Ok(Under { hold, files })
+    }
+
+    /// What the add-ons keep now, copied into the update's backup for Undo.
+    pub fn back_up(&self, list: &[InstalledAddon], root: &Path, journal: &mut crate::game_update::Journal) -> Result<(), String> {
+        for (k, _) in self.files.iter().filter(|(k, _)| k.had) {
+            let Some(owner) = list.iter().find(|a| a.files.contains(&k.path)) else { continue };
+            let from = crate::launch::inside(&backup_dir(root, &owner.file), &k.path)?;
+            // Lost already: said when the add-on is removed, not now.
+            if from.is_file() {
+                copy_to(&from, &crate::launch::inside(&Path::new(&journal.dir).join("under"), &k.path)?).map_err(|e| format!("Backing up {} failed, so the update was not applied: {e}", k.path))?;
+            }
+        }
+        journal.under = self.files.iter().map(|(k, _)| k.clone()).collect();
+        journal.save()
+    }
+
+    /// The update is in: its files go to where the lowest add-on keeps the game's.
+    pub fn apply(self, list: &mut [InstalledAddon], root: &Path) -> Result<(), String> {
+        for (k, new) in &self.files {
+            let Some(owner) = list.iter_mut().find(|a| a.files.contains(&k.path)) else { continue };
+            let kept = crate::launch::inside(&backup_dir(root, &owner.file), &k.path)?;
+            owner.replaced.retain(|r| *r != k.path);
+            if *new {
+                place(&crate::launch::inside(&self.hold, &k.path)?, &kept).map_err(|e| format!("Could not keep the new {} under {}: {e}", k.path, owner.label))?;
+                owner.replaced.push(k.path.clone());
+                owner.replaced.sort();
+            } else {
+                let _ = std::fs::remove_file(&kept);
+            }
+        }
+        self.discard();
+        Ok(())
+    }
+
+    pub fn discard(&self) {
+        let _ = std::fs::remove_dir_all(&self.hold);
+    }
+}
+
+fn copy_to(from: &Path, to: &Path) -> std::io::Result<()> {
+    if let Some(parent) = to.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::copy(from, to).map(|_| ())
+}
+
+/// Move a file over another.
+fn place(from: &Path, to: &Path) -> std::io::Result<()> {
+    if let Some(parent) = to.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    match std::fs::rename(from, to) {
+        Ok(()) => Ok(()),
+        Err(_) => std::fs::copy(from, to).and_then(|_| std::fs::remove_file(from)),
+    }
+}
+
+/// `Under`, undone: the add-on that is lowest on each file now keeps the old
+/// build's again. With no add-on on it any more, it is the game's own.
+pub(crate) fn put_back_under(addons: &mut [InstalledAddon], root: &Path, journal: &crate::game_update::Journal) {
+    for k in &journal.under {
+        let owner = addons.iter_mut().find(|a| a.files.contains(&k.path));
+        let folder = owner.as_ref().map_or_else(|| root.to_path_buf(), |a| backup_dir(root, &a.file));
+        let (Ok(old), Ok(to)) = (crate::launch::inside(&Path::new(&journal.dir).join("under"), &k.path), crate::launch::inside(&folder, &k.path)) else { continue };
+        let done = if k.had { copy_to(&old, &to) } else { std::fs::remove_file(&to) };
+        if let Err(e) = done.or_else(|e| if !k.had && e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) }) {
+            crate::logging::warn("addons", &format!("{} of the build before could not be put back: {e}", k.path));
+        }
+        if let Some(a) = owner {
+            a.replaced.retain(|r| *r != k.path);
+            if k.had {
+                a.replaced.push(k.path.clone());
+                a.replaced.sort();
+            }
+        }
+    }
+}
+
 /// `take_back` for the game a game update's journal belongs to.
 pub(crate) fn update_undone<R: Runtime>(app: &AppHandle<R>, journal: &crate::game_update::Journal) {
     let dest = PathBuf::from(&journal.dest);
@@ -239,6 +363,7 @@ pub(crate) fn update_undone<R: Runtime>(app: &AppHandle<R>, journal: &crate::gam
         if let Some(g) = games.iter_mut().find(|g| g.slug.as_deref() == Some(journal.slug.as_str())) {
             let root = game_root(app, g);
             take_back(&mut g.addons, &root, &dest, &journal.replaced, &journal.dir);
+            put_back_under(&mut g.addons, &root, journal);
         }
         Ok(())
     });
@@ -692,13 +817,22 @@ pub async fn addons_get(app: AppHandle, game_id: String, ids: Vec<String>, pack:
         return Err("kryo.to no longer has that add-on. Reopen the game's page to see what it has now.".into());
     }
     remember_pack(&app, &game.id, pack)?;
+    Ok(AddonsGot { queued: enqueue_all(&app, &game, requests)?, store })
+}
+
+fn enqueue_all<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame, requests: Vec<downloads::AddonRequest>) -> Result<Vec<String>, String> {
     let mut queued = Vec::new();
     for req in requests {
         let label = req.label.clone();
-        queued.push(downloads::enqueue_addon(&app, &game, req)?);
-        crate::logging::info("addons", &format!("{label} queued for {} from its card", game.title));
+        queued.push(downloads::enqueue_addon(app, game, req)?);
+        crate::logging::info("addons", &format!("{label} queued for {}", game.title));
     }
-    Ok(AddonsGot { queued, store })
+    Ok(queued)
+}
+
+/// Queue add-ons of `game` by their release ids, from kryo.to's listing.
+pub(crate) fn enqueue<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame, listing: &serde_json::Value, ids: &[String]) -> Result<Vec<String>, String> {
+    enqueue_all(app, game, requests_for(listing["addons"].as_array().map_or(&[], |v| v), ids).0)
 }
 
 /// Note the language pack pressed on the game, for when it lands
@@ -950,11 +1084,11 @@ fn hand_over(root: &Path, backup: &Path, replaced: bool, above: &mut InstalledAd
     Ok(())
 }
 
-/// For kdn.rs's tests: an add-on's staging into a game with none yet, and out again.
+/// For kdn.rs's tests: an add-on's staging into a game that has `list`, and out again.
 #[cfg(test)]
-pub(crate) fn put_in_for_test(staging: &Path, root: &Path, label: &str) -> InstalledAddon {
-    let done = put_in(staging, root, label, &[], true).unwrap();
-    InstalledAddon { label: label.into(), file: label.into(), files: done.files, replaced: done.replaced, ..Default::default() }
+pub(crate) fn put_in_for_test(staging: &Path, root: &Path, label: &str, list: &[InstalledAddon]) -> InstalledAddon {
+    let done = put_in(staging, root, label, list, true).unwrap();
+    InstalledAddon { label: label.into(), file: label.into(), files: done.files, replaced: done.replaced, kdn_manifest: Some("test".into()), ..Default::default() }
 }
 
 #[cfg(test)]

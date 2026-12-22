@@ -412,6 +412,18 @@ fn allowed_browser_url(url: &url::Url) -> bool {
     (url.scheme() == "https" || url.scheme() == "http") && !url.host_str().unwrap_or("").is_empty()
 }
 
+/// `/api/games/<slug>/kdn/install?release=<id>` on kryo.to: Install on a
+/// release that is on KDN, for this app to start (kdn.rs `start`).
+fn kdn_page_link<R: Runtime>(url: &url::Url, app: &tauri::AppHandle<R>) -> Option<(String, Option<String>)> {
+    is_kryoto(url, app).then(|| kdn_install_of(url))?
+}
+
+fn kdn_install_of(url: &url::Url) -> Option<(String, Option<String>)> {
+    let slug = url.path().strip_prefix("/api/games/")?.strip_suffix("/kdn/install")?;
+    let release = url.query_pairs().find(|(k, _)| k == "release").map(|(_, v)| v.into_owned());
+    (!slug.is_empty() && !slug.contains('/')).then(|| (slug.to_string(), release))
+}
+
 fn is_kryoto<R: Runtime>(url: &url::Url, app: &tauri::AppHandle<R>) -> bool {
     settings::is_catalog_origin(url, &settings::load(app))
 }
@@ -2741,6 +2753,20 @@ pub fn run() {
                     // page. Fetched here, any refusal is the download row's to
                     // say, in words, and the Store stays on the game's page.
                     let settings = settings::load(webview.app_handle());
+                    // A release on KDN has no file for the page to hand over: its
+                    // Install goes to this address, which only the app reads.
+                    if let Some((slug, release)) = kdn_page_link(url, webview.app_handle()).filter(|_| from.as_ref().is_some_and(|f| is_kryoto(f, webview.app_handle()))) {
+                        let app = webview.app_handle().clone();
+                        tauri::async_runtime::spawn(async move {
+                            let said = match kdn::start(&app, &slug, release.as_deref()).await {
+                                Ok(Some(_)) => return,
+                                Ok(None) => "kryo.to does not hand out this game's files right now, so nothing was changed. Try again later.".to_string(),
+                                Err(e) => e,
+                            };
+                            let _ = app.emit("notify", downloads::Notice::new("Download not started", &said, None));
+                        });
+                        return false;
+                    }
                     if is_our_file_link(url, &settings) {
                         let (slug, title) = download_game(webview.app_handle(), url, webview.url().ok(), &settings);
                         let mut clean_url = url.clone();
@@ -3142,6 +3168,7 @@ pub fn run() {
             downloads::download_cancel,
             downloads::download_pick_folder,
             kdn::kdn_install,
+            downloads::download_take_mirror,
             kdn::kdn_verify,
             kdn::kdn_verify_cancel,
             kdn::kdn_row_parts,
@@ -3293,6 +3320,14 @@ mod tests {
     /// Tauri refuses it at runtime with "Command not found" - which is how
     /// every call in 0.1 and the first 0.2 build failed while every Rust test
     /// passed.
+    #[test]
+    fn install_on_a_kdn_release_is_read_from_the_page() {
+        let of = |u: &str| super::kdn_install_of(&u.parse().unwrap());
+        assert_eq!(of("https://kryo.to/api/games/hades/kdn/install?release=8"), Some(("hades".into(), Some("8".into()))));
+        assert_eq!(of("https://kryo.to/api/games/hades/kdn/install"), Some(("hades".into(), None)));
+        assert!(of("https://kryo.to/api/games/hades/kdn").is_none() && of("https://kryo.to/api/games/a/b/kdn/install").is_none());
+    }
+
     #[test]
     fn every_command_is_allowed_for_the_shell() {
         let src = include_str!("lib.rs");

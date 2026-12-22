@@ -882,8 +882,9 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
    * like a button that did nothing).
    */
   const openOurs = useCallback(
+    // A release on KDN needs no sheet: it goes straight into Downloads.
     (slug: string, release?: string | null, update = false) =>
-      openWeb(`/game/${slug}?download=1${update ? '&update=1' : ''}${release ? `&release=${encodeURIComponent(release)}` : ''}`),
+      void call<boolean>('kdn_install', { slug, release: release ?? null }).catch(() => false).then((started) => started || openWeb(`/game/${slug}?download=1${update ? '&update=1' : ''}${release ? `&release=${encodeURIComponent(release)}` : ''}`)),
     [openWeb],
   )
   openOursRef.current = openOurs

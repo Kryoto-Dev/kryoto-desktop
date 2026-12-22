@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowUpToLine, ChevronDown, ChevronUp, Download, FileArchive, FolderOpen, HardDrive, HeartHandshake, Moon, Pause, Play, Plus, Power, RotateCw, ShieldAlert, X } from '@/ui/pixel-icons'
+import { ArrowUpToLine, ChevronDown, ChevronUp, Download, ExternalLink, FileArchive, FolderOpen, HardDrive, HeartHandshake, Moon, Pause, Play, Plus, Power, RotateCw, ShieldAlert, X } from '@/ui/pixel-icons'
 import { settingsApi, useSettings } from '@/lib/settings'
 import { HatchZipExplainer } from '@/ui/FeatureNotice'
 import { AsciiBar, AsciiSpark, Busy, Button, Caption, Dropdown, IconButton, Label, Matrix, Modal, Stat, type MatrixState } from '@/ui'
@@ -390,16 +390,21 @@ export function isSupporterLocked(error: string): boolean {
  * the release's mirrors, which Kryoto fetches itself.
  */
 function SupporterLocked({ d, slug }: { d: Dl; slug: string }) {
-  const { releases } = useReleases(slug)
+  const t = useT()
+  // Locked out of KDN, this row itself goes to a mirror, in the player's order:
+  // nothing to load first, and an add-on's mirrors are its own, not its game's.
+  const { releases } = useReleases(d.locked ? null : slug)
   const release = releases?.find((r) => (d.release ? r.version === d.release : r.primary)) ?? null
   const mirrors = release?.sources.filter((s) => s.kind === 'mirror') ?? []
   const [error, setError] = useState<string | null>(null)
+  const more = d.locked?.learnMore
   return (
     <div className="flex flex-wrap items-center gap-2 pt-1">
       <Button variant="primary" size="sm" onClick={() => openExternal(`${STORE_HOME}donate`)}>
         <HeartHandshake className="size-3" />
         Donate
       </Button>
+      {d.locked ? <TakeMirror d={d} onError={setError} /> : null}
       {mirrors.map((m) => (
         <Button
           key={m.url}
@@ -413,8 +418,25 @@ function SupporterLocked({ d, slug }: { d: Dl; slug: string }) {
         </Button>
       ))}
       {release && !mirrors.length ? <Caption>No mirrors for this build yet.</Caption> : null}
-      {error ? <span className="text-xs text-destructive">{error}</span> : null}
+      {more ? (
+        <Button variant="ghost" size="sm" onClick={() => openExternal(new URL(more, STORE_HOME).toString())}>
+          <ExternalLink className="size-3" />
+          {t('kdn.locked.learnMore')}
+        </Button>
+      ) : null}
+      {error ? <span className="text-xs text-destructive">{kdnText(t, error)}</span> : null}
     </div>
+  )
+}
+
+/** A row KDN is locked for carries on from its release's mirror. */
+export function TakeMirror({ d, onError }: { d: Dl; onError: (e: string) => void }) {
+  const t = useT()
+  return (
+    <Button size="sm" onClick={() => void api.takeMirror(d.id).catch((e: unknown) => onError(errorText(e)))}>
+      <Download className="size-3" />
+      {t('kdn.locked.mirror')}
+    </Button>
   )
 }
 
@@ -736,7 +758,7 @@ function Row({
         {d.status === 'paused' || d.status === 'queued' ? <AsciiBar fraction={pct} cells={30} /> : null}
         {d.status === 'queued' ? <HoldLine d={d} pending={Boolean(pending)} onNow={() => run('now', () => api.move(d.id, 'now'))} /> : null}
         {failed ?? d.error ? <span role={failed ? 'alert' : undefined} className="text-xs text-destructive">{kdnText(t, failed ?? d.error)}</span> : null}
-        {d.error && isSupporterLocked(d.error) && d.slug ? <SupporterLocked d={d} slug={d.slug} /> : null}
+        {d.error && (d.locked || isSupporterLocked(d.error)) && d.slug ? <SupporterLocked d={d} slug={d.slug} /> : null}
         {d.error && d.status === 'failed' && isShortOnRoom(d.error) ? <ShortOnSpace d={d} /> : null}
         {/* A download of a game that would not come through: the same file from the site or a mirror installs here. */}
         {d.status === 'failed' && !d.fromFile && !d.addon && !d.addonRelease && d.slug && !isShortOnRoom(d.error ?? '') ? (

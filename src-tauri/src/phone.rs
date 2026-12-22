@@ -1049,8 +1049,9 @@ pub enum KdnAccess {
     /// The release's manifest, key, store and token.
     Granted(serde_json::Value),
     /// KDN is not for this account, this release or this server now (signed
-    /// out, the `kdn` flag, no store, an archive release): the mirrors' archive instead.
-    Refused(String),
+    /// out, the `kdn` flag, no store, an archive release): the mirrors' archive
+    /// instead. With kryo.to's own words when the player is to choose.
+    Refused(String, Option<crate::downloads::Locked>),
 }
 
 /// Access to one KDN release for this PC's network, with the same attestation
@@ -1058,13 +1059,13 @@ pub enum KdnAccess {
 /// `base` is where kryo.to is (debug builds: the local stand-in).
 pub async fn kdn_access<R: Runtime>(app: &AppHandle<R>, base: &str, slug: &str, release_id: &str) -> Result<KdnAccess, String> {
     let Some((status, body)) = attested_post(app, &format!("{base}/api/games/{slug}/kdn"), &serde_json::json!({ "release": release_id })).await? else {
-        return Ok(KdnAccess::Refused("sign_in".into()));
+        return Ok(KdnAccess::Refused("sign_in".into(), None));
     };
     match status {
         200..=299 => Ok(KdnAccess::Granted(body)),
-        401 | 403 | 404 | 409 => Ok(KdnAccess::Refused(body["error"].as_str().unwrap_or("refused").to_string())),
+        401 | 403 | 404 | 409 => Ok(KdnAccess::Refused(body["error"].as_str().unwrap_or("refused").to_string(), crate::downloads::Locked::of(&body))),
         // kdn_off from a server without a store says so for good; anything else is passing.
-        503 if body["error"].as_str() == Some("kdn_off") => Ok(KdnAccess::Refused("kdn_off".into())),
+        503 if body["error"].as_str() == Some("kdn_off") => Ok(KdnAccess::Refused("kdn_off".into(), None)),
         code => Err(format!("kryo.to answered {code}.")),
     }
 }
@@ -1257,6 +1258,11 @@ fn pick_release<'a>(listing: &'a serde_json::Value, version: Option<&str>) -> Op
 /// What the phone's Download does: exactly what Download does in Kryoto
 /// Desktop's own Store. Returns the game's title.
 pub async fn start_download(app: &AppHandle, slug: &str, turnstile_token: Option<&str>) -> Result<String, String> {
+    // A KDN release needs no link: its turn asks for it, or for a mirror.
+    if let Some(title) = crate::kdn::start(app, slug, None).await? {
+        logging::info("phone", &format!("download queued from a phone: {title}"));
+        return Ok(title);
+    }
     match mint(app, slug, turnstile_token, false).await {
         Ok(Minted::Link { url, title }) => {
             crate::downloads::enqueue_url(app, url, Some(slug.to_string()), Some(title.clone()))?;

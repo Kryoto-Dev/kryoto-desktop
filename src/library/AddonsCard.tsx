@@ -4,6 +4,9 @@ import { AsciiBar, Button, Caption, Card, Label, Modal } from '@/ui'
 import { errorText } from '@/lib/bridge'
 import { fetchAddons, library, type KryoAddon, type LibraryGame } from '@/lib/library'
 import { downloads, formatBytes, isActive, phaseOf, progressOf, useDownloads, type Download as Dl } from '@/lib/downloads'
+import { TakeMirror } from '@/downloads/DownloadsPage'
+import { kdnText } from '@/lib/kdn-text'
+import { useT } from '@/i18n'
 import { GameRepair } from './GameRepair'
 import { GameParts, useGameParts } from './GameParts'
 import { useSettings } from '@/lib/settings'
@@ -50,6 +53,7 @@ export function AddonsCard({
   const [repairOpen, setRepairOpen] = useState(false)
   const [allDlc, setAllDlc] = useState(false)
   const [confirm, setConfirm] = useState<{ kind: 'addon'; file: string; label: string; count: number; replaced?: number } | { kind: 'online' } | null>(null)
+  const t = useT()
   const { list: rows } = useDownloads()
   // A KDN game's own DLC and languages: parts of its release, ticked like Steam's.
   const parts = useGameParts(game)
@@ -232,7 +236,9 @@ export function AddonsCard({
           sub={d.error ?? 'It stopped.'}
           tone="error"
           action={
-            needsWindow(d.error) ? (
+            d.locked ? (
+              <TakeMirror d={d} onError={(e) => setError(kdnText(t, e))} />
+            ) : needsWindow(d.error) ? (
               <Button size="sm" onClick={onGet}>
                 <ExternalLink className="size-3" />
                 Download window

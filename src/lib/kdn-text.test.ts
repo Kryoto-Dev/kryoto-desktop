@@ -35,7 +35,7 @@ test('the mirrors notices of downloads.rs too', () => {
     const text = new RegExp(`const ${name}: &str = "([^"]+)"`).exec(code)?.[1]
     assert.ok(text && kdnSaid(text), name)
   }
-  for (const [text] of code.matchAll(/(?:kryo\.to does not hand out|This game is in Downloads already)[^"]+/g)) assert.ok(kdnSaid(text), text)
+  for (const [text] of code.matchAll(/(?:kryo\.to does not hand out|This release is not on a mirror|This game is in Downloads already)[^"]+/g)) assert.ok(kdnSaid(text), text)
 })
 
 test('what was in the sentence is kept, and a reason is said in the same language', () => {

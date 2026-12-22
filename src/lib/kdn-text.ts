@@ -55,6 +55,8 @@ const SAID: Said[] = [
   { is: /^The game's folder cannot be found\.$/, key: 'kdn.said.noFolder' },
   { is: /^kryo\.to could not be reached, so nothing was changed\. Try again in a moment\.$/, key: 'kdn.said.siteUnreachable' },
   { is: /^kryo\.to does not hand out this game's files right now, so nothing was changed\. Try again later\.$/, key: 'kdn.said.notNow' },
+  { is: /^Install (.*) first, then add this to it\.$/s, key: 'kdn.said.gameFirst', vars: ['title'] },
+  { is: /^This release is not on a mirror yet\. Try again later\.$/, key: 'kdn.said.noMirror' },
   { is: /^kryo\.to does not hand out this game's files to this account now, so nothing was changed\.$/, key: 'kdn.said.notForAccount' },
 ]
 

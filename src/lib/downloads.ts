@@ -64,6 +64,8 @@ export type Download = {
   parts?: string[] | null
   /** Waiting for the player to pick them. */
   askParts?: boolean
+  /** KDN is not open to this account now, in kryo.to's words (in `error` too), with its page that explains it. */
+  locked?: { message: string; learnMore?: string } | null
   /** The archive is the player's own file, installed from where it is (from_file.rs). */
   fromFile?: boolean
   /** The player agreed to install their file although it matches nothing on kryo.to. */
@@ -121,6 +123,8 @@ export const downloads = {
   whenDone: (action: WhenDone['action']) => call<WhenDone>('downloads_when_done', { action }),
   pause: (id: string) => call<void>('download_pause', { id }),
   resume: (id: string) => call<void>('download_resume', { id }),
+  /** A row KDN is locked for carries on from one of its mirrors. */
+  takeMirror: (id: string) => call<void>('download_take_mirror', { id }),
   /** Install an archive that failed its checksum, at the player's word. */
   installAnyway: (id: string) => call<void>('download_install_anyway', { id }),
   cancel: (id: string) => call<void>('download_cancel', { id }),

@@ -173,6 +173,10 @@ pub struct Download {
     /// Waiting for that answer (`download_pick_parts`); the queue goes past it.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub ask_parts: bool,
+    /// KDN is not open to this account now, in kryo.to's words: the row stops
+    /// and the player picks a mirror (`download_take_mirror`), or donates.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub locked: Option<Locked>,
     /// Queued as part of a collection (collections.rs): it has no link yet.
     /// Links run out and a long queue outlives them, so kryo.to is asked for
     /// this one when its turn comes, and again on each Retry or Resume.
@@ -254,7 +258,30 @@ pub(crate) fn unshared_archive<R: Runtime>(app: &AppHandle<R>, d: &Download) -> 
     own_archive(d).filter(|p| !held_elsewhere(app, &d.id, p))
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+/// What kryo.to says to an account KDN is not open to now (its `kdn` route's
+/// `supporter_required`): the sentence, in the reader's language, and the page
+/// of kryo.to that explains it (`/faq#kdn`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Locked {
+    pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub learn_more: Option<String>,
+}
+
+impl Locked {
+    pub fn of(body: &serde_json::Value) -> Option<Self> {
+        if body["error"].as_str() != Some("supporter_required") {
+            return None;
+        }
+        let message = body["message"].as_str().map(str::trim).filter(|m| !m.is_empty()).unwrap_or(SUPPORTER_REQUIRED);
+        // A page of kryo.to and nothing else: it is opened from here.
+        let page = |p: &&str| p.starts_with('/') && !p.starts_with("//") && !p.contains(['\\', ':']) && p.len() <= 200;
+        Some(Locked { message: message.chars().take(600).collect(), learn_more: body["learnMore"].as_str().filter(page).map(str::to_string) })
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Mirror {
     /// The mirror's own link, as kryo.to lists it.
@@ -1199,6 +1226,25 @@ pub fn enqueue_mirror<R: Runtime>(
     let (_, host) = crate::resolvers::classify_any(&page).ok_or("Kryoto can't download from that link. Open it in your browser instead.")?;
     enqueue_item(app, page.clone(), slug, title, Some(Mirror { page, host }), release, None)
 }
+
+/// Queue a KDN release of a game (kdn.rs `start`): `release` is its version
+/// when it is not the current one. Like a press in the Store it asks where to
+/// install and which DLC, and it goes to the mirrors when KDN is not to be had.
+pub(crate) fn enqueue_release<R: Runtime>(app: &AppHandle<R>, slug: &str, title: Option<String>, release: Option<String>) -> Result<(), String> {
+    let going = |d: &Download| {
+        d.slug.as_deref() == Some(slug) && d.addon.is_none() && d.addon_release.is_none() && d.release == release && matches!(d.status, Status::Queued | Status::Resolving | Status::Downloading | Status::Verifying | Status::Extracting | Status::Paused)
+    };
+    let found = app.state::<Downloads>().list.lock().map_err(|_| "download list lock poisoned")?.iter().find(|d| going(d)).map(|d| (d.id.clone(), d.status));
+    if let Some((id, status)) = found {
+        let _ = app.emit("download-started", id.clone());
+        return if status == Status::Paused { requeue(app, &id) } else { Ok(()) };
+    }
+    enqueue_item(app, format!("{RELEASE_URL}{slug}"), Some(slug.to_string()), title, None, release, None)
+}
+
+/// The address of a row that is a release by its name alone: KDN or, failing
+/// that, a mirror. (`kdn:` is KDN or nothing: a change of DLC, a preload.)
+const RELEASE_URL: &str = "release:";
 
 fn enqueue_item<R: Runtime>(
     app: &AppHandle<R>,
@@ -2748,7 +2794,6 @@ async fn run<R: Runtime>(app: &AppHandle<R>, id: &str, flag: &Arc<AtomicU8>) -> 
         if already_installed(app, id, &client, &endpoint).await {
             return Ok(());
         }
-        mint_link(app, id).await?;
     }
 
     // The player's own archive: nothing to fetch. Checked where it is, then
@@ -2770,81 +2815,161 @@ async fn run<R: Runtime>(app: &AppHandle<R>, id: &str, flag: &Arc<AtomicU8>) -> 
     }
 
     // A KDN release (kryo.to lists its format as `depot`): installed chunk by
-    // chunk while it downloads (kdn.rs), an add-on's into its game. An archive
-    // release or a mirror goes on below as before.
+    // chunk while it downloads (kdn.rs), an add-on's into its game. Asked
+    // before any link: such a release may have no archive of ours at all. An
+    // archive release or a mirror goes on below as before.
     if item.mirror.is_none() && !is_dlc_link(&item.url) {
-        let item = edit(app, id, |_| {}).ok_or("The download is gone.")?;
-        if let Some(kdn) = crate::kdn::release_of_row(app, &client, &item).await {
-            let ran = match item.addon_release {
-                Some(_) => crate::kdn::run_addon(app, id, flag, &settings, kdn, turn).await,
-                None => crate::kdn::run(app, id, flag, &settings, kdn, turn).await,
-            };
-            match ran {
-                Err(_) if flag.load(Ordering::SeqCst) != RUN => return settle_stopped(app, id, flag),
-                // Kryoto's storage is out of reach or keeps failing: the
-                // release's archive from the mirrors instead, so KDN never
-                // stands alone (plan, Q39). What KDN had written is cleared:
-                // the archive unpacks into a folder of its own.
-                Err(why) if !item.url.starts_with("kdn:") && crate::kdn::storage_failure(id).is_some() => {
-                    let how = crate::kdn::take_storage_failure(id);
-                    crate::logging::warn("kdn", &format!("{why}; falling back to the mirrors for {id}"));
-                    let staging = edit(app, id, |d| {
-                        d.kdn = None;
-                        d.notice = Some(if how == Some(crate::kdn::StorageFailure::Damaged) { DAMAGE_FALLBACK } else { STORAGE_FALLBACK }.into());
-                    })
-                    .and_then(|d| d.staging);
-                    if let Some(dir) = staging.map(PathBuf::from).filter(|p| p.join(kryoto_depot::install::PROGRESS_FILE).is_file()) {
-                        let _ = tokio::task::spawn_blocking(move || std::fs::remove_dir_all(dir)).await;
-                    }
-                    edit(app, id, |d| d.staging = None);
-                    if !addon_archive(app, id, &client, &item).await {
-                        return Err(why);
-                    }
-                    persist(app);
-                    let Some(again) = wait_for_turn(app, id, flag).await else {
-                        return settle_stopped(app, id, flag);
-                    };
-                    return archive_from_sources(app, id, flag, &settings, client, again).await;
-                }
-                done => {
-                    if done.is_ok() {
-                        if let Some(slug) = item.slug.as_deref().filter(|_| item.addon_release.is_none()) {
-                            crate::preload::installed(app, slug);
+        let item = edit(app, id, |d| d.locked = None).ok_or("The download is gone.")?;
+        let kdn_only = item.url.starts_with("kdn:");
+        match crate::kdn::way_of_row(app, &client, &item).await {
+            crate::kdn::Way::Kdn(kdn) => {
+                let ran = match item.addon_release {
+                    Some(_) => crate::kdn::run_addon(app, id, flag, &settings, kdn, turn).await,
+                    None => crate::kdn::run(app, id, flag, &settings, kdn, turn).await,
+                };
+                return match ran {
+                    Err(_) if flag.load(Ordering::SeqCst) != RUN => settle_stopped(app, id, flag),
+                    // Kryoto's storage is out of reach or keeps failing: the
+                    // release's archive from the mirrors instead, so KDN never
+                    // stands alone (plan, Q39). What KDN had written is cleared:
+                    // the archive unpacks into a folder of its own.
+                    Err(why) if !kdn_only && crate::kdn::storage_failure(id).is_some() => {
+                        let how = crate::kdn::take_storage_failure(id);
+                        crate::logging::warn("kdn", &format!("{why}; falling back to the mirrors for {id}"));
+                        if to_archive(app, id, &settings).await.is_err() {
+                            return Err(why);
                         }
+                        edit(app, id, |d| d.notice = Some(if how == Some(crate::kdn::StorageFailure::Damaged) { DAMAGE_FALLBACK } else { STORAGE_FALLBACK }.into()));
+                        persist(app);
+                        let Some(again) = wait_for_turn(app, id, flag).await else {
+                            return settle_stopped(app, id, flag);
+                        };
+                        archive_from_sources(app, id, flag, &settings, client, again).await
                     }
-                    return done;
-                }
+                    done => {
+                        if done.is_ok() {
+                            if let Some(slug) = item.slug.as_deref().filter(|_| item.addon_release.is_none()) {
+                                crate::preload::installed(app, slug);
+                            }
+                        }
+                        done
+                    }
+                };
             }
-        }
-        if item.url.starts_with("kdn:") || !addon_archive(app, id, &client, &item).await {
-            return Err("kryo.to does not hand out this game's files right now, so nothing was changed. Try again later.".into());
+            crate::kdn::Way::Refused(locked) if kdn_only => {
+                return Err(locked.map_or_else(|| NOT_HANDED_OUT.into(), |l| l.message));
+            }
+            // KDN is for supporters for now: the player's choice, not ours
+            // (plan, Q48). The row offers the mirrors (DownloadsPage.tsx).
+            crate::kdn::Way::Refused(Some(locked)) => {
+                let why = locked.message.clone();
+                edit(app, id, |d| d.locked = Some(locked));
+                return Err(why);
+            }
+            // A guest, or KDN is not open here: a mirror, without a word (Q63).
+            crate::kdn::Way::Refused(None) => to_archive(app, id, &settings).await?,
+            crate::kdn::Way::Archive if kdn_only => return Err(NOT_HANDED_OUT.into()),
+            crate::kdn::Way::Archive if item.url.starts_with(RELEASE_URL) => to_archive(app, id, &settings).await?,
+            crate::kdn::Way::Archive if item.mint_at_turn => mint_link(app, id).await?,
+            crate::kdn::Way::Archive => {}
         }
     }
     archive_from_sources(app, id, flag, &settings, client, turn).await
 }
 
-/// An add-on that does not come from KDN now: whether its archive can be had
-/// instead, with the row pointed at a mirror when kryo.to has no copy of its
-/// own. A row that is not an add-on's needs nothing.
-async fn addon_archive<R: Runtime>(app: &AppHandle<R>, id: &str, client: &reqwest::Client, item: &Download) -> bool {
-    let (Some(release), Some(slug)) = (item.addon_release.as_deref(), item.slug.as_deref()) else { return true };
-    // Not asked, or no longer listed: minting its link says why.
-    let Some(listing) = game_listing(app, client, slug).await else { return true };
-    if !listing["addons"].as_array().into_iter().flatten().any(|a| a["format"].as_str() == Some("depot")) {
-        return true;
-    }
-    match crate::addons::archive_source(&listing, release) {
-        Some(None) => true,
-        Some(Some(mirror)) => {
-            edit(app, id, |d| {
-                d.url = mirror.page.clone();
-                d.mint_at_turn = false;
-                d.mirror = Some(mirror);
-            });
-            true
+const NOT_HANDED_OUT: &str = "kryo.to does not hand out this game's files right now, so nothing was changed. Try again later.";
+/// A release on KDN alone, for someone who cannot have it from there.
+const NO_MIRROR_YET: &str = "This release is not on a mirror yet. Try again later.";
+
+/// Where a KDN release's archive comes from instead.
+#[derive(Debug, PartialEq)]
+enum ArchiveAt {
+    Ours,
+    Mirror(Mirror),
+}
+
+/// The archive of the release `row` is for, in kryo.to's listing: our own copy
+/// when it still has one that this account may have, else the first mirror in
+/// the player's order that opens no page, else any the app can use.
+fn archive_at(listing: &serde_json::Value, row: &Download, order: &[String], signed_in: bool) -> Option<ArchiveAt> {
+    let (ours, pages) = match &row.addon_release {
+        Some(id) => {
+            let at = crate::addons::archive_source(listing, id)?;
+            return Some(at.map_or(ArchiveAt::Ours, ArchiveAt::Mirror));
         }
-        None => false,
+        None => (has_own_copy(listing, row.release.as_deref()) && signed_in, mirror_pages(listing, row.release.as_deref())),
+    };
+    let quiet = hand_on_pages(pages.clone());
+    let has: Vec<&str> = quiet.iter().map(|(h, _)| h.as_str()).collect();
+    let order = if order.is_empty() { default_order(&has) } else { order.to_vec() };
+    // An order that names none of them still leaves them.
+    let next = next_source(&order, "", &has, ours, &[]).or_else(|| has.first().map(|h| h.to_string()));
+    if next.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(OWN_SOURCE)) {
+        return Some(ArchiveAt::Ours);
     }
+    let mirror = |host: String, page: String| Some(ArchiveAt::Mirror(Mirror { page, host }));
+    if let Some((host, page)) = next.and_then(|n| quiet.into_iter().find(|(h, _)| *h == n || h.eq_ignore_ascii_case(&n))) {
+        return mirror(host, page);
+    }
+    pages.into_iter().find_map(|p| crate::resolvers::classify(&p).map(|(_, h)| (h.to_string(), p))).and_then(|(h, p)| mirror(h, p))
+}
+
+/// Point a KDN release's row at its archive (`archive_at`), with what KDN had
+/// begun taken away. An error says why there is none, and changes nothing.
+async fn to_archive<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate::settings::Settings) -> Result<(), String> {
+    let row = edit(app, id, |_| {}).ok_or("The download is gone.")?;
+    let slug = row.slug.as_deref().ok_or("This download has no game to ask kryo.to about.")?;
+    // One our own copy's link is already on.
+    let linked = row.url.starts_with("http");
+    let at = match sources_listing(app, slug, settings).await {
+        Ok(listing) => {
+            // The Store's page already handed over our copy's link: it is used.
+            if linked && row.addon_release.is_none() && has_own_copy(&listing, row.release.as_deref()) {
+                ArchiveAt::Ours
+            } else {
+                let signed_in = crate::phone::session(app).is_ok_and(|s| s.signed_in());
+                archive_at(&listing, &row, &settings.download_order, signed_in).ok_or(NO_MIRROR_YET)?
+            }
+        }
+        Err(_) if linked => ArchiveAt::Ours,
+        Err(e) => return Err(e),
+    };
+    if at == ArchiveAt::Ours && !linked {
+        mint_link(app, id).await?;
+    }
+    // Its own folder only, told by KDN's record in it.
+    if let Some(dir) = row.staging.map(PathBuf::from).filter(|p| p.join(kryoto_depot::install::PROGRESS_FILE).is_file()) {
+        let _ = tokio::task::spawn_blocking(move || std::fs::remove_dir_all(dir)).await;
+    }
+    edit(app, id, |d| {
+        d.staging = None;
+        if d.kdn.take().is_some() {
+            d.received = 0;
+            d.total = None;
+        }
+        if let ArchiveAt::Mirror(mirror) = at {
+            d.url = mirror.page.clone();
+            d.mint_at_turn = false;
+            d.family = None;
+            d.total = None;
+            d.mirror = Some(mirror);
+        }
+    });
+    persist(app);
+    Ok(())
+}
+
+/// "Use a mirror" on a row KDN is locked for (`Locked`): it carries on with
+/// the release's archive, in its place in the queue.
+#[tauri::command(async)]
+pub async fn download_take_mirror(app: AppHandle, id: String) -> Result<(), String> {
+    crate::required::refuse()?;
+    if edit(&app, &id, |_| {}).ok_or("That download is gone.")?.locked.is_none() {
+        return requeue(&app, &id);
+    }
+    to_archive(&app, &id, &crate::settings::load(&app)).await?;
+    edit(&app, &id, |d| d.locked = None);
+    requeue(&app, &id)
 }
 
 /// Said on a row whose KDN install failed and that now comes from the mirrors.
@@ -8230,6 +8355,38 @@ mod tests {
         ] {
             assert!(crate::required::refuses_before(src, item, then), "{item} must refuse first");
         }
+    }
+
+    #[test]
+    fn a_kdn_release_that_cannot_be_had_goes_to_its_archive() {
+        let listing = |links: serde_json::Value| serde_json::json!({ "releases": [{ "id": "8", "version": "1.1", "primary": true, "format": "depot", "links": links }], "addons": [{ "id": 9, "format": "depot", "links": [], "pages": ["https://pixeldrain.com/u/dlc"] }, { "id": 10, "format": "depot", "links": [], "pages": [] }] });
+        let row = Download::default();
+        let page = |at: Option<ArchiveAt>| match at { Some(ArchiveAt::Mirror(m)) => m.page, other => panic!("{other:?}") };
+        let both = listing(serde_json::json!([{ "url": "/api/download/v/8" }, { "url": "https://gofile.io/d/x" }, { "url": "https://pixeldrain.com/u/x" }]));
+        assert_eq!(archive_at(&both, &row, &[], true), Some(ArchiveAt::Ours));
+        // Our copy is for accounts: a guest gets a mirror, not Sign in.
+        assert!(page(archive_at(&both, &row, &[], false)).starts_with("https://"));
+        assert_eq!(page(archive_at(&both, &row, &["Pixeldrain".into()], true)), "https://pixeldrain.com/u/x");
+        // After the move there is no copy of ours.
+        let mirrors = listing(serde_json::json!([{ "url": "https://pixeldrain.com/u/x" }]));
+        assert_eq!(page(archive_at(&mirrors, &row, &[], true)), "https://pixeldrain.com/u/x");
+        assert_eq!(page(archive_at(&mirrors, &row, &["VikingFile".into()], true)), "https://pixeldrain.com/u/x", "an order without it still leaves it");
+        assert!(archive_at(&listing(serde_json::json!([])), &row, &[], true).is_none());
+        // An add-on's own, never its game's.
+        let addon = |id: &str| Download { addon_release: Some(id.into()), ..Default::default() };
+        assert_eq!(page(archive_at(&mirrors, &addon("9"), &[], true)), "https://pixeldrain.com/u/dlc");
+        assert!(archive_at(&mirrors, &addon("10"), &[], true).is_none());
+    }
+
+    #[test]
+    fn supporters_only_is_said_in_kryo_tos_words() {
+        let body = |more: &str| serde_json::json!({ "error": "supporter_required", "message": "KDN is open to supporters only for now.", "donate": "/donate", "learnMore": more });
+        assert_eq!(Locked::of(&body("/faq#kdn")), Some(Locked { message: "KDN is open to supporters only for now.".into(), learn_more: Some("/faq#kdn".into()) }));
+        for bad in ["https://evil.test/", "//evil.test", "/\\evil.test", "javascript:x"] {
+            assert!(Locked::of(&body(bad)).unwrap().learn_more.is_none(), "{bad}");
+        }
+        assert_eq!(Locked::of(&serde_json::json!({ "error": "supporter_required" })).unwrap().message, SUPPORTER_REQUIRED);
+        assert!(Locked::of(&serde_json::json!({ "error": "kdn_off", "message": "x" })).is_none());
     }
 
     /// A failed row from last week still says the build kryo.to served then.

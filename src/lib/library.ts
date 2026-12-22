@@ -269,6 +269,7 @@ export type KryoRelease = {
 
 type RawLink = { host?: string; url?: string }
 type RawRelease = {
+  format?: string
   id: string | number
   version?: string | null
   label?: string | null
@@ -310,7 +311,8 @@ export async function fetchReleases(slug: string): Promise<KryoRelease[]> {
   const order = (await call<{ downloadOrder?: string[] }>('settings_get').catch(() => null))?.downloadOrder ?? []
   return raw.map((r) => {
     const links = r.links ?? []
-    const ours = links.some((l) => l.url?.startsWith('/api/download/'))
+    // On KDN there is no link of ours to list: Kryoto asks for it itself (kdn.rs `start`).
+    const ours = r.format === 'depot' || links.some((l) => l.url?.startsWith('/api/download/'))
     const mirrors: ReleaseSource[] = []
     const elsewhere: { host: string; url: string }[] = []
     for (const l of links) {

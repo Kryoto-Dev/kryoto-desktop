@@ -67,6 +67,10 @@ pub struct Journal {
     /// installed (kdn.rs `kdn_set_parts`): Undo ticks them again.
     #[serde(default)]
     pub from_parts: Option<Vec<String>>,
+    /// Files it changed underneath an add-on that has its own version of them
+    /// (addons.rs `Under`). What the add-on kept before is in `dir/under`.
+    #[serde(default)]
+    pub under: Vec<crate::addons::Kept>,
 }
 
 impl Journal {
@@ -181,6 +185,7 @@ pub fn prepare_with(p: Prepare, removed: &[String], from_manifest: Option<String
         from_manifest,
         from_build_sha: None,
         from_parts: None,
+        under: Vec::new(),
     };
     journal.save()?;
     Ok(journal)
