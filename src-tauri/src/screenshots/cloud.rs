@@ -450,7 +450,7 @@ fn waiting<R: Runtime>(app: &AppHandle<R>, state: &State) -> Vec<(String, u64, c
             }
         }
     }
-    out.sort_by(|a, b| b.1.cmp(&a.1));
+    out.sort_by_key(|s| std::cmp::Reverse(s.1));
     out
 }
 

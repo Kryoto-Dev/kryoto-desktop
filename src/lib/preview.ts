@@ -1440,6 +1440,19 @@ Object.assign(HANDLERS, {
     for (const g of previewShots.games) g.shots = g.shots.filter((s) => s.token !== a.token)
     return null
   },
+  // On the account (src-tauri screenshots/cloud.rs): three of this PC's, two from another PC, one on the profile.
+  cloud_shots: () => {
+    const mine = (previewShots.games[0]?.shots ?? []).slice(0, 3).map((s, i) => ({ id: `p${i}`, token: `cloud:p${i}`, title: previewShots.games[0]!.title, slug: null, taken: s.taken, bytes: s.bytes, width: 1920, height: 1080, machine: 'This PC', onProfile: i === 0, nsfw: false, local: s.token }))
+    const now = Math.floor(Date.now() / 1000)
+    const other = [0, 1].map((i) => ({ id: `o${i}`, token: `cloud:o${i}`, title: 'Celeste', slug: 'celeste', taken: now - (i + 2) * 86_400, bytes: 1_800_000, width: 1920, height: 1080, machine: 'LAPTOP', onProfile: false, nsfw: false, local: null }))
+    const shots = [...mine, ...other].filter((s) => !previewCloudGone.has(s.id))
+    return { on: true, signedIn: true, perk: true, allowance: { totalBytes: 5 * 1024 ** 3, maxShotBytes: 25 * 1024 ** 2 }, usage: { bytes: shots.reduce((n, s) => n + s.bytes, 0), shots: shots.length }, manageUrl: 'https://kryo.to/settings/screenshots', shots }
+  },
+  cloud_shot_delete: (a: Record<string, unknown>) => {
+    previewCloudGone.add(String(a.token).replace(/^cloud:/, ''))
+    return null
+  },
+  cloud_shot_open: () => null,
   screenshot_open: () => null,
   screenshot_reveal: () => null,
   screenshots_forget_game: (a: Record<string, unknown>) => {
@@ -1673,6 +1686,9 @@ Object.assign(HANDLERS, {
 })
 
 /** The browser preview's screenshots, by game. */
+/** Pictures taken off the account in the preview (`cloud_shot_delete`). */
+const previewCloudGone = new Set<string>()
+
 const previewShots = (() => {
   const day = 86_400
   const now = Math.floor(Date.now() / 1000)
