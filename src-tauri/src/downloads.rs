@@ -218,6 +218,10 @@ pub struct Download {
     pub kdn: Option<crate::kdn::KdnRelease>,
     /// Bytes a second written to the disk (KDN rows), shown beside the network speed.
     pub disk_speed: u64,
+    /// It installs to a hard disk (KDN rows): fewer connections, and the
+    /// Downloads page says once that installs are slower there.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub hard_disk: bool,
     /// Why it waits or goes slowly (download_rules.rs); none when nothing holds it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hold: Option<crate::download_rules::Hold>,

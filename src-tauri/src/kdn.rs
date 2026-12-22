@@ -55,6 +55,9 @@ pub struct KdnRelease {
     pub store: String,
     /// A short-lived token for the store, bound to this network like today's links.
     pub token: Option<String>,
+    /// The most connections kryo.to allows this account (Faster KDN, a
+    /// supporter perk, allows more); none: the app's own choice.
+    pub connections: Option<u32>,
 }
 
 /// Requests are joined up to this much.
@@ -543,6 +546,11 @@ pub fn connections_for(setting: u32, hard_disk: bool) -> usize {
     setting.clamp(1, most) as usize
 }
 
+/// The same, within what kryo.to allows this account (`KdnRelease::connections`).
+pub fn connections_within(setting: u32, hard_disk: bool, allowed: Option<u32>) -> usize {
+    connections_for(allowed.map_or(setting, |most| setting.min(most.max(1))), hard_disk)
+}
+
 /// The folder a KDN game's manifest paths start from: `install_dir`, or above
 /// it when the game's program is deeper in (`kdn_inside`). None when the
 /// folder no longer looks like that.
@@ -728,8 +736,14 @@ pub async fn run<R: Runtime>(
 
     // The rest from KDN, with the row kept up to date.
     let connections = {
-        let (parent, setting) = (parent.clone(), settings.connections);
-        blocking(move || connections_for(setting, crate::storage::is_hard_disk(&parent))).await?
+        let (parent, setting, allowed) = (parent.clone(), settings.connections, kdn.connections);
+        let (hard_disk, connections) = blocking(move || {
+            let hard_disk = crate::storage::is_hard_disk(&parent);
+            (hard_disk, connections_within(setting, hard_disk, allowed))
+        })
+        .await?;
+        downloads::edit_row(app, id, |d| d.hard_disk = hard_disk);
+        connections
     };
     {
         let (limiter, _governor) = crate::download_rules::govern(app, id, flag);
@@ -1098,9 +1112,9 @@ async fn verify<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame, stop: &Arc<A
 
     let settings = crate::settings::load(app);
     let (install, connections) = {
-        let (bad, dir) = (found.to_repair(), dir.clone());
+        let (bad, dir, allowed) = (found.to_repair(), dir.clone(), kdn.connections);
         blocking(move || {
-            let connections = connections_for(settings.connections, crate::storage::is_hard_disk(&dir));
+            let connections = connections_within(settings.connections, crate::storage::is_hard_disk(&dir), allowed);
             Install::repair(Arc::new(manifest), &manifest_id, &dir, &bad).map(|i| (Arc::new(i), connections))
         })
         .await?
@@ -1201,6 +1215,12 @@ mod tests {
         assert_eq!(connections_for(1, false), 1);
         assert_eq!(connections_for(64, false), 16);
         assert_eq!(connections_for(0, true), 1);
+        // kryo.to's cap for the account (free players fewer than Faster KDN).
+        assert_eq!(connections_within(16, false, Some(8)), 8);
+        assert_eq!(connections_within(4, false, Some(8)), 4);
+        assert_eq!(connections_within(16, true, Some(8)), 4);
+        assert_eq!(connections_within(16, false, None), 16);
+        assert_eq!(connections_within(16, false, Some(0)), 1);
     }
 
     #[test]

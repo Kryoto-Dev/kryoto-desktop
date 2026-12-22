@@ -500,6 +500,38 @@ function HoldLine({ d, pending, onNow }: { d: Dl; pending: boolean; onNow: () =>
   )
 }
 
+const HARD_DISK_SEEN = 'kryoto.kdn-hard-disk-note'
+
+/** Once, the first time a game installs to a hard disk: it is slower there (owner, plan Q31). */
+function HardDiskNote({ d }: { d: Dl }) {
+  const t = useT()
+  const [seen, setSeen] = useState(() => {
+    try {
+      return localStorage.getItem(HARD_DISK_SEEN) === '1'
+    } catch {
+      return false
+    }
+  })
+  if (seen || !d.hardDisk) return null
+  const done = () => {
+    try {
+      localStorage.setItem(HARD_DISK_SEEN, '1')
+    } catch {
+      /* private storage off: it shows again next time */
+    }
+    setSeen(true)
+  }
+  return (
+    <span role="note" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+      <HardDrive className="size-3 shrink-0" aria-hidden />
+      {t('kdn.hardDisk.note')}
+      <button type="button" onClick={done} className="kryo-square text-foreground underline underline-offset-4">
+        {t('kdn.hardDisk.ok')}
+      </button>
+    </span>
+  )
+}
+
 /** The states in which a download is moving, so its frozen cover moves too. */
 const WORKING = new Set<Dl['status']>(['resolving', 'downloading', 'verifying', 'extracting'])
 
@@ -639,6 +671,7 @@ function Current({ d, open }: { d: Dl; open: (() => void) | null }) {
             <AsciiSpark samples={samples} width={56} />
           ) : null}
           <HoldLine d={d} pending={Boolean(pending)} onNow={() => attempt(() => api.move(d.id, 'now'))} />
+          <HardDiskNote d={d} />
         </div>
       </div>
     </section>

@@ -69,6 +69,8 @@ export type Download = {
   kdn?: { manifest: string; manifestId: string; store: string } | null
   /** Bytes a second written to the disk (KDN rows). */
   diskSpeed?: number
+  /** It installs to a hard disk (KDN rows). */
+  hardDisk?: boolean
   /** Why it waits or goes slowly (src-tauri download_rules.rs). `from` is minutes past midnight. */
   hold?: { why: 'hours'; from: number } | { why: 'playing' } | { why: 'slowed' } | { why: 'close'; title: string } | null
   meta: {

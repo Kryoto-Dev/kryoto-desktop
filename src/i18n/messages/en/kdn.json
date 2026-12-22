@@ -1,5 +1,7 @@
 {
   "kdn.disk": "Disk",
+  "kdn.hardDisk.note": "This game is going to a hard disk, so it installs more slowly than it would on an SSD, and games load more slowly from it too.",
+  "kdn.hardDisk.ok": "Got it",
   "kdn.hold.close": "Downloaded. It goes in when you close {title}.",
   "kdn.hold.fullSpeed": "Full speed",
   "kdn.hold.hours": "Waiting for your download hours. Starts at {time}.",
