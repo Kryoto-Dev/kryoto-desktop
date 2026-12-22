@@ -187,9 +187,10 @@ pub fn title_badge(title: &str) -> Option<u32> {
     let t = title.trim_start();
     for (open, close) in [('(', ')'), ('[', ']')] {
         if let Some(rest) = t.strip_prefix(open) {
-            let n: String = rest.chars().take_while(|c| *c != close).collect();
-            let n = n.trim().trim_end_matches('+');
-            if !n.is_empty() && n.len() <= 5 && n.bytes().all(|b| b.is_ascii_digit()) && rest[n.len()..].trim_start().starts_with(close) {
+            let inside: String = rest.chars().take_while(|c| *c != close).collect();
+            let n = inside.trim().trim_end_matches('+');
+            // The closing mark after everything inside, a "+" included: "(99+)".
+            if !n.is_empty() && n.len() <= 5 && n.bytes().all(|b| b.is_ascii_digit()) && rest[inside.len()..].starts_with(close) {
                 return n.parse().ok();
             }
         }
