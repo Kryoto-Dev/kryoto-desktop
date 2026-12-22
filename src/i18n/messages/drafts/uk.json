@@ -863,7 +863,7 @@
   "settings.overlayNotices.quietHint": "Поверх ігор нічого не показується, крім дзвінків. {key} вмикає й вимикає режим під час гри.",
   "settings.overlayNotices.quietKey": "Клавіша: {key}",
   "settings.overlayNotices.quietKeyHeld": "{held}… тепер клавішу",
-  "settings.overlayNotices.quietKeyListen": "Натисніть клавішу або комбінацію, Esc — залишити як є",
+  "settings.overlayNotices.quietKeyListen": "Натисніть клавішу або комбінацію, Esc - залишити як є",
   "settings.overlayNotices.quietKeyReset": "Повернути {key}",
   "settings.overlayNotices.quietKeyTaken": "{key} уже зайнято. Виберіть іншу.",
   "settings.overlayNotices.sound": "Відтворювати звук для кожного",
