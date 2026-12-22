@@ -1,5 +1,6 @@
 import { ProfileLink, TeamName } from '@/ui/TeamName'
 import { Face } from '@/ui/Face'
+import { leaves } from '@/ui/leave'
 export { Face }
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useI18n } from '@/i18n'
@@ -785,6 +786,7 @@ export function FriendsPage({
 
       {flash ? (
         <p
+          ref={leaves}
           role="status"
           className={cn(
             'kryo-pill kryo-toast pointer-events-none fixed bottom-14 left-1/2 z-[650] max-w-[min(90vw,420px)] -translate-x-1/2 truncate px-4 py-2 text-xs shadow-2xl',

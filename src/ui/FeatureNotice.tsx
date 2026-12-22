@@ -8,6 +8,7 @@ import { logWarn } from '@/lib/log'
 import { usePromptTurn, useQuiet } from '@/lib/prompts'
 import { cn } from '@/lib/utils'
 import { NewDot } from '@/ui/NewDot'
+import { leaves } from '@/ui/leave'
 export { NewDot }
 import type { SettingsSection } from '@/settings/SettingsPage'
 
@@ -296,6 +297,7 @@ export function FeatureNotice({ onWeb }: { onWeb: (path: string) => void }) {
 
   return (
     <aside
+      ref={leaves}
       role="status"
       aria-label={`New: ${next.title}`}
       className="kryo-pop kryo-radius grid w-[380px] max-w-[calc(100vw-32px)] gap-3 border border-border bg-card/95 p-4 shadow-2xl shadow-black/60 backdrop-blur"

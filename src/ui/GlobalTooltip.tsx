@@ -89,6 +89,8 @@ export function GlobalTooltip() {
       const text = t?.getAttribute('data-kryo-tooltip')
       if (t && text) open(t, text, activeRef.current ? 90 : HOVER_DELAY_MS)
     }
+    // When the keyboard or a controller last landed on a control with a hint (`onScroll`).
+    let focusedAt = -Infinity
     const onFocus = (e: Event) => {
       const t = targetOf(e.target)
       const text = t?.getAttribute('data-kryo-tooltip')
@@ -99,6 +101,7 @@ export function GlobalTooltip() {
       } catch {
         return
       }
+      focusedAt = performance.now()
       open(t, text, 0)
     }
     const hide = (e: Event) => {
@@ -112,6 +115,12 @@ export function GlobalTooltip() {
       cancel()
       setActive(null)
     }
+    // Moving to a control below the fold scrolls it into view, and that scroll
+    // is not the reader moving on: the hint goes along with its control.
+    const onScroll = () => {
+      if (performance.now() - focusedAt > 300) return dismiss()
+      setActive((cur) => (cur ? { ...cur } : null))
+    }
     document.addEventListener('pointerover', onOver, true)
     document.addEventListener('pointerout', hide, true)
     document.addEventListener('focusin', onFocus, true)
@@ -119,7 +128,7 @@ export function GlobalTooltip() {
     document.addEventListener('pointerdown', dismiss, true)
     document.addEventListener('keydown', dismiss, true)
     document.addEventListener('wheel', dismiss, { capture: true, passive: true })
-    document.addEventListener('scroll', dismiss, true)
+    document.addEventListener('scroll', onScroll, true)
     return () => {
       observer.disconnect()
       cancel()
@@ -130,7 +139,7 @@ export function GlobalTooltip() {
       document.removeEventListener('pointerdown', dismiss, true)
       document.removeEventListener('keydown', dismiss, true)
       document.removeEventListener('wheel', dismiss, true)
-      document.removeEventListener('scroll', dismiss, true)
+      document.removeEventListener('scroll', onScroll, true)
     }
   }, [])
 

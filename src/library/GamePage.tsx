@@ -379,7 +379,7 @@ export const GamePage = memo(function GamePage({
   )
 
   return (
-    <section aria-label={game.title} className="min-h-0 grow overflow-auto" {...gameContext(onContext)}>
+    <section aria-label={game.title} className="kryo-view-in min-h-0 grow overflow-auto" {...gameContext(onContext)}>
       <GameBanner
         title={game.title}
         adult={game.nsfw}
