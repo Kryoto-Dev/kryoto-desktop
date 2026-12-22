@@ -1,0 +1,11 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "player",
+  "description": "The mini player's bar, Kryoto's own page in the mini player window. Never its video view (player-media) or Twitch's chat (player-chat): those are other sites.",
+  "webviews": ["player"],
+  "permissions": [
+    "core:event:default",
+    "core:window:allow-start-dragging",
+    "allow-player"
+  ]
+}

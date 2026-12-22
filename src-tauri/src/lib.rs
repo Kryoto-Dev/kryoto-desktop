@@ -75,6 +75,7 @@ mod safe_delete;
 mod saves;
 mod screenshots;
 mod settings;
+mod sites;
 mod shortcuts;
 mod storage;
 mod system;
@@ -563,8 +564,13 @@ fn shell_theme(app: tauri::AppHandle, dark: bool, shell: Option<[u8; 3]>) {
 }
 
 /// Native suppression covers the shell, popups and every Store navigation.
-#[cfg(windows)]
 fn disable_browser_menu(view: &tauri::Webview) {
+    #[cfg(target_os = "linux")]
+    let _ = view.with_webview(|w| {
+        use webkit2gtk::WebViewExt;
+        w.inner().connect_context_menu(|_, _, _, _| true);
+    });
+    #[cfg(windows)]
     let _ = view.with_webview(|w| unsafe {
         if let Ok(core) = w.controller().CoreWebView2() {
             if let Ok(settings) = core.Settings() {
@@ -1387,7 +1393,7 @@ const BROWSER_STATE_SCRIPT: &str = r#"
 })();
 "#;
 
-fn open_external_url(url: &str) -> Result<(), String> {
+pub(crate) fn open_external_url(url: &str) -> Result<(), String> {
     let parsed: url::Url = url.parse().map_err(|_| "Not a valid address.".to_string())?;
     if !allowed_browser_url(&parsed) {
         return Err(block_reason(&parsed));
@@ -2316,6 +2322,11 @@ fn friend_route_allowed(method: &str, path: &str) -> bool {
         ("POST" | "DELETE", ["", "api", "blocks", n]) | ("POST" | "DELETE", ["", "api", "mutes", n]) => id(n),
         // The emoji you pick most, so the picker's "Frequently used" row follows the account.
         ("GET" | "PUT", ["", "api", "account", "emoji-usage"]) => true,
+        // Pinned sites and the chat provider follow the account (sites.rs,
+        // src/lib/sites.ts); which Fluxer account is linked, read only, so the
+        // Fluxer chat can say who to sign in as.
+        ("GET" | "PATCH", ["", "api", "account", "ui-preferences"]) => true,
+        ("GET", ["", "api", "account", "connections"]) => true,
         // The account's own profile pet, read only: the desktop pet wears the
         // sponsor's gold when that one does (App.tsx, KB-0437).
         ("GET", ["", "api", "account", "profile-layout"]) => true,
@@ -2646,12 +2657,14 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .plugin(
             PluginBuilder::<tauri::Wry, ()>::new("app-context-menu")
-                .js_init_script("document.addEventListener('contextmenu', e => e.preventDefault());")
                 .on_webview_ready(|view| {
                     // Drawn at the player's text size from its first frame.
                     text_size::apply(&view);
-                    #[cfg(windows)]
-                    disable_browser_menu(&view);
+                    // No script: one would run in other sites' pages too. A
+                    // pinned site keeps its browser menu (copy, paste).
+                    if !sites::is_site_view(view.label()) {
+                        disable_browser_menu(&view);
+                    }
                 })
                 .build(),
         )
@@ -3147,6 +3160,23 @@ pub fn run() {
             overlay_sys::overlay_audio_set_mute,
             overlay_sys::overlay_audio_session_volume,
             overlay_sys::overlay_audio_session_mute,
+            sites::sites_get,
+            sites::sites_save,
+            sites::site_mount,
+            sites::site_show,
+            sites::site_navigate,
+            sites::site_action,
+            sites::site_close,
+            sites::site_mute,
+            sites::site_states,
+            sites::site_open_outside,
+            sites::player::site_pop_out,
+            sites::player::player_state,
+            sites::player::player_source,
+            sites::player::player_open,
+            sites::player::player_close,
+            sites::player::player_control,
+            sites::player::player_show_page,
             window_place::update_restart_prepare,
             window_place::relaunch_view,
             pet::pet_menu,
@@ -3376,7 +3406,9 @@ mod tests {
         }
         let cap: serde_json::Value = serde_json::from_str(chat_cap).unwrap();
         assert_eq!(cap["webviews"], serde_json::json!(["main"]));
-        assert_eq!(cap["windows"], serde_json::json!(["main"]));
+        // By view, never by window: the Store and pinned sites are views in the
+        // `main` window too, and a window rule would cover them (sites.rs).
+        assert!(cap.get("windows").is_none());
         assert!(cap.get("remote").is_none(), "chat must never be granted to remote URLs");
     }
 

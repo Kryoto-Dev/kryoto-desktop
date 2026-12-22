@@ -262,11 +262,23 @@ export function closeMenu() {
 /** Where the Store's view is while it is on screen (`lib/window.ts`). */
 let storeBox: { x: number; y: number; width: number; height: number } | null = null
 let storeShown = false
+/** A pinned site's view (sites.rs), a native view over the shell like the Store's. */
+let siteBox: { x: number; y: number; width: number; height: number } | null = null
+let siteShown = false
 const storeListeners = new Set<() => void>()
 export function noteStore(box: typeof storeBox, shown?: boolean) {
   if (box) storeBox = box
   if (shown !== undefined && shown !== storeShown) {
     storeShown = shown
+    storeListeners.forEach((l) => l())
+  }
+}
+
+/** Where a pinned site's view is, and whether it is on screen (shell/SitePage.tsx). */
+export function noteSite(box: typeof storeBox, shown: boolean) {
+  if (box) siteBox = box
+  if (shown !== siteShown) {
+    siteShown = shown
     storeListeners.forEach((l) => l())
   }
 }
@@ -278,14 +290,14 @@ export function useStoreShown(): boolean {
       storeListeners.add(fn)
       return () => storeListeners.delete(fn)
     },
-    () => storeShown,
+    () => storeShown || siteShown,
   )
 }
 
 /** Whether this part of the window is under the Store: anything the shell draws there is covered. */
 export function underStore(r: { left: number; right: number; top: number; bottom: number }) {
-  const s = storeBox
-  return !!s && storeShown && r.left < s.x + s.width && r.right > s.x && r.top < s.y + s.height && r.bottom > s.y
+  const over = (s: typeof storeBox, shown: boolean) => !!s && shown && r.left < s.x + s.width && r.right > s.x && r.top < s.y + s.height && r.bottom > s.y
+  return over(storeBox, storeShown) || over(siteBox, siteShown)
 }
 
 /**

@@ -28,6 +28,7 @@ import { HatchZipExplainer, NEW_IN_SETTINGS, NewDot, NewHere, markSeen, useNewSe
 import { FindGamesButton } from '@/library/FoundGames'
 import { SameGameSetting } from '@/library/PlayersHere'
 import { COMPANION_WHERE } from '@/shell/Companion'
+import { SitesSettings } from '@/settings/SitesSettings'
 import { VrPane } from '@/settings/VrPane'
 import { Bridge } from '@/library/Bridge'
 import { DiscordPane } from '@/settings/DiscordPane'
@@ -428,6 +429,7 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
                 hint="Anonymous totals of Desktop players online, playing or idle. Signed-in play time counts toward community statistics; the play-time board only shows public profiles. Games kryo.to does not list are never shared."
               />
             </SwitchList>
+            <SitesSettings />
             {account.looking && !account.guest ? (
               <Section title="Show me to others playing the same game" anchor="same-game" hint="Who sees you in Playing now and Played on a game's page. Anonymous and private profiles never show, nor games you hid. The same setting as on kryo.to's Friends page.">
                 <SameGameSetting />

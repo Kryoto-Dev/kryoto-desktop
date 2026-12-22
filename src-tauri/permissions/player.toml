@@ -1,0 +1,14 @@
+# The mini player's bar (capabilities/player.json): Kryoto's own page at the
+# top of the mini player window, and nothing else. The video under it is
+# YouTube's or Twitch's page and gets no command (sites.rs,
+# `no_capability_reaches_a_pinned_site`).
+
+[[permission]]
+identifier = "allow-player"
+description = "The mini player's own buttons: play, pause, volume, chat, click-through, close."
+commands.allow = [
+  "player_state",
+  "player_control",
+  "player_close",
+  "player_show_page",
+]

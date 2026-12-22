@@ -41,6 +41,8 @@ import {
   Wine,
   Search as SearchIcon,
   Power,
+  Pin,
+  MessagesSquare,
 } from '@/ui/pixel-icons'
 import { ACTION_FAILED_EVENT, Button, ContextMenu, Modal, type MenuEntry } from '@/ui'
 import { KryoAscii } from '@/ui/ascii/KryoAscii'
@@ -111,6 +113,9 @@ import { flushPlays, isExpectedReportError, reportPlay } from '@/lib/play-report
 import { syncPlaytime } from '@/lib/playtime-sync'
 import { markStoreLooked, noteUpdates } from '@/bigpicture/screensavers/info'
 import { FLUXER_URL, REDDIT_URL, SOURCE_URL, YOUTUBE_URL } from '@/lib/community'
+import { FLUXER_URL, REDDIT_URL, SOURCE_URL, YOUTUBE_URL } from '@/lib/community'
+import { FluxerChat, SitePage, SitesList } from '@/shell/SitePage'
+import { FLUXER_ID, FLUXER_LINK_PATH, isFluxer, isKryotoChat, isMedia, setChatProvider, siteById, siteOpenOutside, siteStartAt, useSites, useSitesAccountSync } from '@/lib/sites'
 import { PROBLEM_LABEL, problemPath, requestPath } from '@/lib/game-help'
 import { entryIsVr, entryLabel, folderName, gameLogs, isWindowsHost, knowsBuild, library, plainPath, playTarget, type LibraryGame } from '@/lib/library'
 import {
@@ -237,6 +242,11 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   const { state: page, actions: web } = browser
   const { toasts, push, dismiss } = useToasts()
   const guest = !!account.guest
+  // Pinned sites, and Fluxer as the chat (lib/sites.ts): the same on every
+  // device of the account.
+  const sites = useSites()
+  const fluxerChat = sites.chatProvider === 'fluxer'
+  useSitesAccountSync(guest ? null : account.username || null)
   const leaveAccount = () => void signOut().catch((e: unknown) => push({ title: t('shell.toast.signOutFailed'), body: errorText(e), gameId: null }))
 
   const settings = useSettings()
@@ -967,10 +977,26 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   const chatTo = useCallback(
     (username: string) => {
       setChatWith({ username, at: Date.now() })
+      setKryotoChat(true)
       go({ kind: 'friends' })
     },
     [go],
   )
+  // The chat, whichever one it is (Settings, General). A conversation with one
+  // Kryoto account is only in Kryoto's own, so `chatTo` opens that one.
+  const [kryotoChat, setKryotoChat] = useState(false)
+  const hasChat = (account.friends && !guest) || fluxerChat
+  const chatName = fluxerChat ? 'Fluxer' : t('shell.menu.friends')
+  const openChat = useCallback(() => {
+    setKryotoChat(false)
+    go({ kind: 'friends' })
+  }, [go])
+  const showFluxer = fluxerChat && !kryotoChat
+  const openFluxer = () => {
+    if (fluxerChat) return openChat()
+    siteStartAt(FLUXER_ID, FLUXER_URL)
+    go({ kind: 'site', id: FLUXER_ID })
+  }
   const openLink = useCallback(
     (link: { action: string; slug: string }) => {
       if (link.action === 'settings') {
@@ -1013,7 +1039,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
     }
     // What's new's places (openPlace), then the few only a link names.
     if (link.slug === 'library' || link.slug === 'downloads' || link.slug === 'screenshots' || link.slug === 'bridge' || link.slug === 'store') return openPlaceRef.current({ kind: link.slug })
-    if (link.slug === 'friends') return account.friends && !guest ? go({ kind: 'friends' }) : undefined
+    if (link.slug === 'friends') return hasChat ? openChat() : undefined
     if (link.slug === 'setup') return setOverlay({ kind: 'setup' })
     if (link.slug === 'whats-new') return setOverlay({ kind: 'news' })
     setBigPicture(true)
@@ -1315,8 +1341,8 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
       { id: 'page:library', group: 'Pages', label: t('shell.tab.library'), keywords: 'your library games installed home', onSelect: () => go({ kind: 'home' }) },
       { id: 'page:downloads', group: 'Pages', label: t('shell.menu.downloads'), keywords: 'queue progress', onSelect: () => go({ kind: 'downloads' }) },
       { id: 'page:screenshots', group: 'Pages', label: t('shell.menu.screenshots'), keywords: 'pictures captures gallery', onSelect: () => go({ kind: 'screenshots' }) },
-      ...(account.friends && !guest
-        ? [{ id: 'page:friends', group: 'Pages', label: t('shell.menu.friends'), keywords: 'chat messages dm social', onSelect: () => go({ kind: 'friends' }) }]
+      ...(hasChat
+        ? [{ id: 'page:friends', group: 'Pages', label: chatName, keywords: 'chat messages dm social friends', onSelect: openChat }]
         : []),
       { id: 'page:blog', group: 'Pages', label: t('shell.menu.blog'), keywords: 'news posts', onSelect: () => openWeb('/blog') },
       { id: 'page:collections', group: 'Pages', label: t('shell.menu.collections'), keywords: 'lists curated', onSelect: () => openWeb('/collections/discover') },
@@ -1362,15 +1388,17 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
       label: t('shell.tab.community'),
       onOpen: () => openWeb('/community'),
       items: [
-        ...(account.friends && !guest ? [{ label: t('shell.menu.friends'), icon: <MessageCircle />, onSelect: () => go({ kind: 'friends' }) }, { separator: true as const }] : []),
+        ...(hasChat ? [{ label: chatName, icon: <MessageCircle />, onSelect: openChat }, { separator: true as const }] : []),
         { label: t('shell.menu.statistics'), icon: <ChartColumn />, onSelect: () => openWeb('/community?tab=stats') },
         { label: t('shell.menu.blog'), icon: <Newspaper />, onSelect: () => openWeb('/blog') },
         { label: t('shell.menu.collections'), icon: <Layers />, onSelect: () => openWeb('/collections/discover') },
         { label: t('shell.menu.gameTesters'), icon: <FlaskConical />, onSelect: () => openWeb('/testers') },
         { label: t('shell.menu.art'), icon: <Palette />, onSelect: () => openWeb('/art') },
         { label: t('shell.menu.contribute'), icon: <HeartHandshake />, onSelect: () => openWeb('/contribute') },
+        { label: t('shell.sites.title'), icon: <Pin />, onSelect: () => go({ kind: 'site', id: '' }) },
         { separator: true },
-        { label: 'Fluxer', icon: <ArrowUpRight />, onSelect: () => void openExternal(FLUXER_URL) },
+        // Kryoto's community, inside Kryoto: its invite, for somebody new to it.
+        { label: 'Fluxer', icon: <MessagesSquare />, onSelect: openFluxer },
         { label: 'Reddit', icon: <ArrowUpRight />, onSelect: () => void openExternal(REDDIT_URL) },
         { label: 'YouTube', icon: <ArrowUpRight />, onSelect: () => void openExternal(YOUTUBE_URL) },
       ],
@@ -1385,7 +1413,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
             { label: t('shell.menu.profile'), icon: <User />, onSelect: () => openWeb(`/user/${username}`) },
             { label: t('shell.menu.libraryOnSite'), icon: <Bookmark />, onSelect: () => openWeb('/library') },
             { label: t('shell.menu.myCollections'), icon: <FolderHeart />, onSelect: () => openWeb('/library?tab=collections') },
-            ...(account.friends ? [{ label: t('shell.menu.friends'), icon: <MessageCircle />, onSelect: () => go({ kind: 'friends' }) }] : []),
+            ...(hasChat ? [{ label: chatName, icon: <MessageCircle />, onSelect: openChat }] : []),
             { label: t('shell.menu.notifications'), icon: <BellIcon />, onSelect: () => openWeb('/notifications') },
           ],
         },
@@ -1395,7 +1423,39 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
       ? tabForUrl(webUrl, settings?.catalogEndpoint)
       : view.kind === 'friends' || view.kind === 'settings'
         ? 'profile'
-        : 'library'
+        : view.kind === 'site'
+          ? 'community'
+          : 'library'
+
+  // A pinned site: kryo.to's own chat is the app's own chat when the account
+  // has it (no second chat device in a browser profile).
+  const openSite = useCallback(
+    (id: string) => {
+      const site = siteById(id)
+      if (site && isKryotoChat(site.url) && account.chat && !guest && !fluxerChat) return openChat()
+      if (site && isFluxer(site.url) && fluxerChat) return openChat()
+      go({ kind: 'site', id })
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [account.chat, guest, fluxerChat],
+  )
+  // The mini player's Open in Kryoto: a pinned YouTube or Twitch goes to the video.
+  useEffect(() => {
+    let gone = false
+    let stopPage: (() => void) | undefined
+    void on<string>('player-show-page', (url) => {
+      const host = (u: string) => { try { return new URL(u).hostname.replace(/^(www|m)\./, '') } catch { return '' } }
+      const pinned = sites.pinned.find((s) => isMedia(s.url) && host(s.url) === host(url))
+      if (!pinned) return void siteOpenOutside(url).catch(() => {})
+      siteStartAt(pinned.id, url)
+      go({ kind: 'site', id: pinned.id })
+    }).then((fn) => (gone ? fn() : (stopPage = fn)))
+    return () => {
+      gone = true
+      stopPage?.()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sites.pinned])
 
   // Controllers (kryo.to feature flag `controller`): read while the account
   // has it, move around the client with one, and open Settings > Devices
@@ -1483,7 +1543,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
       ? [
           { label: t('shell.menu.libraryOnSite'), icon: <Bookmark />, onSelect: () => openWeb('/library') },
           { label: t('shell.menu.myCollections'), icon: <FolderHeart />, onSelect: () => openWeb('/library?tab=collections') },
-          ...(account.friends ? [{ label: t('shell.menu.friends'), icon: <MessageCircle />, onSelect: () => go({ kind: 'friends' }) }] : []),
+          ...(hasChat ? [{ label: chatName, icon: <MessageCircle />, onSelect: openChat }] : []),
           { label: t('shell.menu.notifications'), icon: <BellIcon />, onSelect: () => openWeb('/notifications') },
         ]
       : []
@@ -1671,7 +1731,12 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
 
   // A listed game that has since been installed opens as the game it now is.
   // The overlay has Friends of its own: the page under it must not be a second one.
-  const shownView: View = companion && view.kind === 'friends' ? { kind: 'home' } : view
+  const shownView: View = companion && (view.kind === 'friends' || view.kind === 'site') ? { kind: 'home' } : view
+  // A pinned site's native view is on screen only with nothing over the page.
+  const siteActive = !companion && !dialogs && !bigPicture && !overlay
+  const siteOnScreen = siteActive && ((view.kind === 'site' && view.id !== '') || (view.kind === 'friends' && showFluxer))
+  const linkFluxer = () => openWeb(FLUXER_LINK_PATH)
+  const toKryotoChat = account.friends && !guest ? () => void setChatProvider('kryoto').catch(() => {}) : null
   const runningSince = useRunningSince(lib.running)
   const catalogInstalled = shownView.kind === 'catalog' ? (lib.games.find((g) => g.slug === shownView.slug) ?? null) : null
   const selectedId = shownView.kind === 'game' ? shownView.id : catalogInstalled?.id ?? null
@@ -1721,7 +1786,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   // for a tab further along the row, left for one before it. The Store is a
   // native view and shows as it is; this is for the client's own pages.
   const stage = useRef({ key: '', tab: currentTab, dx: 0 })
-  const stageKey = shownView.kind === 'web' ? 'web' : shownView.kind === 'settings' ? 'settings' : shownView.kind === 'friends' ? 'friends' : 'library'
+  const stageKey = shownView.kind === 'web' ? 'web' : shownView.kind === 'settings' ? 'settings' : shownView.kind === 'friends' ? 'friends' : shownView.kind === 'site' ? `site:${shownView.id}` : 'library'
   if (stage.current.key !== stageKey) {
     const order: TopTab[] = ['store', 'library', 'community', 'profile']
     const step = Math.sign(order.indexOf(currentTab) - order.indexOf(stage.current.tab))
@@ -1745,6 +1810,18 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
             onSignIn={signIn}
           />
         </Suspense>
+      </div>
+    )
+  } else if (shownView.kind === 'site') {
+    content = (
+      <div className="absolute inset-0 flex flex-col bg-background">
+        {shownView.id && siteById(shownView.id) ? <SitePage id={shownView.id} active={siteActive} /> : <SitesList onOpen={openSite} />}
+      </div>
+    )
+  } else if (shownView.kind === 'friends' && showFluxer) {
+    content = (
+      <div className="absolute inset-0 flex flex-col bg-background">
+        <FluxerChat active={siteActive} signedIn={!guest} onLink={linkFluxer} onKryotoChat={toKryotoChat} />
       </div>
     )
   } else if (shownView.kind === 'friends') {
@@ -1902,7 +1979,14 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
           running={lib.running}
           runningSince={runningSince}
           downloads={dl}
+          sitesSlot={(id) =>
+            id ? <SitePage id={fluxerChat && isFluxer(siteById(id)?.url ?? '') ? FLUXER_ID : id} active={!dialogs && !overlay} /> : null
+          }
+          sites={sites.pinned}
           friendsSlot={
+            showFluxer ? (
+              <FluxerChat active={!dialogs && !overlay} signedIn={!guest} onLink={() => { companionExpand(); linkFluxer() }} onKryotoChat={null} />
+            ) : (
             <Suspense fallback={null}>
               <FriendsPage
                 account={account}
@@ -1913,6 +1997,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
                 onJoinInvite={joinInvite}
               />
             </Suspense>
+            )
           }
           onPlay={(g) => {
             // The full window: Play may have to ask something first.
@@ -1961,7 +2046,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
         nav={
           <NavBar
             current={currentTab}
-            overStore={storeVisible}
+            overStore={storeVisible || siteOnScreen}
             tabs={tabs}
             canBack={canBack}
             canForward={canForward}
@@ -2021,7 +2106,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
       <NetworkBlocked health={health} />
       {companion ? null : <BottomBar
         downloads={dl}
-        notice={view.kind === 'web' ? (toasts[toasts.length - 1] ?? null) : null}
+        notice={view.kind === 'web' || siteOnScreen ? (toasts[toasts.length - 1] ?? null) : null}
         onNotice={(t) => {
           dismiss(t.key)
           openToast(t)
@@ -2030,10 +2115,15 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
         onAddGame={() => setOverlay({ kind: 'add', slug: pageSlug })}
         onInstallFile={() => installFromFile(pageSlug)}
         onDownloads={() => go({ kind: 'downloads' })}
-        onFriends={account.friends ? () => go({ kind: 'friends' }) : undefined}
+        onFriends={hasChat ? openChat : undefined}
         friendsActive={view.kind === 'friends'}
+        fluxerChat={fluxerChat}
+        sites={sites.pinned}
+        siteActive={view.kind === 'site' ? view.id : null}
+        onSite={openSite}
+        onSites={() => go({ kind: 'site', id: '' })}
       />}
-      {view.kind !== 'web' || bigPicture ? (
+      {(view.kind !== 'web' && !siteOnScreen) || bigPicture ? (
         <Toasts toasts={toasts} onOpen={openToast} onDismiss={dismiss}>
           <FeatureNotice onWeb={openWeb} />
           <WriteupNudge games={lib.games} running={lib.running} signedIn={!guest} onWeb={openWeb} />

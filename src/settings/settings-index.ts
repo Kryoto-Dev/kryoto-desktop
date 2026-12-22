@@ -41,6 +41,8 @@ export const SETTING_INDEX: SettingEntry[] = [
     keywords: 'startup autostart login sign in boot start with windows start with my computer close window tray background minimize to tray run in background',
   },
   { section: 'general', label: 'Built-in browser', keywords: 'ads ad blocker adblock filter other sites' },
+  { section: 'general', anchor: 'chat-provider', label: 'Chat provider', keywords: 'fluxer chat messages friends calls voice provider' },
+  { section: 'general', anchor: 'pinned-sites', label: 'Pinned sites', keywords: 'youtube twitch ads ad blocker mini player picture in picture pinned sites websites' },
   { section: 'general', label: 'Play time and activity', keywords: 'playtime privacy telemetry share statistics stats online idle' },
   { section: 'general', anchor: 'same-game', label: 'Show me to others playing the same game', keywords: 'playing now played find players looking to play privacy visible who sees' },
   { section: 'general', label: 'Setup', keywords: 'first run welcome onboarding wizard extras windows security proton where games go' },

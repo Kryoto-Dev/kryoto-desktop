@@ -59,6 +59,14 @@ async function mount() {
         <PetApp />
       </StrictMode>,
     )
+  } else if (label === 'player') {
+    // The mini player's bar (sites.rs): YouTube or Twitch over games.
+    const { PlayerApp } = await import('./player/PlayerApp')
+    root.render(
+      <StrictMode>
+        <PlayerApp />
+      </StrictMode>,
+    )
   } else if (label === 'tray') {
     const { TrayApp } = await import('./tray/TrayApp')
     root.render(

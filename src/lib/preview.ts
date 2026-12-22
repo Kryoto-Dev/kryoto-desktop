@@ -1341,6 +1341,17 @@ let previewPadConfig = {
 const previewFixLookups = new Map<string, unknown>()
 const previewRepairs = new Map<string, { source: unknown; online: unknown; report: { game: { title: string; slug: string }; source: string; version: string; warnings: string[] } }>()
 
+// Pinned sites (lib/sites.ts): the list works; the pages themselves only open in the app.
+let previewSites: Record<string, unknown> = { pinned: [], started: false, blockAds: true, chatProvider: 'kryoto', player: null, changedAt: 0 }
+Object.assign(HANDLERS, {
+  sites_get: () => clone(previewSites),
+  sites_save: (a: Record<string, unknown>) => { previewSites = { ...(a.file as Record<string, unknown>), player: previewSites.player }; previewBus.emit('sites-changed', clone(previewSites)); return clone(previewSites) },
+  site_states: () => [],
+  site_show: () => null,
+  site_close: () => null,
+  player_state: () => ({ open: false, title: '', page: '', chatAvailable: false, chat: false, clickThrough: false, muted: false, volume: 1, paused: false, controls: true }),
+  player_source: () => null,
+})
 Object.assign(HANDLERS, {
   pad_start: () => { previewBus.emit('pad-list', clone(previewPads)); return previewPads },
   pad_stop: () => null,
