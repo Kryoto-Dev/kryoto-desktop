@@ -112,7 +112,10 @@ fn is_hash(text: &str) -> bool {
 /// The KDN build in a game's listing, if it is one: the release asked for
 /// (`release`, a version), else the current one.
 pub fn listed_in(listing: &serde_json::Value, release: Option<&str>) -> Option<Listed> {
-    let picked = downloads::listed_build(listing, release)?;
+    depot_of(downloads::listed_build(listing, release)?)
+}
+
+fn depot_of(picked: &serde_json::Value) -> Option<Listed> {
     if picked["format"].as_str() != Some("depot") || picked["archived"].as_bool() == Some(true) {
         return None;
     }
@@ -123,6 +126,12 @@ pub fn listed_in(listing: &serde_json::Value, release: Option<&str>) -> Option<L
         _ => return None,
     };
     Some(Listed { release, manifest_id })
+}
+
+/// An add-on's KDN build in a game's listing (`addons`, each with the same
+/// `format` and `kdn` as a release), the first one `wanted` says yes to.
+pub fn listed_addon(listing: &serde_json::Value, wanted: impl Fn(&Listed) -> bool) -> Option<Listed> {
+    listing["addons"].as_array()?.iter().filter_map(depot_of).find(|l| wanted(l))
 }
 
 /// kryo.to's answer to `POST /api/games/<slug>/kdn`, checked: it is the build
@@ -161,7 +170,10 @@ pub async fn release_of_row<R: Runtime>(app: &AppHandle<R>, client: &reqwest::Cl
     }
     let slug = row.slug.as_deref()?;
     let Some(listing) = downloads::game_listing(app, client, slug).await else { return row.kdn.clone() };
-    let listed = listed_in(&listing, row.release.as_deref())?;
+    let listed = match &row.addon_release {
+        Some(id) => listed_addon(&listing, |l| l.release == *id)?,
+        None => listed_in(&listing, row.release.as_deref())?,
+    };
     match access(app, slug, &listed).await {
         Ok(Access::Granted(kdn)) => Some(kdn),
         Ok(Access::Refused) => None,
@@ -207,6 +219,7 @@ fn prune_manifests<R: Runtime>(app: &AppHandle<R>) {
     let data = crate::game_update::data_dir(app);
     let mut wanted: std::collections::HashSet<String> = games.iter().filter_map(|g| g.kdn_manifest.clone()).collect();
     wanted.extend(games.iter().filter_map(|g| crate::game_update::latest(&data, g.slug.as_deref()?)?.from_manifest));
+    wanted.extend(games.iter().flat_map(|g| &g.addons).filter_map(|a| a.kdn_manifest.clone()));
     wanted.extend(app.state::<downloads::Downloads>().manifests_in_use());
     for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let path = entry.path();
@@ -638,12 +651,15 @@ struct Work {
 /// meant to be there and is not (deleted, or cut short) is written anew, so
 /// installing again over an emptied folder brings the game back. A part no
 /// longer ticked is files the new selection does not have: removed.
-fn work_for_update(old: &Manifest, old_parts: &[String], new: &Manifest, dir: &Path, parts: &[String]) -> Work {
+///
+/// `theirs`: a path an add-on has its own version of. One the build did not
+/// change is the add-on's still, however long it is now.
+fn work_for_update(old: &Manifest, old_parts: &[String], new: &Manifest, dir: &Path, parts: &[String], theirs: &dyn Fn(&str) -> bool) -> Work {
     let d = kryoto_depot::diff::diff(old, old_parts, new, parts);
     let mut files = d.to_write();
     files.extend(d.unchanged.iter().filter(|&&i| {
         let f = &new.files[i as usize];
-        !std::fs::metadata(kryoto_depot::local::join(dir, &f.path)).is_ok_and(|m| m.is_file() && m.len() == f.size)
+        !theirs(&f.path) && !std::fs::metadata(kryoto_depot::local::join(dir, &f.path)).is_ok_and(|m| m.is_file() && m.len() == f.size)
     }));
     files.sort_unstable();
     Work { files, removed: d.removed, local: LocalChunks::from_manifest(old, dir) }
@@ -936,9 +952,19 @@ pub async fn run<R: Runtime>(
     // stays as it is, and playable, until the end.
     let work = {
         let (app, id, flag, m, dest, parts, had) = (app.clone(), id.to_string(), flag.clone(), manifest.clone(), dest.clone(), parts.clone(), old_parts.clone());
+        // What the game's add-ons put there: theirs, and more chunks to copy from.
+        let game = existing.clone();
         blocking(move || -> Result<Work, String> {
             if let Some(old) = old {
-                return Ok(work_for_update(&old, &had, &m, &dest, &parts));
+                let (theirs, addon_places) = game
+                    .map(|g| {
+                        let root = crate::addons::game_root(&app, &g);
+                        (addon_files(&g, &root, &dest), addon_chunks(&app, &g, &root))
+                    })
+                    .unwrap_or_default();
+                let mut work = work_for_update(&old, &had, &m, &dest, &parts, &|p| theirs.contains(&crate::release_files::key(p)));
+                work.local.merge(addon_places);
+                return Ok(work);
             }
             let all = m.files_of(&parts);
             if !dest.is_dir() {
@@ -978,106 +1004,9 @@ pub async fn run<R: Runtime>(
         let (m, mid, staging, parent, files, title) = (manifest.clone(), kdn.manifest_id.clone(), staging.clone(), parent.clone(), files.clone(), title.clone());
         blocking(move || start_or_resume(m, &mid, &staging, files, |bytes| crate::storage::check_room(&parent, bytes, &title))).await??
     };
-    let install = Arc::new(install);
-    let (written, total) = install.progress();
-    downloads::edit_row(app, id, |d| {
-        d.extracted = written;
-        d.extract_total = Some(total);
-        d.total = Some(install.to_download());
-        d.received = 0;
-    });
-    downloads::emit_pub(app, true);
-
-    // Chunks already on this PC first.
-    if !local.is_empty() {
-        let (i, handle, row, flag) = (install.clone(), app.clone(), id.to_string(), flag.clone());
-        blocking(move || -> Result<(), String> {
-            let (app, id) = (handle, row);
-            let halt = Halt::of(&flag);
-            let mut disk = downloads::SpeedMeterPub::new();
-            let speed = Mutex::new((&mut disk, 0u64));
-            i.fill_from(&local, Some(&halt.now), &|n| {
-                halt.look();
-                let mut s = speed.lock().unwrap_or_else(|p| p.into_inner());
-                s.1 = s.0.add(n);
-                downloads::edit_row(&app, &id, |d| {
-                    d.extracted = written + n;
-                    d.disk_speed = s.1;
-                });
-                downloads::emit_pub(&app, false);
-            })
-            .and_then(|_| i.checkpoint())
-            .map_err(|e| downloads::explain_os_error(e.to_string()))
-        })
-        .await??;
-        downloads::edit_row(app, id, |d| d.total = Some(install.to_download()));
-    }
-
-    // The rest from KDN, with the row kept up to date.
-    let connections = {
-        let (parent, setting, allowed) = (parent.clone(), settings.connections, kdn.connections);
-        let (hard_disk, connections) = blocking(move || {
-            let hard_disk = crate::storage::is_hard_disk(&parent);
-            (hard_disk, connections_within(setting, hard_disk, allowed))
-        })
-        .await?;
-        downloads::edit_row(app, id, |d| d.hard_disk = hard_disk);
-        connections
-    };
-    {
-        let (limiter, _governor) = crate::download_rules::govern(app, id, flag);
-        let counters = Arc::new(Counters::default());
-        let _reporter = Reporter::start(app, id, &install, &counters);
-        let mut line = Line { client: client.clone(), store: kdn.store.clone(), token: kdn.token.clone(), connections, limiter, stop: flag.clone(), counters };
-        let mut refreshes = 0;
-        loop {
-            let before = line.counters.received.load(Ordering::SeqCst);
-            match fetch_missing(install.clone(), &line).await {
-                Ok(()) => break,
-                Err(_) if stopped() => return Err(downloads::STOPPED.into()),
-                Err(Trouble::Expired) => {
-                    refreshes = if line.counters.received.load(Ordering::SeqCst) > before { 1 } else { refreshes + 1 };
-                    let fresh = if refreshes > MAX_REFRESHES { None } else { release_of_row(app, &client, &item).await };
-                    // Another build came out meanwhile: this one may be gone.
-                    let Some(fresh) = fresh.filter(|f| f.manifest_id == kdn.manifest_id) else {
-                        storage_failed(id, StorageFailure::Unreachable);
-                        return Err("Kryoto's storage no longer accepts this download. Press Retry to ask kryo.to for it again: what arrived is kept.".into());
-                    };
-                    (line.store, line.token) = (fresh.store.clone(), fresh.token.clone());
-                    kdn = fresh;
-                    downloads::edit_row(app, id, |d| d.kdn = Some(kdn.clone()));
-                }
-                Err(e) => {
-                    let problems = line.counters.take_problems();
-                    if !matches!(e, Trouble::Disk(_)) {
-                        storage_failed(id, if problems.is_empty() { StorageFailure::Unreachable } else { StorageFailure::Damaged });
-                        report(app, item.slug.as_deref(), &kdn, problems);
-                    }
-                    return Err(e.to_string());
-                }
-            }
-        }
-    }
-    {
-        let i = install.clone();
-        blocking(move || i.finish()).await?.map_err(|e| downloads::explain_os_error(e.to_string()))?;
-    }
-
-    // Downloaded while the old build plays: it goes in once the game closes,
-    // and the next download has its turn meanwhile (Q23).
-    if let Some(game) = existing.as_ref().filter(|g| crate::library::is_running(app, &g.id)) {
-        downloads::set_status_pub(app, id, Status::Queued, None);
-        downloads::edit_row(app, id, |d| d.hold = Some(Hold::Close { title: game.title.clone() }));
-        downloads::emit_pub(app, true);
-        drop(turn.take());
-        while crate::library::is_running(app, &game.id) && !stopped() {
-            tokio::time::sleep(Duration::from_secs(1)).await;
-        }
-        downloads::edit_row(app, id, |d| d.hold = None);
-        turn = downloads::wait_for_turn(app, id, flag).await;
-        if turn.is_none() {
-            return Err(downloads::STOPPED.into());
-        }
+    fetch_into(app, id, flag, settings, &client, &item, &mut kdn, install, local, &parent).await?;
+    if let Some(game) = &existing {
+        wait_until_closed(app, id, flag, game, &mut turn).await?;
     }
 
     // Into place.
@@ -1171,6 +1100,220 @@ pub async fn run<R: Runtime>(
     Ok(())
 }
 
+/// The install's files filled: the chunks already on this PC (`local`) first,
+/// the rest from KDN, with the row kept up to date. Every file whole at the end.
+#[allow(clippy::too_many_arguments)]
+async fn fetch_into<R: Runtime>(
+    app: &AppHandle<R>,
+    id: &str,
+    flag: &Arc<AtomicU8>,
+    settings: &crate::settings::Settings,
+    client: &reqwest::Client,
+    item: &downloads::Download,
+    kdn: &mut KdnRelease,
+    install: Install,
+    local: LocalChunks,
+    parent: &Path,
+) -> Result<(), String> {
+    let stopped = || flag.load(Ordering::SeqCst) != RUN;
+    let install = Arc::new(install);
+    let (written, total) = install.progress();
+    downloads::edit_row(app, id, |d| {
+        d.extracted = written;
+        d.extract_total = Some(total);
+        d.total = Some(install.to_download());
+        d.received = 0;
+    });
+    downloads::emit_pub(app, true);
+
+    // Chunks already on this PC first.
+    if !local.is_empty() {
+        let (i, handle, row, flag) = (install.clone(), app.clone(), id.to_string(), flag.clone());
+        blocking(move || -> Result<(), String> {
+            let (app, id) = (handle, row);
+            let halt = Halt::of(&flag);
+            let mut disk = downloads::SpeedMeterPub::new();
+            let speed = Mutex::new((&mut disk, 0u64));
+            i.fill_from(&local, Some(&halt.now), &|n| {
+                halt.look();
+                let mut s = speed.lock().unwrap_or_else(|p| p.into_inner());
+                s.1 = s.0.add(n);
+                downloads::edit_row(&app, &id, |d| {
+                    d.extracted = written + n;
+                    d.disk_speed = s.1;
+                });
+                downloads::emit_pub(&app, false);
+            })
+            .and_then(|_| i.checkpoint())
+            .map_err(|e| downloads::explain_os_error(e.to_string()))
+        })
+        .await??;
+        downloads::edit_row(app, id, |d| d.total = Some(install.to_download()));
+    }
+
+    // The rest from KDN, with the row kept up to date.
+    let connections = {
+        let (parent, setting, allowed) = (parent.to_path_buf(), settings.connections, kdn.connections);
+        let (hard_disk, connections) = blocking(move || {
+            let hard_disk = crate::storage::is_hard_disk(&parent);
+            (hard_disk, connections_within(setting, hard_disk, allowed))
+        })
+        .await?;
+        downloads::edit_row(app, id, |d| d.hard_disk = hard_disk);
+        connections
+    };
+    {
+        let (limiter, _governor) = crate::download_rules::govern(app, id, flag);
+        let counters = Arc::new(Counters::default());
+        let _reporter = Reporter::start(app, id, &install, &counters);
+        let mut line = Line { client: client.clone(), store: kdn.store.clone(), token: kdn.token.clone(), connections, limiter, stop: flag.clone(), counters };
+        let mut refreshes = 0;
+        loop {
+            let before = line.counters.received.load(Ordering::SeqCst);
+            match fetch_missing(install.clone(), &line).await {
+                Ok(()) => break,
+                Err(_) if stopped() => return Err(downloads::STOPPED.into()),
+                Err(Trouble::Expired) => {
+                    refreshes = if line.counters.received.load(Ordering::SeqCst) > before { 1 } else { refreshes + 1 };
+                    let fresh = if refreshes > MAX_REFRESHES { None } else { release_of_row(app, client, item).await };
+                    // Another build came out meanwhile: this one may be gone.
+                    let Some(fresh) = fresh.filter(|f| f.manifest_id == kdn.manifest_id) else {
+                        storage_failed(id, StorageFailure::Unreachable);
+                        return Err("Kryoto's storage no longer accepts this download. Press Retry to ask kryo.to for it again: what arrived is kept.".into());
+                    };
+                    (line.store, line.token) = (fresh.store.clone(), fresh.token.clone());
+                    *kdn = fresh;
+                    downloads::edit_row(app, id, |d| d.kdn = Some(kdn.clone()));
+                }
+                Err(e) => {
+                    let problems = line.counters.take_problems();
+                    if !matches!(e, Trouble::Disk(_)) {
+                        storage_failed(id, if problems.is_empty() { StorageFailure::Unreachable } else { StorageFailure::Damaged });
+                        report(app, item.slug.as_deref(), kdn, problems);
+                    }
+                    return Err(e.to_string());
+                }
+            }
+        }
+    }
+    {
+        let i = install.clone();
+        blocking(move || i.finish()).await?.map_err(|e| downloads::explain_os_error(e.to_string()))?;
+    }
+    Ok(())
+}
+
+/// Downloaded while the game plays: it goes in once the game closes, and the
+/// next download has its turn meanwhile (Q23).
+async fn wait_until_closed<R: Runtime>(app: &AppHandle<R>, id: &str, flag: &Arc<AtomicU8>, game: &LibraryGame, turn: &mut Option<downloads::Turn<R>>) -> Result<(), String> {
+    let stopped = || flag.load(Ordering::SeqCst) != RUN;
+    if crate::library::is_running(app, &game.id) {
+        downloads::set_status_pub(app, id, Status::Queued, None);
+        downloads::edit_row(app, id, |d| d.hold = Some(Hold::Close { title: game.title.clone() }));
+        downloads::emit_pub(app, true);
+        drop(turn.take());
+        while crate::library::is_running(app, &game.id) && !stopped() {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+        downloads::edit_row(app, id, |d| d.hold = None);
+        *turn = downloads::wait_for_turn(app, id, flag).await;
+        if turn.is_none() {
+            return Err(downloads::STOPPED.into());
+        }
+    }
+    Ok(())
+}
+
+/* ── Add-ons ────────────────────────────────────────────────── */
+
+/// The folder an add-on's manifest is relative to: the game's own, or the one
+/// above it when the add-on brings the game's folder with it (as an archive
+/// may, addons.rs). None when its files cannot be told apart from others.
+fn addon_base(root: &Path, m: &Manifest, addon: &crate::addons::InstalledAddon) -> Option<PathBuf> {
+    if m.files.iter().any(|f| addon.files.contains(&f.path)) {
+        return Some(root.to_path_buf());
+    }
+    let inside = format!("{}/", root.file_name()?.to_string_lossy());
+    (!m.files.is_empty() && m.files.iter().all(|f| f.path.starts_with(&inside))).then(|| root.parent().map(Path::to_path_buf))?
+}
+
+/// Every path the game's add-ons wrote (`root` is what they are recorded
+/// from), as the manifest installed in `dest` names it.
+fn addon_files(game: &LibraryGame, root: &Path, dest: &Path) -> std::collections::BTreeSet<String> {
+    game.addons.iter().flat_map(|a| &a.files).filter_map(|rel| downloads::from_root(root, dest, rel)).map(|p| crate::release_files::key(&p)).collect()
+}
+
+/// Where the chunks of a game's KDN add-ons lie in its folder. An add-on often
+/// shares chunks with its game (a file it changes a little, a common library)
+/// or with its own last build. Each is checked when read, so a file another
+/// add-on wrote over is only no help.
+fn addon_chunks<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame, root: &Path) -> LocalChunks {
+    let mut all = LocalChunks::default();
+    for a in &game.addons {
+        let Some(m) = a.kdn_manifest.as_deref().and_then(|id| kept_manifest(app, id)) else { continue };
+        if let Some(base) = addon_base(root, &m, a) {
+            all.merge(LocalChunks::from_manifest(&m, &base));
+        }
+    }
+    all
+}
+
+/// Install (or update) an add-on's KDN release: a DLC, a language pack, a fix.
+/// Its files are made whole beside the game, from chunks the game has already
+/// and the rest from KDN, then go in as an archive's would (addons.rs `apply`),
+/// so Remove puts the game's own files back the same way.
+pub async fn run_addon<R: Runtime>(
+    app: &AppHandle<R>,
+    id: &str,
+    flag: &Arc<AtomicU8>,
+    settings: &crate::settings::Settings,
+    mut kdn: KdnRelease,
+    turn: downloads::Turn<R>,
+) -> Result<(), String> {
+    let mut turn = Some(turn);
+    let stopped = || flag.load(Ordering::SeqCst) != RUN;
+    let client = downloads::client_builder().build().map_err(|e| e.to_string())?;
+    downloads::edit_row(app, id, |d| {
+        d.kdn = Some(kdn.clone());
+        d.started_at = Some(downloads::now());
+        d.unpack_started_at = None;
+    });
+    downloads::set_status_pub(app, id, Status::Resolving, None);
+    let item = downloads::snapshot(app, id).ok_or("The download is gone.")?;
+    let game = crate::addons::game_of(app, &item)?;
+    let manifest = Arc::new(fetch_manifest(app, &client, &kdn).await.inspect_err(|_| storage_failed(id, StorageFailure::Unreachable))?);
+    if stopped() {
+        return Err(downloads::STOPPED.into());
+    }
+    let root = crate::addons::game_root(app, &game);
+    let parent = root.parent().map(Path::to_path_buf).ok_or("The game's folder cannot be found.")?;
+    // Its release in the name: another add-on of this game may be half done too.
+    let staging = parent.join(format!(".{}.{}.installing", downloads::safe_name(&game.title), kdn.release));
+    downloads::edit_row(app, id, |d| d.staging = Some(staging.to_string_lossy().into_owned()));
+    downloads::set_status_pub(app, id, Status::Downloading, None);
+    let (install, local) = {
+        let (app, m, mid, staging, parent, root, game, title) = (app.clone(), manifest.clone(), kdn.manifest_id.clone(), staging.clone(), parent.clone(), root.clone(), game.clone(), item.meta.title.clone());
+        blocking(move || -> Result<_, String> {
+            let mut local = addon_chunks(&app, &game, &root);
+            if let (Some(base), Some(dir)) = (game.kdn_manifest.as_deref().and_then(|id| kept_manifest(&app, id)), base_of(&game)) {
+                local.merge(LocalChunks::from_manifest(&base, &dir));
+            }
+            // Asked for by itself, so all of it.
+            let parts: Vec<String> = m.parts.iter().map(|p| p.id.clone()).collect();
+            let files = m.files_of(&parts);
+            Ok((start_or_resume(m, &mid, &staging, files, |bytes| crate::storage::check_room(&parent, bytes, &title))?, local))
+        })
+        .await??
+    };
+    fetch_into(app, id, flag, settings, &client, &item, &mut kdn, install, local, &parent).await?;
+    wait_until_closed(app, id, flag, &game, &mut turn).await?;
+    crate::addons::apply(app, id, settings, crate::addons::Files::Kdn { staging: staging.clone(), manifest_id: kdn.manifest_id.clone() }).await?;
+    downloads::edit_row(app, id, |d| d.staging = None);
+    prune_manifests(app);
+    drop(turn);
+    Ok(())
+}
+
 /// Pause and Cancel (an `AtomicU8`) for the crate's file work (an `AtomicBool`).
 struct Halt<'a> {
     flag: &'a AtomicU8,
@@ -1222,6 +1365,19 @@ impl Drop for Reporter {
     }
 }
 
+/// Rename a folder that was just written. Windows refuses while anything has a
+/// file in it open, and an antivirus or the search indexer looks at new files
+/// for a moment: asked again for a few seconds before it is a failure.
+fn rename_fresh(from: &Path, to: &Path) -> std::io::Result<()> {
+    let started = Instant::now();
+    loop {
+        match std::fs::rename(from, to) {
+            Err(e) if cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32)) && started.elapsed() < Duration::from_secs(10) => std::thread::sleep(Duration::from_millis(200)),
+            done => return done,
+        }
+    }
+}
+
 /// The finished files going into the game's folder.
 struct Swap {
     staging: PathBuf,
@@ -1251,7 +1407,7 @@ impl Swap {
         let Swap { staging, dest, removed, backup, addons } = self;
         if !dest.exists() {
             // A new game: one rename, all of it there or none of it.
-            std::fs::rename(&staging, &dest).map_err(|e| downloads::explain_os_error(format!("Installing into {} failed: {e}", dest.display())))?;
+            rename_fresh(&staging, &dest).map_err(|e| downloads::explain_os_error(format!("Installing into {} failed: {e}", dest.display())))?;
             kryoto_depot::install::forget_progress(&dest);
             return Ok((None, Vec::new()));
         }
@@ -1355,8 +1511,9 @@ pub async fn kdn_verify(app: AppHandle, game_id: String) -> Result<VerifyProgres
 }
 
 async fn verify<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame, stop: &Arc<AtomicU8>) -> Result<VerifyProgress, String> {
-    let manifest_id = game.kdn_manifest.clone().ok_or("This game was not installed with KDN.")?;
-    let dir = base_of(game).filter(|d| d.is_dir()).ok_or("The game's folder cannot be found.")?;
+    if game.kdn_manifest.is_none() {
+        return Err("This game was not installed with KDN.".into());
+    }
     let report = |stage, done, total, damaged, error| VerifyProgress { game_id: game.id.clone(), stage, done, total, damaged, error };
     let emit = {
         let app = app.clone();
@@ -1369,88 +1526,152 @@ async fn verify<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame, stop: &Arc<A
             }
         }
     };
-    let (manifest, found, total) = {
-        let (app, game, id, dir, stop) = (app.clone(), game.clone(), manifest_id.clone(), dir.clone(), stop.clone());
+    let (found, total) = {
+        let (app, game, stop) = (app.clone(), game.clone(), stop.clone());
         blocking(move || -> Result<_, String> {
-            let manifest = kept_manifest(&app, &id).ok_or("This game's file list is missing. Install the game again over its folder: only what is damaged downloads.")?;
-            let root = PathBuf::from(&game.install_dir);
-            let (ours, _) = crate::release_files::kryoto_changes(&game, &root);
-            let files: Vec<u32> = manifest
-                .files_of(&game.kdn_parts)
-                .into_iter()
-                .filter(|&f| downloads::from_root(&dir, &root, &manifest.files[f as usize].path).is_none_or(|r| !ours.contains(&crate::release_files::key(&r))))
-                .collect();
-            let total: u64 = files.iter().map(|&f| manifest.files[f as usize].size).sum();
+            let checks = checks_of(&app, &game)?;
+            let total: u64 = checks.iter().map(Check::bytes).sum();
             let halt = Halt::of(&stop);
-            let found = kryoto_depot::verify::check(&manifest, &dir, &files, Some(&halt.now), &|n| {
-                halt.look();
-                emit(VerifyProgress { game_id: game.id.clone(), stage: "checking", done: n, total, damaged: 0, error: None });
-            })
-            .map_err(|e| downloads::explain_os_error(e.to_string()))?;
-            Ok((manifest, found, total))
+            let (mut found, mut before) = (Vec::new(), 0);
+            for c in checks {
+                let report = kryoto_depot::verify::check(&c.manifest, &c.dir, &c.files, Some(&halt.now), &|n| {
+                    halt.look();
+                    emit(VerifyProgress { game_id: game.id.clone(), stage: "checking", done: before + n, total, damaged: 0, error: None });
+                })
+                .map_err(|e| downloads::explain_os_error(e.to_string()))?;
+                before += c.bytes();
+                if !report.damaged.is_empty() {
+                    found.push((c, report));
+                }
+            }
+            Ok((found, total))
         })
         .await??
     };
-    if found.damaged.is_empty() {
+    let damaged: usize = found.iter().map(|(_, r)| r.damaged.len()).sum();
+    if damaged == 0 {
         return Ok(report("done", total, total, 0, None));
     }
-    let damaged = found.damaged.len();
-    let names: Vec<&str> = found.damaged.iter().take(6).map(|d| manifest.files[d.file as usize].path.as_str()).collect();
+    let names: Vec<&str> = found.iter().flat_map(|(c, r)| r.damaged.iter().map(|d| c.manifest.files[d.file as usize].path.as_str())).take(6).collect();
     crate::logging::warn("kdn", &format!("{}: {damaged} files to repair: {}", game.title, names.join(", ")));
-    let to_fetch = found.damaged_bytes(&manifest);
+    let to_fetch: u64 = found.iter().map(|(c, r)| r.damaged_bytes(&c.manifest)).sum();
     let _ = app.emit("kdn-verify", report("repairing", 0, to_fetch, damaged, None));
 
     let slug = game.slug.clone().ok_or("This game is not linked to kryo.to.")?;
     let client = downloads::client_builder().build().map_err(|e| e.to_string())?;
     let listing = downloads::game_listing(app, &client, &slug).await.ok_or("kryo.to could not be reached, so nothing was changed. Try again in a moment.")?;
-    // The current build, or the one it was installed as.
-    let listed = [None, game.pinned_version.as_deref(), game.version.as_deref()].into_iter().filter_map(|v| listed_in(&listing, v)).find(|k| k.manifest_id == manifest_id);
-    let Some(listed) = listed else { return Ok(report("gone", 0, 0, damaged, None)) };
-    let kdn = match access(app, &slug, &listed).await? {
-        Access::Granted(kdn) => kdn,
-        Access::Refused => return Err("kryo.to does not hand out this game's files to this account now, so nothing was changed.".into()),
-    };
-
     let settings = crate::settings::load(app);
-    let (install, connections) = {
-        let (bad, dir, allowed) = (found.to_repair(), dir.clone(), kdn.connections);
-        blocking(move || {
-            let connections = connections_within(settings.connections, crate::storage::is_hard_disk(&dir), allowed);
-            Install::repair(Arc::new(manifest), &manifest_id, &dir, &bad).map(|i| (Arc::new(i), connections))
-        })
-        .await?
-        .map_err(|e| downloads::explain_os_error(e.to_string()))?
-    };
-    let line = Line {
-        client,
-        store: kdn.store.clone(),
-        token: kdn.token.clone(),
-        connections,
-        limiter: Arc::new(Limiter::new(settings.speed_limit_mb)),
-        stop: stop.clone(),
-        counters: Arc::new(Counters::default()),
-    };
-    let watch = {
-        let (app, install, id) = (app.clone(), install.clone(), game.id.clone());
-        AbortOnDrop(tokio::spawn(async move {
-            loop {
-                tokio::time::sleep(Duration::from_millis(400)).await;
-                let (done, total) = install.progress();
-                let _ = app.emit("kdn-verify", VerifyProgress { game_id: id.clone(), stage: "repairing", done, total, damaged, error: None });
+    let (mut gone, mut before) = (0, 0);
+    for (c, r) in found {
+        let bytes = r.damaged_bytes(&c.manifest);
+        // The game's current build, or the one it was installed as; an add-on's own.
+        let listed = if c.addon {
+            listed_addon(&listing, |k| k.manifest_id == c.manifest_id)
+        } else {
+            [None, game.pinned_version.as_deref(), game.version.as_deref()].into_iter().filter_map(|v| listed_in(&listing, v)).find(|k| k.manifest_id == c.manifest_id)
+        };
+        let Some(listed) = listed else {
+            gone += r.damaged.len();
+            continue;
+        };
+        let kdn = match access(app, &slug, &listed).await? {
+            Access::Granted(kdn) => kdn,
+            Access::Refused => return Err("kryo.to does not hand out this game's files to this account now, so nothing was changed.".into()),
+        };
+        let (install, connections) = {
+            let (bad, allowed, wanted) = (r.to_repair(), kdn.connections, settings.connections);
+            blocking(move || {
+                let connections = connections_within(wanted, crate::storage::is_hard_disk(&c.dir), allowed);
+                Install::repair(Arc::new(c.manifest), &c.manifest_id, &c.dir, &bad).map(|i| (Arc::new(i), connections))
+            })
+            .await?
+            .map_err(|e| downloads::explain_os_error(e.to_string()))?
+        };
+        let line = Line {
+            client: client.clone(),
+            store: kdn.store.clone(),
+            token: kdn.token.clone(),
+            connections,
+            limiter: Arc::new(Limiter::new(settings.speed_limit_mb)),
+            stop: stop.clone(),
+            counters: Arc::new(Counters::default()),
+        };
+        let watch = {
+            let (app, install, id) = (app.clone(), install.clone(), game.id.clone());
+            AbortOnDrop(tokio::spawn(async move {
+                loop {
+                    tokio::time::sleep(Duration::from_millis(400)).await;
+                    let _ = app.emit("kdn-verify", VerifyProgress { game_id: id.clone(), stage: "repairing", done: before + install.progress().0, total: to_fetch, damaged, error: None });
+                }
+            }))
+        };
+        let fetched = fetch_missing(install.clone(), &line).await;
+        drop(watch);
+        if let Err(e) = fetched {
+            if !matches!(e, Trouble::Disk(_) | Trouble::Stopped) {
+                self::report(app, Some(&slug), &kdn, line.counters.take_problems());
             }
-        }))
-    };
-    let fetched = fetch_missing(install.clone(), &line).await;
-    drop(watch);
-    if let Err(e) = fetched {
-        if !matches!(e, Trouble::Disk(_) | Trouble::Stopped) {
-            self::report(app, Some(&slug), &kdn, line.counters.take_problems());
+            return Ok(report("failed", 0, 0, damaged, Some(e.to_string())));
         }
-        return Ok(report("failed", 0, 0, damaged, Some(e.to_string())));
+        blocking(move || install.finish()).await?.map_err(|e| downloads::explain_os_error(e.to_string()))?;
+        before += bytes;
     }
-    blocking(move || install.finish()).await?.map_err(|e| downloads::explain_os_error(e.to_string()))?;
+    if gone > 0 {
+        return Ok(report("gone", 0, 0, gone, None));
+    }
     crate::logging::info("kdn", &format!("{}: {damaged} files repaired", game.title));
     Ok(report("done", total, total, damaged, None))
+}
+
+/// One build to hash against its manifest: the game's, or one of its add-ons'.
+struct Check {
+    manifest: Manifest,
+    manifest_id: String,
+    dir: PathBuf,
+    files: Vec<u32>,
+    addon: bool,
+}
+
+impl Check {
+    fn bytes(&self) -> u64 {
+        self.files.iter().map(|&f| self.manifest.files[f as usize].size).sum()
+    }
+}
+
+/// The game and its KDN add-ons, each with the files that are its own: never
+/// one the player's mods or Kryoto itself changed since, nor a file an add-on
+/// put its version of over it (that one is checked as the add-on's).
+fn checks_of<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame) -> Result<Vec<Check>, String> {
+    let id = game.kdn_manifest.clone().unwrap_or_default();
+    let dir = base_of(game).filter(|d| d.is_dir()).ok_or("The game's folder cannot be found.")?;
+    let manifest = kept_manifest(app, &id).ok_or("This game's file list is missing. Install the game again over its folder: only what is damaged downloads.")?;
+    let root = PathBuf::from(&game.install_dir);
+    let (ours, _) = crate::release_files::kryoto_changes(game, &root);
+    let files = manifest.files_of(&game.kdn_parts).into_iter().filter(|&f| downloads::from_root(&dir, &root, &manifest.files[f as usize].path).is_none_or(|r| !ours.contains(&crate::release_files::key(&r)))).collect();
+    let mut out = vec![Check { manifest, manifest_id: id, dir, files, addon: false }];
+    // The same without the add-ons: a switched emulator, Kryoto Online.
+    let (ours, _) = crate::release_files::kryoto_changes(&LibraryGame { addons: Vec::new(), ..game.clone() }, &root);
+    let root = crate::addons::game_root(app, game);
+    for (i, a) in game.addons.iter().enumerate() {
+        let Some((id, m)) = a.kdn_manifest.as_ref().and_then(|id| Some((id.clone(), kept_manifest(app, id)?))) else { continue };
+        let Some(dir) = addon_base(&root, &m, a) else { continue };
+        let files = addon_checks(&m, &dir, &root, a, &game.addons[i + 1..], &ours);
+        out.push(Check { manifest: m, manifest_id: id, dir, files, addon: true });
+    }
+    Ok(out)
+}
+
+/// An add-on's files that are still its own in the game: on its list (an
+/// update of the game may have taken some), with no later add-on's over them.
+fn addon_checks(m: &Manifest, dir: &Path, root: &Path, addon: &crate::addons::InstalledAddon, later: &[crate::addons::InstalledAddon], ours: &std::collections::BTreeSet<String>) -> Vec<u32> {
+    let parts: Vec<String> = m.parts.iter().map(|p| p.id.clone()).collect();
+    m.files_of(&parts)
+        .into_iter()
+        .filter(|&f| {
+            downloads::from_root(dir, root, &m.files[f as usize].path)
+                .is_some_and(|r| addon.files.contains(&r) && !later.iter().any(|l| l.files.contains(&r)) && !ours.contains(&crate::release_files::key(&r)))
+        })
+        .collect()
 }
 
 struct AbortOnDrop(tokio::task::JoinHandle<()>);
@@ -1759,6 +1980,99 @@ mod tests {
         assert!(l.counters.take_problems().is_empty(), "told once");
     }
 
+    #[test]
+    fn an_addons_build_is_found_by_its_release() {
+        let listing = serde_json::json!({ "releases": [{ "id": 8, "version": "1.1", "primary": true, "format": "archive" }], "addons": [
+            { "id": 9, "label": "DLC: Old", "format": "archive" },
+            { "id": 10, "label": "DLC: New", "format": "depot", "kdn": { "manifestId": "d".repeat(64) } }
+        ]});
+        let by = |id: &str| listed_addon(&listing, |l| l.release == id);
+        assert_eq!(by("10").unwrap().manifest_id, "d".repeat(64));
+        assert!(by("9").is_none() && by("8").is_none());
+        assert!(listed_addon(&serde_json::json!({}), |_| true).is_none(), "an older answer");
+    }
+
+    /// A DLC release that shares most of its bytes with its game: only its own
+    /// download, the game's updates leave its files alone, Verify checks each
+    /// build's own files, and the add-on's repair never needs the game's.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_addon_shares_chunks_with_its_game() {
+        use crate::addons::InstalledAddon;
+        let tmp = tempfile::tempdir().unwrap();
+        let store = FolderStore::new(tmp.path().join("store")).unwrap();
+        let (src, dlc) = (tmp.path().join("src"), tmp.path().join("dlc"));
+        sample_game(&src);
+        let big = noise(3 << 20, 41);
+        put(src.join("data/levels.pak"), &big);
+        let (game, game_id) = publish(&src, &store);
+        // Its own file, a copy of the game's, and the game's file with an end added.
+        put(dlc.join("dlc/quest.pak"), &noise(600 << 10, 42));
+        put(dlc.join("dlc/levels-copy.pak"), &big);
+        put(dlc.join("data/levels.pak"), &[big.clone(), noise(200 << 10, 43)].concat());
+        let (addon, addon_id) = publish(&dlc, &store);
+        let shared: std::collections::HashSet<_> = game.chunks.iter().map(|c| c.id).collect();
+        assert!(addon.chunks.iter().any(|c| shared.contains(&c.id)));
+
+        let base = serve(store.root().to_path_buf(), Arc::default()).await;
+        let l = line(&base, 0);
+        let (dest, staging) = (tmp.path().join("Game"), tmp.path().join(".Game.10.installing"));
+        let first = Arc::new(Install::begin(game.clone(), &game_id, &dest, game.files_of(&[])).unwrap());
+        fetch_missing(first.clone(), &l).await.unwrap();
+        first.finish().unwrap();
+        kryoto_depot::install::forget_progress(&dest);
+        let plain = hashes(&dest);
+
+        l.counters.received.store(0, Ordering::SeqCst);
+        assert!(downloads::is_staging(&staging), "a canceled one is cleared away");
+        let install = Arc::new(start_or_resume(addon.clone(), &addon_id, &staging, addon.files_of(&[]), |_| Ok(())).unwrap());
+        install.fill_from(&LocalChunks::from_manifest(&game, &dest), None, &|_| {}).unwrap();
+        fetch_missing(install.clone(), &l).await.unwrap();
+        install.finish().unwrap();
+        drop(install);
+        let got = l.counters.received.load(Ordering::SeqCst);
+        // Exactly the pieces the game does not have, as stored.
+        let of = |own: bool| addon.chunks.iter().filter(|c| own != shared.contains(&c.id)).map(|c| c.sealed as u64).sum::<u64>();
+        assert!(of(false) > 2 << 20, "most of the copied file is shared");
+        assert!(got.abs_diff(of(true)) < 4 << 10, "{got} bytes came, {} are its own", of(true));
+        kryoto_depot::install::forget_progress(&staging);
+        assert_eq!(hashes(&staging), hashes(&dlc));
+        let landed = crate::addons::put_in_for_test(&staging, &dest, "DLC");
+        assert_eq!(landed.replaced, ["data/levels.pak"]);
+
+        // The game's next build: the DLC's version of the file is not "wrong",
+        // and is what the new chunks of the same bytes are copied from.
+        let mut lib = LibraryGame { install_dir: dest.to_string_lossy().into_owned(), kdn_manifest: Some(game_id.clone()), addons: vec![landed.clone()], ..Default::default() };
+        let theirs = addon_files(&lib, &dest, &dest);
+        let work = work_for_update(&game, &[], &game, &dest, &[], &|p| theirs.contains(&crate::release_files::key(p)));
+        assert!(work.files.is_empty() && work.removed.is_empty(), "the same build again changes nothing");
+        assert_eq!(work_for_update(&game, &[], &game, &dest, &[], &|_| false).files.len(), 1, "without that it would write over the DLC's");
+
+        // Verify: the replaced file is the add-on's to check, the rest the game's.
+        assert_eq!(addon_base(&dest, &addon, &landed).as_deref(), Some(dest.as_path()));
+        let none = std::collections::BTreeSet::new();
+        let own = addon_checks(&addon, &dest, &dest, &landed, &[], &none);
+        assert_eq!(own.len(), addon.files.len());
+        let later = InstalledAddon { files: vec!["dlc/quest.pak".into()], ..Default::default() };
+        assert_eq!(addon_checks(&addon, &dest, &dest, &landed, std::slice::from_ref(&later), &none).len(), own.len() - 1, "a later add-on's file is not this one's");
+
+        // Damaged, repaired from its own release with the game's untouched.
+        let mut bytes = std::fs::read(dest.join("dlc/quest.pak")).unwrap();
+        bytes[1000] ^= 1;
+        std::fs::write(dest.join("dlc/quest.pak"), bytes).unwrap();
+        let found = kryoto_depot::verify::check(&addon, &dest, &own, None, &|_| {}).unwrap();
+        assert_eq!(found.damaged.len(), 1);
+        let fix = Arc::new(Install::repair(addon.clone(), &addon_id, &dest, &found.to_repair()).unwrap());
+        fetch_missing(fix.clone(), &l).await.unwrap();
+        fix.finish().unwrap();
+        kryoto_depot::install::forget_progress(&dest);
+        assert!(kryoto_depot::verify::check(&addon, &dest, &own, None, &|_| {}).unwrap().damaged.is_empty());
+
+        // Out again: the game is byte for byte its own build.
+        lib.addons.clear();
+        crate::addons::remove_for_test(&dest, landed);
+        assert_eq!(hashes(&dest), plain);
+    }
+
     /// The game with a DLC and two languages, as Forge would split it.
     fn publish_parts(src: &Path, store: &FolderStore) -> (Arc<Manifest>, String) {
         use kryoto_depot::manifest::Part;
@@ -1850,7 +2164,7 @@ mod tests {
         let before = hashes(&dest);
 
         let want = vec!["lang:german".to_string()];
-        let work = work_for_update(&m, &had, &m, &dest, &want);
+        let work = work_for_update(&m, &had, &m, &dest, &want, &|_| false);
         assert_eq!(work.files.iter().map(|&f| m.files[f as usize].path.as_str()).collect::<Vec<_>>(), ["german/voice.pak"]);
         assert_eq!(work.removed, ["dlc/quest.pak", "dlc/shared.pak"]);
         l.counters.received.store(0, Ordering::SeqCst);
@@ -1880,7 +2194,7 @@ mod tests {
         assert_eq!(hashes(&dest), before);
 
         // Only unticking: nothing to fetch, and the folder is still right.
-        let work = work_for_update(&m, &had, &m, &dest, &[]);
+        let work = work_for_update(&m, &had, &m, &dest, &[], &|_| false);
         assert!(work.files.is_empty());
         let nothing = Arc::new(Install::begin(m.clone(), &id, &staging, work.files).unwrap());
         fetch_missing(nothing.clone(), &l).await.unwrap();
@@ -1951,7 +2265,7 @@ mod tests {
         std::fs::remove_file(dest.join("scripts/s7.txt")).unwrap();
         let before = hashes(&dest);
 
-        let work = work_for_update(&old, &[], &new, &dest, &[]);
+        let work = work_for_update(&old, &[], &new, &dest, &[], &|_| false);
         let mut paths: Vec<&str> = work.files.iter().map(|&f| new.files[f as usize].path.as_str()).collect();
         paths.sort_unstable();
         assert_eq!(paths, ["Game.exe", "data/new.pak", "scripts/s7.txt"]);

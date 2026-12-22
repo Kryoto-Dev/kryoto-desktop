@@ -2770,12 +2770,16 @@ async fn run<R: Runtime>(app: &AppHandle<R>, id: &str, flag: &Arc<AtomicU8>) -> 
     }
 
     // A KDN release (kryo.to lists its format as `depot`): installed chunk by
-    // chunk while it downloads (kdn.rs). An archive release, a mirror or an
-    // add-on file goes on below as before.
-    if item.mirror.is_none() && item.addon_release.is_none() && !is_dlc_link(&item.url) {
+    // chunk while it downloads (kdn.rs), an add-on's into its game. An archive
+    // release or a mirror goes on below as before.
+    if item.mirror.is_none() && !is_dlc_link(&item.url) {
         let item = edit(app, id, |_| {}).ok_or("The download is gone.")?;
         if let Some(kdn) = crate::kdn::release_of_row(app, &client, &item).await {
-            match crate::kdn::run(app, id, flag, &settings, kdn, turn).await {
+            let ran = match item.addon_release {
+                Some(_) => crate::kdn::run_addon(app, id, flag, &settings, kdn, turn).await,
+                None => crate::kdn::run(app, id, flag, &settings, kdn, turn).await,
+            };
+            match ran {
                 Err(_) if flag.load(Ordering::SeqCst) != RUN => return settle_stopped(app, id, flag),
                 // Kryoto's storage is out of reach or keeps failing: the
                 // release's archive from the mirrors instead, so KDN never
@@ -2793,6 +2797,9 @@ async fn run<R: Runtime>(app: &AppHandle<R>, id: &str, flag: &Arc<AtomicU8>) -> 
                         let _ = tokio::task::spawn_blocking(move || std::fs::remove_dir_all(dir)).await;
                     }
                     edit(app, id, |d| d.staging = None);
+                    if !addon_archive(app, id, &client, &item).await {
+                        return Err(why);
+                    }
                     persist(app);
                     let Some(again) = wait_for_turn(app, id, flag).await else {
                         return settle_stopped(app, id, flag);
@@ -2801,7 +2808,7 @@ async fn run<R: Runtime>(app: &AppHandle<R>, id: &str, flag: &Arc<AtomicU8>) -> 
                 }
                 done => {
                     if done.is_ok() {
-                        if let Some(slug) = item.slug.as_deref() {
+                        if let Some(slug) = item.slug.as_deref().filter(|_| item.addon_release.is_none()) {
                             crate::preload::installed(app, slug);
                         }
                     }
@@ -2809,11 +2816,35 @@ async fn run<R: Runtime>(app: &AppHandle<R>, id: &str, flag: &Arc<AtomicU8>) -> 
                 }
             }
         }
-        if item.url.starts_with("kdn:") {
+        if item.url.starts_with("kdn:") || !addon_archive(app, id, &client, &item).await {
             return Err("kryo.to does not hand out this game's files right now, so nothing was changed. Try again later.".into());
         }
     }
     archive_from_sources(app, id, flag, &settings, client, turn).await
+}
+
+/// An add-on that does not come from KDN now: whether its archive can be had
+/// instead, with the row pointed at a mirror when kryo.to has no copy of its
+/// own. A row that is not an add-on's needs nothing.
+async fn addon_archive<R: Runtime>(app: &AppHandle<R>, id: &str, client: &reqwest::Client, item: &Download) -> bool {
+    let (Some(release), Some(slug)) = (item.addon_release.as_deref(), item.slug.as_deref()) else { return true };
+    // Not asked, or no longer listed: minting its link says why.
+    let Some(listing) = game_listing(app, client, slug).await else { return true };
+    if !listing["addons"].as_array().into_iter().flatten().any(|a| a["format"].as_str() == Some("depot")) {
+        return true;
+    }
+    match crate::addons::archive_source(&listing, release) {
+        Some(None) => true,
+        Some(Some(mirror)) => {
+            edit(app, id, |d| {
+                d.url = mirror.page.clone();
+                d.mint_at_turn = false;
+                d.mirror = Some(mirror);
+            });
+            true
+        }
+        None => false,
+    }
 }
 
 /// Said on a row whose KDN install failed and that now comes from the mirrors.

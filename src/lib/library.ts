@@ -162,6 +162,8 @@ export type InstalledAddon = {
   language?: string | null
   /** Landing it set the game's Language (missing: applied before Kryoto kept this). */
   setLanguage?: boolean | null
+  /** Installed from KDN: its build's id, which kryo.to's differs from once there is a newer one. */
+  kdnManifest?: string | null
 }
 
 /** One of a game's add-ons on kryo.to (`/api/games/<slug>/downloads`). */
@@ -173,6 +175,9 @@ export type KryoAddon = {
   version: string | null
   download_size: string | null
   links: { name: string | null }[]
+  /** `depot`: on KDN, `kdn` naming the build. Absent: an archive. */
+  format?: 'depot' | 'archive'
+  kdn?: { manifestId: string } | null
   /** `repair`: a fix (Online-Fix's generic fix) applied under Properties > Repair, with undo. */
   kind?: 'addon' | 'repair'
   /**

@@ -126,7 +126,7 @@ const games = [
     lastPlayed: now() - 3600 * 3,
     source: 'Steam (DRM-free)',
     // One of its DLC already in (the Add-ons & DLC card, previewAddons below).
-    addons: [{ label: 'DLC: Hidden Dreams', file: 'Hollow Knight DLC - Hidden Dreams - Kryoto.7z', files: ['DLC/hidden_dreams.pak'], replaced: [], installedAt: now() - 86400 * 5 }],
+    addons: [{ label: 'DLC: Hidden Dreams', file: 'Hollow Knight DLC - Hidden Dreams - Kryoto.7z', files: ['DLC/hidden_dreams.pak'], replaced: [], installedAt: now() - 86400 * 5, kdnManifest: 'a'.repeat(64) }],
   }),
   game(504230, 'Celeste', { playtimeSeconds: 30000, lastPlayed: now() - 86400 * 9 }),
   game(1145360, 'Hades', { playtimeSeconds: 72000, lastPlayed: now() - 86400 * 30, source: 'Steam + Kryoto Online', launcher: 'steam' }),
@@ -371,7 +371,8 @@ const addonFixture = (id: number, label: string, size: string, extra: Record<str
 })
 const previewAddons: Record<string, Record<string, unknown>[]> = {
   'hollow-knight': [
-    addonFixture(9001, 'DLC: Hidden Dreams', '120 MB'),
+    // On KDN, with a newer build than the one installed: its row offers Update.
+    addonFixture(9001, 'DLC: Hidden Dreams', '120 MB', { format: 'depot', kdn: { manifestId: 'b'.repeat(64) } }),
     addonFixture(9002, 'DLC: The Grimm Troupe', '340 MB'),
     addonFixture(9003, 'DLC: Lifeblood', '210 MB'),
     addonFixture(9004, 'DLC: Godmaster', '480 MB'),
@@ -428,7 +429,7 @@ export function startPreview() {
           const setLanguage = mine && owner.gameLanguage == null && settings.gameLanguage !== asked.language
           if (mine) owner.askedPack = null
           if (setLanguage) owner.gameLanguage = asked.language
-          if (!d.repair) owner.addons = [...list, { label: d.addon, file: d.fileName, files: [`DLC/${String(d.fileName)}.pak`], replaced: [], installedAt: now(), language: mine ? asked.language : null, setLanguage }]
+          if (!d.repair) owner.addons = [...list, { label: d.addon, file: d.fileName, files: [`DLC/${String(d.fileName)}.pak`], replaced: [], installedAt: now(), language: mine ? asked.language : null, setLanguage, kdnManifest: (previewAddons[String(owner.slug)] ?? []).map((a) => String(a.id) === d.addonRelease && (a.kdn as { manifestId: string } | undefined)?.manifestId).find(Boolean) ?? null }]
           previewBus.emit('library-changed', null)
           previewBus.emit('notify', { title: `${String(d.addon).replace(/^DLC: /, '')} applied`, body: `Added to ${String(owner.title)}.`, gameId: owner.id })
         } else {

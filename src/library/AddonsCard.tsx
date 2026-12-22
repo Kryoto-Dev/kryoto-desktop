@@ -97,8 +97,11 @@ export function AddonsCard({
   const appliedDlc = new Set(applied.filter(isDlc).map((a) => dlcName(a.label).toLowerCase()))
   // A language pack by its label too, for the same reason.
   const appliedPacks = new Set(applied.filter(isLanguagePack).map((a) => packName(a.label).toLowerCase()))
+  // From KDN there is no archive to name: its label is what it is known by.
+  const appliedLabels = new Set(applied.map((a) => a.label.trim().toLowerCase()))
   const isApplied = (a: KryoAddon) =>
     a.links.some((l) => l.name && appliedFiles.has(l.name.toLowerCase())) ||
+    (!!a.kdn && appliedLabels.has((a.label ?? '').trim().toLowerCase())) ||
     (isDlc(a) && appliedDlc.has(dlcName(a.label).toLowerCase())) ||
     (isLanguagePack(a) && appliedPacks.has(packName(a.label).toLowerCase()))
   // The Online add-on only where Kryoto Online is offered at all: Steam lists
@@ -121,6 +124,9 @@ export function AddonsCard({
       count: a.files.length,
       replaced: a.replaced?.length,
     })
+  /** kryo.to's newer build of an installed add-on, both from KDN. */
+  const newer = (a: (typeof applied)[number]) =>
+    a.kdnManifest ? available?.find((x) => x.kdn && x.kdn.manifestId !== a.kdnManifest && (x.label ?? '').trim().toLowerCase() === a.label.trim().toLowerCase()) : undefined
   const kryoOnline = offers.find(isOnline)
   const showOnline = !!game.online || onlineOffered
 
@@ -256,6 +262,35 @@ export function AddonsCard({
     )
   }
 
+  /** An installed add-on's row: Update when kryo.to has a newer build, and taking it out. */
+  const appliedRow = (a: (typeof applied)[number], title: string, sub: string, verb: string) => {
+    const update = newer(a)
+    const d = update && rowFor(update)
+    // Going, stopped or just landed: the same row an add-on being added has.
+    if (update && d) return offerRow(update, title, undefined, 'Update')
+    return (
+      <Row
+        key={a.file}
+        title={title}
+        sub={update ? `${sub} · update available` : sub}
+        action={
+          <span className="flex items-center gap-2">
+            {update ? (
+              <Button size="sm" busy={adding.has(String(update.id))} disabled={!!busy} onClick={() => void add(String(update.id), [update])}>
+                <Download className="size-3" />
+                Update
+              </Button>
+            ) : null}
+            <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => undo(a)}>
+              <Undo2 className="size-3" />
+              {verb}
+            </Button>
+          </span>
+        }
+      />
+    )
+  }
+
   const dlcIdle = dlcOffers.filter((a) => !going(a) && rowFor(a)?.status !== 'installed')
 
   return (
@@ -277,19 +312,7 @@ export function AddonsCard({
               Adding one also sets the game&apos;s Language in Properties once it is in, unless you picked one there.
             </p>
           ) : null}
-          {packsApplied.map((a) => (
-            <Row
-              key={a.file}
-              title={packName(a.label)}
-              sub="Installed"
-              action={
-                <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => undo(a)}>
-                  <Undo2 className="size-3" />
-                  Remove
-                </Button>
-              }
-            />
-          ))}
+          {packsApplied.map((a) => appliedRow(a, packName(a.label), 'Installed', 'Remove'))}
           {packOffers.map((a) =>
             offerRow(
               a,
@@ -316,19 +339,7 @@ export function AddonsCard({
               </Button>
             ) : null}
           </div>
-          {dlcApplied.map((a) => (
-            <Row
-              key={a.file}
-              title={dlcName(a.label)}
-              sub="Installed"
-              action={
-                <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => undo(a)}>
-                  <Undo2 className="size-3" />
-                  Remove
-                </Button>
-              }
-            />
-          ))}
+          {dlcApplied.map((a) => appliedRow(a, dlcName(a.label), 'Installed', 'Remove'))}
           {(allDlc ? dlcOffers : dlcOffers.slice(0, DLC_SHOWN)).map((a) => offerRow(a, dlcName(a.label), a.download_size ?? undefined, 'Add'))}
           {dlcOffers.length > DLC_SHOWN ? (
             <Button size="sm" variant="ghost" className="justify-self-start" onClick={() => setAllDlc((v) => !v)}>
@@ -340,19 +351,7 @@ export function AddonsCard({
 
       {otherOffers.map((a) => offerRow(a, a.label || 'Add-on', [a.note, a.download_size].filter(Boolean).join(' · ') || undefined, 'Add'))}
 
-      {otherApplied.map((a) => (
-        <Row
-          key={a.file}
-          title={a.label}
-          sub={`Installed · ${a.files.length} file${a.files.length === 1 ? '' : 's'}`}
-          action={
-            <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => undo(a)}>
-              <Undo2 className="size-3" />
-              Undo
-            </Button>
-          }
-        />
-      ))}
+      {otherApplied.map((a) => appliedRow(a, a.label, `Installed · ${a.files.length} file${a.files.length === 1 ? '' : 's'}`, 'Undo'))}
 
       {showOnline ? (
         <Row

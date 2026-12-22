@@ -42,6 +42,13 @@ impl LocalChunks {
         self.map.contains_key(id)
     }
 
+    /// The places of `other` too, after this one's own.
+    pub fn merge(&mut self, other: LocalChunks) {
+        for (id, places) in other.map {
+            self.map.entry(id).or_default().extend(places);
+        }
+    }
+
     pub fn add(&mut self, id: ChunkId, place: Place) {
         self.map.entry(id).or_default().push(place);
     }

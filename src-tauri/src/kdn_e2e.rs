@@ -208,7 +208,7 @@ async fn update_and_undo(job: &Job, old: &Manifest, old_id: &str, dest: &Path, s
     let (new, new_id, line) = open_release(job, &job.slug, job.version.as_deref()).await;
     std::fs::write(dest.join("my save.dat"), b"mine").unwrap();
     let started = Instant::now();
-    let work = work_for_update(old, &[], &new, dest, &[]);
+    let work = work_for_update(old, &[], &new, dest, &[], &|_| false);
     let (changed, removed) = (work.files.len(), work.removed.clone());
     let update = begin(&new, &new_id, staging, work.files).await;
     update.fill_from(&work.local, None, &|_| {}).unwrap();

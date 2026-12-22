@@ -37,6 +37,10 @@ pub struct InstalledAddon {
     /// back on Settings, never over a language the player picked. None on
     /// add-ons applied before Kryoto kept this.
     pub set_language: Option<bool>,
+    /// Installed from KDN: its manifest's id, which says when kryo.to has a
+    /// newer build, and what Verify checks its files against (kdn.rs).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kdn_manifest: Option<String>,
     /// Its files the game's last update wrote over, taken off the two lists
     /// above: they are the new build's now. Go back to the previous build
     /// puts this add-on's copies back, and these with them (`take_back`).
@@ -309,13 +313,54 @@ pub(crate) fn game_root<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame) -> P
     crate::storage::game_folder(&folders, game).unwrap_or_else(|| PathBuf::from(&game.install_dir))
 }
 
-/// Unpack a downloaded add-on into its game (called by the download runner).
-pub async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate::settings::Settings) -> Result<(), String> {
-    let item = downloads::snapshot(app, id).ok_or("The download is gone.")?;
+/// Where an add-on's files come from.
+#[derive(Debug, Clone)]
+pub(crate) enum Files {
+    /// The row's downloaded archive.
+    Archive,
+    /// Made whole by KDN in `staging`, beside the game (kdn.rs `run_addon`).
+    Kdn { staging: PathBuf, manifest_id: String },
+}
+
+impl Files {
+    /// All of them in `staging`, ready to go into the game.
+    fn ready(&self, archive: &Path, staging: &Path, progress: &dyn Fn(u64, Option<u64>)) -> Result<(), String> {
+        match self {
+            Files::Archive => {
+                let _ = std::fs::remove_dir_all(staging);
+                downloads::extract(archive, staging, progress).map(|_| ())
+            }
+            Files::Kdn { .. } => {
+                kryoto_depot::install::forget_progress(staging);
+                Ok(())
+            }
+        }
+    }
+
+    fn manifest_id(&self) -> Option<String> {
+        match self {
+            Files::Archive => None,
+            Files::Kdn { manifest_id, .. } => Some(manifest_id.clone()),
+        }
+    }
+}
+
+/// What an add-on is known by in its game's list, and its kept files' folder:
+/// its archive's name. One from KDN has no archive: it keeps the name it went
+/// in under before (the same label), else takes its label.
+fn file_of(game: &LibraryGame, item: &downloads::Download, label: &str, from: &Files) -> String {
+    match from {
+        Files::Archive => item.file_name.clone(),
+        Files::Kdn { .. } => game.addons.iter().find(|a| a.label.trim().eq_ignore_ascii_case(label.trim())).map(|a| a.file.clone()).unwrap_or_else(|| label.trim().to_string()),
+    }
+}
+
+/// The installed game an add-on's row is for.
+pub(crate) fn game_of<R: Runtime>(app: &AppHandle<R>, item: &downloads::Download) -> Result<LibraryGame, String> {
     let label = item.addon.clone().unwrap_or_else(|| "Add-on".into());
     let games = library::load(app).unwrap_or_default();
     // The game it was added to from its card; else the one with its page.
-    let game = item
+    item
         .game_id
         .as_ref()
         .and_then(|id| games.iter().find(|g| &g.id == id))
@@ -330,7 +375,19 @@ pub async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate:
             } else {
                 format!("{label} is an add-on. Install {game} first, then download it again.")
             }
-        })?;
+        })
+}
+
+/// Unpack a downloaded add-on into its game (called by the download runner).
+pub async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate::settings::Settings) -> Result<(), String> {
+    apply(app, id, settings, Files::Archive).await
+}
+
+/// Put an add-on's files into its game, from its archive or from KDN.
+pub(crate) async fn apply<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate::settings::Settings, from: Files) -> Result<(), String> {
+    let item = downloads::snapshot(app, id).ok_or("The download is gone.")?;
+    let label = item.addon.clone().unwrap_or_else(|| "Add-on".into());
+    let game = game_of(app, &item)?;
     let _busy = crate::busy::enter(&game.id, "getting an add-on")?;
     // Its files are in use while it runs. The archive stays, so Retry is quick.
     if library::is_running(app, &game.id) {
@@ -339,56 +396,39 @@ pub async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate:
     downloads::set_status_pub(app, id, Status::Extracting, None);
     // 7-Zip on hand, as for a game: faster, and it reads every filter.
     #[cfg(windows)]
-    downloads::ensure_7zr(app).await;
+    if matches!(from, Files::Archive) {
+        downloads::ensure_7zr(app).await;
+    }
     if item.repair {
-        return install_fix(app, id, settings, &item, &game, &label).await;
+        return install_fix(app, id, settings, &item, &game, &label, from).await;
     }
 
     let root = game_root(app, &game);
     // A repair from another Kryoto, or Play, waits on this as on a repair.
     // A repair fix above takes it itself, under the repair journal.
     let _lock = crate::busy::lock(&root)?;
-    let staging = root.with_file_name(format!(".{}.addon", downloads::safe_name(&game.title)));
+    let staging = match &from {
+        Files::Archive => root.with_file_name(format!(".{}.addon", downloads::safe_name(&game.title))),
+        Files::Kdn { staging, .. } => staging.clone(),
+    };
+    let file = file_of(&game, &item, &label, &from);
     let archive = PathBuf::from(&item.archive_path);
     let (root_c, staging_c) = (root.clone(), staging.clone());
-    let game_name = root.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
     let progress_app = app.clone();
     let pid = id.to_string();
     // Applied before (a DLC downloaded again): its files are its own, and the
     // originals they replaced are already kept.
-    let at = game.addons.iter().position(|a| a.file == item.file_name);
+    let at = game.addons.iter().position(|a| a.file == file);
     let applied_before = at.map(|i| game.addons[i].clone());
     let before = applied_before.clone().unwrap_or_default();
-    let backup = backup_dir(&root, &item.file_name);
-    let own = before.files.clone();
-    let under = at.map(|i| under(&root, &game.addons[i + 1..], &own)).unwrap_or_default();
-    let applied = tauri::async_runtime::spawn_blocking(move || -> Result<Applied, String> {
-        let _ = std::fs::remove_dir_all(&staging_c);
-        downloads::extract(&archive, &staging_c, &|done, total| downloads::extract_progress(&progress_app, &pid, done, total))?;
-        // Only unwrap a single top folder when it is the game's own folder
-        // name; an add-on made of one folder ("Binaries") keeps it.
-        let top = downloads::single_child_dir(&staging_c)
-            .filter(|d| d.file_name().is_some_and(|n| n.to_string_lossy().to_lowercase() == game_name))
-            .unwrap_or_else(|| staging_c.clone());
-        let mut done = Applied::default();
-        move_recording(&top, &root_c, &root_c, &backup, &own, &under, &mut done).map_err(|e| format!("Applying the add-on failed: {}", crate::logging::why(&e)))?;
-        let _ = std::fs::remove_dir_all(&staging_c);
-        Ok(done)
+    let (from_c, list, file_c) = (from.clone(), game.addons.clone(), file.clone());
+    let PutIn { landed: landed_files, files, replaced, later } = tauri::async_runtime::spawn_blocking(move || -> Result<_, String> {
+        from_c.ready(&archive, &staging_c, &|done, total| downloads::extract_progress(&progress_app, &pid, done, total))?;
+        put_in(&staging_c, &root_c, &file_c, &list, from_c.manifest_id().is_some())
     })
     .await
     .map_err(|e| e.to_string())??;
-
-    let file = item.file_name.clone();
-    let count = applied.files.len();
-    let mut replaced = before.replaced;
-    replaced.extend(applied.replaced);
-    replaced.sort();
-    replaced.dedup();
-    let (landed_files, replaced_count) = (applied.files.clone(), replaced.len());
-    let mut files = applied.files;
-    files.extend(before.files);
-    files.sort();
-    files.dedup();
+    let (count, replaced_count) = (landed_files.len(), replaced.len());
     library::update(app, |games| {
         if let Some(g) = games.iter_mut().find(|g| g.id == game.id) {
             // Applied again, it keeps what the first landing said.
@@ -397,17 +437,23 @@ pub async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate:
                 None => (before.language.clone(), false),
             };
             let set_language = set_language_on_landing(applied_before.as_ref(), set);
-            let addon = InstalledAddon { label: label.clone(), file: file.clone(), files, replaced, installed_at: now(), language, set_language, updated: before.updated.clone() };
+            let addon = InstalledAddon { label: label.clone(), file: file.clone(), files, replaced, installed_at: now(), language, set_language, kdn_manifest: from.manifest_id(), updated: before.updated.clone() };
             // Applied again, it keeps its place: the list is the order the
             // add-ons first went on, which is how their kept originals stack.
             match g.addons.iter_mut().find(|a| a.file == file) {
                 Some(slot) => *slot = addon,
                 None => g.addons.push(addon),
             }
+            // The add-ons on top of a file it let go of keep what it kept.
+            for after in &later {
+                if let Some(a) = g.addons.iter_mut().find(|a| a.file == after.file) {
+                    a.replaced = after.replaced.clone();
+                }
+            }
         }
         Ok(())
     })?;
-    if let Some(path) = downloads::unshared_archive(app, &item).filter(|_| settings.delete_archives) {
+    if let Some(path) = downloads::unshared_archive(app, &item).filter(|_| settings.delete_archives && matches!(from, Files::Archive)) {
         let _ = std::fs::remove_file(path);
     }
     downloads::finish_as(app, id, &game);
@@ -420,6 +466,54 @@ pub async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate:
         downloads::Notice::new(&format!("{label} applied"), &added_text(&game.title, &root, count, cfg!(target_os = "linux") && brings_a_start_file(&landed_files)), Some(game.id.clone())),
     );
     Ok(())
+}
+
+/// An add-on in its game: what `put_in` did.
+struct PutIn {
+    /// What it wrote now.
+    landed: Vec<String>,
+    /// All its files, and those of the game it replaced.
+    files: Vec<String>,
+    replaced: Vec<String>,
+    /// The add-ons that went on after it, with what each keeps now.
+    later: Vec<InstalledAddon>,
+}
+
+/// An add-on's files from `staging` into the game's folder, with the game's
+/// own kept (`list` is the add-ons already there, `file` this one's name).
+/// `whole`: the staging has every file of it (a KDN build), so what the last
+/// build had and this one does not goes, as if it had been taken out.
+fn put_in(staging: &Path, root: &Path, file: &str, list: &[InstalledAddon], whole: bool) -> Result<PutIn, String> {
+    let at = list.iter().position(|a| a.file == file);
+    let before = at.map(|i| list[i].clone()).unwrap_or_default();
+    let mut later = at.map(|i| list[i + 1..].to_vec()).unwrap_or_default();
+    let under = under(root, &later, &before.files);
+    let game_name = root.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+    // Only unwrap a single top folder when it is the game's own folder
+    // name; an add-on made of one folder ("Binaries") keeps it.
+    let top = downloads::single_child_dir(staging)
+        .filter(|d| d.file_name().is_some_and(|n| n.to_string_lossy().to_lowercase() == game_name))
+        .unwrap_or_else(|| staging.to_path_buf());
+    let mut done = Applied::default();
+    move_recording(&top, root, root, &backup_dir(root, file), &before.files, &under, &mut done).map_err(|e| format!("Applying the add-on failed: {}", crate::logging::why(&e)))?;
+    let _ = std::fs::remove_dir_all(staging);
+
+    let gone: Vec<String> = before.files.iter().filter(|r| whole && !done.files.contains(r)).cloned().collect();
+    let mut left = InstalledAddon { file: file.into(), files: gone.clone(), replaced: before.replaced.iter().filter(|r| gone.contains(r)).cloned().collect(), ..Default::default() };
+    if let Err(e) = take_away(root, &mut left, &mut later) {
+        // In use, say. They stay on its list, so Remove still finds them.
+        crate::logging::warn("addons", &format!("files its new build no longer has are still there: {e}"));
+    } else {
+        left.files.clear();
+    }
+    let all = |now: &[String], had: Vec<String>, left: &[String]| {
+        let mut all = now.to_vec();
+        all.extend(had.into_iter().filter(|r| !gone.contains(r) || left.contains(r)));
+        all.sort();
+        all.dedup();
+        all
+    };
+    Ok(PutIn { files: all(&done.files, before.files, &left.files), replaced: all(&done.replaced, before.replaced, &left.replaced), landed: done.files, later })
 }
 
 /// The first few places an add-on's files went, for the log.
@@ -519,34 +613,46 @@ pub(crate) fn size_bytes(text: &str) -> Option<u64> {
     (n.is_finite() && n > 0.0).then_some((n * unit) as u64)
 }
 
+fn id_of(addon: &serde_json::Value) -> String {
+    match &addon["id"] {
+        serde_json::Value::String(s) => s.clone(),
+        v => v.to_string(),
+    }
+}
+
+/// Where an add-on's archive downloads from: kryo.to's own copy (`Some(None)`),
+/// a mirror Kryoto can use by itself, or nowhere.
+fn archive_of(addon: &serde_json::Value) -> Option<Option<downloads::Mirror>> {
+    if addon["links"].as_array().is_some_and(|l| !l.is_empty()) {
+        return Some(None);
+    }
+    addon["pages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|p| p.as_str())
+        .find_map(|p| crate::resolvers::classify(p).map(|(_, host)| Some(downloads::Mirror { page: p.to_string(), host: host.to_string() })))
+}
+
+/// The archive of an add-on KDN could not bring, by its release on kryo.to.
+pub(crate) fn archive_source(listing: &serde_json::Value, release: &str) -> Option<Option<downloads::Mirror>> {
+    archive_of(listing["addons"].as_array()?.iter().find(|a| id_of(a) == release)?)
+}
+
 /// The rows to queue for `ids` from kryo.to's `addons` list. Ours (kryo.to's
 /// own filehost) first; else a mirror Kryoto downloads from by itself; an
 /// add-on with neither is left to the download window (`true`). Pure, for the tests.
 fn requests_for(addons: &[serde_json::Value], ids: &[String]) -> (Vec<downloads::AddonRequest>, bool) {
-    let id_of = |a: &serde_json::Value| match &a["id"] {
-        serde_json::Value::String(s) => s.clone(),
-        v => v.to_string(),
-    };
     let mut out = Vec::new();
     let mut store = false;
     for want in ids {
         let Some(addon) = addons.iter().find(|a| &id_of(a) == want) else { continue };
-        let ours = addon["links"].as_array().is_some_and(|l| !l.is_empty());
-        let mirror = if ours {
-            None
-        } else {
-            let page = addon["pages"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|p| p.as_str())
-                .find_map(|p| crate::resolvers::classify(p).map(|(_, host)| (p.to_string(), host.to_string())));
-            match page {
-                Some((page, host)) => Some(downloads::Mirror { page, host }),
-                None => {
-                    store = true;
-                    continue;
-                }
+        // On KDN: its turn asks kryo.to for it (kdn.rs `run_addon`).
+        let mirror = match if addon["format"].as_str() == Some("depot") { Some(None) } else { archive_of(addon) } {
+            Some(mirror) => mirror,
+            None => {
+                store = true;
+                continue;
             }
         };
         out.push(downloads::AddonRequest {
@@ -554,7 +660,7 @@ fn requests_for(addons: &[serde_json::Value], ids: &[String]) -> (Vec<downloads:
             label: addon["label"].as_str().filter(|l| !l.trim().is_empty()).unwrap_or("Add-on").to_string(),
             repair: addon["kind"].as_str() == Some("repair"),
             mirror,
-            total: addon["download_size"].as_str().and_then(size_bytes),
+            total: addon["kdn"]["downloadSize"].as_u64().or_else(|| addon["download_size"].as_str().and_then(size_bytes)),
         });
     }
     (out, store)
@@ -622,18 +728,22 @@ async fn install_fix<R: Runtime>(
     item: &downloads::Download,
     game: &LibraryGame,
     label: &str,
+    from: Files,
 ) -> Result<(), String> {
     use kryoto_repair::fixpack;
     let root = game_root(app, game);
-    let staging = root.with_file_name(format!(".{}.fix", downloads::safe_name(&game.title)));
+    let staging = match &from {
+        Files::Archive => root.with_file_name(format!(".{}.fix", downloads::safe_name(&game.title))),
+        Files::Kdn { staging, .. } => staging.clone(),
+    };
+    let from_c = from.clone();
     let archive = PathBuf::from(&item.archive_path);
     let progress_app = app.clone();
     let pid = id.to_string();
     let (root_c, staging_c) = (root.clone(), staging.clone());
     let plan = tauri::async_runtime::spawn_blocking(move || -> Result<fixpack::Plan, String> {
-        let _ = std::fs::remove_dir_all(&staging_c);
         let result = (|| {
-            downloads::extract(&archive, &staging_c, &|done, total| downloads::extract_progress(&progress_app, &pid, done, total))?;
+            from_c.ready(&archive, &staging_c, &|done, total| downloads::extract_progress(&progress_app, &pid, done, total))?;
             let manifest = fixpack::read_manifest(&staging_c)
                 .ok_or("This fix has no kryoto-fix.json, so Kryoto cannot tell which game it is for.")?;
             let scope = fixpack::scope_of_dir(&staging_c)?;
@@ -650,7 +760,7 @@ async fn install_fix<R: Runtime>(
         crate::logging::error("addons", &format!("{label} on {}: {e}", game.title));
         e
     })?;
-    if let Some(path) = downloads::unshared_archive(app, item).filter(|_| settings.delete_archives) {
+    if let Some(path) = downloads::unshared_archive(app, item).filter(|_| settings.delete_archives && matches!(from, Files::Archive)) {
         let _ = std::fs::remove_file(path);
     }
     downloads::finish_as(app, id, game);
@@ -746,6 +856,14 @@ struct Undone {
 /// files were lost, as a Move or Rename folder used to leave them), so the
 /// player hears which of the game's files are missing.
 fn remove(root: &Path, addon: &mut InstalledAddon, later: &mut [InstalledAddon]) -> Result<Undone, String> {
+    let undone = take_away(root, addon, later)?;
+    let _ = std::fs::remove_dir_all(backup_dir(root, &addon.file));
+    let _ = std::fs::remove_dir(backups_of(root));
+    Ok(undone)
+}
+
+/// `remove` for the files on `addon`'s lists only: its other kept files stay.
+fn take_away(root: &Path, addon: &mut InstalledAddon, later: &mut [InstalledAddon]) -> Result<Undone, String> {
     let backup = backup_dir(root, &addon.file);
     let mut dirs: Vec<PathBuf> = Vec::new();
     let taken_out = take_out(root, &backup, addon, later, &mut dirs);
@@ -772,8 +890,6 @@ fn remove(root: &Path, addon: &mut InstalledAddon, later: &mut [InstalledAddon])
         addon.replaced.retain(|r| r != &rel);
         undone.put_back += 1;
     }
-    let _ = std::fs::remove_dir_all(&backup);
-    let _ = std::fs::remove_dir(backups_of(root));
     Ok(undone)
 }
 
@@ -834,6 +950,18 @@ fn hand_over(root: &Path, backup: &Path, replaced: bool, above: &mut InstalledAd
     Ok(())
 }
 
+/// For kdn.rs's tests: an add-on's staging into a game with none yet, and out again.
+#[cfg(test)]
+pub(crate) fn put_in_for_test(staging: &Path, root: &Path, label: &str) -> InstalledAddon {
+    let done = put_in(staging, root, label, &[], true).unwrap();
+    InstalledAddon { label: label.into(), file: label.into(), files: done.files, replaced: done.replaced, ..Default::default() }
+}
+
+#[cfg(test)]
+pub(crate) fn remove_for_test(root: &Path, mut addon: InstalledAddon) {
+    remove(root, &mut addon, &mut []).unwrap();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -867,6 +995,83 @@ mod tests {
         assert_eq!(reqs[1].mirror.as_ref().map(|m| m.page.as_str()), Some("https://pixeldrain.com/u/def"));
         assert_eq!(size_bytes("300 MB"), Some(314_572_800));
         assert_eq!(size_bytes("about"), None);
+    }
+
+    #[test]
+    fn an_addon_on_kdn_is_fetched_by_the_app_with_its_archive_behind_it() {
+        let depot = |id: i64, pages: serde_json::Value| serde_json::json!({ "id": id, "label": "DLC: Firebird", "format": "depot", "kdn": { "manifestId": "a".repeat(64), "downloadSize": 1234 }, "download_size": "9 GB", "links": [], "pages": pages });
+        let addons = vec![depot(21, serde_json::json!([])), depot(22, serde_json::json!(["https://pixeldrain.com/u/abc"]))];
+        let (reqs, store) = requests_for(&addons, &["21".to_string(), "22".into()]);
+        assert!(!store && reqs.len() == 2);
+        assert!(reqs.iter().all(|r| r.mirror.is_none() && r.total == Some(1234)));
+        let listing = serde_json::json!({ "addons": addons });
+        assert!(archive_source(&listing, "21").is_none(), "only on KDN");
+        assert_eq!(archive_source(&listing, "22").unwrap().unwrap().page, "https://pixeldrain.com/u/abc");
+        assert!(archive_source(&listing, "23").is_none());
+    }
+
+    #[test]
+    fn an_addon_from_kdn_keeps_the_name_it_went_in_under() {
+        let game = LibraryGame { addons: vec![InstalledAddon { label: "DLC: Firebird".into(), file: "Forts DLC - Firebird - Kryoto.7z".into(), ..Default::default() }], ..Default::default() };
+        let row = downloads::Download::default();
+        let kdn = Files::Kdn { staging: PathBuf::new(), manifest_id: "a".into() };
+        assert_eq!(file_of(&game, &row, "dlc: firebird", &kdn), "Forts DLC - Firebird - Kryoto.7z");
+        assert_eq!(file_of(&game, &row, "DLC: Moonshine", &kdn), "DLC: Moonshine");
+        // A label is no folder name: what it keeps still lands beside the others.
+        let root = Path::new("/games/Forts");
+        assert_eq!(backup_dir(root, "DLC: Moonshine").parent(), Some(backups_of(root).as_path()));
+    }
+
+    /// A new build of an add-on: what it no longer has goes, with the game's
+    /// own file back under it, or under the add-on that went on after.
+    #[test]
+    fn a_new_build_takes_out_what_the_last_one_had() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (game, staging) = (tmp.path().join("Game"), tmp.path().join(".Game.7.installing"));
+        let write = |root: &Path, files: &[(&str, &str)]| {
+            for (rel, body) in files {
+                let p = root.join(rel);
+                std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+                std::fs::write(p, body).unwrap();
+            }
+        };
+        let read = |rel: &str| std::fs::read_to_string(game.join(rel)).ok();
+        write(&game, &[("a.pak", "game a"), ("b.pak", "game b"), ("c.pak", "game c")]);
+        let mut list: Vec<InstalledAddon> = Vec::new();
+        let put = |list: &mut Vec<InstalledAddon>, label: &str, files: &[(&str, &str)], whole| {
+            write(&staging, files);
+            let done = put_in(&staging, &game, label, list, whole).unwrap();
+            assert!(!staging.exists());
+            for l in &done.later {
+                list.iter_mut().find(|a| a.file == l.file).unwrap().replaced = l.replaced.clone();
+            }
+            let new = InstalledAddon { label: label.into(), file: label.into(), files: done.files, replaced: done.replaced, ..Default::default() };
+            match list.iter_mut().find(|a| a.file == label) {
+                Some(slot) => *slot = new,
+                None => list.push(new),
+            }
+        };
+        put(&mut list, "DLC", &[("a.pak", "dlc a"), ("b.pak", "dlc b"), ("dlc/old.pak", "old"), ("dlc/same.pak", "same")], true);
+        put(&mut list, "Fix", &[("b.pak", "fix b")], true);
+        put(&mut list, "DLC", &[("c.pak", "dlc c"), ("dlc/same.pak", "same 2")], true);
+        assert_eq!(list[0].files, ["c.pak", "dlc/same.pak"]);
+        assert_eq!(list[0].replaced, ["c.pak"]);
+        assert_eq!(read("a.pak").as_deref(), Some("game a"), "the game's own is back");
+        assert_eq!(read("b.pak").as_deref(), Some("fix b"), "the later add-on's stays");
+        assert!(read("dlc/old.pak").is_none());
+        // Both out again, whichever order: the game as it was.
+        let mut later = list.split_off(1);
+        remove(&game, &mut list[0], &mut later).unwrap();
+        remove(&game, &mut later[0], &mut []).unwrap();
+        assert_eq!(["a.pak", "b.pak", "c.pak"].map(|f| read(f).unwrap()), ["game a", "game b", "game c"]);
+        assert!(!game.join("dlc").exists());
+
+        // An archive may be only a part of it (a patch): nothing goes.
+        let mut list = Vec::new();
+        put(&mut list, "Pack", &[("x.pak", "1"), ("y.pak", "1")], false);
+        put(&mut list, "Pack", &[("x.pak", "2")], false);
+        assert_eq!(list[0].files, ["x.pak", "y.pak"]);
+        assert_eq!(read("y.pak").as_deref(), Some("1"));
     }
 
     #[test]

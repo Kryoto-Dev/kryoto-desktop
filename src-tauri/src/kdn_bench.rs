@@ -127,7 +127,9 @@ async fn one_install() {
     let (dest, staging) = (job.work.join("Game"), job.work.join(".Game.installing"));
     let hard_disk = crate::storage::is_hard_disk(&job.work);
     let written = Written::start();
-    let peak = Peak::watch(job.work.clone());
+    let mut peak = Some(Peak::watch(job.work.clone()));
+    // Ended before the folder is renamed: Windows refuses that while one inside is being listed.
+    let mut most = 0;
     let mut steps = serde_json::Map::new();
     let started = Instant::now();
     let mut at = started;
@@ -160,6 +162,7 @@ async fn one_install() {
         fetch_missing(install.clone(), &line).await.unwrap();
         blocking(move || install.finish()).await.unwrap().unwrap();
         step("downloadAndInstall", &mut steps);
+        most = most.max(peak.take().map(Peak::end).unwrap_or(0));
         let swap = Swap { staging, dest: dest.clone(), removed: Vec::new(), backup: None, addons: None };
         blocking(move || swap.run()).await.unwrap().unwrap();
         step("intoPlace", &mut steps);
@@ -187,14 +190,15 @@ async fn one_install() {
         .await
         .unwrap();
         step("unpack", &mut steps);
-        std::fs::rename(&staging, &dest).unwrap();
+        most = most.max(peak.take().map(Peak::end).unwrap_or(0));
+        rename_fresh(&staging, &dest).unwrap();
         step("intoPlace", &mut steps);
     }
     let ready = started.elapsed().as_secs_f64();
     let d = dest.clone();
     blocking(move || flush(&d)).await.unwrap();
     let on_disk = started.elapsed().as_secs_f64();
-    let (written, peak) = (written.bytes(), peak.end());
+    let (written, peak) = (written.bytes(), most);
 
     // Outside the clock: both ways must have made the same, whole game.
     let bytes = manifest_bytes(&reqwest::Client::new(), &job.kdn).await.unwrap();
