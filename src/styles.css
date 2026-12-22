@@ -795,6 +795,14 @@ html[data-window='popup'],
 html[data-window='popup'] body {
   background: transparent;
 }
+/* Notices over a game (overlay_notices.rs): the window is exactly the size of
+   the notices and opaque, so it is the notices' own border colour edge to edge. */
+html[data-window='notices'],
+html[data-window='notices'] body {
+  margin: 0;
+  overflow: hidden;
+  background: var(--border);
+}
 /* The desktop pet's window is see-through around the mascot (pet.rs). */
 html[data-window='pet'],
 html[data-window='pet'] body,

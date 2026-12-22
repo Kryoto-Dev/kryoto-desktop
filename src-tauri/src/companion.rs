@@ -249,6 +249,8 @@ fn show<R: Runtime>(app: &AppHandle<R>, target: Option<usize>, game_id: Option<S
         let _ = w.unmaximize();
     }
     emit_state(&w);
+    // Notices drawn over the game sit at the same edge; the panel says it all.
+    crate::overlay_notices::hide_now(app);
     let _ = w.set_always_on_top(true);
     let _ = w.set_size(tauri::PhysicalSize::new(width, height));
     let _ = w.set_position(tauri::PhysicalPosition::new(x, y));

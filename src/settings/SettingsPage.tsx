@@ -31,6 +31,9 @@ import { VrPane } from '@/settings/VrPane'
 import { Bridge } from '@/library/Bridge'
 import { DiscordPane } from '@/settings/DiscordPane'
 import { ScreenshotsSection } from '@/settings/ScreenshotsSection'
+import { OverlayNoticesSection } from '@/settings/OverlayNoticesSection'
+import { NotesSyncSection } from '@/settings/NotesSyncSection'
+import { notesAccount } from '@/lib/notes-sync'
 import { LanguageSection } from '@/settings/LanguageSection'
 import { LookSection } from '@/settings/LookSection'
 import { GameUpdatesSection } from '@/settings/GameUpdatesSection'
@@ -484,7 +487,10 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
             </Section>
             <Section title="Kryoto Overlay" hint={isWindowsHost() ? COMPANION_WHERE : undefined}>
               {isWindowsHost() ? (
-                <Check checked={!!s.companion} onChange={(v) => set('companion', v)} label="Open the Kryoto Overlay with Ctrl+Shift+Tab" />
+                <>
+                  <Check checked={!!s.companion} onChange={(v) => set('companion', v)} label="Open the Kryoto Overlay with Ctrl+Shift+Tab" />
+                  {s.companion ? <OverlayNoticesSection s={s} patch={patch} /> : null}
+                </>
               ) : (
                 <p className="text-xs text-muted-foreground">The Kryoto Overlay is on Windows for now: on Linux, whether a window may stay above a game is up to each desktop.</p>
               )}
@@ -505,6 +511,7 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
         {section === 'cloud' ? (
           <>
             <CloudPane s={s} set={set} onManage={() => openStorePage('/perks#cloud')} />
+            {notesAccount(account) ? <NotesSyncSection who={notesAccount(account)!} s={s} patch={patch} /> : null}
             <details id={anchorId('patchbay')} className="group grid">
               <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 text-[10px] uppercase tracking-wider text-muted-foreground transition-colors hover:text-foreground">
                 <ChevronDown className="size-3 transition-transform group-open:rotate-180" aria-hidden />

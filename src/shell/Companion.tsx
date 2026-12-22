@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, Camera, Gamepad2, Maximize2, MessageCircle, Pause, Play, Square, Volume2, VolumeX, X } from '@/ui/pixel-icons'
+import { ArrowLeft, BellOff, Camera, Gamepad2, Maximize2, MessageCircle, Pause, Play, Square, Volume2, VolumeX, X } from '@/ui/pixel-icons'
 import { AsciiBar, Button, Caption, Card, IconButton, Label, Segmented } from '@/ui'
 import { SwitchList, SwitchRow } from '@/ui/Choice'
 import { EmptyState } from '@/ui/EmptyState'
 import { INBOX } from '@/ui/ascii/scenes'
 import { Art } from '@/library/Art'
 import { AchievementsCard } from '@/library/AchievementsCard'
+import { NotesPanel, PinnedNotes } from '@/notes/NotesPanel'
+import { useT } from '@/i18n'
+import { QUIET_KEY, setQuiet } from '@/lib/overlay-notices'
+import { keyLabel } from '@/lib/screenshot-keys'
 import { call } from '@/lib/bridge'
 import { coverFor } from '@/lib/game-artwork'
 import { useSettings } from '@/lib/settings'
@@ -31,6 +35,9 @@ type AudioState = { supported: boolean; deviceName: string; volume: number; mute
 type SystemStats = { cpuPercent: number; ramUsedBytes: number; ramTotalBytes: number; batteryPercent: number | null; batteryCharging: boolean }
 
 type OverlayTab = 'game' | 'chat' | 'sites' | 'sound' | 'downloads'
+type OverlayTab = 'game' | 'chat' | 'sound' | 'downloads'
+/** What a clicked notice asks for (overlay_notices.rs `overlay_notice_open`): a tab, and what on it. */
+export type OverlayAsk = { tab: OverlayTab | 'site'; about: string | null; at: number }
 
 /** Back to what was in front: the window goes back to how it was (companion.rs). */
 export const companionBack = () => void call('companion_back').catch(() => {})
@@ -103,6 +110,7 @@ export function CompanionOverlay({
   onOpenScreenshots,
   sites,
   sitesSlot,
+  ask,
 }: {
   activeGameId: string | null
   games: LibraryGame[]
@@ -124,9 +132,19 @@ export function CompanionOverlay({
   sitesSlot: (id: string) => ReactNode
 }) {
   const { t } = useI18n()
+  /** A notice over the game was clicked: open on its tab. */
+  ask?: OverlayAsk | null
+}) {
+  const t = useT()
   const settings = useSettings()
   const fresh = !!settings && !settings.seenNotices.includes(SEEN)
-  const [tab, setTab] = useState<OverlayTab>('game')
+  const [tab, setTab] = useState<OverlayTab>(ask && ask.tab !== 'site' ? ask.tab : 'game')
+  // The shell forgets it when the overlay closes: the key opens the first screen.
+  useEffect(() => {
+    if (ask && ask.tab !== 'site') setTab(ask.tab)
+  }, [ask])
+  // Do not disturb (Settings, Running games): said here while it is on, a press from off.
+  const quiet = !!settings?.companion && !!settings.overlayNotices?.on && !!settings.overlayNotices.quiet
 
   // Esc goes back too, unless something open on the page or a text box takes it first.
   useEffect(() => {
@@ -171,6 +189,20 @@ export function CompanionOverlay({
             { value: 'downloads', label: queue.length ? `Downloads ${queue.length}` : 'Downloads' },
           ]}
         />
+        {quiet ? (
+          <div role="status" className="kryo-radius flex items-center justify-between gap-2 border border-border px-3 py-2 text-[11px] text-foreground">
+            <span className="flex min-w-0 items-center gap-2">
+              <BellOff className="size-3.5 shrink-0" aria-hidden />
+              <span className="min-w-0">
+                <span className="font-bold">{t('shell.notices.quietOn')}</span>{' '}
+                <span className="text-muted-foreground">{t('shell.notices.quietKey', { key: keyLabel(settings?.overlayNotices?.quietKey || QUIET_KEY) })}</span>
+              </span>
+            </span>
+            <Button size="sm" className="shrink-0" onClick={() => void setQuiet(false).catch(() => {})}>
+              {t('shell.notices.quietOff')}
+            </Button>
+          </div>
+        ) : null}
         {fresh ? (
           <div role="note" className="kryo-radius grid gap-2 border border-border p-3 text-[11px] leading-relaxed text-muted-foreground">
             <p>{COMPANION_WHERE}</p>
@@ -191,13 +223,15 @@ export function CompanionOverlay({
         <div className="flex min-h-0 grow flex-col gap-5 overflow-y-auto p-4">
           {tab === 'game' ? (
             <>
+              <PinnedNotes game={focus} />
               {focus ? (
                 <>
                   <NowPlaying game={focus} since={runningSince.get(focus.id)} onOpen={() => onOpenGame(focus.id)} onStop={() => onStop(focus)} onInvite={onInvite && focus.slug ? () => onInvite(focus) : null} />
-                  <AchievementsCard game={focus} running listOnly />
+                  <AchievementsCard game={focus} running listOnly mark={ask?.tab === 'game' ? ask.about : null} />
                 </>
               ) : null}
-              <Notes key={focus?.id ?? 'general'} game={focus} />
+              {/* Notes (src/notes): this game's, or Global without one; the others a switch away. */}
+              <NotesPanel key={focus?.id ?? 'global'} current={focus} games={games} />
               <Recent games={games} running={running} skip={focus?.id} onOpen={onOpenGame} onPlay={onPlay} />
               <div className="flex flex-wrap gap-2">
                 <Button size="sm" onClick={onOpenScreenshots}>
@@ -259,39 +293,6 @@ function NowPlaying({ game, since, onOpen, onStop, onInvite }: { game: LibraryGa
         </Button>
       </div>
     </Card>
-  )
-}
-
-/** A few lines of your own beside the game: a code, a quest step, a server's address. Kept on this PC. */
-function Notes({ game }: { game: LibraryGame | null }) {
-  const key = `kryoto.overlay.note.${game?.id ?? 'general'}`
-  const [text, setText] = useState(() => {
-    try {
-      return localStorage.getItem(key) ?? ''
-    } catch {
-      return ''
-    }
-  })
-  return (
-    <label className="grid gap-2">
-      <Caption>{game ? 'Notes for this game' : 'Notes'}</Caption>
-      <textarea
-        value={text}
-        rows={3}
-        maxLength={10_000}
-        placeholder="A code, a quest step, a server's address. Only on this PC."
-        onChange={(e) => {
-          setText(e.target.value)
-          try {
-            if (e.target.value) localStorage.setItem(key, e.target.value)
-            else localStorage.removeItem(key)
-          } catch {
-            /* Full or blocked storage: the note stays until the overlay closes. */
-          }
-        }}
-        className="k-field kryo-radius min-h-20 w-full resize-y border border-border bg-background px-3 py-2 text-xs leading-relaxed text-foreground placeholder:text-muted-foreground focus:border-foreground focus:outline-none"
-      />
-    </label>
   )
 }
 

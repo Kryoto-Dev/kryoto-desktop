@@ -1829,15 +1829,24 @@ pub struct Notice {
     /// none means the plain notification one.
     #[serde(skip_serializing_if = "Option::is_none")]
     sound: Option<&'static str>,
+    /// What a click on it over a game opens (overlay_notices.rs `about`): an
+    /// achievement's name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    about: Option<String>,
 }
 
 impl Notice {
     pub fn new(title: &str, body: &str, game_id: Option<String>) -> Self {
-        Self { title: title.into(), body: body.into(), game_id, sound: None }
+        Self { title: title.into(), body: body.into(), game_id, sound: None, about: None }
     }
 
     pub fn sound(mut self, sound: &'static str) -> Self {
         self.sound = Some(sound);
+        self
+    }
+
+    pub fn about(mut self, about: &str) -> Self {
+        self.about = Some(about.into());
         self
     }
 }

@@ -83,6 +83,8 @@ mod text_size;
 mod vr;
 mod window_place;
 mod companion;
+mod notes;
+mod overlay_notices;
 mod overlay_sys;
 
 use serde::{Deserialize, Serialize};
@@ -2309,6 +2311,22 @@ fn store_carry_done(app: tauri::AppHandle, webview: tauri::Webview, id: String, 
     library::carry_sent(&app, &id, &key)
 }
 
+/// `notes?as=<account id>`, with `&since=<cursor>` once kryo.to gave one: digits both.
+fn notes_query_allowed(rest: &str) -> bool {
+    let digits = |s: &str| !s.is_empty() && s.len() <= 20 && s.bytes().all(|b| b.is_ascii_digit());
+    let Some(q) = rest.strip_prefix("notes?as=") else { return false };
+    match q.split_once("&since=") {
+        None => digits(q),
+        Some((who, since)) => digits(who) && digits(since),
+    }
+}
+
+/// The most a request's body may be: notes go up several at a time
+/// (src/lib/notes-sync.ts `portions`), everything else here is a few words.
+fn friend_body_max(path: &str) -> usize {
+    if path == "/api/account/notes" { 512 * 1024 } else { 4096 }
+}
+
 /// Whether the friends list may send this request: only the routes behind its
 /// own actions (`src/lib/friends.ts`) and the few reads and writes the shell
 /// makes the same way, never an arbitrary path on the account.
@@ -2333,6 +2351,9 @@ fn friend_route_allowed(method: &str, path: &str) -> bool {
         // Reacting to a game's write-ups from its Library page (library/Writeups.tsx): only comments.
         ("POST", ["", "api", "reactions"]) => true,
         ("GET", ["", "api", rest]) if rest.starts_with("reactions?t=") => reaction_targets_allowed(&rest["reactions?t=".len()..]),
+        // The account's copy of the player's notes (notes.rs, src/lib/notes-sync.ts).
+        ("POST", ["", "api", "account", "notes"]) => true,
+        ("GET", ["", "api", "account", rest]) if rest.starts_with("notes") => notes_query_allowed(rest),
         ("GET", ["", "api", "account", rest]) => playtime_query_allowed(rest),
         // Whether the account wrote a game up yet, for the "write one?" card.
         ("GET", ["", "api", "games", slug, "writeups?mine=1"]) => collections::plain_slug(slug),
@@ -2400,7 +2421,7 @@ fn store_friend_fetch(
         None | Some(serde_json::Value::Null) => "undefined".to_string(),
         Some(v @ serde_json::Value::Object(_)) => {
             let text = v.to_string();
-            if text.len() > 4096 {
+            if text.len() > friend_body_max(&path) {
                 return Err("That is too long.".into());
             }
             serde_json::to_string(&text).map_err(|e| e.to_string())?
@@ -2428,8 +2449,10 @@ fn store_friend_fetch(
 fn store_friend_done(app: tauri::AppHandle, webview: tauri::Webview, result: serde_json::Value) -> Result<(), String> {
     from_kryoto_store(&app, &webview)?;
     // A game's Players answer (12 playing, 10 played, its Find players posts)
-    // passes 16 KB on a busy game; past the cap the shell would only time out.
-    if result.to_string().len() > 64 * 1024 || !result.get("id").is_some_and(|v| v.is_string()) {
+    // passes 16 KB on a busy game, and a page of notes is up to about 120,000
+    // characters (kryo.to lib/desktop-notes.ts CHARS_PER_READ, up to 4 bytes
+    // each); past the cap the shell would only time out.
+    if result.to_string().len() > 1024 * 1024 || !result.get("id").is_some_and(|v| v.is_string()) {
         return Err("Not an answer.".into());
     }
     app.emit_to("main", "store-friend-done", result).map_err(|e| e.to_string())
@@ -3155,6 +3178,26 @@ pub fn run() {
             companion::companion_state,
             companion::companion_test_press,
             overlay_sys::overlay_system_stats,
+            overlay_notices::overlay_notice,
+            overlay_notices::overlay_notices_take,
+            overlay_notices::overlay_notices_fit,
+            overlay_notices::overlay_notice_open,
+            overlay_notices::overlay_quiet_set,
+            overlay_notices::overlay_quiet_words,
+            notes::notes_book,
+            notes::notes_shelves,
+            notes::notes_add,
+            notes::notes_edit,
+            notes::notes_remove,
+            notes::notes_search,
+            notes::notes_import,
+            notes::notes_pin,
+            notes::notes_pinned,
+            notes::notes_account,
+            notes::notes_share,
+            notes::notes_outbox,
+            notes::notes_sent,
+            notes::notes_merge,
             overlay_sys::overlay_audio_state,
             overlay_sys::overlay_audio_set_volume,
             overlay_sys::overlay_audio_set_mute,
@@ -3277,8 +3320,14 @@ mod tests {
             ("PATCH", "/api/friends/42"),
             ("POST", "/api/blocks/42"),
             ("DELETE", "/api/mutes/42"),
+            ("GET", "/api/account/notes?as=42"),
+            ("GET", "/api/account/notes?as=42&since=7351234567890123456"),
+            ("POST", "/api/account/notes"),
         ] {
             assert!(friend_route_allowed(m, p), "{m} {p}");
+        }
+        for (m, p) in [("GET", "/api/account/notes"), ("GET", "/api/account/notes?as=42&since=x"), ("GET", "/api/account/notes?as=42&since=1&y=1"), ("DELETE", "/api/account/notes"), ("GET", "/api/account/notesx")] {
+            assert!(!friend_route_allowed(m, p), "{m} {p}");
         }
         for (m, p) in [
             ("GET", "/api/friends/42"),

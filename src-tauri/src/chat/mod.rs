@@ -160,9 +160,13 @@ fn emitter(app: AppHandle) -> types::Emit {
                 if !focused {
                     let state = app.state::<ChatState>();
                     let name = state.people.lock().expect("people").0.iter().find(|p| p.id == user_id).map(|p| p.name.clone());
-                    crate::system::os_notify(app.clone(), format!("{} is calling", name.unwrap_or_else(|| "Someone".into())), None);
-                    let a = app.clone();
-                    crate::system::later(&app, move || crate::system::show_main(&a));
+                    // Over a game, with the overlay's notices on: the notice
+                    // says how to answer there, and the game keeps the screen.
+                    let over_game = crate::system::notify_system(&app, format!("{} is calling", name.unwrap_or_else(|| "Someone".into())), None, "call", None, Some(user_id.to_string()));
+                    if !over_game {
+                        let a = app.clone();
+                        crate::system::later(&app, move || crate::system::show_main(&a));
+                    }
                 }
             }
             let _ = app.emit_to(
@@ -182,7 +186,7 @@ fn emitter(app: AppHandle) -> types::Emit {
             // The question waits in Friends; say so when the window is not in front.
             let focused = crate::system::main_focused();
             if !focused {
-                crate::system::os_notify(app.clone(), format!("Send your chat history to {device_name}?"), Some("Open Friends in Kryoto to answer.".into()));
+                crate::system::notify_system(&app, format!("Send your chat history to {device_name}?"), Some("Open Friends in Kryoto to answer.".into()), "other", None, None);
             }
         }
         ChatEvent::Notify { conversation_id, sender_user, preview, group_name } => {
@@ -196,6 +200,8 @@ fn emitter(app: AppHandle) -> types::Emit {
             let name = state.people.lock().expect("people").0.iter().find(|p| p.id == sender_user).map(|p| p.name.clone());
             let chat = state.chat.lock().expect("chat").clone();
             let app2 = app.clone();
+            // What a click on it opens (friends/FriendsPage.tsx): the group, or the person.
+            let about = group_of_conversation(&conversation_id).map_or_else(|| sender_user.clone(), |g| format!("g:{g}"));
             tauri::async_runtime::spawn(async move {
                 let mode = match &chat {
                     Some(c) => c.settings().await.notification_content,
@@ -208,10 +214,17 @@ fn emitter(app: AppHandle) -> types::Emit {
                     (_, None) => who,
                 };
                 let body = if mode == "full" { preview } else { None };
-                crate::system::os_notify(app2, title, body);
+                crate::system::notify_system(&app2, title, body, "message", Some("message".into()), Some(about));
             });
         }
     })
+}
+
+/// The group a conversation id (hex) stands for: "grp:" and the group's id,
+/// big-endian, as `groupConversationId` (src/lib/chat.ts) builds it.
+fn group_of_conversation(id: &str) -> Option<u64> {
+    let rest = id.strip_prefix("6772703a").filter(|r| r.len() == 16)?;
+    u64::from_str_radix(rest, 16).ok()
 }
 
 /// Whether this call has not rung here before (and remember it).

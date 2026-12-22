@@ -1377,6 +1377,18 @@ pub(crate) fn thread_messages() {
 fn ask_to_configure<R: Runtime>(app: &AppHandle<R>, pad: &PadInfo) {
     // Visible inside Kryoto even if Windows notifications are disabled.
     let _ = app.emit_to("main", "pad-connected", pad);
+    // Over a game, with the overlay's notices on: said there, without the
+    // Configure button (a click on the notice opens the overlay).
+    let over_game = crate::overlay_notices::OverlayNotice {
+        kind: "controller".into(),
+        title: "Kryoto detected a controller".into(),
+        body: Some(format!("{} is connected.", pad.name)),
+        sound: Some("notify".into()),
+        ..Default::default()
+    };
+    if crate::overlay_notices::take(app, over_game) {
+        return;
+    }
     let mut note = notify_rust::Notification::new();
     note.summary("Kryoto detected a controller");
     if pad.mapped {

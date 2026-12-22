@@ -74,6 +74,10 @@ export type Settings = {
   autoShortcut?: boolean
   /** The companion panel over a running game (companion.rs, Suggestion #134); off unless turned on. */
   companion?: boolean
+  /** Experimental, with the overlay: Kryoto's own notices over the game in front (lib/overlay-notices.ts). */
+  overlayNotices?: import('@/lib/overlay-notices').OverlayNoticeSettings
+  /** Accounts (ids) whose notes all go to the account too (lib/notes-sync.ts `syncsAll`). None by default: each note is asked about. */
+  notesSync?: string[]
   /** Buttons press in under the pointer. */
   pressEffect: boolean
   /** Add play time to the kryo.to account. */
@@ -463,6 +467,39 @@ export function applyLook(s: Pick<Settings, 'palette' | 'radius' | 'font'> & Par
   else delete html.dataset.season
   if (s.font === 'mono') html.dataset.font = 'mono'
   else delete html.dataset.font
+  if (!keep) return
+  // For the windows nobody tells the look (the notices over a game, src/notices).
+  try {
+    const look: AppliedLook = { dark, palette: html.dataset.palette, radius: html.dataset.radius, season: html.dataset.season ?? null, font: html.dataset.font ?? null, motion: html.dataset.motion ?? null }
+    localStorage.setItem(APPLIED_LOOK, JSON.stringify(look))
+  } catch {
+    /* storage blocked: those windows draw the default look */
+  }
+}
+
+/** The look the main window last drew, as `applyLook` keeps it. */
+export const APPLIED_LOOK = 'kryo-look-applied'
+export type AppliedLook = { dark: boolean; palette: string; radius: string; season: string | null; font: string | null; motion: string | null }
+
+/** Draw the look the main window last drew (`applyLook`), in a window of its own. */
+export function stampAppliedLook() {
+  let look: AppliedLook | null = null
+  try {
+    look = JSON.parse(localStorage.getItem(APPLIED_LOOK) ?? 'null') as AppliedLook | null
+  } catch {
+    look = null
+  }
+  if (!look) return
+  const html = document.documentElement
+  html.classList.toggle('dark', look.dark)
+  html.style.colorScheme = look.dark && html.dataset.os !== 'linux' ? 'dark' : 'light'
+  html.dataset.palette = look.palette || 'monochrome'
+  html.dataset.radius = look.radius || 'pill'
+  for (const key of ['season', 'font', 'motion'] as const) {
+    const v = look[key]
+    if (v) html.dataset[key] = v
+    else delete html.dataset[key]
+  }
 }
 
 /* One copy of the settings for the whole window, so a save in Settings

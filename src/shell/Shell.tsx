@@ -72,6 +72,10 @@ import { InstallFolderPrompt } from '@/downloads/InstallFolderPrompt'
 import { CollectionInstall } from '@/library/CollectionInstall'
 import { usePlaytimeGate } from '@/shell/PlaytimePrompt'
 import { Toasts, useToasts, type Toast } from '@/shell/Toasts'
+import { setOverlayRoute, useFriendNotices, useQuietWords } from '@/lib/overlay-notices'
+import { useNotesSync } from '@/lib/notes-sync'
+import { NotesOnPlay } from '@/notes/NotesOnPlay'
+import type { OverlayAsk } from '@/shell/Companion'
 import { Sidebar } from '@/library/Sidebar'
 import { LibraryHome } from '@/library/LibraryHome'
 import { GamePage } from '@/library/GamePage'
@@ -1963,6 +1967,44 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   const overlayGame = overlay && 'id' in overlay ? gameById(overlay.id) : null
   // Voice calls ring wherever you are in the app.
   const friendsState = useFriends()
+  // Notices over a game (experimental, lib/overlay-notices.ts): while they can
+  // show, this window keeps its own sounds to itself, and friends coming
+  // online or starting a game are said there (nowhere else announces them).
+  const overGame = isWindowsHost() && !!settings?.companion && !!settings?.overlayNotices?.on && lib.running.size > 0
+  useEffect(() => setOverlayRoute(overGame), [overGame])
+  useFriendNotices(friendsState, overGame, {
+    online: (name) => t('shell.notices.friendOnline', { name }),
+    playing: (name, game) => t('shell.notices.friendPlaying', { name, game }),
+    name: friendName,
+  })
+  // Do not disturb's words in the game's corner, in the player's language (overlay_notices.rs).
+  useQuietWords([t('shell.notices.quietOn'), t('shell.notices.quietOnBody', { key: '{key}' }), t('shell.notices.quietOffTitle'), t('shell.notices.quietOffBody')])
+  // Notes kept on the account come and go with it (lib/notes-sync.ts).
+  useNotesSync(account)
+  // A notice over a game was clicked: the overlay opens on what it is about;
+  // a kryo.to notification on its page, in the full window.
+  const [overlayAsk, setOverlayAsk] = useState<OverlayAsk | null>(null)
+  const openNotificationRef = useRef(openNotification)
+  openNotificationRef.current = openNotification
+  const inboxRef = useRef(inbox)
+  inboxRef.current = inbox
+  useEffect(() => {
+    let stop: (() => void) | undefined
+    let gone = false
+    void on<Omit<OverlayAsk, 'at'>>('companion-tab', (a) => {
+      if (a.tab !== 'site') return setOverlayAsk({ ...a, at: Date.now() })
+      const n = inboxRef.current.notifications.find((x) => x.id === a.about)
+      openNotificationRef.current(n?.url ?? null, n?.id)
+    }).then((fn) => (gone ? fn() : (stop = fn)))
+    return () => {
+      gone = true
+      stop?.()
+    }
+  }, [])
+  // Closed: the next time the key opens it, it starts on its first screen.
+  useEffect(() => {
+    if (!companion) setOverlayAsk(null)
+  }, [companion])
   const callerOf = (id: string) => friendsState?.friends.find((x) => x.id === id) ?? friendsState?.messageRequests.accepted.find((x) => x.id === id)
   const callerName = (id: string) => {
     const f = callerOf(id)
@@ -1992,7 +2034,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
                 account={account}
                 onProfile={guest ? signIn : () => openWeb(`/user/${username}`)}
                 onWeb={openWeb}
-                chatWith={chatWith}
+                chatWith={overlayAsk?.tab === 'chat' && overlayAsk.about ? { id: overlayAsk.about, at: overlayAsk.at } : chatWith}
                 games={inviteGames}
                 onJoinInvite={joinInvite}
               />
@@ -2024,6 +2066,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
           }
           onOpenFull={companionExpand}
           onOpenScreenshots={() => go({ kind: 'screenshots' })}
+          ask={overlayAsk}
         />
       ) : null}
       {companion ? null : <TitleBar
@@ -2127,6 +2170,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
         <Toasts toasts={toasts} onOpen={openToast} onDismiss={dismiss}>
           <FeatureNotice onWeb={openWeb} />
           <WriteupNudge games={lib.games} running={lib.running} signedIn={!guest} onWeb={openWeb} />
+          <NotesOnPlay games={lib.games} running={lib.running} onOpen={(id) => go({ kind: 'game', id })} />
         </Toasts>
       ) : null}
 

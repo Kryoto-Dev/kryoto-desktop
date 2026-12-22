@@ -14,6 +14,12 @@ import { storeAnswer } from '@/lib/store-answer'
 import { setupId, WHATS_NEW_FOR } from '@/lib/whats-new'
 
 type Handler = (p: unknown) => void
+
+const previewNotices = [
+  { kind: 'achievement', title: 'Achievement unlocked', body: 'Captain Hardcore: First Blood', sound: 'achievement', open: 'game', about: 'PREVIEW_FIRST' },
+  { kind: 'message', title: 'Mira', body: 'you on tonight?', sound: 'message', open: 'chat', about: '2' },
+  { kind: 'call', title: 'Mira is calling', body: '', sound: null, open: 'chat', about: '2' },
+]
 const listeners = new Map<string, Set<Handler>>()
 
 const remoteConsent = { signedIn: true, enabled: false, decided: false }
@@ -145,6 +151,18 @@ const games = [
 ] as Record<string, unknown>[]
 
 const running = new Set<string>()
+type PreviewNote = { id: string; text: string; createdAt: number; editedAt: number | null; stamp: Record<string, unknown> | null; imported: boolean; pinned?: boolean; sync?: boolean; dirty?: boolean }
+/** Notes as notes.rs keeps them: one Global, one older build's, one imported. */
+const previewNotes = new Map<string, PreviewNote[]>([
+  ['global', [{ id: 'g1', text: 'Keys to remember: **F12** screenshot, **Ctrl+Shift+Tab** overlay', createdAt: Date.now() - 86_400_000 * 3, editedAt: null, stamp: null, imported: false, pinned: true }]],
+  [
+    'captain-hardcore',
+    [
+      { id: 'c0', text: 'Old note from the overlay: boss is weak to fire', createdAt: Date.now() - 86_400_000 * 40, editedAt: null, stamp: null, imported: true },
+      { id: 'c1', text: 'Door code in the lab: `4471`', createdAt: Date.now() - 86_400_000 * 12, editedAt: null, stamp: { version: 'b0.9', build: '5e1f0a2b7c3d', branch: null, source: 'Steam', kept: false, unverified: false }, imported: false },
+    ],
+  ],
+])
 /** Settings > Patchbay's own server for `key`, by host, as the native side reports it. */
 function ownHost(key: 'savesEndpoint' | 'achievementsEndpoint'): string | null {
   try {
@@ -612,6 +630,7 @@ function previewPlayers(a: Record<string, unknown>): Record<string, unknown> {
 const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
   friends_fetch: (a) => {
     const path = String(a.path)
+    if (path.startsWith('/api/account/notes')) return { entries: [], cursor: null, more: false, refused: [] }
     if (path.startsWith('/api/account/collections/')) return previewCollectionItem(a)
     if (/^\/api\/games\/[^/]+\/(players|looking)/.test(path) || path.startsWith('/api/looking/') || path === '/api/privacy/social') return previewPlayers(a)
     return previewFriendFetch(a)
@@ -924,6 +943,81 @@ const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
   companion_toggle: () => overlayTurn(!overlayUp),
   companion_back: () => overlayTurn(false),
   companion_expand: () => overlayTurn(false),
+  // Notes (notes.rs): kept in memory here, stamped as the app stamps them.
+  notes_book: (a) => ({ id: a.book, title: games.find((g) => g.id === a.book)?.title ?? null, entries: [...(previewNotes.get(String(a.book)) ?? [])].reverse() }),
+  notes_shelves: () =>
+    [...previewNotes.entries()]
+      .filter(([id, list]) => id !== 'global' && list.length)
+      .map(([id, list]) => ({ id, title: games.find((g) => g.id === id)?.title ?? null, count: list.length, updated: Math.max(...list.map((e) => e.editedAt ?? e.createdAt)) }))
+      .sort((x, y) => y.updated - x.updated),
+  notes_add: (a) => {
+    const text = String(a.text ?? '').trimEnd()
+    if (!text.trim()) throw new Error('Write something first.')
+    const g = games.find((x) => x.id === a.book) as Record<string, unknown> | undefined
+    const stamp = g ? { version: (g.version as string) || null, build: g.buildSha ? String(g.buildSha).slice(0, 12) : null, branch: null, source: (g.source as string) ?? null, kept: !!g.pinnedVersion, unverified: !!g.unverified } : null
+    const entry = { id: `n${Date.now().toString(36)}`, text, createdAt: Date.now(), editedAt: null, stamp, imported: false, pinned: false, sync: !!a.sync, dirty: !!a.sync }
+    previewNotes.set(String(a.book), [...(previewNotes.get(String(a.book)) ?? []), entry])
+    return clone(entry)
+  },
+  notes_edit: (a) => {
+    const e = previewNotes.get(String(a.book))?.find((x) => x.id === a.id)
+    if (!e) throw new Error('That note was deleted.')
+    e.text = String(a.text)
+    e.editedAt = Date.now()
+    return clone(e)
+  },
+  notes_remove: (a) => void previewNotes.set(String(a.book), (previewNotes.get(String(a.book)) ?? []).filter((x) => x.id !== a.id)),
+  notes_search: (a) => {
+    const words = String(a.query).toLowerCase().split(/\s+/).filter(Boolean)
+    return [...previewNotes.entries()].flatMap(([book, list]) => {
+      const title = games.find((g) => g.id === book)?.title ?? null
+      return list.filter((e) => words.length && words.every((w) => `${title ?? ''} ${e.text}`.toLowerCase().includes(w))).map((entry) => ({ book, title, entry: clone(entry) }))
+    })
+  },
+  notes_import: () => 0,
+  notes_pin: (a) => {
+    const e = previewNotes.get(String(a.book))?.find((x) => x.id === a.id)
+    if (!e) throw new Error('That note was deleted.')
+    e.pinned = !!a.pinned
+    return clone(e)
+  },
+  notes_pinned: (a) =>
+    (a.books as string[]).flatMap((book) =>
+      (previewNotes.get(book) ?? []).filter((e) => e.pinned).map((entry) => ({ book, title: games.find((g) => g.id === book)?.title ?? null, entry: clone(entry) })),
+    ),
+  // The account's copy (lib/notes-sync.ts): `friends_fetch` takes what goes up.
+  notes_account: () => undefined,
+  notes_share: (a) => {
+    let n = 0
+    for (const [book, list] of previewNotes) for (const e of list) if (!e.sync && (!a.id || (e.id === a.id && book === a.book))) (e.sync = e.dirty = true), n++
+    return n
+  },
+  notes_outbox: () => ({
+    account: '7',
+    upserts: [...previewNotes].flatMap(([book, list]) => list.filter((e) => e.dirty).map((e) => ({ ...e, book, title: null, updatedAt: e.editedAt ?? e.createdAt, deleted: false }))),
+    deletes: [],
+    cursor: null,
+  }),
+  notes_sent: (a) => {
+    const ids = (a.upserts as [string, number][]).map(([id]) => id)
+    for (const list of previewNotes.values()) for (const e of list) if (ids.includes(e.id)) e.dirty = false
+  },
+  notes_merge: () => false,
+  overlay_notice_open: (a) => {
+    previewBus.emit('companion-tab', { tab: a.tab, about: a.about ?? null })
+    return a.tab === 'site' ? null : overlayTurn(true)
+  },
+  overlay_quiet_set: (a) => {
+    settings.overlayNotices = { ...(settings.overlayNotices as Record<string, unknown>), quiet: !!a.on }
+    return !!a.on
+  },
+  overlay_quiet_words: () => undefined,
+  // Notices over a game (overlay_notices.rs): there is no game in front here,
+  // so nothing is ever taken; the notices page (window label `notices`), mounted
+  // by hand for a look, is handed one of each kind once.
+  overlay_notice: () => false,
+  overlay_notices_take: () => previewNotices.splice(0),
+  overlay_notices_fit: () => undefined,
   overlay_system_stats: () => ({ cpuPercent: 30 + Math.random() * 25, ramUsedBytes: 19.4e9, ramTotalBytes: 34.1e9, batteryPercent: null, batteryCharging: false }),
   overlay_audio_state: () => clone(overlayAudio),
   overlay_audio_set_volume: (a) => void (overlayAudio.volume = Number(a.volume)),

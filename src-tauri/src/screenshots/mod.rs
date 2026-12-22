@@ -38,6 +38,8 @@
 #[cfg(windows)]
 mod windows;
 pub(crate) mod cloud;
+#[cfg(windows)]
+pub use windows::game_window_in_front;
 
 use base64::Engine;
 use serde::{Deserialize, Serialize};
