@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { SwitchList, SwitchRow } from '@/ui/Choice'
+import { Check, Section } from '@/ui'
 import { useT } from '@/i18n'
 import { errorText } from '@/lib/bridge'
 import { notes } from '@/lib/notes'
@@ -17,8 +17,8 @@ export function NotesSyncSection({ who, s, patch }: { /** The signed-in account'
   const [error, setError] = useState<string | null>(null)
   return (
     <div className="grid gap-2">
-      <SwitchList label={t('game.notes.title')} anchor="notes-sync">
-        <SwitchRow
+      <Section title={t('game.notes.title')} anchor="notes-sync" hint={t('settings.notesSync.hint')}>
+        <Check
           checked={syncsAll(s, who)}
           onChange={(on) => {
             setError(null)
@@ -26,9 +26,8 @@ export function NotesSyncSection({ who, s, patch }: { /** The signed-in account'
             if (on) void notes.share(null, null).catch((e: unknown) => setError(errorText(e)))
           }}
           label={t('settings.notesSync.on')}
-          hint={t('settings.notesSync.hint')}
         />
-      </SwitchList>
+      </Section>
       {error ? (
         <p role="alert" className="text-[11px] text-destructive">
           {error}

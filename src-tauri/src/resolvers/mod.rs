@@ -107,9 +107,6 @@ const PAGE_HOSTS: &[(&str, &str)] = &[
     #[cfg(windows)]
     ("vik1ngfile.site", "VikingFile"),
     ("mocha.my", "Mocha"),
-    ("dropdrive.org", "DropDrive"),
-    // DropDrive's API and pages while dropdrive.org is suspended.
-    ("dropdrive.qsnetwork.dev", "DropDrive"),
     ("fileditch.com", "FileDitch"),
     ("fileditchfiles.me", "FileDitch"),
     ("fileditchfiles.st", "FileDitch"),
@@ -383,8 +380,6 @@ mod tests {
         assert_eq!(classify("https://mocha.my/share/pvpgaoYk-6So_SEvo").map(|c| c.0), Some(Kind::Api));
         assert_eq!(classify("https://mocha.my/share/tok").map(|c| c.0), Some(Kind::Page));
         assert_eq!(classify("https://files.catbox.moe/x.7z").map(|c| c.0), Some(Kind::Direct));
-        assert_eq!(classify("https://dropdrive.org/d/YIJaPhMI"), Some((Kind::Page, "DropDrive")));
-        assert_eq!(classify("https://dropdrive.qsnetwork.dev/d/YIJaPhMI"), Some((Kind::Page, "DropDrive")));
         assert_eq!(classify("https://mega.nz/file/abc"), None);
         assert_eq!(classify("magnet:?xt=urn:btih:abc"), None);
     }
@@ -431,7 +426,6 @@ mod tests {
         for url in [
             "https://1fichier.com/?abc",
             "https://mocha.my/share/tok",
-            "https://dropdrive.org/d/YIJaPhMI",
             "https://filez.stream/Ab12Cd34#AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
             "https://www.example.org/get",
             "https://mega.nz/file/abc",

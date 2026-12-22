@@ -1521,7 +1521,7 @@ Object.assign(HANDLERS, {
   }),
   game_launch_vr: () => undefined,
   // defender.rs: Defender on, exclusions hidden without administrator; adding asks UAC, here declined.
-  defender_status: () => ({ supported: true, realtime: true, passive: false, others: [], excluded: null, folders: ['C:\\Kryoto Games', 'D:\\Games'], drives: ['D:\\'] }),
+  defender_status: () => ({ supported: true, realtime: true, passive: false, others: [], excluded: null, remembered: [], folders: ['C:\\Kryoto Games', 'D:\\Games'], drives: ['D:\\'] }),
   defender_script: (a: { kind?: string }) => `$ErrorActionPreference = 'Stop'\n$out = '%TEMP%\\kryoto-defender.json'\ntry {\n    Add-MpPreference -ExclusionPath @(${(a.kind === 'drives' ? ['D:\\'] : ['C:\\Kryoto Games', 'D:\\Games']).map((p) => `'${p}'`).join(', ')})\n    ...\n}`,
   defender_exclude: () => ({ ok: false, reason: 'declined', message: 'The administrator prompt was declined.', excluded: null }),
   // library.rs: the first game is offered the hours its folder remembers, once.
@@ -1612,7 +1612,7 @@ Object.assign(HANDLERS, {
   mirror_hosts: (a: Record<string, unknown>) =>
     (a.urls as string[]).map((u) => {
       const host = (() => { try { return new URL(u).hostname.replace(/^www[.]/, '') } catch { return '' } })()
-      const page: Record<string, string> = { 'vikingfile.com': 'VikingFile', 'mocha.my': 'Mocha', 'dropdrive.org': 'DropDrive', 'fileditch.com': 'FileDitch', '1fichier.com': '1fichier' }
+      const page: Record<string, string> = { 'vikingfile.com': 'VikingFile', 'mocha.my': 'Mocha', 'fileditch.com': 'FileDitch', '1fichier.com': '1fichier' }
       const api: Record<string, string> = { 'pixeldrain.com': 'Pixeldrain', 'gofile.io': 'Gofile', 'buzzheavier.com': 'Buzzheavier', 'mediafire.com': 'MediaFire' }
       if (page[host]) return { host: page[host], kind: 'page' }
       if (api[host]) return { host: api[host], kind: 'api' }
@@ -1624,7 +1624,7 @@ Object.assign(HANDLERS, {
   // is on Windows only), for the download order in Settings > Downloads.
   download_hosts: () => [
     'filez.stream', 'Pixeldrain', 'Gofile', 'Buzzheavier', 'MediaFire', 'FuckingFast', 'Mocha', 'catbox',
-    'VikingFile', 'DropDrive', 'FileDitch', '1fichier', 'AkiraBox', 'Qiwi', 'DataNodes', 'KrakenFiles', 'Send.cm',
+    'VikingFile', 'FileDitch', '1fichier', 'AkiraBox', 'Qiwi', 'DataNodes', 'KrakenFiles', 'Send.cm',
   ],
   // A mirror download: its page is solved in the background, then it comes down like ours.
   download_mirror: (a: Record<string, unknown>) => {

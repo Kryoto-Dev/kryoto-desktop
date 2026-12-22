@@ -18,6 +18,7 @@ import {
   FolderOpen,
   ListChecks,
   Globe,
+  Info,
   House,
   LayoutGrid,
   LifeBuoy,
@@ -1559,10 +1560,10 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   // alone (suggestion #123: the two menus listed the same things).
   const common: MenuEntry[] = [
     ...(isWindowsHost() ? [{ label: 'Kryoto Overlay', icon: <Layers />, hint: 'Ctrl+Shift+Tab', onSelect: () => companionToggle() }] : []),
-    ...(account.controller ? [{ label: t('shell.menu.bigPicture'), onSelect: () => setBigPicture(true) }] : []),
+    ...(account.controller ? [{ label: t('shell.menu.bigPicture'), icon: <Gamepad2 />, onSelect: () => setBigPicture(true) }] : []),
     { separator: true },
     { label: t('shell.menu.support'), icon: <LifeBuoy />, onSelect: () => openWeb('/support') },
-    { label: t('shell.menu.about'), onSelect: () => setOverlay({ kind: 'about' }) },
+    { label: t('shell.menu.about'), icon: <Info />, onSelect: () => setOverlay({ kind: 'about' }) },
   ]
   // Settings always opens on General, from here, Ctrl+, the tray or a link;
   // a section with something new carries its own dot in the rail.
