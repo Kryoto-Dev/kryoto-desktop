@@ -146,7 +146,16 @@ pub fn write_packed(template: &Manifest, files: &[Found], out: &Path, packing: P
         if path_problem(&f.path).is_some() || f.root == Root::HKCU {
             continue;
         }
-        let Ok(mut src) = std::fs::File::open(&f.abs) else { continue };
+        let mut src = match open_save_file(&f.abs) {
+            Ok(Some(src)) => src,
+            // Gone since it was found (the game removed it): not part of this save.
+            Ok(None) => continue,
+            Err(e) => {
+                drop(zip);
+                let _ = std::fs::remove_file(&tmp);
+                return Err(e);
+            }
+        };
         zip.start_file(entry_name(f.root, &f.path), deflate).map_err(|e| e.to_string())?;
         let mut h = Sha256::new();
         let mut size = 0u64;
@@ -175,6 +184,32 @@ pub fn write_packed(template: &Manifest, files: &[Found], out: &Path, packing: P
     drop(inner);
     std::fs::rename(&tmp, out).map_err(|e| e.to_string())?;
     Ok((manifest, digest(out)?))
+}
+
+/// Open one save file for a backup. `None` only when it is gone (the game
+/// removed it after it was found). Any other failure (another program holds
+/// it open, an antivirus is reading it) is tried again for a moment and then
+/// fails the whole backup: a backup without that file would count as whole,
+/// and restoring it on another PC would remove the file there.
+fn open_save_file(path: &Path) -> Result<Option<std::fs::File>, String> {
+    const TRIES: u32 = 4;
+    let mut attempt = 0;
+    loop {
+        match std::fs::File::open(path) {
+            Ok(f) => return Ok(Some(f)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(_) if attempt + 1 < TRIES => {
+                attempt += 1;
+                std::thread::sleep(std::time::Duration::from_millis(400 * u64::from(attempt)));
+            }
+            Err(e) => {
+                return Err(format!(
+                    "{} is in use by another program, so the backup was not made ({e}). Close the game or the program holding it, then back up again.",
+                    path.display()
+                ))
+            }
+        }
+    }
 }
 
 /// Size, MD5 and SHA-256 of a file.
@@ -365,6 +400,33 @@ mod tests {
         assert_eq!(std::fs::read(docs.join("Game/Saves/slot1.sav")).unwrap(), b"first");
         assert!(!docs.join("Game/Saves/slot2.sav").exists());
         assert_eq!(std::fs::read(docs.join("Game/Saves/sub/meta.bin")).unwrap().len(), 100_000);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_file_gone_since_it_was_found_is_left_out_but_one_held_open_fails_the_backup() {
+        let d = tmp("held");
+        std::fs::create_dir_all(d.join("docs/G")).unwrap();
+        std::fs::write(d.join("docs/G/a.sav"), b"a").unwrap();
+        std::fs::write(d.join("docs/G/b.sav"), b"b").unwrap();
+        let roots = SaveRoots { documents: Some(d.join("docs")), ..Default::default() };
+        let rules = vec![Rule::files(Root::Documents, "G", Source::Known)];
+        let found = collect(&rules, &roots, MAX_FILES);
+        std::fs::remove_file(d.join("docs/G/b.sav")).unwrap();
+        let out = d.join("b.ksave");
+        let (m, _) = write(&template(rules.clone()), &found.files, &out).unwrap();
+        assert_eq!(m.files.len(), 1);
+        // Windows: a file opened without sharing cannot be read by anyone else.
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let _held = std::fs::OpenOptions::new().read(true).share_mode(0).open(d.join("docs/G/a.sav")).unwrap();
+            let out2 = d.join("c.ksave");
+            let a: Vec<_> = found.files.iter().filter(|f| f.path.ends_with("a.sav")).cloned().collect();
+            let err = write(&template(rules), &a, &out2).unwrap_err();
+            assert!(err.contains("in use"), "{err}");
+            assert!(!out2.exists() && !out2.with_extension("ksave.part").exists());
+        }
         let _ = std::fs::remove_dir_all(&d);
     }
 
