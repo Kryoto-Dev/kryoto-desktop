@@ -707,9 +707,9 @@ function BridgeButton() {
 /** kryo.to's words for each mascot (lib/mascot/bus.ts `MASCOT_OPTIONS`). */
 const PET_HINTS: Record<PetMascot, string> = {
   telly: 'A little Teletext TV.',
-  kubi: 'An ice cube.',
+  kubi: 'A soft cube.',
   yuki: 'An arctic fox kit.',
-  blip: 'A frost slime.',
+  blip: 'A round little slime.',
 }
 
 /** The mascots' faces need the pixel engine: loaded with the choices, not with the window. */
