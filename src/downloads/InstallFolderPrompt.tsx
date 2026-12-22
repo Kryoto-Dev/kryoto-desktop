@@ -4,6 +4,8 @@ import { errorText } from '@/lib/bridge'
 import { downloads, formatBytes, useDownloads, type RowParts } from '@/lib/downloads'
 import { FolderChoice, defaultFolder, useLibraryFolders } from '@/downloads/FolderChoice'
 import { PartsPicker } from '@/downloads/PartsPicker'
+import { preferredLanguage } from '@/lib/language-packs'
+import { useSettings } from '@/lib/settings'
 import { T, useT } from '@/i18n'
 
 /**
@@ -33,6 +35,8 @@ export function InstallFolderPrompt() {
   const [release, setRelease] = useState<RowParts | null>(null)
   const choices = release?.parts ?? null
   const [parts, setParts] = useState<ReadonlySet<string>>(new Set())
+  // Also ticked: Settings > Game language, else this PC's, when the release has it.
+  const mine = `lang:${preferredLanguage(null, useSettings()?.gameLanguage, navigator.languages) ?? ''}`
 
   useEffect(() => {
     setError(null)
@@ -51,11 +55,12 @@ export function InstallFolderPrompt() {
       .then((r) => {
         if (cancelled) return
         setRelease(r)
-        setParts(new Set(r.parts.filter((p) => p.ticked).map((p) => p.id)))
+        setParts(new Set(r.parts.filter((p) => p.ticked || p.id === mine).map((p) => p.id)))
       })
     return () => {
       cancelled = true
     }
+    // Not on `mine`: settings that arrive or change later must not undo the player's ticks.
   }, [id])
 
   // Asked for its parts, and by now nothing can be said of them (the

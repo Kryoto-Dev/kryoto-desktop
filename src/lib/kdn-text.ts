@@ -54,6 +54,7 @@ const SAID: Said[] = [
   { is: /^This game was not installed with KDN\.$/, key: 'kdn.said.notKdn' },
   { is: /^The game's folder cannot be found\.$/, key: 'kdn.said.noFolder' },
   { is: /^kryo\.to could not be reached, so nothing was changed\. Try again in a moment\.$/, key: 'kdn.said.siteUnreachable' },
+  { is: /^kryo\.to does not hand out this game's files right now, so nothing was changed\. Try again later\.$/, key: 'kdn.said.notNow' },
   { is: /^kryo\.to does not hand out this game's files to this account now, so nothing was changed\.$/, key: 'kdn.said.notForAccount' },
 ]
 

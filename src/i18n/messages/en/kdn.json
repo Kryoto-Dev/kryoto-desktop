@@ -62,6 +62,7 @@
   "kdn.said.notInLibrary": "That game is not in the library.",
   "kdn.said.notKdn": "This game was not installed with KDN.",
   "kdn.said.notLinked": "This game is not linked to kryo.to.",
+  "kdn.said.notNow": "kryo.to does not hand out this game's files right now, so nothing was changed. Try again later.",
   "kdn.said.notOwnFolder": "{folder} is not an install's own folder.",
   "kdn.said.notPutBack": "The update could not be applied ({reason}), and putting the previous build back failed: {second}",
   "kdn.said.ownFolder": "Kryoto's own folder cannot be found.",

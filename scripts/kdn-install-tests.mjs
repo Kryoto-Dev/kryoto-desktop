@@ -1,11 +1,12 @@
 // KDN installs of real games on this PC, by Desktop's own engine over the local
 // stand-in: a pause and resume, a program killed half way and carried on, an
-// update between two builds with Undo, and a new install on each disk given.
+// update between two builds with Undo, the release over Steam's own files (how a
+// preload ends), and a new install on each disk given.
 // Every one ends with all files hashed against the manifest.
 //
 //   node scripts/kdn-install-tests.mjs --exe <test program> --publish <publish.exe>
 //       --root <store folder> --work <empty folder>[,<one on another disk>]
-//       --game <folder> [--old <folder of an older build>] [--mbit 400]
+//       --game <folder> [--old <folder of an older build>] [--steam <the game as Steam has it>] [--mbit 400]
 //
 //   the programs: cargo test --lib --no-run --manifest-path src-tauri/Cargo.toml
 //                 cargo build --example publish (in crates/kryoto-depot)
@@ -92,6 +93,7 @@ try {
   console.log(`    killed after ${(before / 1e6).toFixed(0)} MB of ${(size / 1e6).toFixed(0)} MB; ${(again / 1e6).toFixed(1)} MB came twice`)
 
   if (opt.old) await run('update between two builds, then Undo', { slug: 'game-new', from: 'game-old', work: fresh(works[0], 'update') })
+  if (opt.steam) await run('over Steam\'s files, as a preload ends', { slug: 'game-new', over: path.resolve(opt.steam), work: fresh(works[0], 'preload') })
 } finally {
   current?.child.kill()
   server.kill()

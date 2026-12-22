@@ -13,8 +13,9 @@
 //! With the stand-in alone as the `site` (it answers the listing and the access
 //! itself) and builds from the depot crate's `publish` example, a job can also
 //! say `from` (an older build's slug: installed first, then updated and undone),
-//! `pauseAt` (pause at that share of the download, then resume) or `resume` (a
-//! killed run is carried on). `scripts/kdn-install-tests.mjs` runs them all.
+//! `pauseAt` (pause at that share of the download, then resume), `over` (a
+//! folder of the game that is there already) or `resume` (a killed run is
+//! carried on). `scripts/kdn-install-tests.mjs` runs them all.
 
 use super::*;
 
@@ -36,6 +37,10 @@ struct Job {
     /// Pause once this share of the download has come (0 to 1), then resume.
     #[serde(default)]
     pause_at: Option<f64>,
+    /// A copy of this folder is there already, as a preload from Steam or an
+    /// archive install is: taken over, and only what differs is fetched.
+    #[serde(default)]
+    over: Option<PathBuf>,
     /// Carry on what a killed run left in `work`: some of it must be there.
     #[serde(default)]
     resume: bool,
@@ -145,6 +150,28 @@ async fn install_and_check(job: Job) {
         return;
     }
     let (m, id, line) = open_release(&job, &job.slug, job.version.as_deref()).await;
+    if let Some(over) = &job.over {
+        for e in walkdir::WalkDir::new(over).into_iter().map(Result::unwrap) {
+            let to = dest.join(e.path().strip_prefix(over).unwrap());
+            if e.file_type().is_dir() { std::fs::create_dir_all(&to).unwrap() } else { std::fs::copy(e.path(), &to).map(|_| ()).unwrap() }
+        }
+        let started = Instant::now();
+        let all = m.files_of(&[]);
+        let found = kryoto_depot::local::adopt(&m, &dest, &all, None, &|_| {}).unwrap();
+        let files: Vec<u32> = all.into_iter().filter(|f| !found.same.contains(f)).collect();
+        let changed = files.len();
+        let install = begin(&m, &id, &staging, files).await;
+        install.fill_from(&found.chunks, None, &|_| {}).unwrap();
+        fetch_missing(install.clone(), &line).await.unwrap();
+        blocking(move || install.finish()).await.unwrap().unwrap();
+        let swap = Swap { staging, dest: dest.clone(), removed: Vec::new(), backup: None, addons: None };
+        blocking(move || swap.run()).await.unwrap().unwrap();
+        let ready = started.elapsed().as_secs_f64();
+        let (files, bytes) = check_files(&m, &dest);
+        let received = line.counters.received.load(Ordering::SeqCst);
+        eprintln!("{} over {}: {changed} files differed; {files} files, {bytes} bytes, every one as the manifest says; {received} bytes came of {}, {ready:.1} s", job.slug, over.display(), m.download_size());
+        return;
+    }
     let mut install = begin(&m, &id, &staging, m.files_of(&[])).await;
     let had = m.chunks.len() - install.remaining().len();
     assert_eq!(job.resume, had > 0, "{had} of {} pieces were there already", m.chunks.len());

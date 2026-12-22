@@ -1303,10 +1303,13 @@ fn enqueue_item<R: Runtime>(
     // came from another device (nobody may be at this PC) or the game is
     // already installed (an update goes where it is).
     let installed = slug.as_ref().is_some_and(|s| library::load(app).is_ok_and(|games| games.iter().any(|g| g.slug.as_ref() == Some(s))));
-    let ask_folder = from_here && asks_for_folder(&crate::settings::load(app), installed);
+    // A finished preload's release (preload.rs) goes in by itself, where the
+    // preload is: nobody pressed anything, so nothing is asked.
+    let asks = from_here && !url.starts_with("kdn:");
+    let ask_folder = asks && asks_for_folder(&crate::settings::load(app), installed);
     let item = Download {
         ask_folder,
-        may_ask_parts: from_here && !installed && mirror.is_none(),
+        may_ask_parts: asks && !installed && mirror.is_none(),
         id: id.clone(),
         queue_order,
         meta: CatalogMeta {
@@ -2799,7 +2802,7 @@ async fn run<R: Runtime>(app: &AppHandle<R>, id: &str, flag: &Arc<AtomicU8>) -> 
             }
         }
         if item.url.starts_with("kdn:") {
-            return Err("This game has no KDN release on kryo.to.".into());
+            return Err("kryo.to does not hand out this game's files right now, so nothing was changed. Try again later.".into());
         }
     }
     archive_from_sources(app, id, flag, &settings, client, turn).await

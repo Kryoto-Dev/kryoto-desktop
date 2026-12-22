@@ -646,3 +646,32 @@ fn a_game_that_does_not_fit_fails_before_anything_downloads() {
     let e = Install::begin(Arc::new(huge), &id, &tmp.path().join("dest"), all_files(&m, &[])).err().expect("12 TB do not fit").to_string();
     assert!(e.contains("Data/pak0.pak"), "{e}");
 }
+
+/// A disk that really is full: `KDN_SMALL_DISK=<a folder on a disk with less
+/// than 21 MB free>`, for example a tmpfs of 16 MB. The install stops before a
+/// byte is fetched, says so, and once there is room it goes in whole.
+#[test]
+#[ignore = "needs a small disk: KDN_SMALL_DISK"]
+fn a_disk_that_is_full_stops_the_install_before_it_starts() {
+    let Some(disk) = std::env::var_os("KDN_SMALL_DISK").map(std::path::PathBuf::from) else { return };
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("src");
+    game(&src);
+    let store = FolderStore::new(tmp.path().join("store")).unwrap();
+    let (m, id) = publish(&src, &store, &options());
+    let dest = disk.join(".Game.installing");
+    let e = Install::begin(m.clone(), &id, &dest, all_files(&m, &m.default_parts())).err().expect("the disk is too small for the game");
+    let said = e.to_string().to_lowercase();
+    assert!(said.contains("space"), "{said}");
+    // The base game without its DLC is no smaller than the disk either; its scripts alone are.
+    std::fs::remove_dir_all(&dest).unwrap();
+    let small: Vec<u32> = (0..m.files.len() as u32).filter(|&f| m.files[f as usize].path.starts_with("Data/Scripts/")).collect();
+    let install = Install::begin(m.clone(), &id, &dest, small.clone()).unwrap();
+    install.run(&store, 4, None).unwrap();
+    drop(install);
+    for f in small {
+        let f = &m.files[f as usize];
+        assert_eq!(std::fs::read(dest.join(&f.path)).unwrap(), std::fs::read(src.join(&f.path)).unwrap(), "{}", f.path);
+    }
+    std::fs::remove_dir_all(&dest).unwrap();
+}
