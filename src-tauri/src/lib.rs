@@ -20,6 +20,7 @@ mod game_logs;
 mod game_update;
 mod remote;
 mod pet;
+mod preload;
 mod phone;
 mod downloads;
 mod download_rules;
@@ -2582,6 +2583,7 @@ pub fn run() {
             discord_rpc::start(app.handle().clone());
             remote::start(app.handle().clone());
             health::start(app.handle().clone());
+            preload::start(app.handle().clone());
             patchbay::achievements::start(app.handle().clone());
             // Off the main thread: registry and xdg-mime are not worth a frame.
             std::thread::spawn(links::register);
@@ -2887,6 +2889,10 @@ pub fn run() {
             community_offer::community_offer_cancel,
             community_update::community_update_check,
             community_update::community_update_try,
+            preload::preload_list,
+            preload::preload_start,
+            preload::preload_pause,
+            preload::preload_cancel,
             repair::repair_sources,
             repair::repair_state,
             repair::repair_apply,

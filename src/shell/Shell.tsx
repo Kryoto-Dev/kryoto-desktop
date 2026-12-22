@@ -1009,6 +1009,13 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
         return
       }
       if (link.action === 'chat') return chatTo(link.slug)
+      // The game page's Preload (kryo.to components/game/preload-button.tsx):
+      // started here, shown on Downloads (preload.rs).
+      if (link.action === 'preload') {
+        go({ kind: 'downloads' })
+        void call('preload_start', { slug: link.slug }).catch((e: unknown) => lib.setError(errorText(e), true))
+        return
+      }
       // Another launcher's shortcut to a library game (Bridge). Never kryo.to:
       // it may be one of the player's own.
       if (link.action === 'library') {

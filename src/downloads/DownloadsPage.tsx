@@ -16,6 +16,7 @@ import { EmptyState } from '@/ui/EmptyState'
 import { BranchTag } from '@/library/BranchTag'
 import { INBOX } from '@/ui/ascii/scenes'
 import { useT } from '@/i18n'
+import { Preloads, usePreloads } from '@/downloads/Preloads'
 
 /**
  * Downloads: the game moving now across the top with its speed drawn in
@@ -56,6 +57,7 @@ export function DownloadsPage({
   onFileForAnotherGame: (path: string) => void
 }) {
   const [listError, setListError] = useState<string | null>(null)
+  const preloads = usePreloads()
   const current = list.find(isWorking)
   // In queue order, which the arrows change.
   const waiting = list
@@ -68,12 +70,12 @@ export function DownloadsPage({
   // Only offered while there is something to wait for, or once it is picked.
   const queueGoing = Boolean(current) || waiting.some((d) => d.status === 'queued')
 
-  if (!list.length && (loading || error)) {
+  if (!list.length && !preloads.length && (loading || error)) {
     return <EmptyState art={INBOX} title={error ? 'Downloads unavailable' : 'Loading downloads'} body={error ?? 'Getting your download list.'}>
       {error ? <Button onClick={onRetry}>Retry</Button> : null}
     </EmptyState>
   }
-  if (list.length === 0) {
+  if (list.length === 0 && !preloads.length) {
     return (
       <EmptyState art={INBOX} title="No downloads" body="Press Download on a game in the store. It installs itself and appears in your library. Already downloaded a game's .7z? Install it from the file, or drop it here.">
         <Button variant="primary" onClick={onStore}>
@@ -101,6 +103,7 @@ export function DownloadsPage({
       {onDonate ? <Donate onDonate={onDonate} /> : null}
       {whenDone.at ? <Countdown state={whenDone} title={list.find((d) => d.gameId && d.gameId === whenDone.gameId)?.meta.title} onError={setListError} /> : null}
       {current ? <Current d={current} open={openFor(current, onOpenGame, onOpenCatalog)} /> : null}
+      <Preloads list={preloads} onOpenCatalog={onOpenCatalog} />
       {(queueGoing || whenDone.action) && !whenDone.at ? <WhenFinished state={whenDone} onError={setListError} /> : null}
       {waiting.length ? (
         <section className="grid gap-3">
