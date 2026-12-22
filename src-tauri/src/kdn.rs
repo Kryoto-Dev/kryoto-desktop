@@ -49,11 +49,16 @@ pub struct KdnRelease {
     pub manifest: String,
     /// Its id (SHA-256 of its payload), checked once it is fetched.
     pub manifest_id: String,
-    /// The game's key, which opens the manifest.
+    /// The game's key, which opens the manifest. Never in the row the page is
+    /// sent or `downloads.json`: the kept manifest has its own copy
+    /// (`kdn/<id>.key`), and a fresh one comes with every access.
+    #[serde(skip_serializing)]
     pub game_key: String,
     /// Base address chunks, packs and manifests are fetched from by key.
     pub store: String,
-    /// A short-lived token for the store, bound to this network like today's links.
+    /// A short-lived token for the store, bound to this network like today's
+    /// links. Kept in memory only, as the game's key.
+    #[serde(skip_serializing)]
     pub token: Option<String>,
     /// The most connections kryo.to allows this account (Faster KDN, a
     /// supporter perk, allows more); none: the app's own choice.
@@ -164,6 +169,18 @@ pub async fn release_of_row<R: Runtime>(app: &AppHandle<R>, client: &reqwest::Cl
             row.kdn.clone().filter(|k| k.manifest_id == listed.manifest_id)
         }
     }
+}
+
+/// A KDN install is a download on kryo.to's game page and in "most
+/// downloaded" (no resolver sees it, so this is its one count). Best effort,
+/// never waited on.
+fn count_download(client: &reqwest::Client, settings: &crate::settings::Settings, slug: Option<String>) {
+    let Some(slug) = slug.filter(|s| s.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')) else { return };
+    let url = format!("{}/api/games/{slug}/download-hit?o=kdn", crate::settings::catalog_endpoint(settings));
+    let client = client.clone();
+    tauri::async_runtime::spawn(async move {
+        let _ = client.post(url).timeout(std::time::Duration::from_secs(15)).send().await;
+    });
 }
 
 fn manifests_dir<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
@@ -619,6 +636,29 @@ fn clear_staging(staging: &Path) -> Result<(), String> {
     std::fs::remove_dir_all(staging).map_err(|e| format!("What an earlier install left in {} could not be deleted: {e}", staging.display()))
 }
 
+/// Rows whose last KDN attempt failed on Kryoto's storage (out of reach,
+/// refusing, or sending damaged pieces), not on this PC: downloads.rs then
+/// takes the release's archive from the mirrors instead.
+static STORAGE_FAILED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn storage_failed(id: &str) {
+    if let Ok(mut s) = STORAGE_FAILED.lock() {
+        if !s.iter().any(|r| r == id) {
+            s.push(id.to_string());
+        }
+    }
+}
+
+/// Whether row `id`'s KDN install failed on the storage side; asking clears it.
+pub fn take_storage_failure(id: &str) -> bool {
+    STORAGE_FAILED.lock().map(|mut s| {
+        let had = s.iter().any(|r| r == id);
+        s.retain(|r| r != id);
+        had
+    })
+    .unwrap_or(false)
+}
+
 /// Install (or update) the game of row `id` from its KDN release.
 pub async fn run<R: Runtime>(
     app: &AppHandle<R>,
@@ -631,13 +671,18 @@ pub async fn run<R: Runtime>(
     let mut turn = Some(turn);
     let stopped = || flag.load(Ordering::SeqCst) != RUN;
     let client = downloads::client_builder().build().map_err(|e| e.to_string())?;
+    // This row's first KDN run, not a resume: counted once on kryo.to below.
+    let first = downloads::snapshot(app, id).is_some_and(|d| d.kdn.is_none());
     downloads::edit_row(app, id, |d| {
         d.kdn = Some(kdn.clone());
         d.started_at = Some(downloads::now());
         d.unpack_started_at = None;
     });
     downloads::set_status_pub(app, id, Status::Resolving, None);
-    let manifest = Arc::new(fetch_manifest(app, &client, &kdn).await?);
+    let manifest = Arc::new(fetch_manifest(app, &client, &kdn).await.inspect_err(|_| storage_failed(id))?);
+    if first {
+        count_download(&client, settings, downloads::snapshot(app, id).and_then(|d| d.slug));
+    }
     if stopped() {
         return Err(downloads::STOPPED.into());
     }
@@ -650,6 +695,13 @@ pub async fn run<R: Runtime>(
     let dest = existing.as_ref().filter(|g| g.kdn_manifest.is_some()).and_then(base_of).unwrap_or_else(|| downloads::install_dest(&games, settings, &item, &title));
     let parent = dest.parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from(&settings.library_dir));
     let staging = parent.join(format!(".{}.installing", downloads::plain_name(&title, item.slug.as_deref())));
+    // A preload of this game (preload.rs): its Steam files become the folder adopted below.
+    if existing.as_ref().and_then(|g| g.kdn_manifest.as_ref()).is_none() {
+        if let Some(slug) = item.slug.clone() {
+            let (app, dest) = (app.clone(), dest.clone());
+            blocking(move || crate::preload::take_folder(&app, &slug, &dest)).await?;
+        }
+    }
     downloads::edit_row(app, id, |d| {
         d.staging = Some(staging.to_string_lossy().into_owned());
         d.install_dir = Some(dest.to_string_lossy().into_owned());
@@ -761,13 +813,19 @@ pub async fn run<R: Runtime>(
                     let fresh = if refreshes > MAX_REFRESHES { None } else { release_of_row(app, &client, &item).await };
                     // Another build came out meanwhile: this one may be gone.
                     let Some(fresh) = fresh.filter(|f| f.manifest_id == kdn.manifest_id) else {
+                        storage_failed(id);
                         return Err("Kryoto's storage no longer accepts this download. Press Retry to ask kryo.to for it again: what arrived is kept.".into());
                     };
                     (line.store, line.token) = (fresh.store.clone(), fresh.token.clone());
                     kdn = fresh;
                     downloads::edit_row(app, id, |d| d.kdn = Some(kdn.clone()));
                 }
-                Err(e) => return Err(e.to_string()),
+                Err(e) => {
+                    if !matches!(e, Trouble::Disk(_)) {
+                        storage_failed(id);
+                    }
+                    return Err(e.to_string());
+                }
             }
         }
     }
@@ -822,6 +880,7 @@ pub async fn run<R: Runtime>(
             from_version: g.version.clone(),
             to_version: item.meta.version.clone(),
             from_manifest: g.kdn_manifest.clone(),
+            from_build_sha: g.build_sha.clone(),
         }),
         addons: addons.clone(),
     };
@@ -951,6 +1010,7 @@ struct Backup {
     from_version: Option<String>,
     to_version: Option<String>,
     from_manifest: Option<String>,
+    from_build_sha: Option<String>,
 }
 
 impl Swap {
@@ -971,6 +1031,10 @@ impl Swap {
                     &removed,
                     b.from_manifest,
                 )?;
+                if b.from_build_sha.is_some() {
+                    j.from_build_sha = b.from_build_sha;
+                    j.save()?;
+                }
                 j.previous = crate::game_update::remember(&b.data, &j);
                 Some(j)
             }
@@ -988,6 +1052,10 @@ impl Swap {
         }
         let _ = std::fs::remove_dir_all(&staging);
         for rel in &removed {
+            if !kryoto_depot::local::no_links_below(&dest, rel) {
+                crate::logging::warn("kdn", &format!("{rel} is behind a link in the game's folder: left alone"));
+                continue;
+            }
             let path = kryoto_depot::local::join(&dest, rel);
             if let Err(e) = std::fs::remove_file(&path) {
                 if e.kind() != std::io::ErrorKind::NotFound {
@@ -1523,6 +1591,7 @@ mod tests {
             from_version: Some("1".into()),
             to_version: Some("2".into()),
             from_manifest: Some(old_id.clone()),
+            from_build_sha: Some("archive-sha".into()),
         };
         let (journal, _) = swap(work.removed, Some(backup)).run().unwrap();
         let mut want = hashes(&v2);
@@ -1531,6 +1600,7 @@ mod tests {
         assert!(!staging.exists());
         let mut journal = journal.unwrap();
         assert_eq!(journal.from_manifest.as_deref(), Some(old_id.as_str()));
+        assert_eq!(journal.from_build_sha.as_deref(), Some("archive-sha"), "an archive's build is kept for Undo");
         crate::game_update::restore(&mut journal).unwrap();
         assert_eq!(hashes(&dest), before);
     }

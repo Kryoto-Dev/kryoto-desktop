@@ -293,7 +293,7 @@ pub fn notes_shelves(app: AppHandle) -> Result<Vec<NotesShelf>, String> {
                 })
             })
             .collect();
-        list.sort_by(|a, b| b.updated.cmp(&a.updated));
+        list.sort_by_key(|b| std::cmp::Reverse(b.updated));
         Ok(list)
     })
 }
@@ -395,7 +395,7 @@ pub fn notes_pinned(app: AppHandle, books: Vec<String>) -> Result<Vec<NotesHit>,
                     .map(|e| NotesHit { book: id.clone(), title: b.title.clone(), entry: e.clone() })
             })
             .collect();
-        hits.sort_by(|a, b| b.entry.created_at.cmp(&a.entry.created_at));
+        hits.sort_by_key(|h| std::cmp::Reverse(h.entry.created_at));
         Ok(hits)
     })
 }
@@ -439,7 +439,7 @@ pub fn notes_search(app: AppHandle, query: String) -> Result<Vec<NotesHit>, Stri
                     .map(|e| NotesHit { book: id.clone(), title: b.title.clone(), entry: e.clone() })
             })
             .collect();
-        hits.sort_by(|a, b| b.entry.created_at.cmp(&a.entry.created_at));
+        hits.sort_by_key(|h| std::cmp::Reverse(h.entry.created_at));
         hits.truncate(MAX_HITS);
         Ok(hits)
     })

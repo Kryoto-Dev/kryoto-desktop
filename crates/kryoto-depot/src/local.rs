@@ -159,10 +159,69 @@ pub fn adopt(manifest: &Manifest, dir: &Path, files: &[u32], stop: Option<&Atomi
 }
 
 /// `dir` joined with a manifest path.
+/// Whether `rel` can be written under `root` without passing through a
+/// symbolic link or a junction inside it: a link left by an archive (7-Zip
+/// makes them on Linux) or a mod would send the write outside the game.
+/// The last part may not be a link either. `root` itself may be one.
+pub fn no_links_below(root: &Path, rel: &str) -> bool {
+    let mut at = root.to_path_buf();
+    for part in rel.split('/') {
+        at.push(part);
+        match std::fs::symlink_metadata(&at) {
+            Ok(meta) => {
+                if meta.file_type().is_symlink() || is_reparse_point(&meta) {
+                    return false;
+                }
+            }
+            // Not there yet: nothing further down can be a link.
+            Err(_) => return true,
+        }
+    }
+    true
+}
+
+#[cfg(windows)]
+fn is_reparse_point(meta: &std::fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+    meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+}
+
+#[cfg(not(windows))]
+fn is_reparse_point(_: &std::fs::Metadata) -> bool {
+    false
+}
+
 pub fn join(dir: &Path, rel: &str) -> PathBuf {
     let mut p = dir.to_path_buf();
     for part in rel.split('/') {
         p.push(part);
     }
     p
+}
+
+#[cfg(test)]
+mod link_tests {
+    use super::*;
+
+    #[test]
+    fn a_link_inside_the_game_is_never_written_through() {
+        let dir = std::env::temp_dir().join(format!("kdn-links-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("game/data")).unwrap();
+        std::fs::create_dir_all(dir.join("outside")).unwrap();
+        assert!(no_links_below(&dir.join("game"), "data/a.pak"));
+        assert!(no_links_below(&dir.join("game"), "new/dir/b.pak"));
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(dir.join("outside"), dir.join("game/linked")).unwrap();
+            assert!(!no_links_below(&dir.join("game"), "linked/c.pak"));
+        }
+        // Making a link on Windows needs a right not every account has.
+        #[cfg(windows)]
+        if std::os::windows::fs::symlink_dir(dir.join("outside"), dir.join("game/linked")).is_ok() {
+            assert!(!no_links_below(&dir.join("game"), "linked/c.pak"));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

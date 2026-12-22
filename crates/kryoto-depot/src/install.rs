@@ -160,6 +160,9 @@ impl Install {
         let mut targets: HashMap<u32, Vec<(u32, u64)>> = HashMap::new();
         for (fi, positions) in bad {
             let f = &install.manifest.files[*fi as usize];
+            if !crate::local::no_links_below(root, &f.path) {
+                return Err(Error::other(format!("{}: a link inside the game's folder points elsewhere, so it is not written through", f.path)));
+            }
             let path = join(root, &f.path);
             if let Some(dir) = path.parent() {
                 std::fs::create_dir_all(dir)?;

@@ -59,6 +59,10 @@ pub struct Journal {
     /// The KDN manifest of the build it replaced (kdn.rs); none for an archive's.
     #[serde(default)]
     pub from_manifest: Option<String>,
+    /// The `build_sha` the game had before (an archive's, when KDN updated
+    /// it): Undo puts it back, so verifying and the next update know the build.
+    #[serde(default)]
+    pub from_build_sha: Option<String>,
 }
 
 impl Journal {
@@ -171,6 +175,7 @@ pub fn prepare_with(p: Prepare, removed: &[String], from_manifest: Option<String
         state: State::Applying,
         previous: None,
         from_manifest,
+        from_build_sha: None,
     };
     journal.save()?;
     Ok(journal)
@@ -379,7 +384,7 @@ pub fn game_update_undo(app: AppHandle, slug: String) -> Result<(), String> {
             // Which build that was, for the next update and for verifying.
             if g.kdn_manifest.is_some() || j.from_manifest.is_some() {
                 g.kdn_manifest = j.from_manifest.clone();
-                g.build_sha = j.from_manifest.clone();
+                g.build_sha = j.from_manifest.clone().or_else(|| j.from_build_sha.clone());
             }
         }
         Ok(())

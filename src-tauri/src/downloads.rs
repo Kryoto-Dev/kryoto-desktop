@@ -2661,15 +2661,59 @@ async fn run<R: Runtime>(app: &AppHandle<R>, id: &str, flag: &Arc<AtomicU8>) -> 
     if item.mirror.is_none() && item.addon_release.is_none() && !is_dlc_link(&item.url) {
         let item = edit(app, id, |_| {}).ok_or("The download is gone.")?;
         if let Some(kdn) = crate::kdn::release_of_row(app, &client, &item).await {
-            return match crate::kdn::run(app, id, flag, &settings, kdn, turn).await {
-                Err(_) if flag.load(Ordering::SeqCst) != RUN => settle_stopped(app, id, flag),
-                done => done,
-            };
+            match crate::kdn::run(app, id, flag, &settings, kdn, turn).await {
+                Err(_) if flag.load(Ordering::SeqCst) != RUN => return settle_stopped(app, id, flag),
+                // Kryoto's storage is out of reach or keeps failing: the
+                // release's archive from the mirrors instead, so KDN never
+                // stands alone (plan, Q39). What KDN had written is cleared:
+                // the archive unpacks into a folder of its own.
+                Err(why) if crate::kdn::take_storage_failure(id) && !item.url.starts_with("kdn:") => {
+                    crate::logging::warn("kdn", &format!("{why}; falling back to the mirrors for {id}"));
+                    let staging = edit(app, id, |d| {
+                        d.kdn = None;
+                        d.notice = Some(STORAGE_FALLBACK.into());
+                    })
+                    .and_then(|d| d.staging);
+                    if let Some(dir) = staging.map(PathBuf::from).filter(|p| p.join(kryoto_depot::install::PROGRESS_FILE).is_file()) {
+                        let _ = tokio::task::spawn_blocking(move || std::fs::remove_dir_all(dir)).await;
+                    }
+                    edit(app, id, |d| d.staging = None);
+                    persist(app);
+                    let Some(again) = wait_for_turn(app, id, flag).await else {
+                        return settle_stopped(app, id, flag);
+                    };
+                    return archive_from_sources(app, id, flag, &settings, client, again).await;
+                }
+                done => {
+                    if done.is_ok() {
+                        if let Some(slug) = item.slug.as_deref() {
+                            crate::preload::installed(app, slug);
+                        }
+                    }
+                    return done;
+                }
+            }
         }
         if item.url.starts_with("kdn:") {
             return Err("This game has no KDN release on kryo.to.".into());
         }
     }
+    archive_from_sources(app, id, flag, &settings, client, turn).await
+}
+
+/// Said on a row whose KDN install failed and that now comes from the mirrors.
+const STORAGE_FALLBACK: &str = "Kryoto's storage could not be reached, so this comes from the mirrors instead.";
+
+/// An archive release, from the player's sources in their download order.
+async fn archive_from_sources<R: Runtime>(
+    app: &AppHandle<R>,
+    id: &str,
+    flag: &Arc<AtomicU8>,
+    settings: &crate::settings::Settings,
+    client: reqwest::Client,
+    _turn: Turn<R>,
+) -> Result<(), String> {
+    let settings = settings.clone();
 
     // A mirror that fails hands the row on to the next source in the
     // player's download order (`hand_on`), and it is fetched again from there.
