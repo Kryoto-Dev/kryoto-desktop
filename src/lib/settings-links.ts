@@ -97,6 +97,8 @@ export function settingsHome(target: SettingsTarget): SettingsTarget {
   }
   const moved = MOVED[target.section]
   if (!moved) return target
+  // "Game updates" is Updates now.
+  if (target.section === 'downloads' && target.anchor === 'game-updates') return { section: 'downloads', anchor: 'updates' }
   // Debrid was under Patchbay; it runs downloads, so Downloads has it.
   if (target.section === 'patchbay' && target.anchor === 'debrid') return { section: 'downloads', anchor: 'debrid' }
   return { section: moved.section, anchor: target.anchor ?? moved.anchor }

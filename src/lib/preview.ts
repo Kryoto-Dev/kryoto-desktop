@@ -1326,6 +1326,14 @@ const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
     return id
   },
   kdn_install: () => false,
+  game_update: (a) => {
+    const g = games.find((x) => x.id === a.id)
+    const busy = downloadList.some((d) => d.status === 'downloading')
+    if (g) downloadList.unshift(dl({ id: `dl-update-${g.id}`, slug: g.slug, url: `release:${g.slug}`, gameId: g.id, status: busy ? 'queued' : 'downloading', kdn: { manifest: '', manifestId: 'preview', store: '' }, received: 180_000_000, total: 640_000_000, extracted: 1_300_000_000, extractTotal: 4_100_000_000, queueOrder: downloadList.length + 1, meta: { ...dl({}).meta, title: g.title, cover: g.cover, hero: g.hero } }))
+    previewBus.emit('downloads', clone(downloadList))
+    return null
+  },
+  download_set_updates: () => null,
   download_take_mirror: (a) => {
     const d = downloadList.find((x) => x.id === a.id)
     if (d) Object.assign(d, { status: 'downloading', locked: null, error: null, mirror: { page: 'https://pixeldrain.com/u/preview', host: 'Pixeldrain' } })

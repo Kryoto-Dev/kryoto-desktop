@@ -81,10 +81,31 @@ const DAMAGED_ROUNDS: u32 = 3;
 /// Fresh tokens asked for in a row without a byte arriving in between.
 const MAX_REFRESHES: u32 = 3;
 
-/// kryo.to's manifest keys. Empty until kryo.to has its signing key (next
-/// step of the plan): until then only debug builds install KDN releases, with
-/// the development key the stand-in signs with.
-const KRYO_KEYS: &[[u8; 32]] = &[];
+/// kryo.to's manifest keys (Ed25519 public keys, not secret). kryo.to signs
+/// with the seed in its `KDN_SIGNING_SEED` (lib/kdn/keys.ts); debug builds also
+/// take the development key the stand-in signs with. A new key is added here
+/// and released before kryo.to signs with it.
+const KRYO_KEYS: &[[u8; 32]] = &[key_of("e020a8964d208208b9d37fd5620ae992e2a6b0807c94dcf6ab14c2ac8bfe1290")];
+
+/// 64 hex digits as a key; anything else does not compile.
+const fn key_of(hex: &str) -> [u8; 32] {
+    const fn digit(c: u8) -> u8 {
+        match c {
+            b'0'..=b'9' => c - b'0',
+            b'a'..=b'f' => c - b'a' + 10,
+            _ => panic!("not a hex digit"),
+        }
+    }
+    let hex = hex.as_bytes();
+    assert!(hex.len() == 64, "a key is 64 hex digits");
+    let mut key = [0; 32];
+    let mut i = 0;
+    while i < 32 {
+        key[i] = digit(hex[i * 2]) << 4 | digit(hex[i * 2 + 1]);
+        i += 1;
+    }
+    key
+}
 
 pub fn trusted_keys() -> Vec<[u8; 32]> {
     #[allow(unused_mut)]
@@ -1954,6 +1975,27 @@ mod tests {
         let sealed = m.sign(&game, &Signer::from_seed(&DEV_SEED).unwrap()).unwrap();
         let (m, id) = Manifest::open(&sealed, &trusted_keys(), &game).unwrap();
         (Arc::new(m), id)
+    }
+
+    #[test]
+    fn a_manifest_opens_only_with_a_key_kryoto_trusts() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("Game");
+        sample_game(&src);
+        let store = FolderStore::new(tmp.path().join("store")).unwrap();
+        let game = GameKey([7; 32]);
+        let (m, _) = build(&src, &Options::default(), &Index::default(), &store).unwrap();
+        let dev = Signer::from_seed(&DEV_SEED).unwrap();
+        let sealed = m.sign(&game, &dev).unwrap();
+        assert!(Manifest::open(&sealed, &trusted_keys(), &game).is_ok(), "a debug build trusts the development key");
+        assert!(Manifest::open(&sealed, &[dev.public_key()], &game).is_ok());
+        // What a release build trusts: kryo.to's own key, never the development one.
+        assert!(!KRYO_KEYS.contains(&dev.public_key()));
+        assert!(Manifest::open(&sealed, KRYO_KEYS, &game).is_err());
+        let stranger = m.sign(&game, &Signer::from_seed(&[9; 32]).unwrap()).unwrap();
+        assert!(Manifest::open(&stranger, &trusted_keys(), &game).is_err());
+        assert_eq!(KRYO_KEYS.len(), 1);
+        assert_eq!((KRYO_KEYS[0][0], KRYO_KEYS[0][1], KRYO_KEYS[0][31]), (0xe0, 0x20, 0x90));
     }
 
     fn line(store: &str, limit_mb: u32) -> Line {

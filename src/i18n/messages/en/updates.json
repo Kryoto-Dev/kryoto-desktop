@@ -5,7 +5,7 @@
   "updates.availableHere": "Updates available",
   "updates.fact": "Update",
   "updates.failed": "The last update did not finish: {reason}",
-  "updates.followsDefault": "It follows Settings, Downloads until you choose here.",
+  "updates.fromTo": "{from} to {to}",
   "updates.getOurs": "Get Kryoto's copy",
   "updates.held": "This build is kept (Builds), or Keep my files is on (Installed files), so it gets no updates.",
   "updates.hint": "Automatic downloads a new build when nothing else is going and no game is running. Ask me puts Update where Play is.",

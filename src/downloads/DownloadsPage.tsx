@@ -17,6 +17,9 @@ import { BranchTag } from '@/library/BranchTag'
 import { INBOX } from '@/ui/ascii/scenes'
 import { useT } from '@/i18n'
 import { kdnText } from '@/lib/kdn-text'
+import type { LibraryGame } from '@/lib/library'
+import { startsUpdate } from '@/library/UpdateState'
+import type { GameUpdate } from '@/lib/game-updates'
 import { Preloads, usePreloads } from '@/downloads/Preloads'
 
 /**
@@ -26,6 +29,7 @@ import { Preloads, usePreloads } from '@/downloads/Preloads'
  */
 /** Finished downloads are history: a few, and the rest on request. */
 const FINISHED_ROWS = 5
+const NO_UPDATES: ReadonlyMap<string, GameUpdate> = new Map()
 
 export function DownloadsPage({
   list,
@@ -39,8 +43,13 @@ export function DownloadsPage({
   onRetry,
   onInstallFile,
   onFileForAnotherGame,
+  games = [],
+  updates = NO_UPDATES,
 }: {
   list: Dl[]
+  /** The Library, and which of its games have an update (lib/game-updates.ts). */
+  games?: LibraryGame[]
+  updates?: ReadonlyMap<string, GameUpdate>
   onOpenGame: (id: string) => void
   /** A game's page from kryo.to, for one not installed yet. */
   onOpenCatalog: (slug: string) => void
@@ -60,6 +69,9 @@ export function DownloadsPage({
   const [listError, setListError] = useState<string | null>(null)
   const preloads = usePreloads()
   const current = list.find(isWorking)
+  // Not in the queue yet: Update puts them there. One that failed says so in its own row below.
+  const ready = games.filter((g) => updates.has(g.id) && startsUpdate(updates.get(g.id)!) && !list.some((d) => d.slug === g.slug && d.status === 'failed' && !d.addon))
+  const updating = new Set([...updates.values()].map((u) => u.row))
   // In queue order, which the arrows change.
   const waiting = list
     .filter((d) => d !== current && (isActive(d) || d.status === 'paused' || d.status === 'failed'))
@@ -76,7 +88,7 @@ export function DownloadsPage({
       {error ? <Button onClick={onRetry}>Retry</Button> : null}
     </EmptyState>
   }
-  if (list.length === 0 && !preloads.length) {
+  if (list.length === 0 && !preloads.length && !ready.length) {
     return (
       <EmptyState art={INBOX} title="No downloads" body="Press Download on a game in the store. It installs itself and appears in your library. Already downloaded a game's .7z? Install it from the file, or drop it here.">
         <Button variant="primary" onClick={onStore}>
@@ -103,7 +115,7 @@ export function DownloadsPage({
       </div>
       {onDonate ? <Donate onDonate={onDonate} /> : null}
       {whenDone.at ? <Countdown state={whenDone} title={list.find((d) => d.gameId && d.gameId === whenDone.gameId)?.meta.title} onError={setListError} /> : null}
-      {current ? <Current d={current} open={openFor(current, onOpenGame, onOpenCatalog)} /> : null}
+      {current ? <Current d={current} update={updating.has(current.id)} open={openFor(current, onOpenGame, onOpenCatalog)} /> : null}
       <Preloads list={preloads} onOpenCatalog={onOpenCatalog} />
       {(queueGoing || whenDone.action) && !whenDone.at ? <WhenFinished state={whenDone} onError={setListError} /> : null}
       {waiting.length ? (
@@ -126,10 +138,11 @@ export function DownloadsPage({
             ) : null}
           </div>
           {waiting.map((d, i) => (
-            <Row key={d.id} d={d} open={openFor(d, onOpenGame, onOpenCatalog)} onOpenGame={onOpenGame} onRepair={onRepair} onInstallFile={onInstallFile} onFileForAnotherGame={onFileForAnotherGame} queue={{ first: i === 0, last: i === waiting.length - 1 }} />
+            <Row key={d.id} d={d} update={updating.has(d.id)} open={openFor(d, onOpenGame, onOpenCatalog)} onOpenGame={onOpenGame} onRepair={onRepair} onInstallFile={onInstallFile} onFileForAnotherGame={onFileForAnotherGame} queue={{ first: i === 0, last: i === waiting.length - 1 }} />
           ))}
         </section>
       ) : null}
+      {ready.length ? <Updates games={ready} updates={updates} onOpenGame={onOpenGame} onError={setListError} /> : null}
       {done.length ? (
         <section className="grid gap-3">
           <div className="flex items-center justify-between gap-3">
@@ -158,6 +171,54 @@ export function DownloadsPage({
         </section>
       ) : null}
     </div>
+  )
+}
+
+/** Installed games with an update that is not in the queue yet. */
+function Updates({ games, updates, onOpenGame, onError }: { games: LibraryGame[]; updates: ReadonlyMap<string, GameUpdate>; onOpenGame: (id: string) => void; onError: (e: string | null) => void }) {
+  const t = useT()
+  // One after another: each takes its place in the queue in this order.
+  const start = async (which: LibraryGame[]) => {
+    onError(null)
+    for (const g of which) await api.update(g.id, false).catch((e: unknown) => onError(errorText(e)))
+  }
+  return (
+    <section className="grid gap-3">
+      <div className="flex items-center justify-between gap-3">
+        <Label>
+          {t('updates.availableHere')} · {games.length}
+        </Label>
+        {games.length > 1 ? (
+          <Button size="sm" onClick={() => start(games)}>
+            <Download className="size-3" />
+            {t('updates.updateAll')}
+          </Button>
+        ) : null}
+      </div>
+      {games.map((g) => {
+        const u = updates.get(g.id)!
+        return (
+          <div key={g.id} className="kryo-radius grid grid-cols-[96px_1fr_auto] items-center gap-4 border border-border bg-card p-3">
+            <button type="button" onClick={() => onOpenGame(g.id)} aria-label={`Open ${g.title}`} title={`Open ${g.title}`} className="kryo-radius block w-full transition-opacity hover:opacity-85">
+              <Art adult={g.nsfw} src={capsulesFor(g)[0]} fallback={capsulesFor(g).slice(1)} title={g.title} where="downloads" className="kryo-radius aspect-[460/215] w-full object-cover" />
+            </button>
+            <div className="grid min-w-0 gap-1">
+              <span className="flex min-w-0 items-center gap-2">
+                <b className="truncate text-sm text-foreground">{g.title}</b>
+                <BranchTag branch={g.steamBranch} title={g.title} />
+              </span>
+              <span className="truncate text-[11px] text-muted-foreground">
+                {u.newUpload ? t('updates.newUpload', { version: g.version ?? '' }) : g.version ? t('updates.fromTo', { from: g.version, to: u.version ?? '' }) : u.version}
+              </span>
+            </div>
+            <Button size="sm" variant="primary" onClick={() => start([g])}>
+              <Download className="size-3" />
+              {t('updates.update')}
+            </Button>
+          </div>
+        )
+      })}
+    </section>
   )
 }
 
@@ -593,7 +654,7 @@ function Banner({ d, open }: { d: Dl; open: (() => void) | null }) {
   )
 }
 
-function Current({ d, open }: { d: Dl; open: (() => void) | null }) {
+function Current({ d, update, open }: { d: Dl; update: boolean; open: (() => void) | null }) {
   const t = useT()
   const samples = useSpeedHistory(d, d.speed)
   const diskSamples = useSpeedHistory(d, d.diskSpeed ?? 0)
@@ -613,6 +674,7 @@ function Current({ d, open }: { d: Dl; open: (() => void) | null }) {
           <div className="grid gap-1">
             <Caption className="flex items-center gap-2">
               <StatusGlyph d={d} className="size-3" />
+              {update ? `${t('updates.fact')} · ` : ''}
               {phaseOf(d)}
               {d.addon ? ` · ${d.addon}` : ''}
               {d.mirror && d.status !== 'resolving' ? ` · from ${d.mirror.host}` : ''}
@@ -652,7 +714,7 @@ function Current({ d, open }: { d: Dl; open: (() => void) | null }) {
               if one appears, pass the check there and the download carries on here.
             </p>
           ) : (
-            <dl className="grid grid-cols-[repeat(3,minmax(0,11rem))] gap-x-6">
+            <dl className="grid grid-cols-[repeat(4,minmax(0,11rem))] gap-x-6">
               {extracting ? (
                 <>
                   <Stat label="Speed" value={unpackRate > 0 ? formatSpeed(unpackRate, bits) : '...'} />
@@ -670,6 +732,7 @@ function Current({ d, open }: { d: Dl; open: (() => void) | null }) {
                   <Stat label={t('kdn.network')} value={formatSpeed(d.speed, bits)} />
                   <Stat label={t('kdn.disk')} value={formatSpeed(d.diskSpeed ?? 0, false)} />
                   <Stat label={t('kdn.installed')} value={`${formatBytes(d.extracted)}${d.extractTotal ? ` / ${formatBytes(d.extractTotal)}` : ''}`} />
+                  {d.total ? <Stat label={t('updates.left')} value={[formatBytes(Math.max(0, d.total - d.received)), formatEta(d)?.replace(/ left$/, '')].filter(Boolean).join(', ')} /> : null}
                 </>
               ) : (
                 <>
@@ -706,6 +769,7 @@ function Current({ d, open }: { d: Dl; open: (() => void) | null }) {
 
 function Row({
   d,
+  update = false,
   open,
   onOpenGame,
   onRepair,
@@ -714,6 +778,8 @@ function Row({
   queue,
 }: {
   d: Dl
+  /** It brings an installed game a new build. */
+  update?: boolean
   open: (() => void) | null
   onOpenGame: (id: string) => void
   onRepair: (id: string) => void
@@ -749,6 +815,7 @@ function Row({
         </span>
         <span className="flex items-center gap-2 text-[10px] uppercase tracking-wider text-muted-foreground">
           <StatusGlyph d={d} className="size-2.5" />
+          {update ? `${t('updates.fact')} · ` : ''}
           {status}
           {d.mirror ? ` · ${d.mirror.host}` : ''}
           {d.fromFile ? ' · from your file' : ''}

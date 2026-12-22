@@ -16,8 +16,7 @@ import type { SettingsSection } from '@/settings/SettingsPage'
  *
  * - **One pop-up per update, at most** (`FEATURE_NOTICES`): something that
  *   steps in by itself and changes what the player sees, so they hear about
- *   it before it surprises them. For 0.3.0 that is HatchZip, which unpacks in
- *   place on its own when a drive is short. It waits its turn (lib/prompts.ts)
+ *   it before it surprises them. It waits its turn (lib/prompts.ts)
  *   and sits above the toasts, so nothing lands on it.
  * - **Everything else is quiet** (`NEW_IN_SETTINGS`): a dot on the account
  *   menu and on the setting's entry in the Settings rail.
@@ -36,15 +35,8 @@ export type FeatureNoticeSpec = {
   settings?: SettingsTarget & { label: string }
 }
 
-export const FEATURE_NOTICES: FeatureNoticeSpec[] = [
-  {
-    id: 'hatchzip',
-    title: 'Room for the game, not for its archive too',
-    body: 'When a drive is short, Kryoto now unpacks a game in place, so it needs about the size of the game and not twice that. Settings, Downloads can turn it on for every install.',
-    learnMore: '/faq#free-space',
-    settings: { section: 'downloads', anchor: 'unpacking', label: 'Open Downloads' },
-  },
-]
+/** None now: unpacking in place (0.3.0's) matters less since games install as they download. */
+export const FEATURE_NOTICES: FeatureNoticeSpec[] = []
 
 /**
  * New settings, by the Settings section they live in. `intro` is shown at the

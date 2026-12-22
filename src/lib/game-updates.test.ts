@@ -14,9 +14,11 @@ test('a newer build is offered, or waits its turn when the game updates by itsel
   assert.equal(of(game, said(null)), null)
 })
 
-test('a kept build and files of the player are left alone', () => {
+test('a kept build, files of the player and games of another launcher are left alone', () => {
   assert.equal(of({ ...game, pinnedVersion: '1.0' }, said('1.1')), null)
   assert.equal(of({ ...game, keepFiles: true }, said('1.1')), null)
+  // Steam updates its own.
+  assert.equal(of({ ...game, launcher: 'steam' }, said('1.1')), null)
 })
 
 test('its row in Downloads is the state, whatever kryo.to said', () => {

@@ -29,12 +29,12 @@ export type GameUpdate = {
   row: string | null
 }
 
-type Installed = Pick<LibraryGame, 'slug' | 'version' | 'buildSha' | 'unverified' | 'keepFiles' | 'pinnedVersion' | 'autoUpdate'>
+type Installed = Pick<LibraryGame, 'slug' | 'version' | 'buildSha' | 'unverified' | 'keepFiles' | 'pinnedVersion' | 'autoUpdate' | 'launcher'>
 type Row = Pick<Download, 'id' | 'slug' | 'url' | 'status' | 'addon' | 'addonRelease'>
 
-/** A game an update may be offered for: from kryo.to, on a known build, not kept on it, its files not the player's own. */
+/** A game an update may be offered for: from kryo.to, on a known build, not kept on it, its files not the player's own, and not Steam's (or another launcher's) to update. */
 export function followsUpdates(g: Installed): boolean {
-  return !!g.slug && (!!g.version || !!g.buildSha || !!g.unverified) && !g.keepFiles && !(g.pinnedVersion && g.pinnedVersion === g.version)
+  return !!g.slug && !g.launcher && (!!g.version || !!g.buildSha || !!g.unverified) && !g.keepFiles && !(g.pinnedVersion && g.pinnedVersion === g.version)
 }
 
 /**

@@ -1666,6 +1666,8 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
     for (const d of dl) {
       if (known.current.has(d.id)) continue
       known.current.add(d.id)
+      // An installed game's update shows on its button, its tile and in Downloads.
+      if (d.slug && !d.addon && !d.addonRelease && !d.fromFile && gamesRef.current.some((g) => g.slug === d.slug)) continue
       // Before kryo.to has named it, the title is a slug or a placeholder.
       const title = d.meta.title?.trim() ?? ''
       const named = title !== '' && title.toLowerCase() !== 'download' && title !== d.slug
@@ -1862,6 +1864,8 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
             error={downloadState.error}
             onRetry={downloadState.retry}
             list={dl}
+            games={lib.games}
+            updates={updates}
             onOpenGame={onSelectGame}
             onOpenCatalog={onCatalogGame}
             onRepair={(id) => setOverlay({ kind: 'props', id, tab: 'repair' })}
