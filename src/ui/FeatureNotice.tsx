@@ -54,7 +54,7 @@ type NewSetting = { id: string; intro?: Omit<FeatureNoticeSpec, 'id'> }
 export const NEW_IN_SETTINGS: Partial<Record<SettingsSection, NewSetting>> = {
   // Pixel icons, with a Classic choice: kryo.to's Appearance page tags it New itself.
   appearance: { id: 'icons' },
-  // Design (New or Classic), density, contrast and transparency.
+  // Design (New or Classic), density and contrast.
   display: { id: 'shelf-design' },
 }
 
@@ -72,7 +72,7 @@ export type WhatsNewPlace = (SettingsTarget & { kind: 'settings' }) | { kind: 'l
 export const WHATS_NEW: { title: string; body: string; where: string; icon: ReactNode; place: WhatsNewPlace }[] = [
   {
     title: 'A new look',
-    body: "Kryoto Desktop has the new Kryoto look, as kryo.to does. Settings, Display & sound has Design (New or Classic, how Kryoto looked before), with Density, Contrast and Transparency beside Text size. Signed in, they follow your kryo.to account to every app. Pictures that are loading or did not load now say so, with Try again, and a game you are downloading thaws in its art as it arrives.",
+    body: "Kryoto Desktop has the new Kryoto look, as kryo.to does. Settings, Display & sound has Design (New or Classic, how Kryoto looked before), with Density and Contrast beside Text size. Signed in, they follow your kryo.to account to every app. Pictures that are loading or did not load now say so, with Try again, and a game you are downloading thaws in its art as it arrives.",
     where: 'Settings, Display & sound',
     icon: <Monitor />,
     place: { kind: 'settings', section: 'display', anchor: 'design' },
