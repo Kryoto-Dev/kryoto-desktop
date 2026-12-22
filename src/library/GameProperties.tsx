@@ -225,7 +225,7 @@ export function GameProperties({
         {tab === 'general' ? (
           <>
             <Section title="Name">
-              <input className={inputCls} value={draft.title} onChange={(e) => set('title', e.target.value)} />
+              <input className={inputCls} aria-label="Name" value={draft.title} onChange={(e) => set('title', e.target.value)} />
             </Section>
             <Section
               title="In-game name"
@@ -252,6 +252,7 @@ export function GameProperties({
                     value={draft.playerName ?? ''}
                     maxLength={PLAYER_NAME_MAX}
                     placeholder="Your name in this game"
+                    aria-label="Your name in this game"
                     spellCheck={false}
                     onChange={(e) => set('playerName', e.target.value)}
                   />
@@ -489,7 +490,7 @@ export function GameProperties({
               hint="Linking brings in the art, the release's launch settings and every way Steam starts it. Refresh picks up changes made on kryo.to since."
             >
               <div className="flex gap-2">
-                <input className={inputCls} value={link} placeholder="kryo.to/game/..." onChange={(e) => setLink(e.target.value)} />
+                <input className={inputCls} aria-label="Game page" value={link} placeholder="kryo.to/game/..." onChange={(e) => setLink(e.target.value)} />
                 <Button disabled={busy} onClick={() => relink()}>
                   {draft.slug && slugFrom(link) === draft.slug ? 'Refresh' : 'Link'}
                 </Button>

@@ -40,5 +40,5 @@ export function siteAddress(typed: string): string | null {
 export const siteName = (url: string) => hostOf(url).replace(/^www\./, '') || url
 
 /** One letter for a site with no icon of its own. */
-export const monogram = (site: { title: string; url: string }) => (site.title.trim() || siteName(site.url)).charAt(0).toUpperCase()
+export const monogram = (site: { title: string; url: string }) => ([...(site.title.trim() || siteName(site.url))][0] ?? '').toUpperCase()
 

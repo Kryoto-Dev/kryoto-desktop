@@ -118,7 +118,7 @@ export function TitleBar({
   const { fullscreen } = useWindowState()
   const { t } = useI18n()
 
-  const initial = (account.displayName || account.username || '?').slice(0, 1).toUpperCase()
+  const initial = ([...(account.displayName || account.username || '?')][0] ?? '?').toUpperCase()
 
   return (
     <header ref={rowRef} className="k-titlebar relative z-50 flex h-13 shrink-0 select-none items-stretch border-b border-border bg-background">

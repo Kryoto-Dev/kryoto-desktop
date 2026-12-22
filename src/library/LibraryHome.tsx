@@ -190,7 +190,7 @@ export const LibraryHome = memo(function LibraryHome({
           <Art adult={last.nsfw} src={heroFor(last)} fallback={[last.header, coverFor(last)]} title="" className="absolute inset-0 size-full object-cover" />
           <div className="hero-side absolute inset-0" />
           <div className="relative flex h-full flex-col justify-end gap-3 p-7">
-            <span className="text-[10px] uppercase tracking-[0.25em] text-muted-foreground">
+            <span className="text-[10px] uppercase tracking-[0.25em] text-foreground">
               {running.has(last.id) ? 'Playing now' : handingOff.has(last.id) ? `Starting through ${launcherName(last.launcher ?? '')}. It can take a minute.` : `Continue · ${formatLastPlayed(last.lastPlayed)}`}
             </span>
             <span className="flex gap-1.5 empty:hidden">
@@ -211,7 +211,7 @@ export const LibraryHome = memo(function LibraryHome({
                   Play
                 </Button>
               )}
-              <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
+              <span className="text-[10px] uppercase tracking-wider text-foreground">
                 {last.playtimeSeconds || running.has(last.id) ? (
                   <>
                     <LivePlaytime game={last} running={running.has(last.id)} /> played

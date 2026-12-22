@@ -17,7 +17,7 @@ export function Face({ url, name, className }: { url: string | null; name: strin
   const [held, setHeld] = useState<{ src: string; state: 'loaded' | 'failed' } | null>(null)
   const state: 'loading' | 'loaded' | 'failed' = !src ? 'failed' : held?.src === src ? held.state : 'loading'
   const setState = (next: 'loaded' | 'failed') => { if (src) setHeld({ src, state: next }) }
-  const initial = name.slice(0, 1).toUpperCase()
+  const initial = ([...name.trim()][0] ?? '').toUpperCase()
   if (!src || state === 'failed') {
     return <span className={cn('k-face kryo-pill grid shrink-0 place-items-center bg-secondary font-bold text-foreground', className)}>{initial}</span>
   }

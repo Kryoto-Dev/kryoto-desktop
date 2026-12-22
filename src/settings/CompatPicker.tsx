@@ -71,6 +71,7 @@ export function CompatPicker({
           autoFocus={picked}
           value={value ?? ''}
           placeholder="/path/to/proton or /usr/bin/wine"
+          aria-label="Path to Proton or Wine"
           onChange={(e) => onChange(e.target.value || null)}
         />
       ) : null}

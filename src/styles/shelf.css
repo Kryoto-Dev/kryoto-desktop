@@ -247,8 +247,6 @@
 }
 :root[data-design='shelf'] .k-scrim {
   background: var(--scrim);
-  -webkit-backdrop-filter: blur(var(--shelf-blur-scrim));
-  backdrop-filter: blur(var(--shelf-blur-scrim));
 }
 :root[data-design='shelf'] .k-dialog {
   border-radius: var(--shelf-radius-lg);
