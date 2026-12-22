@@ -7299,7 +7299,6 @@ fn run_7zip(tool: &Path, archive: &Path, dest: &Path, names: Option<&Path>, prog
     if let Some(reader) = reader {
         let _ = reader.join();
     }
-    let status = child.wait();
     let errors = errors.join().unwrap_or_default();
     let status = match status {
         Some(status) => status,
@@ -7510,6 +7509,7 @@ fn extract_with_tar(archive: &Path, dest: &Path, progress: &dyn Fn(u64, Option<u
             let mut child = cmd.spawn()?;
             let mut stderr = child.stderr.take();
             let errors = std::thread::spawn(move || {
+                use std::io::Read;
                 let mut text = Vec::new();
                 if let Some(pipe) = stderr.as_mut() {
                     let _ = pipe.read_to_end(&mut text);
@@ -9115,7 +9115,7 @@ mod tests {
     #[cfg(windows)]
     #[tokio::test]
     async fn a_page_is_not_taken_for_7_zip() {
-        use std::io::Write;
+        use std::io::{Read, Write};
         let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/7zr.exe", server.local_addr().unwrap());
         std::thread::spawn(move || {
