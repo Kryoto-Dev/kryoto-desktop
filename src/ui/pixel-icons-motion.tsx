@@ -6,242 +6,101 @@
  * in that style, fills them into the icons, and its CSS switches the pictures.
  *
  * `<PixelIconMotion />` is mounted once per app. From then on, hovering or
- * focusing a button, link, tab or menu item plays the icons inside it once:
- * each icon's own short story where it has one (`ANIM`), otherwise a rain of
- * bright cells down its columns that flips the picture's cells as it passes,
- * the way the matrix's glyphs fall. Every animation ends on the still
- * picture: the frames are written into the icon's two paths and the still
- * picture put back, so the rendered markup is never left changed.
+ * focusing a button, link, tab or menu item moves the icons inside it once:
+ * up a cell and back (`LIFT`), or the icon's own motion where that says what
+ * it does (`ANIM`). It is one short eased movement of the picture itself, or
+ * of one part of it, so any moment of it is still the icon, and it ends
+ * exactly where it began. Nothing in the markup changes: the browser animates
+ * the path that is already there.
  *
- * An icon with `animate-spin` (or a spinner) turns in quarter steps while it
- * is on screen. Nothing plays with reduced motion (the system's setting, or
- * `data-motion="reduced"`) or in the Classic style (`data-icons="classic"`).
+ * An icon with `animate-spin` turns while it spins; the spinner (`Loader2`)
+ * runs an arc around a dim ring, cell by cell. Nothing plays with reduced
+ * motion (the system's setting, or `data-motion="reduced"`), and hover motion
+ * not in the Classic style (`data-icons="classic"`).
  *
- * `<PixelSplash icon="Download" />` is the big variant: the same picture in a
- * mosaic of finer cells, decoded by falling rain and then kept alive by it,
- * for empty states, setups and splash screens. It stays pixel art, and keeps
- * moving, in the Classic style too.
+ * `<PixelSplash icon="Download" />` is the big variant, for empty states,
+ * setups and splash screens: the picture rises into place row by row, with
+ * the thin double line of the K// mark behind it, and then holds still. It
+ * stays pixel art in the Classic style too.
  *
  * THE SAME FILE LIVES IN EVERY KRYOTO FRONTEND; see `pixel-icons.tsx`.
  */
 
-import { useEffect, useMemo, useRef, type CSSProperties, type ReactElement } from 'react'
-import { ANIM, GRID, PIXEL_ICONS, artOffset, deviceCell, gridPaths, parseArt, type IconAnim, type LucideIcon, type PixelIconName } from './pixel-icons'
+import { useEffect, type CSSProperties, type ReactElement } from 'react'
+import { ANIM, GRID, LIFT, PIXEL_ICONS, artOffset, boxOf, deviceCell, gridPaths, parseArt, type IconAnim, type LucideIcon, type PixelIconName } from './pixel-icons'
 
-type Grid = number[][]
-type Frame = [string, string]
-type Sequence = { frames: Frame[]; step: number }
-type Rect = [number, number, number, number]
+type Motion = { frames: Keyframe[]; ms: number }
 
-const N = GRID
-const blank = (): Grid => Array.from({ length: N }, () => Array<number>(N).fill(0))
-const copy = (g: Grid): Grid => g.map((row) => row.slice())
-/** A cell's tone, 0 outside the grid. */
-const at = (g: Grid, x: number, y: number): number => g[y]?.[x] ?? 0
-const setAt = (g: Grid, x: number, y: number, v: number) => {
-  const row = g[y]
-  if (row && x >= 0 && x < row.length) row[x] = v
-}
-const inRects = (rects: Rect[] | undefined, x: number, y: number) =>
-  Boolean(rects?.some(([rx, ry, w, h]) => x >= rx && x < rx + w && y >= ry && y < ry + h))
+const OUT = 'cubic-bezier(.2,.7,.3,1)'
+const BACK = 'cubic-bezier(.45,0,.3,1)'
 
-/** A small seeded random, so an icon rains the same way every time. */
-function seeded(text: string): () => number {
-  let h = 2166136261
-  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619)
-  return () => {
-    h = Math.imul(h ^ (h >>> 15), 2246822507)
-    h = Math.imul(h ^ (h >>> 13), 3266489909)
-    return ((h ^= h >>> 16) >>> 0) / 4294967296
-  }
-}
-
-function shift(g: Grid, dx: number, dy: number, fix?: Rect[]): Grid {
-  const out = blank()
-  for (let y = 0; y < N; y++)
-    for (let x = 0; x < N; x++) {
-      const v = at(g, x, y)
-      if (!v || inRects(fix, x, y)) continue
-      setAt(out, x + dx, y + dy, Math.max(at(out, x + dx, y + dy), v))
-    }
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (inRects(fix, x, y) && at(g, x, y)) setAt(out, x, y, at(g, x, y))
-  return out
-}
-
-const turnCw = (g: Grid): Grid => g.map((_, y) => g.map((_, x) => at(g, y, N - 1 - x)))
-const turnCcw = (g: Grid): Grid => g.map((_, y) => g.map((_, x) => at(g, N - 1 - y, x)))
-
-/** The default: rain down each column, a few steps apart, flipping cells. */
-function rain(name: string, g: Grid): Grid[] {
-  const rnd = seeded(name)
-  const offsets = Array.from({ length: N }, () => Math.floor(rnd() * 6))
-  const length = N + Math.max(...offsets) + 2
-  const frames: Grid[] = []
-  for (let f = 0; f < length; f++) {
-    const out = copy(g)
-    for (let x = 0; x < N; x++) {
-      const head = f - (offsets[x] ?? 0)
-      if (head >= 0 && head < N) setAt(out, x, head, at(g, x, head) === 2 ? 0 : 2)
-      for (const tail of [head - 1, head - 2]) if (tail >= 0 && tail < N && at(g, x, tail) === 0) setAt(out, x, tail, 1)
-    }
-    frames.push(out)
-  }
-  return frames
-}
-
-function draw(g: Grid, order: 'ltr' | 'rtl' | 'ttb' | 'btt' | 'out'): Grid[] {
-  const c = (N - 1) / 2
-  const key = (x: number, y: number) =>
-    order === 'ltr' ? x : order === 'rtl' ? N - 1 - x : order === 'ttb' ? y : order === 'btt' ? N - 1 - y : Math.round(Math.max(Math.abs(x - c), Math.abs(y - c)))
-  const steps = [...new Set(g.flatMap((row, y) => row.map((v, x) => (v ? key(x, y) : -1))).filter((k) => k >= 0))].sort((a, b) => a - b)
-  return [blank(), ...steps.map((upTo) => g.map((row, y) => row.map((v, x) => (key(x, y) <= upTo ? v : 0))))]
-}
-
-function framesFor(name: PixelIconName, still: Grid, filled: boolean): { frames: Grid[]; step: number } {
-  const anim: IconAnim | undefined = filled ? undefined : ANIM[name]
-  if (!anim) return { frames: rain(name, still), step: 38 }
+/** One hover's movement as keyframes, in cells (the picture's own units). It starts and ends on the still picture. */
+export function motionOf(anim: IconAnim): Motion {
+  // Smooth edges while it moves; the crisp ones are back the moment it ends.
+  const smooth = (frames: Keyframe[]): Keyframe[] => frames.map((f) => ({ shapeRendering: 'auto', ...f }))
+  const outAndBack = (away: Keyframe, home: Keyframe, ms: number): Motion => ({
+    frames: smooth([{ ...home, easing: OUT }, { ...away, offset: 0.4, easing: BACK }, home]),
+    ms,
+  })
   switch (anim.k) {
-    case 'nudge': {
-      const moved = shift(still, anim.x, anim.y, anim.fix)
-      return { frames: [moved, moved, still, moved, moved], step: 80 }
+    case 'move':
+      return outAndBack({ transform: `translate(${anim.x}px, ${anim.y}px)` }, { transform: 'translate(0px, 0px)' }, 260)
+    case 'swing': {
+      const transformOrigin = `${anim.at[0] * 100}% ${anim.at[1] * 100}%`
+      const to = (deg: number, offset: number) => ({ transform: `rotate(${deg}deg)`, transformOrigin, offset, easing: 'ease-in-out' })
+      return { frames: smooth([to(0, 0), to(anim.deg, 0.3), to(-anim.deg / 2, 0.68), to(0, 1)]), ms: 300 }
     }
-    case 'shake': {
-      const a = shift(still, anim.x, anim.y, anim.fix)
-      const b = shift(still, -anim.x, -anim.y, anim.fix)
-      return { frames: [a, b, a, b, still], step: 60 }
-    }
-    case 'draw':
-      return { frames: draw(still, anim.o), step: 45 }
-    case 'spin': {
-      const turn = anim.ccw ? turnCcw : turnCw
-      const one = turn(still)
-      const two = turn(one)
-      return { frames: [one, two, turn(two)], step: 90 }
-    }
-    case 'scan':
-      return {
-        frames: Array.from({ length: N }, (_, r) => still.map((row, y) => (y === r ? row.map((v) => (v === 2 ? 0 : 2)) : row))),
-        step: 40,
-      }
-    case 'fill': {
-      const art = PIXEL_ICONS.FILLED[name]
-      const solid = art ? parseArt(art) : still
-      return { frames: [solid, still, solid], step: 120 }
-    }
-    case 'pulse': {
-      const dimmed = still.map((row) => row.map((v) => (v ? 1 : 0)))
-      return { frames: [dimmed, still, dimmed], step: 110 }
-    }
-    case 'shut': {
-      const ys = still.flatMap((row, y) => (row.some(Boolean) ? [y] : []))
-      const mid = Math.round((Math.min(...ys) + Math.max(...ys)) / 2)
-      const xs = still.flatMap((row) => row.flatMap((v, x) => (v ? [x] : [])))
-      const shut = blank()
-      for (let x = Math.min(...xs); x <= Math.max(...xs); x++) setAt(shut, x, mid, 2)
-      const half = still.map((row, y) => (Math.abs(y - mid) <= 2 ? row : row.map(() => 0)))
-      return { frames: [half, shut, half], step: 70 }
-    }
-    case 'blink': {
-      const out = still.map((row, y) => row.map((v, x) => (inRects(anim.off, x, y) ? 0 : v)))
-      return { frames: [out, still, out], step: 120 }
-    }
-    case 'flash': {
-      const out = still.map((row, y) => row.map((v, x) => (inRects(anim.on, x, y) ? 2 : v)))
-      return { frames: [out, still, out], step: 90 }
-    }
-    case 'frames':
-      return { frames: anim.f.map(parseArt), step: anim.step ?? 90 }
+    case 'turn':
+      return { frames: smooth([{ transform: 'rotate(0deg)', easing: BACK }, { transform: `rotate(${anim.deg}deg)` }]), ms: 300 }
+    case 'beat':
+      return outAndBack({ transform: `scale(${anim.to ?? 1.16})` }, { transform: 'scale(1)' }, 260)
+    case 'blink':
+      return outAndBack({ transform: 'scaleY(0.2)' }, { transform: 'scaleY(1)' }, 240)
+    case 'fade':
+      return outAndBack({ opacity: 0.25 }, { opacity: 1 }, 300)
   }
 }
 
-const sequences = new Map<string, Sequence>()
-
-function artOf(name: string, filled: boolean): string | undefined {
-  return (filled && PIXEL_ICONS.FILLED[name as PixelIconName]) || PIXEL_ICONS.ART[name as PixelIconName]
-}
-
-/** The frames an icon plays (not counting the still picture it ends on). */
-export function sequenceFor(name: string, filled = false): Sequence | null {
-  const key = `${name}${filled ? ':f' : ''}`
-  const hit = sequences.get(key)
-  if (hit) return hit
-  const art = artOf(name, filled)
-  if (!art) return null
-  const { frames, step } = framesFor(name as PixelIconName, parseArt(art), filled)
-  const seq = { frames: frames.map((g) => gridPaths(g)), step }
-  sequences.set(key, seq)
-  return seq
-}
-
-/** Quarter turns of the still picture, for `animate-spin` and spinners. */
-function spinFor(name: string, filled: boolean): Frame[] | null {
-  const key = `${name}${filled ? ':f' : ''}:spin`
-  const hit = sequences.get(key)
-  if (hit) return hit.frames
-  const art = artOf(name, filled)
-  if (!art) return null
-  const still = parseArt(art)
-  const one = turnCw(still)
-  const two = turnCw(one)
-  const frames = [still, one, two, turnCw(two)].map((g) => gridPaths(g))
-  sequences.set(key, { frames, step: 110 })
-  return frames
+/** The spinner: an arc around the ring its picture draws, `TURN` steps to a full turn. */
+const TURN = 24
+const TURN_STEP = 45
+const ARC = 135
+let spinner: Array<[string, string]> | null = null
+export function spinnerFrames(): Array<[string, string]> {
+  if (spinner) return spinner
+  const ring = parseArt(PIXEL_ICONS.ART.Loader)
+  const mid = (GRID - 1) / 2
+  const angle = (x: number, y: number) => ((Math.atan2(x - mid, mid - y) * 180) / Math.PI + 360) % 360
+  spinner = Array.from({ length: TURN }, (_, i) => {
+    const from = (i * 360) / TURN
+    const [full, dim] = gridPaths(ring.map((row, y) => row.map((v, x) => (!v ? 0 : (angle(x, y) - from + 360) % 360 < ARC ? 2 : 1))))
+    return [dim, full]
+  })
+  return spinner
 }
 
 // --- playing -------------------------------------------------------------------
 
-/**
- * Whether `el` holds still. The big splash pictures are not the small icons,
- * which the Classic style swaps for line icons: they stay, and keep moving, in
- * either style (`splash`), and hold still only with reduced motion.
- */
-function still(el: Element, splash = false): boolean {
-  if (!splash && el.closest('[data-icons="classic"]')) return true
+/** Whether `el` holds still: in the Classic style, or with reduced motion. */
+function still(el: Element): boolean {
+  if (el.closest('[data-icons="classic"]')) return true
   if (el.closest('[data-motion="reduced"]')) return true
   if (el.closest('[data-motion="full"]')) return false
   return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
-const playing = new WeakSet<Element>()
-
-function pathsOf(svg: SVGSVGElement): [SVGPathElement, SVGPathElement] | null {
-  const paths = svg.querySelectorAll(':scope > svg.kp-p > path')
-  return paths.length >= 2 ? [paths[0] as SVGPathElement, paths[1] as SVGPathElement] : null
-}
-
-/** Play one icon's frames once, ending on its still picture. */
+/** Move one icon once. It is on its still picture before and after. */
 export function playIcon(svg: SVGSVGElement, force = false): void {
-  if (playing.has(svg) || svg.hasAttribute('data-kp-loop')) return
+  if (svg.hasAttribute('data-kp-loop')) return
   if (!force && still(svg)) return
-  const name = svg.getAttribute('data-kp')
-  const seq = name ? sequenceFor(name, svg.hasAttribute('data-kp-filled')) : null
-  const paths = pathsOf(svg)
-  if (!seq || !paths) return
+  const name = svg.getAttribute('data-kp') as PixelIconName | null
+  const part = svg.querySelector<SVGPathElement>(':scope > svg.kp-p > path.kp-m')
+  // Pointed at again while it is still moving: let it finish.
+  if (!name || !part?.animate || part.getAnimations().length) return
   // Measured again where it stands now: a pop-in may have been mid-scale before.
   snapIcon(svg)
-  const [full, dim] = paths
-  const rest: Frame = [full.getAttribute('d') ?? '', dim.getAttribute('d') ?? '']
-  playing.add(svg)
-  let i = 0
-  let written: Frame = rest
-  const tick = () => {
-    // React drew a different picture meanwhile (its props changed): it wins.
-    if (full.getAttribute('d') !== written[0] || !svg.isConnected) {
-      playing.delete(svg)
-      return
-    }
-    if (i >= seq.frames.length) {
-      full.setAttribute('d', rest[0])
-      dim.setAttribute('d', rest[1])
-      playing.delete(svg)
-      return
-    }
-    written = seq.frames[i++] ?? rest
-    full.setAttribute('d', written[0])
-    dim.setAttribute('d', written[1])
-    setTimeout(tick, seq.step)
-  }
-  tick()
+  const { frames, ms } = motionOf(ANIM[name] ?? LIFT)
+  part.animate(frames, ms)
 }
 
 /** Play every icon under `root` (the gallery and the recordings use this). */
@@ -257,45 +116,21 @@ const HOST =
 let installed = 0
 let current: Element | null = null
 let loopTimer: ReturnType<typeof setInterval> | null = null
-const trackedLoops = new Set<SVGSVGElement>()
-const looping = new Map<SVGSVGElement, Frame>()
-
-function restoreLoopIcon(svg: SVGSVGElement) {
-  const rest = looping.get(svg)
-  if (!rest) return
-  looping.delete(svg)
-  const paths = svg.isConnected ? pathsOf(svg) : null
-  if (paths) {
-    paths[0].setAttribute('d', rest[0])
-    paths[1].setAttribute('d', rest[1])
-  }
-}
+/** The spinners on the page. Their timer runs only while there is one. */
+const spinners = new Set<SVGSVGElement>()
+const SPINNER = 'svg.kp-icon[data-kp-loop="loop"]'
 
 function syncLoopTimer() {
-  if (trackedLoops.size > 0 && !loopTimer) {
-    loopTimer = setInterval(loopTick, 55)
-  } else if (trackedLoops.size === 0 && loopTimer) {
+  if (spinners.size && !loopTimer) loopTimer = setInterval(loopTick, TURN_STEP)
+  else if (!spinners.size && loopTimer) {
     clearInterval(loopTimer)
     loopTimer = null
   }
 }
 
-function trackLoopNode(node: Element, add: boolean) {
-  if (node instanceof SVGSVGElement && node.matches('svg.kp-icon[data-kp-loop]')) {
-    if (add) trackedLoops.add(node)
-    else {
-      trackedLoops.delete(node)
-      restoreLoopIcon(node)
-    }
-    return
-  }
-  node.querySelectorAll<SVGSVGElement>('svg.kp-icon[data-kp-loop]').forEach((svg) => {
-    if (add) trackedLoops.add(svg)
-    else {
-      trackedLoops.delete(svg)
-      restoreLoopIcon(svg)
-    }
-  })
+function trackSpinners(node: Element, add: boolean) {
+  const found = node.matches(SPINNER) ? [node] : node.querySelectorAll(SPINNER)
+  found.forEach((svg) => (add ? spinners.add(svg as SVGSVGElement) : spinners.delete(svg as SVGSVGElement)))
 }
 
 function onOver(e: PointerEvent) {
@@ -324,30 +159,18 @@ function onFocus(e: FocusEvent) {
   if (visible) playIcons(target, false, 4)
 }
 
-/** Spinners and `animate-spin` icons: quarter turns while they are on screen. */
+/** Every spinner shows the same moment, so two on one page turn together. */
 function loopTick() {
-  if (typeof document === 'undefined' || document.hidden) return
-  const now = performance.now()
-  for (const svg of trackedLoops) {
-    if (!svg.isConnected || !svg.hasAttribute('data-kp-loop')) {
-      trackedLoops.delete(svg)
-      restoreLoopIcon(svg)
-      continue
-    }
-    const name = svg.getAttribute('data-kp')
-    const paths = pathsOf(svg)
-    if (!name || !paths) continue
-    if (!looping.has(svg)) looping.set(svg, [paths[0].getAttribute('d') ?? '', paths[1].getAttribute('d') ?? ''])
+  if (document.hidden) return
+  const frame = spinnerFrames()[Math.floor(performance.now() / TURN_STEP) % TURN]
+  if (!frame) return
+  for (const svg of spinners) {
     if (still(svg)) continue
-    const frames = spinFor(name, svg.hasAttribute('data-kp-filled'))
-    if (!frames) continue
-    const frame = frames[Math.floor(now / 110) % frames.length]
-    if (frame && paths[0].getAttribute('d') !== frame[0]) {
-      paths[0].setAttribute('d', frame[0])
-      paths[1].setAttribute('d', frame[1])
-    }
+    const paths = svg.querySelectorAll(':scope > svg.kp-p > path')
+    if (paths[1]?.getAttribute('d') === frame[1]) continue
+    paths[0]?.setAttribute('d', frame[0])
+    paths[1]?.setAttribute('d', frame[1])
   }
-  if (trackedLoops.size === 0) syncLoopTimer()
 }
 
 // --- whole device pixels ---------------------------------------------------------
@@ -502,36 +325,19 @@ if (typeof document !== 'undefined' && inClassic()) void loadClassic()
 
 function onAdded(records: MutationRecord[]) {
   const found: Element[] = []
-  let loopChanged = false
   for (const r of records) {
-    if (r.type === 'attributes') {
-      if (r.target instanceof SVGSVGElement && r.target.matches('svg.kp-icon')) {
-        if (r.target.hasAttribute('data-kp-loop')) trackedLoops.add(r.target)
-        else {
-          trackedLoops.delete(r.target)
-          restoreLoopIcon(r.target)
-        }
-        loopChanged = true
-      }
-      continue
-    }
+    r.removedNodes.forEach((n) => {
+      if (n instanceof Element && !n.isConnected) trackSpinners(n, false)
+    })
     r.addedNodes.forEach((n) => {
-      if (!(n instanceof Element)) return
+      if (!(n instanceof Element) || !n.isConnected) return
       if (n.matches(SNAPPED)) found.push(n)
       else n.querySelectorAll(SNAPPED).forEach((s) => found.push(s))
-      const before = trackedLoops.size
-      trackLoopNode(n, true)
-      if (trackedLoops.size !== before) loopChanged = true
-    })
-    r.removedNodes.forEach((n) => {
-      if (!(n instanceof Element)) return
-      const before = trackedLoops.size
-      trackLoopNode(n, false)
-      if (trackedLoops.size !== before) loopChanged = true
+      trackSpinners(n, true)
     })
   }
   if (found.length) queueSnap(found)
-  if (loopChanged) syncLoopTimer()
+  syncLoopTimer()
 }
 
 let observer: MutationObserver | null = null
@@ -557,6 +363,19 @@ function onResize() {
 function refitWhenSettled() {
   document.fonts?.ready.then(snapAll, () => {})
   if (document.readyState !== 'complete') window.addEventListener('load', snapAll, { once: true })
+  setTimeout(snapAll, 1000)
+}
+// A transition that ends can have moved icons outside the element itself (a
+// bar that grows re-centres its neighbours), so it re-checks them all, once.
+function onTransitionEnd() {
+  onResize()
+}
+// Anything else that moves an icon by a fraction of a pixel (a bar whose
+// contents load late and re-centre it) is caught by a slow re-check while the
+// page is visible; an icon that has not moved is left untouched.
+let refitTimer: ReturnType<typeof setInterval> | null = null
+function refitTick() {
+  if (document.visibilityState === 'visible') snapAll()
 }
 
 function install(): () => void {
@@ -565,10 +384,10 @@ function install(): () => void {
     document.addEventListener('pointerover', onOver, { passive: true })
     document.addEventListener('pointerout', onOut, { passive: true })
     document.addEventListener('focusin', onFocus)
-    document.querySelectorAll<SVGSVGElement>('svg.kp-icon[data-kp-loop]').forEach((svg) => trackedLoops.add(svg))
+    trackSpinners(document.body, true)
     syncLoopTimer()
     observer = new MutationObserver(onAdded)
-    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-kp-loop'] })
+    observer.observe(document.body, { childList: true, subtree: true })
     styleObserver = new MutationObserver(onStyle)
     styleObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-icons'] })
     onStyle()
@@ -576,6 +395,8 @@ function install(): () => void {
     watchScale()
     snapAll()
     refitWhenSettled()
+    document.addEventListener('transitionend', onTransitionEnd, { passive: true })
+    refitTimer = setInterval(refitTick, 3000)
   }
   return () => {
     installed -= 1
@@ -587,8 +408,10 @@ function install(): () => void {
     loopTimer = null
     if (resizeTimer) clearTimeout(resizeTimer)
     resizeTimer = null
-    trackedLoops.clear()
-    looping.clear()
+    spinners.clear()
+    if (refitTimer) clearInterval(refitTimer)
+    refitTimer = null
+    document.removeEventListener('transitionend', onTransitionEnd)
     observer?.disconnect()
     observer = null
     styleObserver?.disconnect()
@@ -607,7 +430,18 @@ html[data-icons="classic"][data-kp-classic] svg.kp-icon > svg.kp-p { display: no
 html[data-icons="classic"][data-kp-classic] svg.kp-icon > use.kp-l { display: inline }
 html[data-icons="classic"] svg.kp-icon.kp-spin { animation: kp-turn 1s linear infinite; transform-origin: center }
 @keyframes kp-turn { to { transform: rotate(360deg) } }
-svg.kp-splash { display: block }
+svg.kp-icon path.kp-m { transform-box: fill-box; transform-origin: 50% 50% }
+html:not([data-icons="classic"]) svg.kp-spin:not([data-kp="Loader"]) path.kp-m { shape-rendering: auto; animation: kp-half 1.5s cubic-bezier(.6,0,.4,1) infinite }
+@keyframes kp-half { 50% { transform: rotate(180deg); animation-timing-function: cubic-bezier(.6,0,.4,1) } to { transform: rotate(360deg) } }
+svg.kp-splash { display: block; overflow: visible }
+svg.kp-splash > path { animation: kp-rise .26s cubic-bezier(.2,.7,.3,1) backwards; animation-delay: calc(var(--kp-row) * 28ms) }
+svg.kp-splash > path.kp-lines { animation: kp-in .3s ease-out .5s backwards }
+@keyframes kp-rise { from { opacity: 0; transform: translateY(1px) } }
+@keyframes kp-in { from { opacity: 0 } }
+[data-motion="reduced"] :is(svg.kp-spin path.kp-m, svg.kp-splash > path) { animation: none !important }
+@media (prefers-reduced-motion: reduce) {
+  :is(svg.kp-spin path.kp-m, svg.kp-splash > path):not([data-motion="full"] *) { animation: none !important }
+}
 `
 
 /** Where an app without kryo.to's own setting keeps the Pixel/Classic choice (the same key kryo.to uses). */
@@ -652,25 +486,26 @@ export function PixelIconMotion({ stored = false }: { stored?: boolean }): React
 
 // --- the big variant -------------------------------------------------------------
 
-const SUB = 2
-const BIG = N * SUB
-
-type Drop = { x: number; y: number; speed: number; trail: number }
-
-function newDrop(x: number, rnd: () => number, start?: number): Drop {
-  return { x, y: start ?? -Math.floor(rnd() * BIG), speed: 0.45 + rnd() * 0.7, trail: 3 + Math.floor(rnd() * 6) }
+/** The outline of a picture's cells, as thin lines `step` cells down and to the right of it. */
+function linesPath(grid: number[][], step: number): string {
+  const on = (x: number, y: number) => Boolean(grid[y]?.[x])
+  let d = ''
+  for (let y = 0; y <= GRID; y++)
+    for (let x = 0; x <= GRID; x++) {
+      if (on(x, y) !== on(x, y - 1)) d += `M${x + step} ${y + step}h1`
+      if (on(x, y) !== on(x - 1, y)) d += `M${x + step} ${y + step}v1`
+    }
+  return d
 }
 
-function cellsPath(cells: Array<[number, number]>): string {
-  // Each mosaic cell a little smaller than its slot, so the grain shows.
-  return cells.map(([x, y]) => `M${x + 0.07} ${y + 0.07}h0.86v0.86h-0.86z`).join('')
-}
+/** From this many pixels across, the double line has room to be two lines. */
+const LINES_FROM = 72
 
 /**
- * The big variant of an icon: its picture in a mosaic of 24 by 24 finer
- * cells. Rain falls down every column; the picture's cells appear as the
- * first drop passes them, then the rain keeps falling, faint, around and
- * through it. Still with reduced motion or the Classic style.
+ * The big variant of an icon, for empty states and setups. Its rows rise into
+ * place from the bottom up in about half a second, then the double line the
+ * K// mark wears comes in behind them, and the picture holds still. Whole
+ * from the start with reduced motion.
  */
 export function PixelSplash({
   icon,
@@ -687,111 +522,14 @@ export function PixelSplash({
 }) {
   const name = (typeof icon === 'string' ? icon : icon.displayName) as PixelIconName
   const art = PIXEL_ICONS.ART[name] ?? PIXEL_ICONS.ART.Square
-  const offset = artOffset(art)
-  const ref = useRef<SVGSVGElement>(null)
-  const trailRef = useRef<SVGPathElement>(null)
-  const dimRef = useRef<SVGPathElement>(null)
-  const fullRef = useRef<SVGPathElement>(null)
-  const headsRef = useRef<SVGPathElement>(null)
-
-  const initial = useMemo<[string, string, string, string]>(() => {
-    // With motion the rain builds the picture from nothing: drawing it whole
-    // first and wiping it at the first drop read as a jump and a restart on
-    // every step of the setup (owner, 2026-12-05). Held still, it is whole.
-    if (typeof document !== 'undefined' && !still(document.documentElement, true)) return ['', '', '', '']
-    const g = parseArt(art)
-    const full: Array<[number, number]> = []
-    const dim: Array<[number, number]> = []
-    for (let y = 0; y < BIG; y++)
-      for (let x = 0; x < BIG; x++) {
-        const v = at(g, Math.floor(x / SUB), Math.floor(y / SUB))
-        if (v === 2) full.push([x, y])
-        else if (v === 1) dim.push([x, y])
-      }
-    return [cellsPath(full), cellsPath(dim), '', '']
-  }, [art])
-
-  useEffect(() => {
-    const svg = ref.current
-    if (!svg || still(svg, true)) return
-    const g = parseArt(art)
-    const tone = (x: number, y: number) => at(g, Math.floor(x / SUB), Math.floor(y / SUB))
-    const rnd = seeded(`${name}:splash`)
-    const drops = Array.from({ length: BIG }, (_, x) => newDrop(x, rnd, -Math.floor(rnd() * 12)))
-    const shown = Array.from({ length: BIG }, () => Array<boolean>(BIG).fill(false))
-    let visible = true
-    let timer: ReturnType<typeof setInterval> | null = null
-    const step = () => {
-      if (!visible || document.hidden) return
-      const full: Array<[number, number]> = []
-      const dim: Array<[number, number]> = []
-      const trail: Array<[number, number]> = []
-      const heads: Array<[number, number]> = []
-      const headAt = new Set<string>()
-      for (const d of drops) {
-        d.y += d.speed
-        const head = Math.floor(d.y)
-        for (let y = 0; y <= Math.min(head, BIG - 1); y++) {
-          const row = shown[y]
-          if (row) row[d.x] = true
-        }
-        if (head - d.trail >= BIG) Object.assign(d, newDrop(d.x, rnd))
-      }
-      for (const d of drops) {
-        const head = Math.floor(d.y)
-        for (let k = 0; k <= d.trail; k++) {
-          const y = head - k
-          if (y < 0 || y >= BIG) continue
-          if (k === 0) {
-            heads.push([d.x, y])
-            headAt.add(`${d.x},${y}`)
-          } else if (!tone(d.x, y)) trail.push([d.x, y])
-        }
-      }
-      for (let y = 0; y < BIG; y++)
-        for (let x = 0; x < BIG; x++) {
-          if (!shown[y]?.[x]) continue
-          const v = tone(x, y)
-          // The head flips the cell it is on, as the small icons' rain does.
-          if (v && headAt.has(`${x},${y}`)) continue
-          if (v === 2) full.push([x, y])
-          else if (v === 1) dim.push([x, y])
-        }
-      // Write SVG path attributes directly (~13 FPS) to avoid React re-renders.
-      trailRef.current?.setAttribute('d', cellsPath(trail))
-      dimRef.current?.setAttribute('d', cellsPath(dim))
-      fullRef.current?.setAttribute('d', cellsPath(full))
-      headsRef.current?.setAttribute('d', cellsPath(heads.filter(([x, y]) => !tone(x, y))))
-    }
-    const sync = () => {
-      const active = visible && !document.hidden
-      if (active && !timer) timer = setInterval(step, 75)
-      else if (!active && timer) {
-        clearInterval(timer)
-        timer = null
-      }
-    }
-    const io =
-      typeof IntersectionObserver === 'function'
-        ? new IntersectionObserver(([e]) => {
-            visible = e?.isIntersecting ?? true
-            sync()
-          })
-        : null
-    io?.observe(svg)
-    document.addEventListener('visibilitychange', sync)
-    sync()
-    return () => {
-      if (timer) clearInterval(timer)
-      io?.disconnect()
-      document.removeEventListener('visibilitychange', sync)
-    }
-  }, [art, name])
-
+  const [dx, dy] = artOffset(art)
+  const grid = parseArt(art)
+  const lined = (boxOf(undefined, className ?? '') ?? LINES_FROM) >= LINES_FROM
   return (
     <svg
-      ref={ref}
-      viewBox={`${offset[0] * SUB} ${offset[1] * SUB} ${BIG} ${BIG}`}
+      // A new picture (the next step of a setup) rises from the start.
+      key={name}
+      viewBox={`${dx} ${dy} ${GRID} ${GRID}`}
       className={`kp-splash ${className ?? ''}`.trim()}
       style={style}
       fill="currentColor"
@@ -801,10 +539,15 @@ export function PixelSplash({
       aria-hidden={label ? undefined : true}
       data-kp-splash={name}
     >
-      <path ref={trailRef} d={initial[2]} opacity={0.14} />
-      <path ref={dimRef} d={initial[1]} opacity={0.45} />
-      <path ref={fullRef} d={initial[0]} />
-      <path ref={headsRef} d={initial[3]} opacity={0.55} />
+      {lined ? (
+        <path className="kp-lines" d={linesPath(grid, 0.28) + linesPath(grid, 0.56)} fill="none" stroke="currentColor" strokeWidth={0.1} strokeLinecap="square" opacity={0.7} />
+      ) : null}
+      {grid.map((row, y) =>
+        row.some(Boolean) ? (
+          // A hair taller than a row, so no line shows between rows where a cell is not a whole number of pixels.
+          <path key={y} d={gridPaths(grid.map((r, i) => (i === y ? r : [])))[0].replaceAll('v1h', 'v1.06h')} style={{ '--kp-row': GRID - 1 - y } as CSSProperties} />
+        ) : null,
+      )}
     </svg>
   )
 }
