@@ -645,7 +645,7 @@ pub fn screenshot_delete(app: AppHandle, token: String) -> Result<(), String> {
         let _ = std::fs::remove_file(thumbs.join(format!("{}.jpg", thumb_key(&token))));
     }
     // Its copy on the account, if it has one, goes at once too.
-    cloud::deleted_here(&app, &token);
+    cloud::deleted_here(&app, std::slice::from_ref(&token));
     Ok(())
 }
 
@@ -684,13 +684,15 @@ pub fn screenshots_forget_game(app: AppHandle, id: String) -> Result<usize, Stri
     let folder = game_folder(&app, &id);
     let root = root(&crate::settings::load(&app));
     let dir = root.join(&folder);
-    let count = list_folder(&root, &folder).len();
+    let tokens: Vec<String> = list_folder(&root, &folder).into_iter().map(|s| s.token).collect();
     if dir.is_dir() {
         crate::safe_delete::trash(std::slice::from_ref(&dir)).map_err(|e| format!("Its screenshots could not go to the {} ({e}).", crate::safe_delete::BIN_NAME))?;
     }
     folders.remove(&id);
     save_folders(&app, &folders)?;
-    Ok(count)
+    // Their copies on the account go at once too, as when one is deleted.
+    cloud::deleted_here(&app, &tokens);
+    Ok(tokens.len())
 }
 
 /// Every file in `from` into `to`, renamed where a name is taken; `from`

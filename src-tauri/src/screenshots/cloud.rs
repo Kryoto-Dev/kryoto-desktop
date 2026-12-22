@@ -41,6 +41,8 @@ const STATE_FILE: &str = "cloud-shots.json";
 const CACHE_DIR: &str = "cloud-shots";
 /// The most one pass sends, so a pass never runs for long.
 const PER_PASS: usize = 40;
+/// The most pictures one request removes (kryo.to takes up to 500).
+const DELETE_AT_ONCE: usize = 200;
 /// The largest picture this PC fetches from the account (Sponsor's cap is 60 MB).
 const MAX_FETCH: u64 = 64 * 1024 * 1024;
 /// A token that names a picture on the account rather than a file here.
@@ -66,10 +68,39 @@ struct State {
     /// Pictures (by SHA-256) never to send: removed from the account
     /// elsewhere, or larger than the rank allows for one.
     skip: BTreeSet<String>,
+    /// This PC's pictures `skip` is about, by token: passed over by name, so
+    /// a pass does not read and hash them all from the disk again.
+    held: BTreeSet<String>,
+}
+
+impl State {
+    /// A picture is not on the account and is not to be sent again.
+    fn hold(&mut self, token: &str, sha256: String) {
+        self.uploaded.remove(token);
+        self.held.insert(token.to_string());
+        self.skip.insert(sha256);
+    }
+
+    /// Forget the pictures the account no longer has. Only those known
+    /// `before` the list was asked for: one sent while the answer was on its
+    /// way is not in it, and is not gone.
+    fn drop_gone(&mut self, before: &BTreeSet<String>, listed: &BTreeSet<&str>) {
+        let gone: Vec<(String, String)> = self
+            .uploaded
+            .iter()
+            .filter(|(_, k)| before.contains(&k.id) && !listed.contains(k.id.as_str()))
+            .map(|(t, k)| (t.clone(), k.sha256.clone()))
+            .collect();
+        for (token, sha256) in gone {
+            self.hold(&token, sha256);
+        }
+    }
 }
 
 static STATE_LOCK: Mutex<()> = Mutex::new(());
 static PASSING: AtomicBool = AtomicBool::new(false);
+/// A picture was taken while a pass ran: run another when it ends.
+static AGAIN: AtomicBool = AtomicBool::new(false);
 /// Where each listed picture can be fetched, from the last list: id -> links.
 static LINKS: Mutex<BTreeMap<String, Links>> = Mutex::new(BTreeMap::new());
 
@@ -298,6 +329,7 @@ pub struct CloudView {
 /// pictures removed elsewhere are forgotten here (and their cache dropped),
 /// another account starts over, and the perk starts the clock.
 async fn refresh<R: Runtime>(app: &AppHandle<R>, c: &Client) -> Result<List, ApiError> {
+    let before: BTreeSet<String> = load(app).uploaded.values().map(|k| k.id.clone()).collect();
     let (status, body) = c.send(reqwest::Method::GET, "/api/shots", None).await?;
     if status != 200 {
         return Err(ApiError::Other(message(&body)));
@@ -311,12 +343,7 @@ async fn refresh<R: Runtime>(app: &AppHandle<R>, c: &Client) -> Result<List, Api
         if list.perk && state.since == 0 {
             state.since = now();
         }
-        let gone: Vec<String> = state.uploaded.iter().filter(|(_, k)| !listed.contains(k.id.as_str())).map(|(t, _)| t.clone()).collect();
-        for token in gone {
-            if let Some(k) = state.uploaded.remove(&token) {
-                state.skip.insert(k.sha256);
-            }
-        }
+        state.drop_gone(&before, &listed);
     });
     if let Some(dir) = cache_dir(app) {
         if let Ok(entries) = std::fs::read_dir(&dir) {
@@ -375,6 +402,7 @@ async fn send_one<R: Runtime>(app: &AppHandle<R>, c: &Client, token: &str, game:
     let full = tokio::fs::read(&path).await.map_err(|e| ApiError::Other(e.to_string()))?;
     let sha256 = sha256_hex(&full);
     if load(app).skip.contains(&sha256) {
+        update(app, |s| s.hold(token, sha256));
         return Ok(Sent::TooLarge);
     }
     let (width, height) = picture_size(&full).ok_or_else(|| ApiError::Other("The screenshot could not be read.".into()))?;
@@ -401,7 +429,7 @@ async fn send_one<R: Runtime>(app: &AppHandle<R>, c: &Client, token: &str, game:
     if status == 413 {
         let max = answer.pointer("/allowance/maxShotBytes").and_then(Value::as_u64).unwrap_or(u64::MAX);
         if full.len() as u64 > max {
-            update(app, |s| s.skip.insert(sha256.clone()));
+            update(app, |s| s.hold(token, sha256));
             return Ok(Sent::TooLarge);
         }
         return Ok(Sent::Full);
@@ -445,7 +473,7 @@ fn waiting<R: Runtime>(app: &AppHandle<R>, state: &State) -> Vec<(String, u64, c
     for (id, folder) in super::load_folders(app) {
         let Some(game) = library.iter().find(|g| g.id == id) else { continue };
         for shot in super::list_folder(&root, &folder) {
-            if shot.taken >= state.since && !state.uploaded.contains_key(&shot.token) && format_of(&shot.name).is_some() {
+            if shot.taken >= state.since && !state.uploaded.contains_key(&shot.token) && !state.held.contains(&shot.token) && format_of(&shot.name).is_some() {
                 out.push((shot.token, shot.taken, game.clone()));
             }
         }
@@ -459,8 +487,10 @@ fn waiting<R: Runtime>(app: &AppHandle<R>, state: &State) -> Vec<(String, u64, c
 /// player is signed out, the feature is off or the perk is not theirs.
 async fn pass<R: Runtime>(app: AppHandle<R>) {
     if PASSING.swap(true, Ordering::SeqCst) {
+        AGAIN.store(true, Ordering::SeqCst);
         return;
     }
+    AGAIN.store(false, Ordering::SeqCst);
     let result = async {
         let c = Client::new(&app)?;
         let list = refresh(&app, &c).await?;
@@ -487,6 +517,9 @@ async fn pass<R: Runtime>(app: AppHandle<R>) {
         Ok(_) | Err(ApiError::SignedOut) | Err(ApiError::Off) | Err(ApiError::NoPerk) => {}
         Err(e) => eprintln!("[cloud-shots] {e}"),
     }
+    if AGAIN.swap(false, Ordering::SeqCst) {
+        kick(&app);
+    }
 }
 
 /// Start a pass in the background: after a picture is taken, and when the
@@ -498,20 +531,23 @@ pub(crate) fn kick<R: Runtime>(app: &AppHandle<R>) {
 
 /* ── deleting ──────────────────────────────────────────────────────── */
 
-async fn delete_on_account<R: Runtime>(app: &AppHandle<R>, id: &str) -> Result<(), ApiError> {
+async fn delete_on_account<R: Runtime>(app: &AppHandle<R>, ids: &[String]) -> Result<(), ApiError> {
     let c = Client::new(app)?;
-    let (status, body) = c.send(reqwest::Method::DELETE, "/api/shots", Some(json!({ "id": id }))).await?;
-    if status != 200 {
-        return Err(ApiError::Other(message(&body)));
-    }
-    update(app, |s| {
-        if let Some(token) = s.uploaded.iter().find(|(_, k)| k.id == id).map(|(t, _)| t.clone()) {
-            if let Some(k) = s.uploaded.remove(&token) {
-                s.skip.insert(k.sha256);
-            }
+    for some in ids.chunks(DELETE_AT_ONCE) {
+        let (status, body) = c.send(reqwest::Method::DELETE, "/api/shots", Some(json!({ "ids": some }))).await?;
+        if status != 200 {
+            return Err(ApiError::Other(message(&body)));
         }
-    });
-    drop_cached(app, id);
+        update(app, |s| {
+            let gone: Vec<(String, String)> = s.uploaded.iter().filter(|(_, k)| some.contains(&k.id)).map(|(t, k)| (t.clone(), k.sha256.clone())).collect();
+            for (token, sha256) in gone {
+                s.hold(&token, sha256);
+            }
+        });
+        for id in some {
+            drop_cached(app, id);
+        }
+    }
     Ok(())
 }
 
@@ -522,17 +558,20 @@ fn drop_cached<R: Runtime>(app: &AppHandle<R>, id: &str) {
     }
 }
 
-
-/// One of this PC's pictures went to the Recycle Bin: its copy on the account
-/// goes too, at once. When kryo.to cannot be reached the copy stays listed
-/// on the page as one from the account, where the player can remove it.
-pub(crate) fn deleted_here<R: Runtime>(app: &AppHandle<R>, token: &str) {
-    let kept = update(app, |s| s.uploaded.get(token).cloned());
-    let Some(kept) = kept else { return };
+/// Some of this PC's pictures went to the Recycle Bin: their copies on the
+/// account go too, at once. When kryo.to cannot be reached a copy shows on
+/// the page as one from the account (its file here is gone), where the
+/// player can remove it.
+pub(crate) fn deleted_here<R: Runtime>(app: &AppHandle<R>, tokens: &[String]) {
+    let state = load(app);
+    let ids: Vec<String> = tokens.iter().filter_map(|t| state.uploaded.get(t)).map(|k| k.id.clone()).collect();
+    if ids.is_empty() {
+        return;
+    }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        if let Err(e) = delete_on_account(&app, &kept.id).await {
-            eprintln!("[cloud-shots] the account's copy of a deleted screenshot stayed: {e}");
+        if let Err(e) = delete_on_account(&app, &ids).await {
+            eprintln!("[cloud-shots] the account's copies of deleted screenshots stayed: {e}");
         }
         let _ = app.emit_to("main", "cloud-shots-changed", 0);
     });
@@ -632,7 +671,7 @@ pub async fn cloud_shots(app: AppHandle) -> Result<CloudView, String> {
             machine: s.machine.clone(),
             on_profile: s.on_profile,
             nsfw: s.nsfw,
-            local: mine.get(s.id.as_str()).map(|t| t.to_string()),
+            local: mine.get(s.id.as_str()).filter(|t| super::path_of(&app, t).is_ok()).map(|t| t.to_string()),
         })
         .collect();
     kick(&app);
@@ -652,7 +691,7 @@ pub async fn cloud_shots(app: AppHandle) -> Result<CloudView, String> {
 #[tauri::command]
 pub async fn cloud_shot_delete(app: AppHandle, token: String) -> Result<(), String> {
     let id = cloud_id(&token).ok_or("That is not one of your screenshots.")?.to_string();
-    delete_on_account(&app, &id).await.map_err(|e| e.to_string())
+    delete_on_account(&app, &[id]).await.map_err(|e| e.to_string())
 }
 
 /// Open a picture from the account in the system's picture viewer: fetched
@@ -701,6 +740,20 @@ mod tests {
 
         assert_eq!(picture_size(b"GIF89a....."), None);
         assert_eq!(picture_size(&[0xFF, 0xD8, 0x00]), None);
+    }
+
+    #[test]
+    fn a_picture_sent_while_the_list_was_read_is_not_taken_for_removed() {
+        let kept = |id: &str| Kept { id: id.into(), sha256: format!("sha-{id}") };
+        let mut s = State::default();
+        s.uploaded.insert("removed".into(), kept("1"));
+        s.uploaded.insert("there".into(), kept("2"));
+        let before: BTreeSet<String> = s.uploaded.values().map(|k| k.id.clone()).collect();
+        s.uploaded.insert("just sent".into(), kept("3"));
+        s.drop_gone(&before, &BTreeSet::from(["2"]));
+        assert_eq!(s.uploaded.keys().collect::<Vec<_>>(), ["just sent", "there"]);
+        assert!(s.held.contains("removed") && s.skip.contains("sha-1"));
+        assert!(!s.held.contains("just sent"));
     }
 
     #[test]
