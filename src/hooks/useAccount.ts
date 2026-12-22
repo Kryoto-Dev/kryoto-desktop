@@ -76,6 +76,8 @@ function remembered(): Account | undefined {
     return undefined
   }
 }
+/** The username this start opens as, or null. */
+export const rememberedUsername = () => remembered()?.username ?? null
 function remember(a: Account | null) {
   try {
     if (a) localStorage.setItem(REMEMBER, JSON.stringify(a))

@@ -922,7 +922,7 @@ pub fn fill_icons<R: Runtime>(app: &AppHandle<R>) {
 /// The Steam app a game's pictures are of: the AppID kept for it, else the
 /// one in a Steam picture's address (kryo.to's art is Steam's). Never
 /// Spacewar (480), the AppID emulators stand in with.
-fn steam_app_of(g: &LibraryGame) -> Option<String> {
+pub(crate) fn steam_app_of(g: &LibraryGame) -> Option<String> {
     let kept = g.steam_appid.as_deref().map(|a| a.chars().take_while(char::is_ascii_digit).collect::<String>());
     let seen = || [&g.cover, &g.hero, &g.header, &g.logo].into_iter().flatten().find_map(|u| crate::art::steam_app(u)).map(str::to_string);
     kept.filter(|a| !a.is_empty()).or_else(seen).filter(|a| a != "480")
@@ -969,7 +969,15 @@ pub fn library_list(app: AppHandle) -> Result<Vec<LibraryGame>, String> {
 /// Add a game from an exe on disk. `game` carries whatever the caller already
 /// knows (title, kryo.to link, Steam entries); the folder is worked out here.
 #[tauri::command(async)]
-pub fn library_add(app: AppHandle, exe_path: String, mut game: LibraryGame) -> Result<LibraryGame, String> {
+pub fn library_add(app: AppHandle, exe_path: String, game: LibraryGame) -> Result<LibraryGame, String> {
+    let title = game.title.clone();
+    // In the log on this PC, which staff can ask for: "a weird big error
+    // message" was all a player could say (KB-0607). Not an error report: the
+    // name and the path are of a game kryo.to may not list (KB-0096).
+    add_by_hand(&app, exe_path, game).inspect_err(|e| crate::logging::warn("library", &format!("Add a game, {title}: {e}")))
+}
+
+fn add_by_hand<R: Runtime>(app: &AppHandle<R>, exe_path: String, mut game: LibraryGame) -> Result<LibraryGame, String> {
     let exe = PathBuf::from(&exe_path);
     if !exe.is_file() {
         return Err(format!("{exe_path} is not a file."));
@@ -984,7 +992,7 @@ pub fn library_add(app: AppHandle, exe_path: String, mut game: LibraryGame) -> R
     game.apply_overrides = true;
     game.added_at = now();
     game.added_by_hand = true;
-    update(&app, |games| {
+    update(app, |games| {
         let base = game.slug.clone().unwrap_or_else(|| slugify(&game.title));
         let mut id = base.clone();
         let mut n = 2;
@@ -1844,7 +1852,20 @@ fn tool_for<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame, settings: &crate
         return Ok(None);
     }
     let saved = game.compat_tool.as_deref().filter(|t| !t.trim().is_empty()).or(settings.default_compat_tool.as_deref().filter(|t| !t.trim().is_empty()));
-    crate::compat::resolve_tool(saved, &crate::compat::detect_in(crate::compat::managed_dir(app).as_deref()))
+    let tools = crate::compat::detect_in(crate::compat::managed_dir(app).as_deref());
+    let tool = crate::compat::resolve_tool(saved, &tools)?;
+    // An online layer that loads Steam's client does not run on every Proton
+    // (KB-0603). The game's own pick stays: that is the player's word on it.
+    let picked = game.compat_tool.as_deref().is_some_and(|t| !t.trim().is_empty());
+    let dir = Path::new(&game.install_dir);
+    let online = game.apply_overrides
+        && launch::wine_overrides_for(game.source.as_deref())
+            .or_else(|| launch::wine_overrides_from_files(dir, &dir.join(&game.executable)))
+            .is_some_and(crate::compat::loads_steam_client);
+    if let Some(other) = tool.as_deref().filter(|_| online && !picked).and_then(|t| crate::compat::for_steam_client(t, &tools)) {
+        return Ok(Some(other));
+    }
+    Ok(tool)
 }
 
 /// The exact line Play would run, for the Properties window.
@@ -2070,6 +2091,9 @@ fn launch_reserved(app: AppHandle, id: String, entry: Option<usize>, join_lobby:
     }
     if let (Some(log), Some(note)) = (&log, steam_note.as_deref()) {
         log.note(note);
+        if let Some(warning) = tool.as_deref().and_then(crate::compat::steam_client_warning) {
+            log.note(&warning);
+        }
     }
     let before = crate::handoff::existing();
     session.track(Path::new(&game.install_dir), &before);

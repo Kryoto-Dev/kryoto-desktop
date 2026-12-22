@@ -253,8 +253,11 @@ function Donate({ onDonate }: { onDonate: () => void }) {
  * downloads.rs `HATCHZIP_MEMORY`, which needs room for both).
  */
 export function isShortOnRoom(error: string): boolean {
-  return /^Not enough space|^The drive filled up|needs room for the download and the game/.test(error)
+  return /^Not enough space|^The drive filled up|needs room for the download and the game/.test(error) || folderGone(error)
 }
+
+/** The folder picked for it cannot be reached (downloads.rs `folder_for`): another one is the way on. */
+const folderGone = (error: string) => /^The folder picked for this game/.test(error)
 
 /**
  * A download that stopped for want of room: what unpacking in place is, and
@@ -286,7 +289,7 @@ function ShortOnSpace({ d }: { d: Dl }) {
   return (
     <div className="kryo-radius grid gap-3 border border-border bg-background/40 p-3">
       {/* The player's own file is never unpacked in place: that would eat it. */}
-      {d.fromFile ? null : <HatchZipExplainer compact />}
+      {d.fromFile || folderGone(d.error ?? '') ? null : <HatchZipExplainer compact />}
       <div className="flex flex-wrap gap-2">
         {!d.fromFile && !settings.extractInPlace && /^Not enough space/.test(d.error ?? '') ? (
           <Button size="sm" disabled={busy} onClick={() => turnOn()} className="w-fit">

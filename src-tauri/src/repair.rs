@@ -120,6 +120,20 @@ pub(crate) async fn apply<R: Runtime>(
     apply_held(app, game_id, source, achievements, &busy).await
 }
 
+/// What kryo.to said a game is when Kryoto installed it, for a game it no
+/// longer lists. A game added or linked by hand has only the player's word.
+fn installed_identity(game: &LibraryGame) -> Option<kryoto_repair::detection::GameIdentity> {
+    if game.added_by_hand {
+        return None;
+    }
+    Some(kryoto_repair::detection::GameIdentity {
+        slug: game.slug.clone()?,
+        title: game.title.clone(),
+        steam_appid: library::steam_app_of(game).unwrap_or_default(),
+        source: game.source.clone(),
+    })
+}
+
 /// `apply` for a caller that already holds the game in the busy set
 /// (`repair_switch`), where entering it again would refuse.
 async fn apply_held<R: Runtime>(
@@ -146,6 +160,7 @@ async fn apply_held<R: Runtime>(
         .slug
         .as_deref()
         .ok_or("Link this game to its Kryoto page first, under Properties > kryo.to.")?;
+    let known = installed_identity(&before);
     app.state::<Sessions>()
         .0
         .lock()
@@ -158,7 +173,7 @@ async fn apply_held<R: Runtime>(
             },
         );
     progress(&app, &game_id, "Checking the installed game", None);
-    let probe = match repair::probe(&root, Some(slug)).await {
+    let probe = match repair::probe(&root, Some(slug), known.as_ref()).await {
         Ok(probe) => probe,
         Err(error) => {
             progress(&app, &game_id, &error, None);
@@ -191,6 +206,7 @@ async fn apply_held<R: Runtime>(
         &root,
         &cache,
         Some(slug),
+        known.as_ref(),
         source,
         &identity,
         |text, percent| progress(&app, &game_id, text, percent),
@@ -550,6 +566,13 @@ pub fn repair_support_url(app: AppHandle, game_id: String) -> Result<String, Str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_game_kryoto_installed_is_known_without_its_listing() {
+        let game = LibraryGame { slug: Some("under-test".into()), title: "Under Test".into(), steam_appid: Some("2027330x".into()), ..Default::default() };
+        assert_eq!(installed_identity(&game).unwrap().steam_appid, "2027330");
+        assert!(installed_identity(&LibraryGame { added_by_hand: true, ..game }).is_none());
+    }
 
     #[test]
     fn kryoto_online_from_before_repair_is_taken_out_by_its_own_undo() {

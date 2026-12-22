@@ -803,6 +803,15 @@ pub fn snapshot<R: Runtime>(app: &AppHandle<R>, id: &str) -> Option<Download> {
     edit(app, id, |_| {})
 }
 
+/// `edit`, for the modules that watch a row (unpack_watch.rs).
+pub fn edit_pub<R: Runtime>(app: &AppHandle<R>, id: &str, f: impl FnOnce(&mut Download)) {
+    edit(app, id, f);
+}
+
+pub fn emit_pub<R: Runtime>(app: &AppHandle<R>) {
+    emit(app, true);
+}
+
 pub fn set_status_pub<R: Runtime>(app: &AppHandle<R>, id: &str, status: Status, error: Option<String>) {
     set_status(app, id, status, error)
 }
@@ -1464,14 +1473,18 @@ pub fn download_pick_folder(app: AppHandle, id: String, folder: String, always_d
     Ok(())
 }
 
-/// Settings for one download's run: its own library folder, when the player
-/// picked one that is still there, in place of the default.
-fn settings_for<R: Runtime>(app: &AppHandle<R>, id: &str) -> crate::settings::Settings {
-    let mut settings = crate::settings::load(app);
-    if let Some(dir) = edit(app, id, |_| {}).and_then(|d| d.library_dir).filter(|d| Path::new(d).is_dir()) {
-        settings.library_dir = dir;
+/// The library folder of one download's run: the one the player picked for it,
+/// made again when only the folder is gone, else the default. A picked folder
+/// that cannot be reached (its drive is not there) stops the download: it went
+/// to the default folder without a word, so 110 GB meant for D: landed on C:
+/// (KB-0381).
+fn folder_for(picked: Option<&str>, default: &str) -> Result<String, String> {
+    let Some(dir) = picked else { return Ok(default.to_string()) };
+    if Path::new(dir).is_dir() || std::fs::create_dir_all(dir).is_ok() {
+        return Ok(dir.to_string());
     }
-    settings
+    crate::logging::warn("download", "the folder picked for a download cannot be reached; it stopped instead of using the default folder");
+    Err(format!("The folder picked for this game, {dir}, cannot be reached. Connect its drive and press Retry, or choose another folder."))
 }
 
 /// The library game this not-yet-started download would install again: the
@@ -2520,7 +2533,9 @@ async fn run<R: Runtime>(app: &AppHandle<R>, id: &str, flag: &Arc<AtomicU8>) -> 
         return settle_stopped(app, id, flag);
     };
     // Settings as they are now, not as they were when it was queued.
-    let settings = settings_for(app, id);
+    let mut settings = crate::settings::load(app);
+    let picked = edit(app, id, |_| {}).and_then(|d| d.library_dir);
+    settings.library_dir = folder_for(picked.as_deref(), &settings.library_dir)?;
 
     if item.mint_at_turn {
         set_status(app, id, Status::Resolving, None);
@@ -4499,6 +4514,11 @@ fn requeue<R: Runtime>(app: &AppHandle<R>, id: &str) -> Result<(), String> {
     if let Some(flag) = app.state::<Downloads>().controls.lock().map_err(|_| "Download controls are unavailable.")?.get(id) {
         return if flag.load(Ordering::SeqCst) == 0 { Ok(()) } else { Err("Wait for the download to stop, then try again.".into()) };
     }
+    // Retry on a copy that failed its check deletes it and downloads again:
+    // not when kryo.to said the game is gone (KB-0606).
+    if edit(app, id, |_| {}).is_some_and(|d| d.hash_mismatch && !d.from_file && d.slug.as_deref().is_some_and(|slug| crate::catalog_gone::is_gone(app, slug))) {
+        return Err("This game has been taken off kryo.to, so it cannot be downloaded again. The copy you have did not match kryo.to's checksum: Install anyway uses it as it is.".into());
+    }
     // Worked out before `edit`, which holds the list.
     let doomed = edit(app, id, |_| {}).and_then(|d| unshared_archive(app, &d));
     edit(app, id, |d| {
@@ -6377,7 +6397,9 @@ async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate::set
     // Read the .7z header once for unpacked size, dictionary memory cap, and
     // file list (so antivirus loss detection still works after HatchZip eats the archive).
     let seven_z_info = if program.is_none() { crate::hatchzip::inspect_7z(&archive) } else { None };
-    let unpacked = seven_z_info.as_ref().map(|i| i.unpacked);
+    // Carrying on from a half-eaten archive its header is gone: the size the
+    // first run read is still on the row, and the bar keeps its end.
+    let unpacked = seven_z_info.as_ref().map(|i| i.unpacked).or(item.extract_total.filter(|_| crate::hatchzip::resumes(&archive)));
     let largest_dict = seven_z_info.as_ref().and_then(|i| i.largest_dictionary);
     let archive_entries = seven_z_info.map(|i| i.entries);
     let archive_len = std::fs::metadata(&archive).map(|m| m.len()).unwrap_or(0);
@@ -6424,6 +6446,8 @@ async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate::set
     // unpack wrote (relative to the folder it went into), and the add-on files
     // it wrote over.
     type Unpacked = (Vec<String>, Option<crate::game_update::Journal>, Vec<String>, Vec<String>);
+    crate::unpack_watch::start(app, id, flag, archive.clone(), staging.clone());
+    let (gone_app, gone_item) = (app.clone(), item.clone());
     let damaged = tauri::async_runtime::spawn_blocking(move || -> Result<Unpacked, String> {
         let (title, parent) = (title_clone, parent_clone);
         // An unpack HatchZip left half done carries on from where it got to;
@@ -6457,8 +6481,9 @@ async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate::set
             });
             emit(&progress_app, false);
         };
+        let gone = || tauri::async_runtime::block_on(taken_off_site(&gone_app, &gone_item));
         let unpacked = match hatchzip.as_deref() {
-            Some(tool) => match extract_in_place(tool, &archive, &staging_clone, &parent, &title, room_needed, unpacked, largest_dict, orig_archive_size, resuming, &progress, &stop) {
+            Some(tool) => match extract_in_place(tool, &archive, &staging_clone, &parent, &title, room_needed, unpacked, largest_dict, orig_archive_size, resuming, &gone, &progress, &stop) {
                 // No gain (a solid 7z): 7-Zip, with the room check it skipped.
                 Ok(None) => crate::storage::check_room_beside(&parent, unpacked.unwrap_or(archive_len), archive_len, &title)
                     .and_then(|()| extract_until(&archive, &staging_clone, &progress, &stop)),
@@ -6706,10 +6731,20 @@ fn extract_in_place(
     largest_dict: Option<u64>,
     orig_archive_size: Option<u64>,
     resuming: bool,
+    gone: &dyn Fn() -> bool,
     progress: &dyn Fn(u64, Option<u64>),
     stop: &AtomicU8,
 ) -> Result<Option<()>, String> {
     use crate::hatchzip::{self, Failure};
+    // Every way out of here that deletes the archive so that Retry fetches it
+    // again asks this first: a game taken off kryo.to cannot be fetched again,
+    // and then what is on this PC is all there is (KB-0606).
+    let kept = |text: &str| -> Option<String> {
+        gone().then(|| {
+            crate::logging::warn("hatchzip", &format!("{title}: {}; kept, kryo.to no longer has the game", first_line(text)));
+            only_copy(title, archive, staging, first_line(text).trim_end_matches('.'))
+        })
+    };
     let explain = |f: Failure| -> String {
         match f {
             Failure::Stopped => STOPPED.into(),
@@ -6717,6 +6752,9 @@ fn extract_in_place(
                 format!("Not enough space on the drive for {title}, even unpacking it in place. Free some up, or add a library folder on another drive in Settings > Storage.")
             }),
             Failure::Damaged(text) => {
+                if let Some(said) = kept(&text) {
+                    return said;
+                }
                 // Gone, so that Retry does what this says: kept, it would only
                 // be read and refused again.
                 let _ = std::fs::remove_file(archive);
@@ -6735,6 +6773,9 @@ fn extract_in_place(
     // Unreadable as it stands: a fresh copy, unpacked with 7-Zip, which
     // carries on past a damaged file and says which (KB-0338).
     let unreadable = |text: &str| -> String {
+        if let Some(said) = kept(text) {
+            return said;
+        }
         hatchzip::forget(archive);
         let _ = std::fs::remove_file(archive);
         let _ = std::fs::remove_dir_all(staging);
@@ -6778,6 +6819,9 @@ fn extract_in_place(
         // is no longer accepted after an upgrade: clean up so Retry fetches a
         // fresh copy instead of looping on the same rejected resume record.
         Err(Failure::Other(text)) if resuming && hatchzip::stale_resume(&text) => {
+            if let Some(said) = kept(&text) {
+                return Err(said);
+            }
             hatchzip::forget(archive);
             let _ = std::fs::remove_file(archive);
             let _ = std::fs::remove_dir_all(staging);
@@ -6811,6 +6855,9 @@ fn extract_in_place(
                     Err(f) => return Err(explain(f)),
                 }
             }
+            if let Some(said) = (!untouched).then(|| kept(&text)).flatten() {
+                return Err(said);
+            }
             hatchzip::forget(archive);
             crate::logging::warn("hatchzip", &format!("{title}: {}; 7-Zip instead (archive whole: {untouched})", first_line(&text)));
             if untouched {
@@ -6833,6 +6880,17 @@ fn extract_in_place(
                 crate::logging::warn("hatchzip", &format!("{title}: {}; archive still whole, falling back to 7-Zip", first_line(&text)));
                 return Ok(None);
             }
+            // Partly unpacked: the block is read from the drive once more,
+            // one at a time, before the whole game is downloaded again. Bytes
+            // that went wrong on the way to memory are right the second time.
+            if crc_only && hatchzip::resumes(archive) && stop.load(Ordering::SeqCst) == RUN {
+                crate::logging::warn("hatchzip", &format!("{title}: {}; reading that part again", first_line(&text)));
+                match hatchzip::extract(tool, archive, staging, hatchzip::KEEP_FREE, unpacked, largest_dict, orig_archive_size, progress, stop, true) {
+                    Ok(()) => return Ok(Some(())),
+                    Err(Failure::Other(again)) if hatchzip::unreadable(&again) => {}
+                    Err(f) => return Err(explain(f)),
+                }
+            }
             Err(unreadable(&text))
         }
         Err(f) => Err(explain(f)),
@@ -6850,6 +6908,32 @@ const HATCHZIP_MEMORY: &str = "Unpacking while freeing space as it goes ran out 
 const HATCHZIP_REFUSED: &str = "Unpacking while freeing space as it goes cannot handle a file in this game. Retry downloads the game again and unpacks it the usual way, with 7-Zip (the standard unpacker), which needs room for the download and the game at the same time.";
 /// An archive that cannot be read as it is (`hatchzip::unreadable`).
 const HATCHZIP_UNREADABLE: &str = "The download could not be read to the end, so it was deleted. Retry downloads it again and unpacks it with 7-Zip (the standard unpacker).";
+
+/// A download that failed to unpack and cannot be fetched again.
+fn only_copy(title: &str, archive: &Path, staging: &Path, why: &str) -> String {
+    // Without a place to carry on from, what came out is cleared away as always.
+    let out = if crate::hatchzip::resumes(archive) { format!(" and what came out of it is in {}", dunce::simplified(staging).display()) } else { String::new() };
+    format!(
+        "{title} could not be unpacked to the end ({why}), and it has been taken off kryo.to, so it cannot be downloaded again. Kryoto kept the download: it is {}{out}. Cancel deletes it.",
+        dunce::simplified(archive).display()
+    )
+}
+
+/// kryo.to answers that it no longer has what this row downloaded. Only ever
+/// true on its word: out of reach is not gone.
+async fn taken_off_site<R: Runtime>(app: &AppHandle<R>, d: &Download) -> bool {
+    let Some(slug) = d.slug.as_deref().filter(|_| d.addon_release.is_none()) else { return false };
+    match sources_listing(app, slug, &crate::settings::load(app)).await {
+        Ok(listing) => listing_is_empty(&listing, d.release.as_deref()),
+        Err(e) => crate::phone::listing_says_gone(&e),
+    }
+}
+
+/// A listing with no copy of the build a row downloads, ours or a mirror's.
+/// Anything that is not a listing (an error's JSON) says nothing.
+fn listing_is_empty(listing: &serde_json::Value, release: Option<&str>) -> bool {
+    listing["releases"].is_array() && !has_own_copy(listing, release) && mirror_pages(listing, release).is_empty()
+}
 
 /// The unpack failures after which this row unpacks with 7-Zip from then on.
 fn unpack_whole_after(error: &str) -> bool {
@@ -7051,7 +7135,7 @@ pub fn extract_until(archive: &Path, dest: &Path, progress: &dyn Fn(u64, Option<
         }
     }
     progress(0, None);
-    extract_with_tar(archive, dest).map_err(|t| {
+    extract_with_tar(archive, dest, progress, stop).map_err(|t| {
         errors.push(t);
         errors.join("; ")
     })
@@ -7177,40 +7261,50 @@ fn run_7zip(tool: &Path, archive: &Path, dest: &Path, names: Option<&Path>, prog
         text
     });
     progress(0, scale);
-    if let Some(mut out) = child.stdout.take() {
-        // Progress lines overwrite each other with backspaces, not newlines.
-        let mut buf = [0u8; 4096];
-        let mut line = Vec::new();
-        let mut last = Instant::now();
-        while let Ok(n) = out.read(&mut buf) {
-            if n == 0 {
-                break;
-            }
-            // 7-Zip writes its progress several times a second: stopped, it
-            // is killed here rather than left to unpack the whole game.
-            if stop.load(Ordering::SeqCst) != RUN {
-                let _ = child.kill();
-                let _ = child.wait();
-                let _ = errors.join();
-                return Some(Err(STOPPED.into()));
-            }
-            for &b in &buf[..n] {
-                if matches!(b, b'\x08' | b'\r' | b'\n') {
-                    if let (Some(pct), Some(total)) = (seven_zip_percent(&String::from_utf8_lossy(&line)), scale) {
-                        if last.elapsed().as_millis() > 200 {
-                            progress(total * pct / 100, Some(total));
-                            last = Instant::now();
+    // Read on a thread of its own, so a 7-Zip that says nothing (the drive or
+    // an antivirus holding it) still stops at once on Pause and Cancel: they
+    // used to wait for its next line, which never came (KB-0616).
+    let percent = Arc::new(AtomicU64::new(u64::MAX));
+    let reader = child.stdout.take().map(|mut out| {
+        let percent = percent.clone();
+        std::thread::spawn(move || {
+            // Progress lines overwrite each other with backspaces, not newlines.
+            let mut buf = [0u8; 4096];
+            let mut line = Vec::new();
+            while let Ok(n) = out.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                for &b in &buf[..n] {
+                    if matches!(b, b'\x08' | b'\r' | b'\n') {
+                        if let Some(pct) = seven_zip_percent(&String::from_utf8_lossy(&line)) {
+                            percent.store(pct, Ordering::Relaxed);
                         }
+                        line.clear();
+                    } else {
+                        line.push(b);
                     }
-                    line.clear();
-                } else {
-                    line.push(b);
                 }
             }
+        })
+    });
+    let mut shown = u64::MAX;
+    let status = wait_or_stop(&mut child, stop, &mut || {
+        let pct = percent.load(Ordering::Relaxed);
+        if let Some(total) = scale.filter(|_| pct != u64::MAX && pct != shown) {
+            shown = pct;
+            progress(total * pct / 100, Some(total));
         }
+    });
+    if let Some(reader) = reader {
+        let _ = reader.join();
     }
     let status = child.wait();
     let errors = errors.join().unwrap_or_default();
+    let status = match status {
+        Some(status) => status,
+        None => return Some(Err(STOPPED.into())),
+    };
     match status {
         Ok(s) if s.success() => {
             if let Some(total) = scale {
@@ -7226,6 +7320,25 @@ fn run_7zip(tool: &Path, archive: &Path, dest: &Path, names: Option<&Path>, prog
             Some(Err(format!("7-Zip: {}", errors.trim())))
         }
         Err(e) => Some(Err(format!("{}: {e}", tool.display()))),
+    }
+}
+
+/// Wait for an unpacker, calling `tick` a few times a second. `None`: Pause or
+/// Cancel came, and it was killed.
+fn wait_or_stop(child: &mut std::process::Child, stop: &AtomicU8, tick: &mut dyn FnMut()) -> Option<std::io::Result<std::process::ExitStatus>> {
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Some(Ok(status)),
+            Err(e) => return Some(Err(e)),
+            Ok(None) => {}
+        }
+        if stop.load(Ordering::SeqCst) != RUN {
+            let _ = child.kill();
+            let _ = child.wait();
+            return None;
+        }
+        tick();
+        std::thread::sleep(std::time::Duration::from_millis(100));
     }
 }
 
@@ -7314,6 +7427,24 @@ fn extract_7z(archive: &Path, dest: &Path, progress: &dyn Fn(u64, Option<u64>), 
 #[cfg(windows)]
 static SEVEN_ZR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
+/// Where it comes from: its own site, then its author's releases on GitHub,
+/// for a network that does not reach the first. Without it a build packed with
+/// a newer filter stopped at 85% until the player installed 7-Zip (KB-0296).
+#[cfg(windows)]
+const SEVEN_ZR_FROM: [&str; 2] = ["https://www.7-zip.org/a/7zr.exe", "https://github.com/ip7z/7zip/releases/latest/download/7zr.exe"];
+
+#[cfg(windows)]
+async fn fetch_7zr(url: &str) -> Result<Vec<u8>, String> {
+    let client = crate::net::builder()
+        .user_agent(concat!("KryotoDesktop/", env!("CARGO_PKG_VERSION")))
+        .timeout(std::time::Duration::from_secs(60))
+        .build()
+        .map_err(|e| crate::logging::why(&e))?;
+    let res = client.get(url).send().await.and_then(|r| r.error_for_status()).map_err(|e| crate::logging::why(&e))?;
+    let bytes = res.bytes().await.map_err(|e| crate::logging::why(&e))?;
+    if bytes.len() > 100_000 && bytes.starts_with(b"MZ") { Ok(bytes.to_vec()) } else { Err("not a program".into()) }
+}
+
 /// Fetch 7-Zip's official standalone console once, into the app's data folder.
 /// Best effort: without it the unpack falls back to tar.exe as before.
 #[cfg(windows)]
@@ -7328,23 +7459,16 @@ pub(crate) async fn ensure_7zr<R: Runtime>(app: &AppHandle<R>) {
         return;
     }
     let _ = std::fs::create_dir_all(&dir);
-    let fetched = async {
-        let res = crate::net::builder()
-            .user_agent(concat!("KryotoDesktop/", env!("CARGO_PKG_VERSION")))
-            .timeout(std::time::Duration::from_secs(60))
-            .build()
-            .ok()?
-            .get("https://www.7-zip.org/a/7zr.exe")
-            .send()
-            .await
-            .ok()?;
-        if !res.status().is_success() {
-            return None;
+    let mut fetched = None;
+    for url in SEVEN_ZR_FROM {
+        match fetch_7zr(url).await {
+            Ok(bytes) => {
+                fetched = Some(bytes);
+                break;
+            }
+            Err(e) => crate::logging::warn("install", &format!("could not fetch 7zr.exe from {url}: {e}")),
         }
-        let bytes = res.bytes().await.ok()?;
-        (bytes.len() > 100_000 && bytes.starts_with(b"MZ")).then_some(bytes)
     }
-    .await;
     match fetched {
         Some(bytes) => {
             let tmp = file.with_extension("part");
@@ -7356,7 +7480,7 @@ pub(crate) async fn ensure_7zr<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-fn extract_with_tar(archive: &Path, dest: &Path) -> Result<Vec<String>, String> {
+fn extract_with_tar(archive: &Path, dest: &Path, progress: &dyn Fn(u64, Option<u64>), stop: &AtomicU8) -> Result<Vec<String>, String> {
     // libarchive, after 7-Zip (`extract`) had its turn. Windows' tar.exe reads
     // zip and rar, but not LZMA, which is most .7z. GNU tar cannot read 7z, so
     // on Linux bsdtar comes first.
@@ -7378,10 +7502,33 @@ fn extract_with_tar(archive: &Path, dest: &Path) -> Result<Vec<String>, String> 
             use std::os::windows::process::CommandExt;
             cmd.creation_flags(0x0800_0000);
         }
-        match cmd.output() {
-            Ok(out) if out.status.success() => return Ok(Vec::new()),
-            Ok(out) => {
-                let errors = format!("{}\n{}", String::from_utf8_lossy(&out.stderr), String::from_utf8_lossy(&out.stdout));
+        // tar says nothing while it works: what it wrote is measured, and it
+        // stops on Pause and Cancel like the others. Until this the count
+        // stood at 0 and nothing stopped it until the whole game was out (KB-0616).
+        let mut run = || -> std::io::Result<Option<(std::process::ExitStatus, String)>> {
+            cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::piped());
+            let mut child = cmd.spawn()?;
+            let mut stderr = child.stderr.take();
+            let errors = std::thread::spawn(move || {
+                let mut text = Vec::new();
+                if let Some(pipe) = stderr.as_mut() {
+                    let _ = pipe.read_to_end(&mut text);
+                }
+                String::from_utf8_lossy(&text).into_owned()
+            });
+            let mut pace = crate::hatchzip::Pace::default();
+            let status = wait_or_stop(&mut child, stop, &mut || {
+                if let Some(size) = pace.measure(dest, stop) {
+                    progress(size, None);
+                }
+            });
+            let errors = errors.join().unwrap_or_default();
+            status.transpose().map(|s| s.map(|s| (s, errors)))
+        };
+        match run() {
+            Ok(None) => return Err(STOPPED.into()),
+            Ok(Some((status, _))) if status.success() => return Ok(Vec::new()),
+            Ok(Some((_, errors))) => {
                 let wrote_something = std::fs::read_dir(dest).map(|mut d| d.next().is_some()).unwrap_or(false);
                 if let Some(damaged) = damaged_files(&errors).filter(|_| wrote_something) {
                     return Ok(damaged);
@@ -8821,33 +8968,32 @@ mod tests {
         let stop = AtomicU8::new(RUN);
         for code in [1, 4] {
             let tool = fake_hatchzip(&dir, said, code);
-            let got = extract_in_place(&tool, &archive, &dir.join("staging"), &dir, "Forza Horizon 6", 20, None, None, None, false, &|_, _| {}, &stop);
+            let got = extract_in_place(&tool, &archive, &dir.join("staging"), &dir, "Forza Horizon 6", 20, None, None, None, false, &|| false, &|_, _| {}, &stop);
             assert!(matches!(got, Ok(None)), "exit {code}: {got:?}");
             assert_eq!(std::fs::read(&archive).unwrap(), b"0123456789", "the archive is kept for 7-Zip");
         }
         // HatchZip v0.1.14 Windows refusal wording also falls back to 7-Zip with the archive kept.
         let win14 = "'forzahorizon6.exe:4' cannot be created at this location: it contains a character that Windows does not allow in names. The archive was not modified";
         let tool = fake_hatchzip(&dir, win14, 1);
-        let got = extract_in_place(&tool, &archive, &dir.join("staging"), &dir, "Forza Horizon 6", 20, None, None, None, false, &|_, _| {}, &stop);
+        let got = extract_in_place(&tool, &archive, &dir.join("staging"), &dir, "Forza Horizon 6", 20, None, None, None, false, &|| false, &|_, _| {}, &stop);
         assert!(matches!(got, Ok(None)), "v0.1.14 refusal: {got:?}");
         assert_eq!(std::fs::read(&archive).unwrap(), b"0123456789");
         // Anything else from the check is still said as it is.
         let tool = fake_hatchzip(&dir, "something else went wrong", 1);
-        let got = extract_in_place(&tool, &archive, &dir.join("staging"), &dir, "Forza Horizon 6", 20, None, None, None, false, &|_, _| {}, &stop);
+        let got = extract_in_place(&tool, &archive, &dir.join("staging"), &dir, "Forza Horizon 6", 20, None, None, None, false, &|| false, &|_, _| {}, &stop);
         assert!(got.as_ref().is_err_and(|e| e.starts_with("HatchZip could not unpack it")), "{got:?}");
         // Truncated .7z failing `check` with exit 1 (`not a readable 7z archive`)
         // deletes the corrupt archive and returns HATCHZIP_UNREADABLE instead of looping on Retry.
         let tool = fake_hatchzip(&dir, "not a readable 7z archive: Other(\"next header offset out of range\")", 1);
-        let got = extract_in_place(&tool, &archive, &dir.join("staging"), &dir, "Forza Horizon 6", 20, None, None, None, false, &|_, _| {}, &stop);
+        let got = extract_in_place(&tool, &archive, &dir.join("staging"), &dir, "Forza Horizon 6", 20, None, None, None, false, &|| false, &|_, _| {}, &stop);
         assert_eq!(got.as_ref().err().map(String::as_str), Some(HATCHZIP_UNREADABLE));
         assert!(!archive.exists(), "truncated archive must be deleted so Retry re-downloads");
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    /// A stand-in for HatchZip that runs out of memory the first time, and
+    /// A stand-in for HatchZip that fails with `said` the first time, and
     /// exits with `then` every time after (the run one block at a time).
-    fn fake_hatchzip_then(dir: &Path, then: u8) -> PathBuf {
-        let said = "dictionary allocation too large";
+    fn fake_hatchzip_then(dir: &Path, said: &str, then: u8) -> PathBuf {
         #[cfg(windows)]
         {
             let tool = dir.join("hatchzip.cmd");
@@ -8880,8 +9026,8 @@ mod tests {
             let staging = dir.join("staging");
             std::fs::create_dir_all(&staging).unwrap();
             std::fs::write(staging.join("unpacked.bin"), b"x").unwrap();
-            let tool = fake_hatchzip_then(&dir, code);
-            let got = extract_in_place(&tool, &archive, &staging, &dir, "Red Dead Redemption 2", 20, None, None, None, true, &|_, _| {}, &stop);
+            let tool = fake_hatchzip_then(&dir, "dictionary allocation too large", code);
+            let got = extract_in_place(&tool, &archive, &staging, &dir, "Red Dead Redemption 2", 20, None, None, None, true, &|| false, &|_, _| {}, &stop);
             assert!(dir.join("ran").is_file(), "{name}: the first run ran out of memory");
             assert!(got.as_ref().is_err_and(|e| e != HATCHZIP_MEMORY), "{name}: {got:?}");
             if code == 130 {
@@ -8896,9 +9042,106 @@ mod tests {
         std::fs::write(&archive, b"0123456789").unwrap();
         std::fs::write(dir.join("RDR2 - Kryoto.7z.hatchzip"), b"x").unwrap();
         let tool = fake_hatchzip(&dir, "dictionary allocation too large", 1);
-        let got = extract_in_place(&tool, &archive, &dir.join("staging"), &dir, "Red Dead Redemption 2", 20, None, None, None, true, &|_, _| {}, &stop);
+        let got = extract_in_place(&tool, &archive, &dir.join("staging"), &dir, "Red Dead Redemption 2", 20, None, None, None, true, &|| false, &|_, _| {}, &stop);
         assert_eq!(got.as_ref().err().map(String::as_str), Some(HATCHZIP_MEMORY));
         assert!(!archive.exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// KB-0606, Dying Light 2: a part of the archive fails its checksum with
+    /// 98 of 105 GB out. It is read once more; then, with the game taken off
+    /// kryo.to, everything stays, and only a game that can be fetched again
+    /// is deleted for Retry.
+    #[test]
+    fn a_damaged_download_that_cannot_be_fetched_again_is_kept() {
+        let said = "extracting 'ph/work/sfx_br.aesp': ChecksumVerificationFailed";
+        let stop = AtomicU8::new(RUN);
+        for gone in [true, false] {
+            let dir = scratch(&format!("hz-gone-{gone}"));
+            let archive = dir.join("DL2 - Kryoto.7z");
+            let place = dir.join("DL2 - Kryoto.7z.hatchzip");
+            let staging = dir.join("staging");
+            std::fs::create_dir_all(&staging).unwrap();
+            for f in [&archive, &place, &staging.join("unpacked.bin")] {
+                std::fs::write(f, b"x").unwrap();
+            }
+            let tool = fake_hatchzip(&dir, said, 1);
+            let got = extract_in_place(&tool, &archive, &staging, &dir, "Dying Light 2", 20, None, None, None, true, &|| gone, &|_, _| {}, &stop);
+            let error = got.unwrap_err();
+            assert_eq!(archive.is_file() && place.is_file() && staging.join("unpacked.bin").is_file(), gone, "{error}");
+            assert_eq!(error == HATCHZIP_UNREADABLE, !gone, "{error}");
+            assert!(!gone || (error.contains("taken off kryo.to") && !unpack_whole_after(&error)), "{error}");
+            let _ = std::fs::remove_dir_all(dir);
+        }
+        // Right the second time: the game goes on installing.
+        let dir = scratch("hz-second");
+        let archive = dir.join("DL2 - Kryoto.7z");
+        std::fs::write(&archive, b"x").unwrap();
+        std::fs::write(dir.join("DL2 - Kryoto.7z.hatchzip"), b"x").unwrap();
+        let tool = fake_hatchzip_then(&dir, said, 0);
+        let got = extract_in_place(&tool, &archive, &dir.join("staging"), &dir, "Dying Light 2", 20, None, None, None, true, &|| panic!("not asked"), &|_, _| {}, &stop);
+        assert!(matches!(got, Ok(Some(()))), "{got:?}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn only_kryo_tos_word_makes_a_game_gone() {
+        let own = serde_json::json!({ "releases": [{ "version": "1", "primary": true, "links": [{ "url": "/api/download/v/1" }] }] });
+        assert!(!listing_is_empty(&own, None));
+        assert!(listing_is_empty(&serde_json::json!({ "releases": [] }), None));
+        assert!(!listing_is_empty(&serde_json::json!({ "error": "busy" }), None));
+    }
+
+    /// KB-0616: an unpacker that hangs without a word stops on Pause and Cancel.
+    #[test]
+    fn a_silent_unpacker_stops_when_told() {
+        let mut cmd = if cfg!(windows) { std::process::Command::new("ping") } else { std::process::Command::new("sleep") };
+        cmd.args(if cfg!(windows) { &["-n", "60", "127.0.0.1"][..] } else { &["60"][..] }).stdout(std::process::Stdio::null());
+        let mut child = cmd.spawn().unwrap();
+        let stop = AtomicU8::new(RUN);
+        let started = Instant::now();
+        let mut ticks = 0;
+        let ended = wait_or_stop(&mut child, &stop, &mut || {
+            ticks += 1;
+            if ticks == 3 {
+                stop.store(PAUSE, Ordering::SeqCst);
+            }
+        });
+        assert!(ended.is_none() && started.elapsed().as_secs() < 10);
+        assert!(child.try_wait().unwrap().is_some(), "it is gone, not left behind");
+    }
+
+    /// KB-0296: a site that answers with a page is not 7-Zip, and says why.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_page_is_not_taken_for_7_zip() {
+        use std::io::Write;
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/7zr.exe", server.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for answer in ["200 OK", "403 Forbidden"] {
+                let (mut s, _) = server.accept().unwrap();
+                let _ = s.read(&mut [0u8; 4096]);
+                let _ = write!(s, "HTTP/1.1 {answer}\r\nContent-Length: 6\r\nConnection: close\r\n\r\n<html>");
+            }
+        });
+        assert_eq!(fetch_7zr(&url).await.unwrap_err(), "not a program");
+        assert!(fetch_7zr(&url).await.unwrap_err().contains("403"));
+    }
+
+    /// KB-0381: picked for D:, downloaded to C:.
+    #[test]
+    fn a_picked_folder_is_never_swapped_for_the_default() {
+        let dir = scratch("picked-folder");
+        let default = "C:/Kryoto Games";
+        assert_eq!(folder_for(None, default).unwrap(), default);
+        let gone = dir.join("Games").to_string_lossy().into_owned();
+        assert_eq!(folder_for(Some(&gone), default).unwrap(), gone);
+        assert!(Path::new(&gone).is_dir(), "made again");
+        // A file in the way stands for a drive that is not there.
+        std::fs::write(dir.join("file"), b"x").unwrap();
+        let unreachable = dir.join("file").join("Games").to_string_lossy().into_owned();
+        assert!(folder_for(Some(&unreachable), default).unwrap_err().contains(&unreachable));
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -8911,7 +9154,7 @@ mod tests {
         std::fs::write(&place, b"old-progress").unwrap();
         let stop = AtomicU8::new(RUN);
         let tool = fake_hatchzip(&dir, "this extraction cannot be resumed because its progress file was not created by this computer", 1);
-        let got = extract_in_place(&tool, &archive, &dir.join("staging"), &dir, "Game", 20, None, None, None, true, &|_, _| {}, &stop);
+        let got = extract_in_place(&tool, &archive, &dir.join("staging"), &dir, "Game", 20, None, None, None, true, &|| false, &|_, _| {}, &stop);
         assert!(got.as_ref().is_err_and(|e| e.contains("older version of HatchZip")), "{got:?}");
         assert!(!archive.exists() && !place.exists());
         let _ = std::fs::remove_dir_all(dir);

@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { call, isTauri, on } from '@/lib/bridge'
 import { fetchCatalogGame, saysGone, type LibraryGame } from '@/lib/library'
+import { recallSaved, rememberSaved } from '@/lib/saved-memory'
+import { rememberedUsername } from '@/hooks/useAccount'
 
 /**
  * The signed-in account's kryo.to library - the games marked Playing, Plan to
@@ -40,19 +42,35 @@ const PREVIEW: SavedEntry[] = [
   { slug: 'celeste', status: 'favorite', title: 'Celeste', cover: '', updatedAt: '' },
 ]
 
-let current: SavedEntry[] = isTauri() ? [] : PREVIEW
+/** Whose shelves these are: the account the client opened as, then the one the Store reports. */
+let owner: string | null = isTauri() ? rememberedUsername() : null
+const start = isTauri() ? recallSaved<SavedEntry>(localStorage, owner) : { entries: PREVIEW, hidden: [] }
+let current: SavedEntry[] = start.entries
 const subs = new Set<(e: SavedEntry[]) => void>()
-let hiddenNow: string[] = []
+let hiddenNow: string[] = start.hidden
 const hiddenSubs = new Set<(slugs: string[]) => void>()
 let wired = false
+function show(entries: SavedEntry[], hidden: string[]) {
+  current = entries
+  subs.forEach((fn) => fn(current))
+  hiddenNow = hidden
+  hiddenSubs.forEach((fn) => fn(hiddenNow))
+}
 function wire() {
   if (wired) return
   wired = true
+  void on<{ username?: string } | null>('account-state', (a) => {
+    const username = a?.username ?? null
+    if (username === owner) return
+    owner = username
+    // Signed out, or somebody else: the shelves shown were the last account's.
+    if (!username) rememberSaved(localStorage, null, { entries: [], hidden: [] })
+    const kept = recallSaved<SavedEntry>(localStorage, username)
+    show(kept.entries, kept.hidden)
+  })
   void on<{ entries?: SavedEntry[]; hidden?: string[] }>('saved-state', (p) => {
-    current = p.entries ?? []
-    subs.forEach((fn) => fn(current))
-    hiddenNow = p.hidden ?? []
-    hiddenSubs.forEach((fn) => fn(hiddenNow))
+    show(p.entries ?? [], p.hidden ?? [])
+    rememberSaved(localStorage, owner, { entries: current, hidden: hiddenNow })
   })
 }
 

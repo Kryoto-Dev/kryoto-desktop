@@ -398,7 +398,8 @@ pub fn apply(fix_root: &Path, game_root: &Path, plan: &Plan, version: &str) -> R
             if to.exists() {
                 journal::make_writable(&to)?;
             }
-            std::fs::copy(fix_root.join(&p.from), &to).map_err(|e| format!("Copying {}: {e}", p.from))?;
+            let from = fix_root.join(&p.from);
+            std::fs::copy(&from, &to).map_err(|e| crate::error::copy_failed(&from, &to, &e))?;
         }
         Ok(())
     };

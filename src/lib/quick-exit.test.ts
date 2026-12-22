@@ -24,3 +24,11 @@ test('the other answers are as before', () => {
   assert.match(quickExit(1, 'err: x.')[0], /Its last lines: err: x\./)
   assert.match(quickExit(7)[0], /exit code 7/)
 })
+
+test('a game that stops by itself is not blamed on the exe (KB-0161)', () => {
+  const [text] = quickExit(1)
+  assert.match(text, /exit code 1\)/)
+  assert.match(text, /Properties > Logs/)
+  assert.match(text, /Repair game/)
+  assert.doesNotMatch(text, /exe/)
+})
