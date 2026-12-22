@@ -1112,12 +1112,19 @@ html.kryo-pad .kryo-bp-tile:focus {
 :root.dark[data-os='linux'] {
   color-scheme: light;
 }
-html[data-os='linux'] .backdrop-blur,
-html[data-os='linux'] .backdrop-blur-sm,
-html[data-os='linux'] .backdrop-blur-md,
-html[data-os='linux'] .backdrop-blur-lg {
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
+/* No frosted glass in Kryoto (workspace AGENTS.md, owner 2026-12-22): a
+   `backdrop-blur-*` class draws nothing behind it, in both designs and on every
+   system. The prefixed line first: the other way round, the CSS build keeps
+   only the prefixed one, which Chromium ignores. */
+.backdrop-blur,
+.backdrop-blur-sm,
+.backdrop-blur-md,
+.backdrop-blur-lg,
+.backdrop-blur-xl,
+.backdrop-blur-2xl,
+.backdrop-blur-3xl {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
 }
 
 /* The pixel badges (kryo.to components/pixel-badges.tsx, copied here). The team gem's glint

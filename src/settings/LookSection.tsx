@@ -78,10 +78,6 @@ export function LookSection({ signedIn, theme, onTheme }: { signedIn: boolean; t
         <Choice selected={look.contrast === 'standard'} label="Standard" hint="Default." onSelect={() => pick({ contrast: 'standard' })} />
         <Choice selected={look.contrast === 'more'} label="More" hint="Stronger borders, clearer secondary text and a thicker focus ring." onSelect={() => pick({ contrast: 'more' })} />
       </ChoiceGroup>
-      <ChoiceGroup label="Transparency" anchor="transparency" tag={newOnly}>
-        <Choice selected={look.transparency === 'glass'} label="Glass" hint="Frosted bars over the page. Default." onSelect={() => pick({ transparency: 'glass' })} />
-        <Choice selected={look.transparency === 'solid'} label="Solid" hint="Solid bars and backdrops. Also used when your system asks for less transparency." onSelect={() => pick({ transparency: 'solid' })} />
-      </ChoiceGroup>
     </div>
   )
 }
@@ -123,9 +119,7 @@ function LookPreview() {
       <span
         className="kryo-pill inline-flex items-center gap-2 justify-self-start border border-border px-4 py-2 text-xs text-foreground"
         style={{
-          background: 'var(--shelf-glass-bg, color-mix(in oklab, var(--card) 80%, transparent))',
-          backdropFilter: 'var(--shelf-glass-filter, blur(12px))',
-          WebkitBackdropFilter: 'var(--shelf-glass-filter, blur(12px))',
+          background: 'var(--shelf-glass-bg, var(--card))',
           boxShadow: 'var(--shelf-shadow-3, none)',
         }}
       >
