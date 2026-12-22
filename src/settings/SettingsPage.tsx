@@ -2,7 +2,7 @@ import { ProfileLink, TeamName } from '@/ui/TeamName'
 import { Face } from '@/ui/Face'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Wand2, Bell, Cloud, Download, FolderInput, HardDrive, Heart, LogOut, MessageCircle, Monitor, Palette, Package, ScrollText, Shield, SlidersHorizontal, Smartphone, User, ChevronDown } from '@/ui/pixel-icons'
-import { AsciiBar, Button, Caption, Check, Dropdown, Section, Segmented, inputCls } from '@/ui'
+import { AsciiBar, Button, Caption, Check, Dropdown, Section, Segmented, inputCls, WithGroupHeadings } from '@/ui'
 import { Choice, ChoiceGroup, SwitchList, SwitchRow } from '@/ui/Choice'
 import { call, errorText, on } from '@/lib/bridge'
 import { displayApi, GAME_LANGUAGES, PLAYER_NAME_MAX, settingsApi, stillBackgrounds, useDisplayState, useSettings, type DisplayMode, PET_MASCOTS, PET_SIZES, type PetMascot, type Settings } from '@/lib/settings'
@@ -404,7 +404,7 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
             looks and sounds like is Display & sound; what games are told is
             Running games (lib/settings-links.ts FROM_GENERAL keeps the old links). */}
         {section === 'general' ? (
-          <>
+          <WithGroupHeadings>
             <ChoiceGroup label="Open on" anchor="open-on">
               <Choice selected={s.startPage === 'library'} label="Library" hint="Your games, ready to play." onSelect={() => set('startPage', 'library')} />
               <Choice selected={s.startPage === 'store'} label="Store" hint="kryo.to's home page." onSelect={() => set('startPage', 'store')} />
@@ -428,20 +428,20 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
               />
             </SwitchList>
             {account.looking && !account.guest ? (
-              <Section among="groups" title="Show me to others playing the same game" anchor="same-game" hint="Who sees you in Playing now and Played on a game's page. Anonymous and private profiles never show, nor games you hid. The same setting as on kryo.to's Friends page.">
+              <Section title="Show me to others playing the same game" anchor="same-game" hint="Who sees you in Playing now and Played on a game's page. Anonymous and private profiles never show, nor games you hid. The same setting as on kryo.to's Friends page.">
                 <SameGameSetting />
               </Section>
             ) : null}
-            <Section among="groups" title="Setup" hint={`Where games go, ${isWindowsHost() ? 'Windows Security' : 'Proton for Windows games'} and the extras, one step at a time.`}>
+            <Section title="Setup" hint={`Where games go, ${isWindowsHost() ? 'Windows Security' : 'Proton for Windows games'} and the extras, one step at a time.`}>
               <Button className="w-fit" onClick={openSetup}>
                 <Wand2 className="size-3.5" />
                 Open setup
               </Button>
             </Section>
-          </>
+          </WithGroupHeadings>
         ) : null}
         {section === 'display' ? (
-          <>
+          <WithGroupHeadings>
             {/* The one place the app's theme is set; Follow kryo.to takes the
                 site's own Appearance (the setup no longer asks). */}
             <LookSection signedIn={!account.guest} theme={s.theme ?? 'account'} onTheme={(v) => set('theme', v)} />
@@ -477,7 +477,7 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
               ) : null}
             </div>
             <SoundsPane />
-          </>
+          </WithGroupHeadings>
         ) : null}
         {section === 'compat' ? <CompatPane s={s} set={set} /> : null}
         {section === 'runtimes' ? <RuntimesPane /> : null}

@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { containDialog } from './dialog-focus'
 import { Check as CheckIcon, ChevronDown, Copy, X } from '@/ui/pixel-icons'
@@ -290,18 +290,21 @@ export function Panes<T extends string>({
   )
 }
 
+const GroupHeadings = createContext(false)
+/** Around a page of ChoiceGroups and SwitchLists: its Sections take the same small heading as theirs. */
+export const WithGroupHeadings = ({ children }: { children: ReactNode }) => <GroupHeadings.Provider value>{children}</GroupHeadings.Provider>
+
 /** A titled group of settings. Its id is its address in Settings (lib/settings-links.ts): "Desktop pet" is `setting-desktop-pet`. */
-export function Section({ title, children, hint, anchor, among }: {
+export function Section({ title, children, hint, anchor }: {
   title: string
   children: ReactNode
   hint?: ReactNode
   anchor?: string
-  /** On a page of ChoiceGroups and SwitchLists: the same small heading as theirs. */
-  among?: 'groups'
 }) {
+  const small = useContext(GroupHeadings)
   return (
     <section id={anchorId(anchor ?? anchorOf(title))} className="k-section grid gap-2.5">
-      {among === 'groups' ? (
+      {small ? (
         <span className="k-choices__label k-eyebrow text-[10px] uppercase tracking-[0.2em] text-muted-foreground">{title}</span>
       ) : (
         <Caption className="k-section__title font-bold text-foreground/80">{title}</Caption>

@@ -17,6 +17,7 @@ import {
   EyeOff,
   FolderOpen,
   Globe,
+  Info,
   House,
   LayoutGrid,
   LifeBuoy,
@@ -1455,11 +1456,11 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   // file, and the rest, help and leaving, is here.
   const common: MenuEntry[] = [
     ...(isWindowsHost() ? [{ label: 'Kryoto Overlay', icon: <Layers />, hint: 'Ctrl+Shift+Tab', onSelect: () => companionToggle() }] : []),
-    ...(account.controller ? [{ label: t('shell.menu.bigPicture'), onSelect: () => setBigPicture(true) }] : []),
+    ...(account.controller ? [{ label: t('shell.menu.bigPicture'), icon: <Gamepad2 />, onSelect: () => setBigPicture(true) }] : []),
     { separator: true },
     { label: t('shell.menu.support'), icon: <LifeBuoy />, onSelect: () => openWeb('/support') },
     { label: t('shell.menu.whatsNew'), onSelect: () => setOverlay({ kind: 'news' }) },
-    { label: t('shell.menu.about'), onSelect: () => setOverlay({ kind: 'about' }) },
+    { label: t('shell.menu.about'), icon: <Info />, onSelect: () => setOverlay({ kind: 'about' }) },
     { separator: true },
   ]
   // Settings always opens on General, from here, Ctrl+, the tray or a link;
