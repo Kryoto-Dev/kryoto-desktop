@@ -585,7 +585,7 @@ function previewPlayers(a: Record<string, unknown>): Record<string, unknown> {
     if (method === 'DELETE') previewMyPost = null
     else {
       const body = (a.body ?? {}) as { note?: string }
-      previewMyPost = { id: '77', game, person: { username: 'mira', displayName: 'Mira', avatarUrl: null }, note: body.note ?? null, discord: null, createdAt: at(0), expiresAt: new Date(Date.now() + 2 * 3_600_000).toISOString(), mine: true }
+      previewMyPost = { id: '77', game, person: { username: 'mira', displayName: 'Mira', avatarUrl: null }, note: body.note ?? null, fluxer: null, createdAt: at(0), expiresAt: new Date(Date.now() + 2 * 3_600_000).toISOString(), mine: true }
     }
     return method === 'DELETE' ? { ok: true } : { post: previewMyPost }
   }
