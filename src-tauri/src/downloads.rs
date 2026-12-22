@@ -647,7 +647,7 @@ async fn wait_unless_stopped(flag: &AtomicU8, secs: u64) -> bool {
 
 pub(crate) const RUN: u8 = 0;
 pub(crate) const PAUSE: u8 = 1;
-const CANCEL: u8 = 2;
+pub(crate) const CANCEL: u8 = 2;
 /// Set by a connection that hit something the others cannot carry on past
 /// (the file changed, the server refused): stop them all now.
 const HALT: u8 = 3;
@@ -812,7 +812,7 @@ pub(crate) fn edit_row<R: Runtime>(app: &AppHandle<R>, id: &str, f: impl FnOnce(
     edit(app, id, f)
 }
 
-/// `emit`, for kdn.rs.
+/// `emit`, for kdn.rs and unpack_watch.rs.
 pub(crate) fn emit_pub<R: Runtime>(app: &AppHandle<R>, force: bool) {
     emit(app, force)
 }
@@ -882,10 +882,6 @@ pub fn snapshot<R: Runtime>(app: &AppHandle<R>, id: &str) -> Option<Download> {
 /// `edit`, for the modules that watch a row (unpack_watch.rs).
 pub fn edit_pub<R: Runtime>(app: &AppHandle<R>, id: &str, f: impl FnOnce(&mut Download)) {
     edit(app, id, f);
-}
-
-pub fn emit_pub<R: Runtime>(app: &AppHandle<R>) {
-    emit(app, true);
 }
 
 pub fn set_status_pub<R: Runtime>(app: &AppHandle<R>, id: &str, status: Status, error: Option<String>) {
@@ -7421,7 +7417,6 @@ fn run_7zip(tool: &Path, archive: &Path, dest: &Path, names: Option<&Path>, prog
     if let Some(reader) = reader {
         let _ = reader.join();
     }
-    let status = child.wait();
     let errors = errors.join().unwrap_or_default();
     let status = match status {
         Some(status) => status,
@@ -7628,6 +7623,7 @@ fn extract_with_tar(archive: &Path, dest: &Path, progress: &dyn Fn(u64, Option<u
         // stops on Pause and Cancel like the others. Until this the count
         // stood at 0 and nothing stopped it until the whole game was out (KB-0616).
         let mut run = || -> std::io::Result<Option<(std::process::ExitStatus, String)>> {
+            use std::io::Read;
             cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::piped());
             let mut child = cmd.spawn()?;
             let mut stderr = child.stderr.take();
@@ -9245,7 +9241,7 @@ mod tests {
     #[cfg(windows)]
     #[tokio::test]
     async fn a_page_is_not_taken_for_7_zip() {
-        use std::io::Write;
+        use std::io::{Read, Write};
         let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/7zr.exe", server.local_addr().unwrap());
         std::thread::spawn(move || {

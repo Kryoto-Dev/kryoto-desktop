@@ -187,9 +187,10 @@ pub fn title_badge(title: &str) -> Option<u32> {
     let t = title.trim_start();
     for (open, close) in [('(', ')'), ('[', ']')] {
         if let Some(rest) = t.strip_prefix(open) {
-            let n: String = rest.chars().take_while(|c| *c != close).collect();
+            // Up to the closing bracket, and there must be one.
+            let Some((n, _)) = rest.split_once(close) else { continue };
             let n = n.trim().trim_end_matches('+');
-            if !n.is_empty() && n.len() <= 5 && n.bytes().all(|b| b.is_ascii_digit()) && rest[n.len()..].trim_start().starts_with(close) {
+            if !n.is_empty() && n.len() <= 5 && n.bytes().all(|b| b.is_ascii_digit()) {
                 return n.parse().ok();
             }
         }

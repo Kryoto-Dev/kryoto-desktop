@@ -639,25 +639,28 @@ pub async fn run<R: Runtime>(
 
     // Chunks already on this PC first.
     if !local.is_empty() {
-        let (i, app, id, flag) = (install.clone(), app.clone(), id.to_string(), flag.clone());
-        blocking(move || -> Result<(), String> {
-            let halt = Halt::of(&flag);
-            let mut disk = downloads::SpeedMeterPub::new();
-            let speed = Mutex::new((&mut disk, 0u64));
-            i.fill_from(&local, Some(&halt.now), &|n| {
-                halt.look();
-                let mut s = speed.lock().unwrap_or_else(|p| p.into_inner());
-                s.1 = s.0.add(n);
-                downloads::edit_row(&app, &id, |d| {
-                    d.extracted = written + n;
-                    d.disk_speed = s.1;
-                });
-                downloads::emit_pub(&app, false);
+        // Copies for the worker; `app` and `id` are the row's again below.
+        let work = {
+            let (i, app, id, flag) = (install.clone(), app.clone(), id.to_string(), flag.clone());
+            blocking(move || -> Result<(), String> {
+                let halt = Halt::of(&flag);
+                let mut disk = downloads::SpeedMeterPub::new();
+                let speed = Mutex::new((&mut disk, 0u64));
+                i.fill_from(&local, Some(&halt.now), &|n| {
+                    halt.look();
+                    let mut s = speed.lock().unwrap_or_else(|p| p.into_inner());
+                    s.1 = s.0.add(n);
+                    downloads::edit_row(&app, &id, |d| {
+                        d.extracted = written + n;
+                        d.disk_speed = s.1;
+                    });
+                    downloads::emit_pub(&app, false);
+                })
+                .and_then(|_| i.checkpoint())
+                .map_err(|e| downloads::explain_os_error(e.to_string()))
             })
-            .and_then(|_| i.checkpoint())
-            .map_err(|e| downloads::explain_os_error(e.to_string()))
-        })
-        .await??;
+        };
+        work.await??;
         downloads::edit_row(app, id, |d| d.total = Some(install.to_download()));
     }
 

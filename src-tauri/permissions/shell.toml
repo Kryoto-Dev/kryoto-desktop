@@ -184,6 +184,8 @@ commands.allow = [
   "overlay_audio_set_mute",
   "overlay_audio_session_volume",
   "overlay_audio_session_mute",
+  "overlay_notice", "overlay_notices_take", "overlay_notices_fit", "overlay_notice_open", "overlay_quiet_set", "overlay_quiet_words",
+  "notes_book", "notes_shelves", "notes_add", "notes_edit", "notes_remove", "notes_search", "notes_import", "notes_pin", "notes_pinned", "notes_account", "notes_share", "notes_outbox", "notes_sent", "notes_merge",
   "sites_get", "sites_save", "site_mount", "site_show", "site_navigate", "site_action", "site_close", "site_mute", "site_states", "site_open_outside", "site_pop_out",
   "player_state", "player_source", "player_open", "player_close", "player_control", "player_show_page",
   "update_restart_prepare",
