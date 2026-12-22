@@ -4,7 +4,8 @@ import { Download, Mic } from '@/ui/pixel-icons'
 import { errorText } from '@/lib/bridge'
 import { audioDevices, chooseInput, chooseOutput, testMicrophone, type AudioDevice, type AudioDevices } from '@/lib/calls'
 import { chatExportHistory, chatSettingsGet, chatSettingsSet, here, useChatStatus, type ChatSettings } from '@/lib/chat'
-import { asciiTrack, Button, Check as Toggle, Dropdown, Modal, Section, Segmented } from '@/ui'
+import { Button, Check as Toggle, Dropdown, Modal, Section, Segmented } from '@/ui'
+import { PixelBar } from '@/ui/pixel-scene'
 import { ChatSetup } from './ChatSetup'
 
 /** "The system's" device, as a choice in the lists. */
@@ -170,8 +171,8 @@ function CallDevices() {
           {testing ? t('chat.settings.stopTest') : t('chat.settings.testMicrophone')}
         </Button>
         {testing ? (
-          <span className="kryo-ascii-art whitespace-pre text-[11px] leading-none text-muted-foreground" aria-label={level > 0.08 ? t('chat.settings.hearingYou') : t('chat.settings.quiet')}>
-            {asciiTrack(level, 24)}
+          <span className="text-[11px] leading-none text-muted-foreground" aria-label={level > 0.08 ? t('chat.settings.hearingYou') : t('chat.settings.quiet')}>
+            <PixelBar at={level} cells={24} quick />
           </span>
         ) : null}
       </div>

@@ -45,7 +45,6 @@ import {
 import { ACTION_FAILED_EVENT, Button, ContextMenu, Modal, type MenuEntry } from '@/ui'
 import { KryoMarkReveal } from '@/ui/kryo-motion/KryoMark'
 import { EmptyState } from '@/ui/EmptyState'
-import { SHELF } from '@/ui/ascii/scenes'
 import { branchLabel, copyLabel, titleWithBranch } from '@/library/BranchTag'
 import { CallOverlay } from '@/friends/CallOverlay'
 import { friendName, useFriends } from '@/hooks/useFriends'
@@ -1821,7 +1820,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
             onSetStatus={onSetStatusSelected}
           />
         ) : !lib.loaded || (lib.error && lib.games.length === 0) ? (
-          <EmptyState art={SHELF} title={lib.error ? t('shell.library.failed') : t('shell.library.loading')} body={lib.error ?? undefined}>
+          <EmptyState scene="shelf" title={lib.error ? t('shell.library.failed') : t('shell.library.loading')} body={lib.error ?? undefined}>
             {lib.error ? <Button onClick={() => lib.reload()}>{t('shell.library.retry')}</Button> : null}
           </EmptyState>
         ) : lib.games.length === 0 ? (
@@ -2232,7 +2231,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
 function EmptyLibrary({ onStore, onAdd }: { onStore: () => void; onAdd: () => void }) {
   const { t } = useI18n()
   return (
-    <EmptyState art={SHELF} title={t('shell.library.empty')} body={t('shell.library.emptyBody')}>
+    <EmptyState scene="shelf" title={t('shell.library.empty')} body={t('shell.library.emptyBody')}>
       <Button variant="primary" onClick={onStore}>
         {t('shell.library.browseStore')}
       </Button>

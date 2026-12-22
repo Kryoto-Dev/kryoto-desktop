@@ -1,14 +1,11 @@
 import type { ReactNode } from 'react'
-import { AsciiArt } from '@/ui/ascii/AsciiArt'
+import { PixelScene, type SceneName } from '@/ui/pixel-scene'
 
-/**
- * An empty page: a small drawing in the logo's lettering (see
- * `ascii/scenes.ts`), a heading, a line, and what to do next.
- */
-export function EmptyState({ art, title, body, children }: { art: readonly string[]; title: string; body?: string; children?: ReactNode }) {
+/** An empty page: a small pixel drawing (`pixel-scene.tsx`), a heading, a line, and what to do next. */
+export function EmptyState({ scene, title, body, children }: { scene: SceneName; title: string; body?: string; children?: ReactNode }) {
   return (
     <div className="grid grow place-content-center justify-items-center gap-5 p-8 text-center">
-      <AsciiArt lines={art} mode="reveal" revealMs={800} className="h-20 text-muted-foreground" />
+      <PixelScene name={scene} className="text-foreground" />
       <div className="grid gap-1.5">
         <p className="text-sm font-bold text-foreground">{title}</p>
         {body ? <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">{body}</p> : null}

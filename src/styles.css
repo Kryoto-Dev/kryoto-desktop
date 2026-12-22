@@ -1079,31 +1079,37 @@ html.kryo-pad .kryo-bp-tile:focus {
   backdrop-filter: none !important;
 }
 
-/* The pixel badges (kryo.to components/pixel-badges.tsx, copied here). The team gem's glint
-   crosses it one diagonal of cells at a time, then rests; the verified
-   shield's check draws in cell by cell once. Stepped, so it moves in cells
-   like the rest of Kryoto's motion. With reduced motion there is no motion
-   at all and the still picture is the finished one. */
+/* The pixel badges (kryo.to components/pixel-badges.tsx, copied here). A glint
+   crosses the team gem, the verified shield's check draws in once, the seed
+   opens once. With reduced motion the still picture is the finished one. */
 .kryo-px svg {
   overflow: visible;
 }
 .kryo-px-glint {
   opacity: 0;
-  animation: kryo-px-glint 5.5s steps(1, end) infinite;
-  animation-delay: calc(var(--d) * 70ms + 1.4s);
+  animation: kryo-px-glint 6s linear infinite;
+  animation-delay: calc(var(--d) * 45ms + 1.4s);
 }
 @keyframes kryo-px-glint {
-  0% { opacity: 0.85; }
-  2.5% { opacity: 0; }
+  0% { opacity: 0; }
+  2% { opacity: 0.8; }
+  5% { opacity: 0; }
   100% { opacity: 0; }
 }
 .kryo-px-draw {
-  animation: kryo-px-draw 70ms steps(1, end) backwards;
-  animation-delay: calc(var(--i) * 75ms + 200ms);
+  animation: kryo-px-draw 420ms cubic-bezier(0.3, 0, 0.2, 1) 200ms backwards;
 }
 @keyframes kryo-px-draw {
-  from { opacity: 0; }
-  to { opacity: 1; }
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0 0 0 0); }
+}
+.kryo-px-open {
+  transform-origin: 6px 5px;
+  animation: kryo-px-open 420ms cubic-bezier(0.2, 0.7, 0.3, 1) 200ms backwards;
+}
+@keyframes kryo-px-open {
+  from { transform: scale(0); }
+  to { transform: scale(1); }
 }
 /* The staff chip: square with its corner cell cut away, like a sprite's
    frame, over a two-pixel dither of its own colour. Its own shape on

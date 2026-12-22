@@ -4,7 +4,8 @@ import { coverFor } from '@/lib/game-artwork'
 import { iconsFor } from '@/lib/game-icon'
 import { usePersisted } from '@/hooks/usePersisted'
 import { ChevronDown, ChevronRight, CircleCheck, Check, Download as DownloadIcon, ExternalLink, EyeOff, Home, ListChecks, Plus, Search, Square, Trash2, X } from '@/ui/pixel-icons'
-import { ContextMenu, asciiTrack, Dropdown, type MenuEntry } from '@/ui'
+import { ContextMenu, Dropdown, type MenuEntry } from '@/ui'
+import { PixelBar } from '@/ui/pixel-scene'
 import { FittedTitle } from '@/ui/Picture'
 import { isActive, isWorking, progressOf, type Download } from '@/lib/downloads'
 import { capsulesFor, type LibraryGame } from '@/lib/library'
@@ -522,7 +523,7 @@ export const Sidebar = memo(function Sidebar({
               >
                 {design === 'shelf' ? (
                   <>
-                    {/* Shelf: a small cover that thaws with the download, and the name arriving as its bar. */}
+                    {/* Shelf: a small cover that arrives with the download, and the name arriving as its bar. */}
                     <Art
                       adult={d.meta.nsfw}
                       src={capsulesFor(d.meta)[0]}
@@ -542,9 +543,8 @@ export const Sidebar = memo(function Sidebar({
                 ) : (
                   <>
                 <span className="truncate">{d.meta.title}</span>
-                <span className="kryo-ascii-art flex justify-between text-[10px] tracking-normal">
-                  {/* Drawn for the eye; a screen reader hears the figure beside it. */}
-                  <span aria-hidden>{asciiTrack(progressOf(d), 18)}</span>
+                <span className="flex items-center justify-between gap-2 tabular-nums text-[10px] tracking-normal">
+                  <PixelBar at={progressOf(d)} cells={18} />
                   <span>{d.status === 'paused' ? 'paused' : `${Math.round(progressOf(d) * 100)}%`}</span>
                 </span>
                   </>

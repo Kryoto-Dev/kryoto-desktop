@@ -70,7 +70,7 @@ if (typeof window !== 'undefined') {
  * picture loads, its box is already its colour, with the busy cells over it
  * (ArtLoading), and the picture fades in over its own colour instead of a
  * grey square. Learned after a picture has loaded, when the window is idle,
- * from a 1x1 draw of it (the frost's sampling, ui/ascii/frost.ts); a host
+ * from a 1x1 draw of it (as ui/kryo-motion/arrive.ts samples a cover); a host
  * that does not allow reading its pixels simply has none. At most `TINT_MAX`
  * addresses, the oldest forgotten first.
  */

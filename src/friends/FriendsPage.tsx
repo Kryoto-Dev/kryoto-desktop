@@ -31,8 +31,7 @@ import {
 import { AsciiBar, Button, Caption, ContextMenu, IconButton, inputCls, Label, Modal, type MenuEntry } from '@/ui'
 import type { Account } from '@/hooks/useAccount'
 import { friendName, useFriends, type Friend, type FriendFace } from '@/hooks/useFriends'
-import { AsciiArt } from '@/ui/ascii/AsciiArt'
-import { CHAT } from '@/ui/ascii/scenes'
+import { PixelScene } from '@/ui/pixel-scene'
 import { ChatSetup } from './ChatSetup'
 import { ChatPane } from './ChatPane'
 import { AddFriendDialog, AddFriendForm } from './AddFriendDialog'
@@ -756,7 +755,7 @@ export function FriendsPage({
         />
       ) : narrow ? null : (
         <section className="grid min-h-0 min-w-0 place-content-center justify-items-center gap-6 overflow-auto p-10 text-center">
-          <AsciiArt lines={CHAT} mode="reveal" revealMs={800} className="h-24 text-muted-foreground" />
+          <PixelScene name="chat" className="text-foreground" />
           {!account.friends ? (
             <div className="grid max-w-sm gap-2">
               <Label>{t('friends.page.label')}</Label>

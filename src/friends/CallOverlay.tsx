@@ -21,7 +21,8 @@ import {
   type AudioDevices,
   type CallView,
 } from '@/lib/calls'
-import { asciiTrack, Button, Caption, Dropdown, IconButton } from '@/ui'
+import { Button, Caption, Dropdown, IconButton } from '@/ui'
+import { PixelBar } from '@/ui/pixel-scene'
 import { leaves } from '@/ui/leave'
 import { cn } from '@/lib/utils'
 
@@ -117,8 +118,8 @@ export function CallOverlay({ nameOf, avatarOf, usernameOf }: { nameOf: (id: str
             <Settings2 className="size-4" />
           </IconButton>
           {/* Your microphone's level: proof you are being heard. */}
-          <span className="kryo-ascii-art grow overflow-hidden whitespace-pre text-center text-[11px] leading-none text-muted-foreground" aria-hidden>
-            {live ? asciiTrack(level.local, 8) : ''}
+          <span className="grow overflow-hidden text-center text-[11px] leading-none text-muted-foreground" aria-hidden>
+            {live ? <PixelBar at={level.local} cells={8} quick /> : null}
           </span>
           <Button variant="danger" size="sm" onClick={hangUp}>
             <PhoneOff className="size-3" aria-hidden /> {s.phase === 'outgoing' ? t('friends.call.cancel') : t('friends.call.hangUp')}
@@ -162,8 +163,8 @@ function DevicePicker({ level }: { level: number }) {
     <div className="grid gap-2 border-t border-border pt-3">
       <Caption>{t('friends.call.microphone')}</Caption>
       <Dropdown size="sm" label={t('friends.call.microphone')} value={chosen(d.inputs, d.input)} options={choices(d.inputs, t('friends.call.systemDevice'))} onChange={(v) => change(chooseInput(v === SYSTEM ? null : v))} />
-      <span className="kryo-ascii-art whitespace-pre text-[11px] leading-none text-muted-foreground" aria-hidden>
-        {asciiTrack(level, 28)}
+      <span className="text-[11px] leading-none text-muted-foreground" aria-hidden>
+        <PixelBar at={level} cells={28} quick />
       </span>
       {d.canPickOutput ? (
         <>

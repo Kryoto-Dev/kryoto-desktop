@@ -3,13 +3,13 @@ import { createPortal } from 'react-dom'
 import { containDialog } from './dialog-focus'
 import { Check as CheckIcon, ChevronDown, Copy, X } from '@/ui/pixel-icons'
 import { cn } from '@/lib/utils'
-import { reducedMotion } from '@/lib/motion'
 import { isTauri, isWeb } from '@/lib/bridge'
 import { anchorId, anchorOf } from '@/lib/setting-anchor'
 import { placeFloat } from './float-place'
 import { ACTION_FAILED_EVENT } from '@/lib/action-failed'
 
 import { useDesign } from '@/lib/design'
+import { PixelBar } from '@/ui/pixel-scene'
 import { Busy } from './Busy'
 import { Fill } from './Fill'
 import { growFromPress, useLeave } from './leave'
@@ -850,75 +850,7 @@ export function CommandLine({ text }: { text: string }) {
   )
 }
 
-/* ── ASCII ───────────────────────────────────────────────── */
-
-const FILLED = '█'
-const PARTIAL = ['', '▏', '▎', '▍', '▌', '▋', '▊', '▉']
-const EMPTY = '·'
-
-/** kryo.to's AsciiBar track: whole blocks, an eighth-block head, dotted rest. */
-export function asciiTrack(fraction: number, cells: number): string {
-  const f = Math.max(0, Math.min(1, fraction))
-  const exact = f * cells
-  const whole = Math.floor(exact)
-  const head = whole >= cells ? '' : (PARTIAL[Math.floor((exact - whole) * 8)] ?? '')
-  return FILLED.repeat(Math.min(whole, cells)) + head + EMPTY.repeat(Math.max(0, cells - whole - (head ? 1 : 0)))
-}
-
-/**
- * Work with no total: a run of blocks travels left to right an eighth of a
- * cell a tick, its head in the eighth blocks and its tail in a half block, and
- * comes round again from the left. It bounced a whole cell at a time before,
- * which read as a stutter.
- */
-export function sweep(tick: number, cells: number): string {
-  const width = Math.max(2, Math.min(6, Math.round(cells / 4)))
-  const lap = (cells + width) * 8
-  const head = (((Math.abs(tick) % lap) + lap) % lap)
-  const tail = head - width * 8
-  let out = ''
-  for (let i = 0; i < cells; i++) {
-    const from = Math.max(i * 8, tail)
-    const to = Math.min(i * 8 + 8, head)
-    const covered = Math.max(0, to - from)
-    if (covered >= 8) out += FILLED
-    else if (covered === 0) out += EMPTY
-    // The head: filled from the cell's left.
-    else if (from === i * 8) out += PARTIAL[covered] || EMPTY
-    // The tail: filled from the cell's right, which only a half block draws.
-    else out += covered >= 4 ? '▐' : EMPTY
-  }
-  return out
-}
-
-/**
- * The bar's drawn progress, carried to each new figure over the next quarter
- * second in eighth-cell steps. Downloads report four times a second, so a fast
- * one hopped half a cell or more at each report; now it runs. Going back, a
- * leap of more than a quarter, the first figure and reduced motion are drawn
- * at once. The percentage beside it is always the real one.
- */
-function useGlide(target: number | null): number | null {
-  const [drawn, setDrawn] = useState(target)
-  const at = useRef(target)
-  useEffect(() => {
-    const from = at.current
-    if (target === null || from === null || target <= from || target - from > 0.25 || reducedMotion()) {
-      at.current = target
-      setDrawn(target)
-      return
-    }
-    const start = performance.now()
-    const id = window.setInterval(() => {
-      const k = Math.min(1, (performance.now() - start) / 240)
-      at.current = from + (target - from) * k
-      setDrawn(at.current)
-      if (k >= 1) window.clearInterval(id)
-    }, 40)
-    return () => window.clearInterval(id)
-  }, [target])
-  return drawn
-}
+/* ── Progress ────────────────────────────────────────────── */
 
 /** Progress as the site draws it. `null` sweeps, for work with no total. */
 export function AsciiBar({
@@ -933,16 +865,7 @@ export function AsciiBar({
   showPct?: boolean
 }) {
   const design = useDesign()
-  // Under reduced motion the run of blocks holds still in the middle of the track.
-  const [tick, setTick] = useState(() => (reducedMotion() ? Math.round(cells * 0.6) * 8 : 0))
-  useEffect(() => {
-    if (fraction !== null || design === 'shelf' || reducedMotion()) return
-    // An eighth of a cell every 40 ms: about three cells a second, as before, without the jumps.
-    const t = window.setInterval(() => setTick((n) => n + 1), 40)
-    return () => window.clearInterval(t)
-  }, [fraction, design])
-  const drawn = useGlide(fraction)
-  // New design: a track that fills, its front the dissolving edge (kryo.to's bars). Classic keeps its blocks.
+  // New design: a track that fills, its front the dissolving edge (kryo.to's bars). Classic has a row of square cells.
   if (design === 'shelf') {
     return (
       <span
@@ -965,9 +888,9 @@ export function AsciiBar({
       aria-valuenow={fraction === null ? undefined : Math.round(fraction * 100)}
       aria-valuemin={0}
       aria-valuemax={100}
-      className={cn('k-progress kryo-ascii-art inline-flex items-baseline gap-2 whitespace-pre text-xs leading-none', className)}
+      className={cn('k-progress inline-flex max-w-full items-baseline gap-2 text-xs leading-none', className)}
     >
-      <span>{drawn === null ? sweep(tick, cells) : asciiTrack(drawn, cells)}</span>
+      <PixelBar at={fraction} cells={cells} />
       {showPct ? (
         <span className="w-12 text-right tabular-nums text-muted-foreground">
           {fraction === null ? '···' : `${(fraction * 100).toFixed(fraction >= 0.995 ? 0 : 1)}%`}
@@ -977,17 +900,39 @@ export function AsciiBar({
   )
 }
 
-const SPARK = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█']
+/** The steps a bar of the speed graph stands in. */
+const SPARK_ROWS = 8
 
-/** A speed graph in block characters, newest on the right. */
+/** A speed graph in square cells, newest on the right; each column stands as high as its share of the fastest. */
 export function AsciiSpark({ samples, width = 48, className }: { samples: number[]; width?: number; className?: string }) {
   const recent = samples.slice(-width)
   const max = Math.max(1, ...recent)
-  const line = recent.map((v) => SPARK[Math.min(7, Math.round((v / max) * 7))] ?? '▁').join('')
+  const from = width - recent.length
+  let bars = ''
+  let tops = ''
+  recent.forEach((v, i) => {
+    const high = Math.max(1, Math.round((v / max) * SPARK_ROWS))
+    const x = (from + i) * 4
+    for (let r = 0; r < high; r++) {
+      const cell = `M${x} ${(SPARK_ROWS - 1 - r) * 4}h3v3h-3z`
+      if (r === high - 1) tops += cell
+      else bars += cell
+    }
+  })
+  const rest = Array.from({ length: width }, (_, i) => `M${i * 4} ${(SPARK_ROWS - 1) * 4}h3v3h-3z`).join('')
   return (
-    <span className={cn('kryo-ascii-art whitespace-pre text-sm leading-none text-foreground/80', className)} aria-hidden>
-      {'·'.repeat(Math.max(0, width - recent.length))}
-      {line}
-    </span>
+    <svg
+      viewBox={`0 0 ${width * 4 - 1} ${SPARK_ROWS * 4 - 1}`}
+      width={width * 4 - 1}
+      height={SPARK_ROWS * 4 - 1}
+      fill="currentColor"
+      shapeRendering="crispEdges"
+      className={cn('block max-w-full text-foreground', className)}
+      aria-hidden
+    >
+      <path d={rest} opacity={0.18} />
+      <path d={bars} opacity={0.4} />
+      <path d={tops} />
+    </svg>
   )
 }

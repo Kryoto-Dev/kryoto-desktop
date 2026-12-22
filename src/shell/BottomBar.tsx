@@ -1,5 +1,5 @@
 import { Bell, Download, FileArchive, MessageCircle, Play, Plus } from '@/ui/pixel-icons'
-import { asciiTrack } from '@/ui'
+import { PixelBar } from '@/ui/pixel-scene'
 import { formatSpeed, isWorking, phaseOf, progressOf, type Download as Dl } from '@/lib/downloads'
 import { useSettings } from '@/lib/settings'
 import { leaves } from '@/ui/leave'
@@ -85,9 +85,7 @@ export function BottomBar({
                 <span className="max-w-40 truncate text-foreground">
                   {active.status === 'downloading' ? active.meta.title : phaseOf(active)}
                 </span>
-                <span aria-hidden className="kryo-ascii-art text-[11px] tracking-normal text-foreground">
-                  {asciiTrack(progressOf(active), 16)}
-                </span>
+                <PixelBar at={progressOf(active)} cells={16} className="text-[11px] text-foreground" />
               </>
             )}
             {/* A fixed width: the whole group is centred, so a figure changing length would slide it. */}
