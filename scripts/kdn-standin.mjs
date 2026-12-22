@@ -9,15 +9,26 @@
 //   cargo run --example publish -- <game folder> <ROOT> <slug> [version]
 // which also writes ROOT/releases/<slug>.json (what the listing returns).
 //
-// Desktop (debug builds) uses it with KRYOTO_DEV_DOWNLOAD_HOST=127.0.0.1:4710:
-//   GET /api/games/<slug>/downloads   the listing, with `format: "depot"` and `kdn`
-//   GET /kdn/<key>                    a stored object, Range honoured (206)
+// Desktop (debug builds) uses it with KRYOTO_DEV_DOWNLOAD_HOST=127.0.0.1:4710,
+// and kryo.to with KDN_STORE=standin (lib/kdn/store.ts):
+//   GET /api/games/<slug>/downloads   the listing, with `format: "depot"` and `kdn.manifestId`
+//   POST /api/games/<slug>/kdn        access to it, as kryo.to answers a signed-in app:
+//                                     the manifest's address, the game key, the store, a token
+//   GET /kdn/<key>                    a stored object, Range honoured (206); HEAD for its size
+//   PUT /kdn/<key>                    store a chunk, pack or manifest (what Forge's upload
+//                                     addresses and kryo.to's manifest write point at)
+//   DELETE /kdn/<key>                 delete one (kryo.to's sweeper)
 //   GET /stats                        requests and bytes per key kind
 //   POST /fail-next?n=3               the next n object GETs answer 503
 //   POST /cut-next?n=1                the next n object GETs stop halfway
 //   POST /corrupt-next?n=1            the next n object GETs have one byte flipped
 //   POST /delay?ms=200                every object GET waits this long first
-//   POST /reset                       stats and hooks back to nothing
+//   POST /rate?mbit=100               all answers together no faster than this (0: no limit)
+//   GET /files/<name>                 an archive from ROOT/archives, for the benchmark
+//   POST /reset                       stats and hooks back to nothing (the rate stays)
+//
+// MEMORY=1 serves from memory: every object and archive is read once at the
+// start, so a benchmark's downloads do not read from the disk they write to.
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -28,6 +39,58 @@ fs.mkdirSync(ROOT, { recursive: true })
 
 const fresh = () => ({ requests: 0, bytes: 0, byKind: {}, failed: 0, cut: 0, corrupted: 0, ranges: [] })
 let stats = fresh()
+
+const memory = new Map()
+if (process.env.MEMORY === '1') {
+  for (const dir of ['chunks', 'packs', 'manifests', 'archives']) {
+    const from = path.join(ROOT, dir)
+    if (!fs.existsSync(from)) continue
+    for (const e of fs.readdirSync(from, { recursive: true, withFileTypes: true })) {
+      if (!e.isFile()) continue
+      const file = path.join(e.parentPath, e.name)
+      // Read in pieces: readFileSync stops at 2 GB.
+      const size = fs.statSync(file).size
+      const body = Buffer.allocUnsafe(size)
+      const fd = fs.openSync(file, 'r')
+      for (let at = 0; at < size; ) at += fs.readSync(fd, body, at, Math.min(1 << 26, size - at), at)
+      fs.closeSync(fd)
+      memory.set(file, body)
+    }
+  }
+}
+
+const SLICE = 64 * 1024
+// The line all connections share: each slice takes the next free moment on it,
+// so they get equal turns. Up to 20 ms is caught up on, no more: a stretch in
+// which nobody could take more is lost, as it is on a real line.
+let bytesPerMs = Number(process.env.MBIT || 0) * 125
+let free = 0
+async function turnOnTheLine(bytes) {
+  if (!bytesPerMs) return
+  const now = performance.now()
+  const start = Math.max(free, now - 20)
+  free = start + bytes / bytesPerMs
+  if (free - now > 1) await new Promise((r) => setTimeout(r, free - now))
+}
+
+async function send(res, file, start, end) {
+  const kept = memory.get(file)
+  const fd = kept ? null : fs.openSync(file, 'r')
+  try {
+    for (let at = start; at <= end && !res.destroyed; at += SLICE) {
+      const len = Math.min(SLICE, end - at + 1)
+      let body
+      if (kept) body = kept.subarray(at, at + len)
+      else fs.readSync(fd, (body = Buffer.alloc(len)), 0, len, at)
+      await turnOnTheLine(len)
+      if (!res.write(body)) await new Promise((r) => { res.once('drain', r); res.once('close', r) })
+    }
+  } finally {
+    if (fd !== null) fs.closeSync(fd)
+  }
+  res.end()
+}
+
 const hooks = { fail: 0, cut: 0, corrupt: 0, delay: 0 }
 
 function json(res, code, body) {
@@ -41,29 +104,53 @@ function fileFor(key) {
   return path.join(ROOT, ...key.split('/'))
 }
 
-function listing(slug, base) {
+function released(slug) {
   const file = path.join(ROOT, 'releases', `${slug.replace(/[^a-z0-9-]/gi, '')}.json`)
-  if (!fs.existsSync(file)) return null
-  const rel = JSON.parse(fs.readFileSync(file, 'utf8'))
+  return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null
+}
+
+/** What kryo.to's public listing says about a KDN release: only its manifest's id (nothing secret). */
+function listing(slug) {
+  const rel = released(slug)
+  if (!rel) return null
   const release = {
-    id: rel.release,
+    id: String(rel.release),
     version: rel.version,
     primary: true,
     format: 'depot',
-    size: rel.downloadSize,
-    installSize: rel.installSize,
+    download_size: rel.downloadSize,
     // The build's id, as an archive's checksum is: how an install knows it is out of date.
-    hashes: [{ sha256: rel.manifestId }],
-    kdn: {
-      manifestId: rel.manifestId,
-      manifest: `${base}/kdn/manifests/${rel.manifestId}.kdnm`,
-      store: `${base}/kdn/`,
-      gameKey: rel.gameKey,
-      // What kryo.to will send: a short-lived token the store checks. The stand-in takes any.
-      token: 'standin',
-    },
+    hashes: [{ sha256: rel.manifestId, kdn: true }],
+    links: [],
+    kdn: { manifestId: rel.manifestId, installSize: rel.installSize, downloadSize: rel.downloadSize, parts: rel.parts ?? [] },
   }
   return { title: rel.title ?? slug, version: rel.version, releases: [release], hashes: release.hashes, links: [] }
+}
+
+/** What kryo.to's POST /api/games/<slug>/kdn gives a signed-in app. */
+function access(slug, base) {
+  const rel = released(slug)
+  if (!rel) return null
+  return {
+    release: String(rel.release),
+    manifestId: rel.manifestId,
+    manifest: `${base}/kdn/manifests/${rel.manifestId}.kdnm`,
+    store: `${base}/kdn/`,
+    gameKey: rel.gameKey,
+    // kryo.to sends a short-lived token the store checks. The stand-in takes any.
+    token: 'standin',
+    expiresAt: new Date(Date.now() + 6 * 3600_000).toISOString(),
+  }
+}
+
+/** A whole request body. */
+function bodyOf(req) {
+  return new Promise((resolve, reject) => {
+    const parts = []
+    req.on('data', (c) => parts.push(c))
+    req.on('end', () => resolve(Buffer.concat(parts)))
+    req.on('error', reject)
+  })
 }
 
 http
@@ -86,14 +173,49 @@ http
       hooks.delay = Number(url.searchParams.get('ms') || 0)
       return json(res, 200, hooks)
     }
+    if (req.method === 'POST' && url.pathname === '/rate') {
+      bytesPerMs = Number(url.searchParams.get('mbit') || 0) * 125
+      free = 0
+      return json(res, 200, { mbit: bytesPerMs / 125 })
+    }
     const game = /^\/api\/games\/([^/]+)\/downloads$/.exec(url.pathname)
     if (req.method === 'GET' && game) {
-      const body = listing(decodeURIComponent(game[1]), base)
+      const body = listing(decodeURIComponent(game[1]))
       return body ? json(res, 200, body) : json(res, 404, { error: 'not_found' })
     }
-    if ((req.method === 'GET' || req.method === 'HEAD') && url.pathname.startsWith('/kdn/')) {
+    const kdnAccess = /^\/api\/games\/([^/]+)\/kdn$/.exec(url.pathname)
+    if (req.method === 'POST' && kdnAccess) {
+      const body = access(decodeURIComponent(kdnAccess[1]), base)
+      return body ? json(res, 200, body) : json(res, 409, { error: 'not_kdn' })
+    }
+    if ((req.method === 'PUT' || req.method === 'DELETE') && url.pathname.startsWith('/kdn/')) {
       const key = url.pathname.slice('/kdn/'.length)
       const file = fileFor(key)
+      if (!file) return json(res, 400, { error: 'bad_key', key })
+      if (req.method === 'DELETE') {
+        fs.rmSync(file, { force: true })
+        memory.delete(file)
+        return json(res, 200, { ok: true })
+      }
+      const body = await bodyOf(req)
+      if (hooks.fail > 0) {
+        hooks.fail--
+        stats.failed++
+        return json(res, 503, { error: 'busy' })
+      }
+      // Whole or not at all, as the real store: a half-written object never has its name.
+      fs.mkdirSync(path.dirname(file), { recursive: true })
+      const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`
+      fs.writeFileSync(tmp, body)
+      fs.renameSync(tmp, file)
+      stats.puts = (stats.puts ?? 0) + 1
+      stats.putBytes = (stats.putBytes ?? 0) + body.length
+      return json(res, 200, { ok: true, key, bytes: body.length })
+    }
+    const archive = /^\/files\/([\w.-]+)$/.exec(url.pathname)
+    if ((req.method === 'GET' || req.method === 'HEAD') && (archive || url.pathname.startsWith('/kdn/'))) {
+      const key = archive ? `archives/${archive[1]}` : url.pathname.slice('/kdn/'.length)
+      const file = archive ? path.join(ROOT, 'archives', archive[1]) : fileFor(key)
       if (!file || !fs.existsSync(file)) return json(res, 404, { error: 'not_found', key })
       if (hooks.delay) await new Promise((r) => setTimeout(r, hooks.delay))
       if (hooks.fail > 0) {
@@ -122,6 +244,7 @@ http
       stats.byKind[kind] = (stats.byKind[kind] ?? 0) + 1
       stats.bytes += end - start + 1
       if (stats.ranges.length < 5000) stats.ranges.push([key.slice(0, 20), start, end])
+      if (!hooks.corrupt && !hooks.cut) return send(res, file, start, end)
       const fd = fs.openSync(file, 'r')
       const body = Buffer.alloc(end - start + 1)
       fs.readSync(fd, body, 0, body.length, start)

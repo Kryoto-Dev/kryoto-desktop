@@ -191,10 +191,10 @@ mod tests {
         let list: Vec<u64> = cuts(&data, KDN).iter().map(|c| c.0).collect();
         let first = cuts(&data, KDN)[0].2.hex();
         // Recorded with fastcdc 3.2.1 when the format was set.
-        assert_eq!(list.len(), GOLDEN_COUNT, "{list:?}");
+        assert_eq!(list, GOLDEN_CUTS);
         assert_eq!(&first[..16], GOLDEN_FIRST);
     }
 
-    const GOLDEN_COUNT: usize = 0;
-    const GOLDEN_FIRST: &str = "";
+    const GOLDEN_CUTS: [u64; 14] = [0, 570828, 992655, 1400346, 3136419, 3900195, 6175430, 7295019, 8425269, 8854735, 9726602, 10327311, 11248341, 12442600];
+    const GOLDEN_FIRST: &str = "a1bd71d814f44d6a";
 }

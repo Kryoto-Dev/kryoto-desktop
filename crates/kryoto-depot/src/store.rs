@@ -71,6 +71,33 @@ pub struct Stored {
     pub pack: Option<(u32, u64)>,
 }
 
+/// Where a chunk is stored already, as a [`Known`] answers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KnownAt {
+    pub sealed: u32,
+    /// The pack's name and the chunk's offset in it; none: an object of its own.
+    pub pack: Option<(String, u64)>,
+}
+
+/// Which chunks a store has already, from any release of any game: a build
+/// points at those instead of storing them again. Asked a window of ids at a
+/// time (kryo.to's answer is a request away).
+pub trait Known: Sync {
+    /// One answer per id, in order.
+    fn find(&self, ids: &[ChunkId]) -> Result<Vec<Option<KnownAt>>>;
+}
+
+impl Known for Index {
+    fn find(&self, ids: &[ChunkId]) -> Result<Vec<Option<KnownAt>>> {
+        Ok(ids
+            .iter()
+            .map(|id| {
+                self.chunks.get(id).map(|s| KnownAt { sealed: s.sealed, pack: s.pack.map(|(p, off)| (self.packs[p as usize].clone(), off)) })
+            })
+            .collect())
+    }
+}
+
 /// Every chunk a store holds. kryo.to keeps this as a table (with reference
 /// counts, so a chunk goes only when no release uses it); the stand-in keeps
 /// it in `index.json`.

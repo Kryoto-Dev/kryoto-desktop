@@ -538,3 +538,111 @@ fn a_failing_store_fails_the_build() {
     let e = build(&src, &options(), &Index::default(), &Full).unwrap_err();
     assert_eq!(e.to_string(), "storage is full");
 }
+
+/// The game `a_killed_install_...` kills this in the middle of: the test
+/// program started again, told by its environment what to install where.
+#[test]
+fn installs_until_it_is_killed() {
+    let Some(at) = std::env::var_os("KDN_TEST_KILL").map(std::path::PathBuf::from) else { return };
+    struct Slow(FolderStore);
+    impl Source for Slow {
+        fn get(&self, key: &str, offset: u64, len: u64) -> kryoto_depot::Result<Vec<u8>> {
+            std::thread::sleep(std::time::Duration::from_millis(80));
+            self.0.get(key, offset, len)
+        }
+    }
+    let store = Slow(FolderStore::new(at.join("store")).unwrap());
+    let key = Signer::from_seed(&DEV_SEED).unwrap();
+    let (m, id) = Manifest::open(&std::fs::read(at.join("manifest")).unwrap(), &[key.public_key()], &DEV_GAME_KEY).unwrap();
+    let m = Arc::new(m);
+    let install = Install::begin(m.clone(), &id, &at.join("dest"), all_files(&m, &m.default_parts())).unwrap();
+    for f in install.plan(1 << 20, 0) {
+        install.accept_range(&f, &store.get(&f.key, f.offset, f.len).unwrap()).unwrap();
+        install.checkpoint().unwrap();
+        std::fs::write(at.join("requests"), f.key).unwrap();
+    }
+    panic!("nobody killed it");
+}
+
+#[test]
+fn a_killed_install_carries_on_and_comes_out_whole() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("src");
+    game(&src);
+    let store = FolderStore::new(tmp.path().join("store")).unwrap();
+    let (built, _) = build(&src, &options(), &Index::default(), &store).unwrap();
+    let key = Signer::from_seed(&DEV_SEED).unwrap();
+    let envelope = built.sign(&DEV_GAME_KEY, &key).unwrap();
+    std::fs::write(tmp.path().join("manifest"), &envelope).unwrap();
+    let (m, id) = Manifest::open(&envelope, &[key.public_key()], &DEV_GAME_KEY).unwrap();
+    let m = Arc::new(m);
+    let (dest, files) = (tmp.path().join("dest"), all_files(&m, &m.default_parts()));
+    let mut left = usize::MAX;
+    // Killed twice, at whatever it is doing then.
+    for _ in 0..2 {
+        let _ = std::fs::remove_file(tmp.path().join("requests"));
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "installs_until_it_is_killed", "--nocapture"])
+            .env("KDN_TEST_KILL", tmp.path())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let started = std::time::Instant::now();
+        while !tmp.path().join("requests").exists() {
+            assert!(started.elapsed().as_secs() < 60 && child.try_wait().unwrap().is_none(), "it did not get going");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(Install::resumes(&m, &id, &dest, &files), "what was done is on record");
+        let now = Install::begin(m.clone(), &id, &dest, files.clone()).unwrap().remaining().len();
+        assert!(now > 0 && now < left, "each go got further: {now} left, {left} before");
+        left = now;
+    }
+    let counting = Counting::new(&store);
+    let install = Install::begin(m.clone(), &id, &dest, files).unwrap();
+    let missing = install.to_download();
+    install.run(&counting, 4, None).unwrap();
+    assert!(missing < m.download_size());
+    assert!(counting.bytes.load(Ordering::SeqCst) <= missing + (1 << 20), "only what was missing was fetched");
+    assert_eq!(hashes(&dest), hashes(&src));
+}
+
+#[test]
+fn a_file_made_again_after_it_was_lost_is_not_taken_for_whole() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("src");
+    game(&src);
+    let store = FolderStore::new(tmp.path().join("store")).unwrap();
+    let (m, id) = publish(&src, &store, &options());
+    let (dest, files) = (tmp.path().join("dest"), all_files(&m, &m.default_parts()));
+    let first = Install::begin(m.clone(), &id, &dest, files.clone()).unwrap();
+    for f in first.plan(8 << 20, 0) {
+        first.accept_range(&f, &store.get(&f.key, f.offset, f.len).unwrap()).unwrap();
+    }
+    first.checkpoint().unwrap();
+    drop(first);
+    std::fs::remove_file(dest.join("Game.exe")).unwrap();
+    // Closed again right after the file was made at its full size, empty.
+    let missing = Install::begin(m.clone(), &id, &dest, files.clone()).unwrap().remaining();
+    assert!(!missing.is_empty());
+    let again = Install::begin(m.clone(), &id, &dest, files).unwrap();
+    assert_eq!(again.remaining(), missing);
+    again.run(&store, 2, None).unwrap();
+    assert_eq!(hashes(&dest), hashes(&src));
+}
+
+/// More than any disk here has: refused by the disk itself, at the start.
+#[test]
+fn a_game_that_does_not_fit_fails_before_anything_downloads() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("src");
+    game(&src);
+    let store = FolderStore::new(tmp.path().join("store")).unwrap();
+    let (m, id) = publish(&src, &store, &options());
+    let mut huge = (*m).clone();
+    huge.files.iter_mut().find(|f| f.path == "Data/pak0.pak").unwrap().size = 12 << 40;
+    let e = Install::begin(Arc::new(huge), &id, &tmp.path().join("dest"), all_files(&m, &[])).err().expect("12 TB do not fit").to_string();
+    assert!(e.contains("Data/pak0.pak"), "{e}");
+}

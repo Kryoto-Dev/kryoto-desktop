@@ -647,7 +647,7 @@ async fn wait_unless_stopped(flag: &AtomicU8, secs: u64) -> bool {
 
 pub(crate) const RUN: u8 = 0;
 pub(crate) const PAUSE: u8 = 1;
-const CANCEL: u8 = 2;
+pub(crate) const CANCEL: u8 = 2;
 /// Set by a connection that hit something the others cannot carry on past
 /// (the file changed, the server refused): stop them all now.
 const HALT: u8 = 3;
@@ -882,10 +882,6 @@ pub fn snapshot<R: Runtime>(app: &AppHandle<R>, id: &str) -> Option<Download> {
 /// `edit`, for the modules that watch a row (unpack_watch.rs).
 pub fn edit_pub<R: Runtime>(app: &AppHandle<R>, id: &str, f: impl FnOnce(&mut Download)) {
     edit(app, id, f);
-}
-
-pub fn emit_pub<R: Runtime>(app: &AppHandle<R>) {
-    emit(app, true);
 }
 
 pub fn set_status_pub<R: Runtime>(app: &AppHandle<R>, id: &str, status: Status, error: Option<String>) {
@@ -4705,7 +4701,7 @@ pub(crate) fn throw_away(dir: PathBuf) {
 }
 
 /// An unpack's staging folder by its name: `.<name>.installing`.
-fn is_staging(dir: &Path) -> bool {
+pub(crate) fn is_staging(dir: &Path) -> bool {
     dir.file_name().map(|n| n.to_string_lossy().into_owned()).is_some_and(|n| n.starts_with('.') && n.ends_with(".installing") && n.len() > ".installing".len() + 1)
 }
 
@@ -6427,6 +6423,37 @@ async fn fetch_range(
     Ok(())
 }
 
+/// An archive over as many connections as `transfer_parallel` uses, each range
+/// by `fetch_range`, without a row in the queue: for the measurement in
+/// kdn_bench.rs. Nothing goes wrong on the stand-in's line, so no retries.
+#[cfg(test)]
+pub(crate) async fn bench_fetch(client: &reqwest::Client, url: &str, path: &Path, connections: u32) {
+    let probe = client.get(url).header(reqwest::header::RANGE, "bytes=0-31").send().await.unwrap();
+    let expect = Arc::new(Expected { etag: etag_of(&probe), total: content_range_of(&probe).and_then(|r| r.total) });
+    let total = expect.total.unwrap();
+    drop(probe);
+    std::fs::File::create(path).unwrap().set_len(total).unwrap();
+    let segments = Arc::new(split_own(total, connections));
+    let counts = || Arc::new(segments.iter().map(|_| AtomicU64::new(0)).collect::<Vec<_>>());
+    let (progress, arrived, next) = (counts(), counts(), Arc::new(std::sync::atomic::AtomicUsize::new(0)));
+    let mut tasks = Vec::new();
+    for _ in 0..connections.max(1) {
+        let (client, url, path, segments, progress, arrived, next, expect) =
+            (client.clone(), url.to_string(), path.to_path_buf(), segments.clone(), progress.clone(), arrived.clone(), next.clone(), expect.clone());
+        tasks.push(tokio::spawn(async move {
+            let (stop, limiter) = (AtomicU8::new(RUN), Limiter::new(0));
+            while let Some(i) = Some(next.fetch_add(1, Ordering::SeqCst)).filter(|i| *i < segments.len()) {
+                assert!(fetch_range(&client, &url, &path, i, segments[i].clone(), &progress, &arrived, &stop, &limiter, &expect).await.is_ok(), "range {i} failed");
+            }
+        }));
+    }
+    for t in tasks {
+        t.await.unwrap();
+    }
+    // As the app's last checkpoint does before it checks the archive.
+    std::fs::OpenOptions::new().write(true).open(path).unwrap().sync_all().unwrap();
+}
+
 /// Before a release goes over an installed game: an old repair backup must
 /// never restore files over a newer release. Holds the fixer's own lock,
 /// which the caller keeps through installation and library saving. The
@@ -7421,7 +7448,6 @@ fn run_7zip(tool: &Path, archive: &Path, dest: &Path, names: Option<&Path>, prog
     if let Some(reader) = reader {
         let _ = reader.join();
     }
-    let status = child.wait();
     let errors = errors.join().unwrap_or_default();
     let status = match status {
         Some(status) => status,
@@ -7632,6 +7658,7 @@ fn extract_with_tar(archive: &Path, dest: &Path, progress: &dyn Fn(u64, Option<u
             let mut child = cmd.spawn()?;
             let mut stderr = child.stderr.take();
             let errors = std::thread::spawn(move || {
+                use std::io::Read;
                 let mut text = Vec::new();
                 if let Some(pipe) = stderr.as_mut() {
                     let _ = pipe.read_to_end(&mut text);
@@ -9245,7 +9272,7 @@ mod tests {
     #[cfg(windows)]
     #[tokio::test]
     async fn a_page_is_not_taken_for_7_zip() {
-        use std::io::Write;
+        use std::io::{Read, Write};
         let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/7zr.exe", server.local_addr().unwrap());
         std::thread::spawn(move || {

@@ -130,6 +130,8 @@ tempfile = "3"
 [target.'cfg(windows)'.dev-dependencies]
 # Two pads at once, tested with virtual DualShock 4s (pad_games.rs).
 vigem-client = { version = "0.1", features = ["unstable_ds4"] }
+# What an install writes, counted with the unpacker it starts (kdn_bench.rs).
+windows-sys = { version = "0.59", features = ["Win32_System_JobObjects"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

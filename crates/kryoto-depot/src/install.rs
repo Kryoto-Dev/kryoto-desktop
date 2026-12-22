@@ -117,11 +117,6 @@ impl Install {
             let path = join(root, &f.path);
             let fine = saved.is_some() && std::fs::metadata(&path).is_ok_and(|m| m.is_file() && m.len() == f.size);
             if !fine {
-                if let Some(dir) = path.parent() {
-                    std::fs::create_dir_all(dir)?;
-                }
-                let file = std::fs::OpenOptions::new().create(true).write(true).truncate(true).open(&path)?;
-                reserve(&file, f.size).map_err(|e| Error::other(format!("{}: {e}", f.path)))?;
                 lost.insert(fi);
             }
         }
@@ -136,13 +131,24 @@ impl Install {
         if saved.as_ref().is_some_and(|(_, same_boot)| !same_boot) {
             install.doubt_small_files(&mut done);
         }
+        // Recorded before a lost file is made again at its full size: killed in
+        // between, it would look whole next time with nothing in it.
+        install.save_progress(&done)?;
+        for &fi in install.files.iter().filter(|fi| lost.contains(fi)) {
+            let f = &install.manifest.files[fi as usize];
+            let path = join(root, &f.path);
+            if let Some(dir) = path.parent() {
+                std::fs::create_dir_all(dir)?;
+            }
+            let file = std::fs::OpenOptions::new().create(true).write(true).truncate(true).open(&path)?;
+            reserve(&file, f.size).map_err(|e| Error::other(format!("{}: {e}", f.path)))?;
+        }
         for d in &install.manifest.dirs {
             std::fs::create_dir_all(join(root, d))?;
         }
         let written: u64 = install.targets.iter().filter(|(c, _)| done[**c as usize]).map(|(c, p)| u64::from(install.manifest.chunks[*c as usize].size) * p.len() as u64).sum();
         install.written.store(written, Ordering::SeqCst);
         *install.done.lock().unwrap_or_else(|p| p.into_inner()) = done;
-        install.save_progress(&install.done_now())?;
         Ok(install)
     }
 

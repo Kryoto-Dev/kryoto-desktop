@@ -79,36 +79,87 @@ const KRYO_KEYS: &[[u8; 32]] = &[];
 pub fn trusted_keys() -> Vec<[u8; 32]> {
     #[allow(unused_mut)]
     let mut keys = KRYO_KEYS.to_vec();
-    #[cfg(debug_assertions)]
+    #[cfg(any(debug_assertions, test))]
     if let Ok(signer) = kryoto_depot::manifest::Signer::from_seed(&kryoto_depot::manifest::DEV_SEED) {
         keys.push(signer.public_key());
     }
     keys
 }
 
-/// The KDN release for this build in a game's listing, if it is one: the
-/// release asked for (`release`, a version), else the current one.
-pub fn release_in(listing: &serde_json::Value, release: Option<&str>) -> Option<KdnRelease> {
-    let picked = downloads::listed_build(listing, release)?;
-    if picked["format"].as_str() != Some("depot") {
-        return None;
-    }
-    let kdn: KdnRelease = serde_json::from_value(picked["kdn"].clone()).ok()?;
-    let id_ok = kdn.manifest_id.len() == 64 && kdn.manifest_id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
-    (!kdn.manifest.is_empty() && !kdn.store.is_empty() && id_ok && GameKey::from_hex(&kdn.game_key).is_some()).then_some(kdn)
+/// A KDN build as kryo.to's public listing names it (`format: "depot"`): its
+/// release and its manifest's id. The listing is public and cached, so the
+/// rest (the game's key, the store, a token) is asked for with `access`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listed {
+    pub release: String,
+    pub manifest_id: String,
 }
 
-/// The KDN release a row downloads: as kryo.to lists it now (its token is
-/// short-lived), else what it was told before when kryo.to cannot be asked.
-/// None: an archive.
+fn is_hash(text: &str) -> bool {
+    text.len() == 64 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// The KDN build in a game's listing, if it is one: the release asked for
+/// (`release`, a version), else the current one.
+pub fn listed_in(listing: &serde_json::Value, release: Option<&str>) -> Option<Listed> {
+    let picked = downloads::listed_build(listing, release)?;
+    if picked["format"].as_str() != Some("depot") || picked["archived"].as_bool() == Some(true) {
+        return None;
+    }
+    let manifest_id = picked["kdn"]["manifestId"].as_str().filter(|id| is_hash(id))?.to_string();
+    let release = match &picked["id"] {
+        serde_json::Value::String(s) => s.clone(),
+        serde_json::Value::Number(n) => n.to_string(),
+        _ => return None,
+    };
+    Some(Listed { release, manifest_id })
+}
+
+/// kryo.to's answer to `POST /api/games/<slug>/kdn`, checked: it is the build
+/// the listing named, and every part of it is usable.
+pub fn granted(listed: &Listed, body: &serde_json::Value) -> Option<KdnRelease> {
+    let kdn: KdnRelease = serde_json::from_value(body.clone()).ok()?;
+    (kdn.manifest_id == listed.manifest_id && !kdn.manifest.is_empty() && !kdn.store.is_empty() && GameKey::from_hex(&kdn.game_key).is_some()).then_some(kdn)
+}
+
+/// What becomes of a KDN build for this app now.
+pub enum Access {
+    Granted(KdnRelease),
+    /// KDN is not for this account, release or server now: the archive engine and the mirrors.
+    Refused,
+}
+
+/// The manifest's key, the store and a fresh token for a listed build.
+pub async fn access<R: Runtime>(app: &AppHandle<R>, slug: &str, listed: &Listed) -> Result<Access, String> {
+    match crate::phone::kdn_access(app, &downloads::listing_base(app), slug, &listed.release).await? {
+        crate::phone::KdnAccess::Granted(body) => granted(listed, &body).map(Access::Granted).ok_or_else(|| "kryo.to sent a KDN release that does not match its listing.".to_string()),
+        crate::phone::KdnAccess::Refused(why) => {
+            crate::logging::info("kdn", &format!("{slug}: KDN refused ({why}), the archive instead"));
+            Ok(Access::Refused)
+        }
+    }
+}
+
+/// The KDN release a row downloads: as kryo.to lists it and hands it out now
+/// (its token is short-lived), else, when kryo.to cannot be asked, what it
+/// was told before. None: an archive.
 pub async fn release_of_row<R: Runtime>(app: &AppHandle<R>, client: &reqwest::Client, row: &downloads::Download) -> Option<KdnRelease> {
     // No key to trust, nothing to install: kryo.to is not even asked.
     if trusted_keys().is_empty() {
         return None;
     }
-    match downloads::game_listing(app, client, row.slug.as_deref()?).await {
-        Some(listing) => release_in(&listing, row.release.as_deref()),
-        None => row.kdn.clone(),
+    let slug = row.slug.as_deref()?;
+    let Some(listing) = downloads::game_listing(app, client, slug).await else { return row.kdn.clone() };
+    let listed = listed_in(&listing, row.release.as_deref())?;
+    match access(app, slug, &listed).await {
+        Ok(Access::Granted(kdn)) => Some(kdn),
+        Ok(Access::Refused) => None,
+        // Passing trouble: a KDN install already under way carries on with
+        // what it had (its token is asked for again when it runs out).
+        Err(e) => {
+            crate::logging::warn("kdn", &format!("{slug}: {e}"));
+            row.kdn.clone().filter(|k| k.manifest_id == listed.manifest_id)
+        }
     }
 }
 
@@ -528,6 +579,38 @@ fn work_for_update(old: &Manifest, new: &Manifest, dir: &Path, parts: &[String])
     Work { files, removed: d.removed, local: LocalChunks::from_manifest(old, dir) }
 }
 
+/// The install in `staging`: the one begun there before, else a new one with
+/// all its room taken now. `room` says whether so many bytes fit, asked once
+/// anything left there is gone.
+fn start_or_resume(m: Arc<Manifest>, mid: &str, staging: &Path, files: Vec<u32>, room: impl FnOnce(u64) -> Result<(), String>) -> Result<Install, String> {
+    let resumes = Install::resumes(&m, mid, staging, &files);
+    if !resumes {
+        // Another build's, or an archive's, half-finished install: none of it
+        // may end up in the game's folder.
+        clear_staging(staging)?;
+        room(files.iter().map(|&f| m.files[f as usize].size).sum())?;
+    }
+    Install::begin(m, mid, staging, files).map_err(|e| {
+        if !resumes {
+            // Nothing in it yet: the room it took goes back.
+            let _ = clear_staging(staging);
+        }
+        downloads::explain_os_error(format!("Could not make room for the game: {e}"))
+    })
+}
+
+/// Deletes a half-finished install, here and now rather than behind the
+/// caller's back (`downloads::throw_away`), so its room is free for the next.
+fn clear_staging(staging: &Path) -> Result<(), String> {
+    if !staging.exists() {
+        return Ok(());
+    }
+    if !downloads::is_staging(staging) {
+        return Err(format!("{} is not an install's own folder.", staging.display()));
+    }
+    std::fs::remove_dir_all(staging).map_err(|e| format!("What an earlier install left in {} could not be deleted: {e}", staging.display()))
+}
+
 /// Install (or update) the game of row `id` from its KDN release.
 pub async fn run<R: Runtime>(
     app: &AppHandle<R>,
@@ -606,26 +689,7 @@ pub async fn run<R: Runtime>(
     // Room for everything written, taken at the start (Q22).
     let install = {
         let (m, mid, staging, parent, files, title) = (manifest.clone(), kdn.manifest_id.clone(), staging.clone(), parent.clone(), files.clone(), title.clone());
-        blocking(move || -> Result<Install, String> {
-            let resumes = Install::resumes(&m, &mid, &staging, &files);
-            if !resumes && staging.exists() {
-                // Another build's, or an archive's, half-finished install: none
-                // of it may end up in the game's folder.
-                downloads::throw_away(staging.clone());
-            }
-            if !resumes {
-                let bytes: u64 = files.iter().map(|&f| m.files[f as usize].size).sum();
-                crate::storage::check_room(&parent, bytes, &title)?;
-            }
-            Install::begin(m, &mid, &staging, files).map_err(|e| {
-                if !resumes {
-                    // Nothing in it yet: the room it took goes back.
-                    downloads::throw_away(staging.clone());
-                }
-                downloads::explain_os_error(format!("Could not make room for the game: {e}"))
-            })
-        })
-        .await??
+        blocking(move || start_or_resume(m, &mid, &staging, files, |bytes| crate::storage::check_room(&parent, bytes, &title))).await??
     };
     let install = Arc::new(install);
     let (written, total) = install.progress();
@@ -639,8 +703,9 @@ pub async fn run<R: Runtime>(
 
     // Chunks already on this PC first.
     if !local.is_empty() {
-        let (i, app, id, flag) = (install.clone(), app.clone(), id.to_string(), flag.clone());
+        let (i, handle, row, flag) = (install.clone(), app.clone(), id.to_string(), flag.clone());
         blocking(move || -> Result<(), String> {
+            let (app, id) = (handle, row);
             let halt = Halt::of(&flag);
             let mut disk = downloads::SpeedMeterPub::new();
             let speed = Mutex::new((&mut disk, 0u64));
@@ -1024,8 +1089,12 @@ async fn verify<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame, stop: &Arc<A
     let client = downloads::client_builder().build().map_err(|e| e.to_string())?;
     let listing = downloads::game_listing(app, &client, &slug).await.ok_or("kryo.to could not be reached, so nothing was changed. Try again in a moment.")?;
     // The current build, or the one it was installed as.
-    let kdn = [None, game.pinned_version.as_deref(), game.version.as_deref()].into_iter().filter_map(|v| release_in(&listing, v)).find(|k| k.manifest_id == manifest_id);
-    let Some(kdn) = kdn else { return Ok(report("gone", 0, 0, damaged, None)) };
+    let listed = [None, game.pinned_version.as_deref(), game.version.as_deref()].into_iter().filter_map(|v| listed_in(&listing, v)).find(|k| k.manifest_id == manifest_id);
+    let Some(listed) = listed else { return Ok(report("gone", 0, 0, damaged, None)) };
+    let kdn = match access(app, &slug, &listed).await? {
+        Access::Granted(kdn) => kdn,
+        Access::Refused => return Err("kryo.to does not hand out this game's files to this account now, so nothing was changed.".into()),
+    };
 
     let settings = crate::settings::load(app);
     let (install, connections) = {
@@ -1085,6 +1154,14 @@ pub fn kdn_install(app: AppHandle, slug: String, title: Option<String>) -> Resul
 }
 
 #[cfg(test)]
+#[path = "kdn_bench.rs"]
+mod bench;
+
+#[cfg(test)]
+#[path = "kdn_e2e.rs"]
+mod e2e;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use kryoto_depot::build::{build, Options};
@@ -1093,20 +1170,28 @@ mod tests {
 
     #[test]
     fn a_depot_release_is_picked_by_its_format() {
-        let kdn = |id: &str, key: &str| serde_json::json!({ "manifest": "http://x/m", "manifestId": id, "gameKey": key, "store": "http://x/kdn/" });
-        let listing = |kdn: serde_json::Value| {
+        let listing = |id: &str| {
             serde_json::json!({ "releases": [
-                { "version": "1.0", "primary": false, "format": "archive" },
-                { "version": "1.1", "primary": true, "format": "depot", "kdn": kdn }
+                { "id": "7", "version": "1.0", "primary": false, "format": "archive" },
+                { "id": 8, "version": "1.1", "primary": true, "format": "depot", "kdn": { "manifestId": id } }
             ]})
         };
-        let good = listing(kdn(&"a".repeat(64), &"b".repeat(64)));
-        assert_eq!(release_in(&good, None).unwrap().store, "http://x/kdn/");
-        assert!(release_in(&good, Some("1.0")).is_none(), "an archive release keeps the archive engine");
-        assert!(release_in(&serde_json::json!({ "releases": [] }), None).is_none());
+        let good = listing(&"a".repeat(64));
+        assert_eq!(listed_in(&good, None), Some(Listed { release: "8".into(), manifest_id: "a".repeat(64) }));
+        assert!(listed_in(&good, Some("1.0")).is_none(), "an archive release keeps the archive engine");
+        assert!(listed_in(&serde_json::json!({ "releases": [] }), None).is_none());
         // The id becomes a file name: only a hash will do.
-        assert!(release_in(&listing(kdn("../../evil", &"b".repeat(64))), None).is_none());
-        assert!(release_in(&listing(kdn(&"a".repeat(64), "short")), None).is_none());
+        assert!(listed_in(&listing("../../evil"), None).is_none());
+        // An archived release is on its mirrors only.
+        let mut archived = good.clone();
+        archived["releases"][1]["archived"] = true.into();
+        assert!(listed_in(&archived, None).is_none());
+
+        let listed = listed_in(&good, None).unwrap();
+        let answer = |id: &str, key: &str| serde_json::json!({ "manifest": "http://x/m", "manifestId": id, "gameKey": key, "store": "http://x/kdn/", "token": "t" });
+        assert_eq!(granted(&listed, &answer(&"a".repeat(64), &"b".repeat(64))).unwrap().store, "http://x/kdn/");
+        assert!(granted(&listed, &answer(&"c".repeat(64), &"b".repeat(64))).is_none(), "another build than the listing named");
+        assert!(granted(&listed, &answer(&"a".repeat(64), "short")).is_none());
     }
 
     #[test]
@@ -1333,6 +1418,35 @@ mod tests {
         let before = faults.requests.load(Ordering::SeqCst);
         assert!(matches!(fetch_missing(begin("gone"), &l).await, Err(Trouble::Refused(_))));
         assert!(faults.requests.load(Ordering::SeqCst) - before <= l.connections as u64);
+    }
+
+    /// A full disk is told at the start and leaves nothing behind; what
+    /// another build left half done does not count against the new one.
+    #[test]
+    fn a_full_disk_leaves_nothing_behind() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("Game");
+        sample_game(&src);
+        let store = FolderStore::new(tmp.path().join("store")).unwrap();
+        let (m, id) = publish(&src, &store);
+        let staging = tmp.path().join(".Game.installing");
+        let files = m.files_of(&[]);
+        put(staging.join("old/half.bin"), b"another build's");
+        let e = start_or_resume(m.clone(), &id, &staging, files.clone(), |bytes| {
+            assert!(!staging.exists(), "the leftovers are gone before the room is counted");
+            assert_eq!(bytes, m.install_size());
+            Err("Not enough space".into())
+        });
+        assert_eq!(e.err().as_deref(), Some("Not enough space"));
+        assert!(!staging.exists());
+        // The disk itself says no: more than any disk here has.
+        let mut huge = (*m).clone();
+        huge.files[0].size = 12 << 40;
+        assert!(start_or_resume(Arc::new(huge), &id, &staging, files.clone(), |_| Ok(())).is_err());
+        assert!(!staging.exists(), "the room it had taken is given back");
+        // Begun, then taken up again without asking for the room twice.
+        drop(start_or_resume(m.clone(), &id, &staging, files.clone(), |_| Ok(())).unwrap());
+        start_or_resume(m, &id, &staging, files, |_| panic!("its room is taken already")).unwrap();
     }
 
     /// An update over an installed game: only the changes come over the line,

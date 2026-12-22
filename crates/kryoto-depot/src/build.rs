@@ -5,19 +5,25 @@
 //! place at a time best), cut into chunks, and each chunk new to the store is
 //! sealed on worker threads and stored in the order it was read, so packs hold
 //! the game front to back. A chunk this release already has, or that the
-//! store's index says another release uploaded, is only pointed at.
+//! store's index says another release uploaded ([`Known`]: the stand-in's
+//! file, or kryo.to's table asked over the network by Forge), is only pointed at.
 
-use crate::chunker::{chunk_stream, Params};
+use crate::chunker::{chunk_stream, Params, Piece};
 use crate::id::ChunkId;
 use crate::manifest::{Chunk, File, Manifest, Part};
 use crate::pack::Packer;
-use crate::store::{chunk_key, Index, Sink};
+use crate::store::{chunk_key, Known, KnownAt, Sink};
 use crate::{Error, Result};
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Mutex};
 use std::time::Instant;
+
+/// Pieces read before the store is asked which it has: about this many bytes
+/// or pieces (a folder of small files), whichever comes first.
+const WINDOW_BYTES: usize = 64 << 20;
+const WINDOW_PIECES: usize = 4096;
 
 pub struct Options<'a> {
     pub chunking: Params,
@@ -125,7 +131,7 @@ pub fn list(dir: &Path, skip: &dyn Fn(&str) -> bool) -> Result<(Vec<(String, std
     Ok((files, dirs, links))
 }
 
-pub fn build(dir: &Path, options: &Options, known: &Index, sink: &dyn Sink) -> Result<(Manifest, Report)> {
+pub fn build(dir: &Path, options: &Options, known: &dyn Known, sink: &dyn Sink) -> Result<(Manifest, Report)> {
     let started = Instant::now();
     let (listed, dirs, links) = list(dir, options.skip)?;
     for (rel, _, _) in &listed {
@@ -244,14 +250,68 @@ pub fn build(dir: &Path, options: &Options, known: &Index, sink: &dyn Sink) -> R
             stats
         });
 
-        // The reader, on this thread.
+        // The reader, on this thread. Pieces wait in a window until the store
+        // is asked about all of them at once (one question per window, not per
+        // chunk: kryo.to's index is a request away), then each is pointed at
+        // where it is stored or sent to be sealed, in the order it was read.
         let mut seen: HashMap<ChunkId, u32> = HashMap::new();
         let mut seq = 0u64;
         let mut read_total = 0u64;
-        for (rel, path, _) in &listed {
+        let mut lists: Vec<Vec<u32>> = Vec::with_capacity(listed.len());
+        let mut window: Vec<(usize, Piece)> = Vec::new();
+        let mut window_bytes = 0usize;
+        let mut settle = |window: &mut Vec<(usize, Piece)>, lists: &mut Vec<Vec<u32>>, report: &mut Report| -> Result<()> {
+            let mut ask: Vec<ChunkId> = Vec::new();
+            let mut asked = std::collections::HashSet::new();
+            for (_, p) in window.iter() {
+                if !seen.contains_key(&p.id) && asked.insert(p.id) {
+                    ask.push(p.id);
+                }
+            }
+            let answers: HashMap<ChunkId, KnownAt> = if ask.is_empty() {
+                HashMap::new()
+            } else {
+                let found = known.find(&ask)?;
+                if found.len() != ask.len() {
+                    return Err(Error::other("the store's index answered for the wrong number of chunks"));
+                }
+                ask.iter().zip(found).filter_map(|(id, at)| at.map(|at| (*id, at))).collect()
+            };
+            for (file, piece) in window.drain(..) {
+                if let Some(&i) = seen.get(&piece.id) {
+                    report.repeat_bytes += piece.data.len() as u64;
+                    lists[file].push(i);
+                    continue;
+                }
+                let stored = answers.get(&piece.id);
+                let index = {
+                    let mut c = chunks.lock().unwrap_or_else(|p| p.into_inner());
+                    let index = c.len() as u32;
+                    c.push(Chunk {
+                        id: piece.id,
+                        size: piece.data.len() as u32,
+                        sealed: stored.map(|s| s.sealed).unwrap_or(0),
+                        pack: stored.and_then(|s| s.pack.as_ref()).map(|(name, off)| (pack_index(name), *off)),
+                    });
+                    index
+                };
+                seen.insert(piece.id, index);
+                lists[file].push(index);
+                if stored.is_some() {
+                    report.known_chunks += 1;
+                    report.known_plain += piece.data.len() as u64;
+                    continue;
+                }
+                job_tx.send(Job { seq, index, id: piece.id, data: piece.data }).map_err(|_| Error::Stopped)?;
+                seq += 1;
+            }
+            Ok(())
+        };
+        for (file_no, (rel, path, _)) in listed.iter().enumerate() {
             if failed.load(Ordering::SeqCst) || options.stop.is_some_and(|s| s.load(Ordering::SeqCst)) {
                 break;
             }
+            lists.push(Vec::new());
             let file = match std::fs::File::open(path) {
                 Ok(f) => std::io::BufReader::with_capacity(4 << 20, f),
                 Err(e) => {
@@ -259,7 +319,6 @@ pub fn build(dir: &Path, options: &Options, known: &Index, sink: &dyn Sink) -> R
                     break;
                 }
             };
-            let mut list = Vec::new();
             let result = chunk_stream(file, options.chunking, |piece| {
                 if failed.load(Ordering::SeqCst) || options.stop.is_some_and(|s| s.load(Ordering::SeqCst)) {
                     return Err(Error::Stopped);
@@ -267,36 +326,12 @@ pub fn build(dir: &Path, options: &Options, known: &Index, sink: &dyn Sink) -> R
                 read_total += piece.data.len() as u64;
                 (options.progress)(read_total);
                 report.pieces += 1;
-                if let Some(&i) = seen.get(&piece.id) {
-                    report.repeat_bytes += piece.data.len() as u64;
-                    list.push(i);
-                    return Ok(());
+                window_bytes += piece.data.len();
+                window.push((file_no, piece));
+                if window_bytes >= WINDOW_BYTES || window.len() >= WINDOW_PIECES {
+                    window_bytes = 0;
+                    settle(&mut window, &mut lists, &mut report)?;
                 }
-                let index = {
-                    let mut c = chunks.lock().unwrap_or_else(|p| p.into_inner());
-                    let index = c.len() as u32;
-                    let stored = known.chunks.get(&piece.id);
-                    c.push(Chunk {
-                        id: piece.id,
-                        size: piece.data.len() as u32,
-                        sealed: stored.map(|s| s.sealed).unwrap_or(0),
-                        pack: None,
-                    });
-                    index
-                };
-                seen.insert(piece.id, index);
-                list.push(index);
-                if let Some(stored) = known.chunks.get(&piece.id) {
-                    report.known_chunks += 1;
-                    report.known_plain += piece.data.len() as u64;
-                    if let Some((p, off)) = stored.pack {
-                        let i = pack_index(&known.packs[p as usize]);
-                        chunks.lock().unwrap_or_else(|p| p.into_inner())[index as usize].pack = Some((i, off));
-                    }
-                    return Ok(());
-                }
-                job_tx.send(Job { seq, index, id: piece.id, data: piece.data }).map_err(|_| Error::Stopped)?;
-                seq += 1;
                 Ok(())
             });
             match result {
@@ -309,7 +344,7 @@ pub fn build(dir: &Path, options: &Options, known: &Index, sink: &dyn Sink) -> R
                         sha256: hex::encode(hash),
                         exe: is_executable(path),
                         part: (options.part_of)(rel),
-                        chunks: list,
+                        chunks: Vec::new(),
                     });
                 }
                 Err(Error::Stopped) => break,
@@ -318,6 +353,14 @@ pub fn build(dir: &Path, options: &Options, known: &Index, sink: &dyn Sink) -> R
                     break;
                 }
             }
+        }
+        if !failed.load(Ordering::SeqCst) && !options.stop.is_some_and(|s| s.load(Ordering::SeqCst)) {
+            if let Err(e) = settle(&mut window, &mut lists, &mut report) {
+                fail(e);
+            }
+        }
+        for (f, list) in manifest.files.iter_mut().zip(lists) {
+            f.chunks = list;
         }
         drop(job_tx);
         new_stats = storer.join().unwrap_or_default();

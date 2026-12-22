@@ -151,13 +151,24 @@ fn measure<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame, roots: &kryoto_sa
 
 /// [`local`] from what [`measure`] found: hashes changed files and reads
 /// the registry values. Blocking.
+///
+/// A save that is there and cannot be read still counts, as one unlike any
+/// backed up: taken for missing it would let kryo.to's copy go over it, and
+/// the saves would pass for backed up (`bundle::write_packed` then says why not).
 fn local_from<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame, rules: Vec<Rule>, found: Collected) -> Local {
     let cache_file = game_data(app, &game.id).map(|d| d.join("hashes.json"));
     let mut cache: HashCache = cache_file.as_ref().map(|f| super::read_json(f)).unwrap_or_default();
     let files: Vec<BundleFile> = found
         .files
         .iter()
-        .filter_map(|f| Some(BundleFile { root: f.root, path: f.path.clone(), size: f.size, sha256: cache.hash(f).ok()?, mtime: f.mtime, rule: f.rule.clone() }))
+        .filter_map(|f| {
+            let sha256 = match cache.hash(f) {
+                Ok(sha) => sha,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+                Err(_) => "unreadable".to_string(),
+            };
+            Some(BundleFile { root: f.root, path: f.path.clone(), size: f.size, sha256, mtime: f.mtime, rule: f.rule.clone() })
+        })
         .collect();
     cache.retain(&found.files);
     if let Some(f) = &cache_file {
