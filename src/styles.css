@@ -1,6 +1,7 @@
 @import 'tailwindcss';
 @import '@fontsource/geist-mono/400.css';
 @import '@fontsource/geist-mono/700.css';
+@import './styles/motion.css';
 
 @keyframes phone-panel-in {
   from { opacity: 0; transform: translateX(24px); }
@@ -254,19 +255,48 @@ html[data-motion='reduced'] .kryo-wall-track,
 [data-still] .kryo-wall,
 [data-still] .kryo-wall-track { animation: none !important; }
 
-/* Motion, from the site's vocabulary. */
-@keyframes kryo-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
-@keyframes kryo-pop { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: none; } }
-@keyframes kryo-fade { from { opacity: 0; } to { opacity: 1; } }
-@keyframes kryo-toast { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+/* Motion. The shared vocabulary (curves, menus, the sliding light, pictures,
+   the matrix) is styles/motion.css, made by kryo.to's scripts/motion-css.mjs;
+   here is what only Desktop has. */
+@keyframes kryo-fade { from { opacity: 0; } }
 @keyframes kryo-blink { 50% { opacity: 0; } }
-.kryo-in { animation: kryo-in var(--kryo-dur-base) var(--kryo-ease-out) both; }
+@keyframes kryo-toast { from { opacity: 0; transform: translateY(20px) scale(0.94); } }
+@keyframes kryo-toast-leave { to { opacity: 0; transform: translateX(28px) scale(0.97); } }
+.kryo-in { animation: kryo-fade-up 360ms var(--kx-out) backwards; }
 /* The page that takes over when you change tab: a fade and a short slide from
    the side the new tab is on (--tab-dx, set by the shell). */
-@keyframes kryo-tab { from { opacity: 0; transform: translateX(var(--tab-dx, 0px)); } to { opacity: 1; transform: none; } }
-.kryo-tab-in { animation: kryo-tab 260ms var(--kryo-ease-out) both; }
-.kryo-pop { animation: kryo-pop var(--kryo-dur-base) var(--kryo-ease-out) both; }
-.kryo-fade { animation: kryo-fade var(--kryo-dur-fast) ease both; }
+@keyframes kryo-tab { from { opacity: 0; transform: translateX(var(--tab-dx, 0px)); } }
+.kryo-tab-in { animation: kryo-tab 340ms var(--kx-out) backwards; }
+.kryo-pop { animation: kryo-modal-panel-in 340ms var(--kx-out) backwards; }
+.kryo-fade { animation: kryo-fade 180ms ease-out backwards; }
+/* A dialog (ui/index.tsx Modal): the app behind it dims, and the panel grows
+   from the press that opened it. */
+.k-scrim { animation: kryo-backdrop-in 200ms ease-out backwards; }
+.k-dialog { animation: kryo-modal-panel-in 340ms var(--kx-out) backwards; }
+/* On its way out (ui/leave.ts): a copy of what was there, and only it moves. */
+[data-leaving] { pointer-events: none; }
+[data-leaving] * { animation: none !important; transition: none !important; }
+.k-scrim[data-leaving] { animation: kryo-backdrop-out 200ms ease-in forwards; }
+[data-leaving] > .k-dialog { animation: kryo-modal-panel-out 180ms var(--kx-in) forwards !important; }
+.kryo-dropdown-in[data-leaving] { animation: kryo-dropdown-out var(--kx-ms-leave) var(--kx-in) forwards; }
+.kryo-dropdown-up-in[data-leaving] { animation: kryo-dropdown-up-out var(--kx-ms-leave) var(--kx-in) forwards; }
+.kryo-pop[data-leaving] { animation: kryo-modal-panel-out 180ms var(--kx-in) forwards; }
+.kryo-toast[data-leaving] { animation: kryo-toast-leave 200ms var(--kx-in) forwards; }
+/* The sliding light in Desktop's rows (ui/SlideInk.tsx). The chosen one's own
+   fill is there until the light has been measured. */
+.kx-ink--seg, .kx-ink--rail, .kx-ink--nav { --kx-ink-color: var(--primary); --kx-ink-round: var(--kryo-radius-pill); }
+.kx-ink[data-ready] ~ .k-seg__opt[aria-checked='true'],
+.kx-ink[data-ready] ~ .k-rail__item[aria-current],
+.kx-ink[data-ready] ~ * > .k-rail__item[aria-current]:is([aria-current='true'], [aria-current='page']) { background-color: transparent !important; box-shadow: none !important; }
+[data-kx-dir='down'] .kryo-tab-pane { --kx-pane-x: 0; --kx-pane-y: 14px; }
+[data-kx-dir='up'] .kryo-tab-pane { --kx-pane-x: 0; --kx-pane-y: -14px; }
+/* A checkbox's mark is drawn, left to right. */
+@keyframes kryo-check-draw { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 -10% 0 0); } }
+.k-check[aria-checked='true'] .k-check__box > * { animation: kryo-check-draw 200ms var(--kx-out) backwards; }
+/* Progress on the New design (ui/index.tsx AsciiBar). It is told a new figure
+   four times a second and runs from one to the next at an even pace. */
+.k-bar__track { height: 0.5em; min-height: 6px; background: color-mix(in oklch, currentColor 14%, transparent); }
+.k-bar__track > .kx-fill:not(.kx-fill--run) { transition: transform 320ms linear; }
 /* Art that is still on its way: a slow sweep, not a stand-in picture. */
 @keyframes kryo-shimmer { from { background-position: 150% 0; } to { background-position: -50% 0; } }
 .kryo-shimmer {
@@ -283,7 +313,7 @@ html[data-os='linux'] .kryo-shimmer {
   background-image: none;
   animation: kryo-pulse 1.6s ease-in-out infinite;
 }
-.kryo-toast { animation: kryo-toast 260ms var(--kryo-ease-out) both; }
+.kryo-toast { animation: kryo-toast 340ms var(--kx-out) backwards; }
 
 /* A setting a link was sent to (lib/settings-links.ts): a ring in the accent
    for a moment, then nothing, as on kryo.to. */
@@ -333,7 +363,8 @@ html[data-window='tray'] #root {
 }
 
 .tray-panel {
-  animation: kryo-pop 180ms var(--kryo-ease-out) both;
+  transform-origin: 50% 100%;
+  animation: kryo-dropdown-up-in var(--kx-ms-menu) var(--kx-out) backwards;
   box-sizing: border-box;
   /* A column with the footer pinned to the bottom: with no recent games the
      space falls above Exit, not between the rows. */
@@ -501,78 +532,6 @@ html[data-window='tray'] #root {
 .tray-footer button svg { width: 13px; height: 13px; }
 .tray-footer > span { color: var(--muted-foreground); font-size: 9px; letter-spacing: .08em; opacity: .7; }
 @media (prefers-reduced-motion: reduce) { .tray-panel { animation: none; } }
-
-/* ---------------------------------------------------------------------------
-   The 3x3 matrix (ui/Matrix.tsx, kryo.to's verbatim).
-
-   Kryoto's tiny teletext alphabet for system state: working, arriving,
-   checking, waiting, done, failed, gone. Nine dots, four levels of ink, and
-   a handful of motions that all move in hard steps - a matrix switches, it
-   never glides. The component sets each dot's still-frame ink as `--o` and,
-   when the state moves, its animation inline; everything those animations
-   need is here.
-
-   The unlit level is a trace, not nothing, so the grid stays legible at rest
-   and the glyph keeps its footprint whatever it says.
---------------------------------------------------------------------------- */
-.kryo-matrix {
-  display: inline-grid;
-  grid-template-columns: repeat(3, 1fr);
-  grid-template-rows: repeat(3, 1fr);
-  gap: 14%;
-  vertical-align: middle;
-}
-.kryo-matrix > i {
-  border-radius: var(--kryo-m-r, 20%);
-  background: currentColor;
-  opacity: var(--o, 0.14);
-}
-
-
-/* orbit: a head and a two-step tail, one ring cell per 110ms. */
-@keyframes kryo-m-orbit {
-  0% { opacity: 1; }
-  12.5% { opacity: 0.55; }
-  25% { opacity: 0.3; }
-  37.5%, 100% { opacity: 0.14; }
-}
-/* sync: the same, twice round at once - two heads, opposite each other. */
-@keyframes kryo-m-orbit2 {
-  0%, 50% { opacity: 1; }
-  12.5%, 62.5% { opacity: 0.55; }
-  25%, 75% { opacity: 0.3; }
-  37.5%, 87.5%, 100% { opacity: 0.14; }
-}
-/* fill / signal / tick: four beats - nothing, one, two, all - and again. A
-   cell lights on its stage's beat and holds until the round ends. */
-@keyframes kryo-m-stage-1 { 0% { opacity: 0.14; } 25%, 100% { opacity: 1; } }
-@keyframes kryo-m-stage-2 { 0% { opacity: 0.14; } 50%, 100% { opacity: 1; } }
-@keyframes kryo-m-stage-3 { 0% { opacity: 0.14; } 75%, 100% { opacity: 1; } }
-/* scan: a lit column crossing left to right, its last position fading. */
-@keyframes kryo-m-scan {
-  0% { opacity: 1; }
-  33.333% { opacity: 0.3; }
-  66.666%, 100% { opacity: 0.14; }
-}
-/* blink: on, off. The checker runs it on alternate cells, out of phase. */
-@keyframes kryo-m-blink {
-  0% { opacity: 1; }
-  50%, 100% { opacity: 0.14; }
-}
-/* resolve: a shape's dots appear one at a time in stroke order, then hold. */
-@keyframes kryo-m-resolve {
-  from { opacity: 0.14; }
-  to { opacity: var(--o); }
-}
-
-/* Still frames. Every state's `--o` is chosen to say the same thing without
-   moving, so stopping the animation is the whole job. Both the system
-   setting and the site's own, because the site's global reduced-motion rule
-   would otherwise run each cycle once and leave the dots on its last frame. */
-@media (prefers-reduced-motion: reduce) {
-  .kryo-matrix > i { animation: none !important; }
-}
-html[data-motion='reduced'] .kryo-matrix > i { animation: none !important; }
 
 /* The wink (ui/Busy.tsx): one beat of a K, on a long wait. */
 [data-wink='k'] .kryo-matrix > i {
@@ -827,6 +786,8 @@ html[data-window='popup'] :is(.k-menu, .k-popover, .k-tip) {
   border-color: transparent;
   box-shadow: inset 0 0 0 1px var(--border);
 }
+/* The view is cut to the panel, so the panel stays put and what is in it comes in. */
+html[data-window='popup'] :is(.k-menu, .k-popover, .k-tip) > * { animation: kryo-row-in 200ms var(--kx-out) backwards; }
 
 /* Moving around with a controller (src/lib/pad-nav.ts): a selection you can
    see from the couch, gone again once the mouse moves. */
@@ -844,20 +805,11 @@ html.kryo-pad .absolute.inset-0:focus {
 /* Tooltips (ui/GlobalTooltip.tsx), as kryo.to draws them. */
 .kryo-global-tooltip {
   pointer-events: none;
-  animation: kryo-tooltip-in 120ms ease-out both;
+  animation: kryo-tooltip-in 140ms var(--kx-out) backwards;
 }
 .kryo-tooltip-out {
   animation: kryo-tooltip-out 80ms ease-in both !important;
 }
-@keyframes kryo-tooltip-in {
-  from { opacity: 0; transform: translateY(2px) scale(0.97); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
-}
-@keyframes kryo-tooltip-out {
-  from { opacity: 1; transform: translateY(0) scale(1); }
-  to { opacity: 0; transform: translateY(2px) scale(0.97); }
-}
-
 /* Big Picture, no cover: the card sets the title itself (library/Art.tsx), so the caption
    over the art would say it twice. */
 .kryo-bp-tile:has(> .k-art--failed) > .kryo-bp-caption { display: none; }

@@ -182,6 +182,7 @@
 }
 :root[data-design='shelf'] .k-btn:active:not(:disabled) {
   transform: scale(var(--shelf-press-scale));
+  transition-duration: 60ms; /* in at once, back at its own pace */
 }
 :root[data-design='shelf'] .k-btn:disabled:not([aria-busy]) {
   opacity: 1;
@@ -398,6 +399,22 @@
   font-weight: 600;
   box-shadow: var(--shelf-shadow-1), inset 0 0 0 1px var(--border);
 }
+/* The light of a segment and a rail: the choice's own surface, sliding. */
+:root[data-design='shelf'] .kx-ink--seg {
+  --kx-ink-color: var(--border-control);
+  --kx-ink-round: var(--shelf-radius-pill);
+}
+:root[data-design='shelf'] .kx-ink--seg::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--card);
+  clip-path: inset(calc(var(--kx-ink-t) + 1px) calc(100% - var(--kx-ink-r) + 1px) calc(var(--kx-ink-b) + 1px) calc(var(--kx-ink-l) + 1px) round var(--shelf-radius-pill));
+}
+:root[data-design='shelf'] .kx-ink--rail {
+  --kx-ink-color: var(--secondary);
+  --kx-ink-round: var(--shelf-radius);
+}
 :root[data-design='shelf'] .k-command {
   border-radius: var(--shelf-radius);
   border-color: var(--border-control);
@@ -485,9 +502,9 @@
   outline-color: var(--ring);
 }
 
-/* ── Progress: the ASCII track in the accent ────────────── */
+/* ── Progress: the track in the accent ──────────────────── */
 
-:root[data-design='shelf'] .k-progress > span:first-child {
+:root[data-design='shelf'] :is(.k-progress > span:first-child, .k-bar__track) {
   color: var(--info);
 }
 
@@ -527,18 +544,6 @@
 }
 :root[data-design='shelf'] .k-pic[data-state='failed'] {
   background: var(--muted);
-}
-/* A picture arriving: a plain fade, and the unblur where the motion allows. */
-:root[data-design='shelf'] img.kryo-fade {
-  animation: shelf-unblur var(--shelf-dur-img) var(--shelf-ease-spring) both;
-}
-@keyframes shelf-unblur {
-  /* No end frame: the picture settles on its own filter, so an adult cover
-     keeps its blur class instead of ending sharp. */
-  from { opacity: 0; filter: blur(12px); }
-}
-:root[data-design='shelf'][data-os='linux'] img.kryo-fade {
-  animation-name: kryo-fade;
 }
 :root[data-design='shelf'] .k-face__img {
   transition: opacity var(--shelf-dur-img) ease;
@@ -692,19 +697,10 @@ img[data-failed] {
 
 /* ── Micro motion ───────────────────────────────────────── */
 
-/* Small, quick and stepped like the rest of Kryoto's motion (cells, not
-   glows), on the motion tokens, so reduced motion (the account's or the
-   system's) turns every one of them off with the tokens (shelf-tokens.css). */
+/* Small and quick, on the motion tokens, so reduced motion (the account's or
+   the system's) turns every one of them off with the tokens (shelf-tokens.css).
+   Menus, dialogs, pictures and the sliding light are motion.css's. */
 
-/* A menu, list, popover or tooltip unrolls from its control in four rows'
-   worth of steps, as the search pill does sideways. */
-@keyframes k-unroll {
-  from { clip-path: inset(0 0 100% 0 round var(--k-menu-radius)); opacity: 0.6; }
-  to { clip-path: inset(0 0 0 0 round var(--k-menu-radius)); opacity: 1; }
-}
-:root[data-design='shelf'] :is(.k-menu, .k-popover, .k-tip) {
-  animation: k-unroll var(--shelf-dur-fast) steps(4, end) both;
-}
 /* A segment and a tab move their light over, rather than switching it. */
 :root[data-design='shelf'] .k-seg__opt {
   transition: background-color var(--shelf-dur-fast) var(--shelf-ease), color var(--shelf-dur-fast) var(--shelf-ease), box-shadow var(--shelf-dur-fast) var(--shelf-ease), transform var(--shelf-dur-fast) var(--shelf-ease-spring);
@@ -712,16 +708,9 @@ img[data-failed] {
 :root[data-design='shelf'] .k-seg__opt:active:not(:disabled) {
   transform: scale(var(--shelf-press-scale-chip));
 }
-/* A checkbox fills, and its mark lands in three steps. */
-@keyframes k-mark-in {
-  from { transform: scale(0.4); opacity: 0; }
-  to { transform: none; opacity: 1; }
-}
+/* A checkbox fills. */
 :root[data-design='shelf'] .k-check__box {
   transition: background-color var(--shelf-dur-fast) var(--shelf-ease), border-color var(--shelf-dur-fast) var(--shelf-ease);
-}
-:root[data-design='shelf'] .k-check[aria-checked='true'] .k-check__box > * {
-  animation: k-mark-in var(--shelf-dur-fast) steps(3, end) both;
 }
 :root[data-design='shelf'] .k-check:active .k-check__box {
   transform: scale(var(--shelf-press-scale-chip));

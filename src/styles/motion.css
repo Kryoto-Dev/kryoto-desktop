@@ -1,0 +1,329 @@
+/* ===========================================================================
+   Kryoto motion.
+
+   Made by scripts/motion-css.mjs from design/motion.src.css. Edit the source.
+   Kryoto Desktop keeps a copy (src/styles/motion.css).
+
+   One idea: the wordmark's dissolving edge. What arrives or fills does it
+   along an edge that breaks into Kryoto's own blocks; everything else moves
+   smoothly, from where it came, and settles. Nothing jumps in steps, nothing
+   is cut off in one frame, and only transform, opacity and a mask move, so
+   nothing around a moving thing changes size or place.
+
+   Reduced motion (the system's, or the account's `data-motion='reduced'`)
+   shows the end state at once.
+   =========================================================================== */
+
+@property --kx-p { syntax: '<number>'; inherits: false; initial-value: 1; }
+@property --kx-ink-l { syntax: '<length>'; inherits: true; initial-value: 0px; }
+@property --kx-ink-r { syntax: '<length>'; inherits: true; initial-value: 0px; }
+@property --kx-ink-t { syntax: '<length-percentage>'; inherits: true; initial-value: 0px; }
+@property --kx-ink-b { syntax: '<length-percentage>'; inherits: true; initial-value: 0px; }
+
+:root {
+  /* Arrive and settle; leave; travel from one place to another. */
+  --kx-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --kx-in: cubic-bezier(0.5, 0, 0.9, 0.4);
+  --kx-move: cubic-bezier(0.32, 0.72, 0, 1);
+  --kx-ms-menu: 220ms;
+  --kx-ms-leave: 130ms; /* MENU_LEAVE_MS, lib/motion.ts */
+  --kx-ms-resolve: 620ms;
+  --kx-cells-0: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 192' width='160' height='192'%3E%3Cpath stroke='%23000' stroke-width='.6' d='M0 0h10v16h-10zM20 0h10v16h-10zM50 0h10v16h-10zM70 0h10v16h-10zM120 0h10v16h-10zM80 16h10v16h-10zM100 16h10v16h-10zM140 16h10v16h-10zM0 32h10v16h-10zM110 32h10v16h-10zM20 48h10v16h-10zM40 48h10v16h-10zM70 48h10v16h-10zM80 48h10v16h-10zM120 48h10v16h-10zM140 48h10v16h-10zM20 64h10v16h-10zM100 64h10v16h-10zM0 80h10v16h-10zM40 80h10v16h-10zM70 80h10v16h-10zM80 80h10v16h-10zM120 80h10v16h-10zM140 80h10v16h-10zM20 96h10v16h-10zM40 96h10v16h-10zM70 96h10v16h-10zM110 96h10v16h-10zM130 96h10v16h-10zM150 96h10v16h-10zM10 112h10v16h-10zM80 112h10v16h-10zM0 128h10v16h-10zM70 128h10v16h-10zM90 128h10v16h-10zM100 128h10v16h-10zM130 128h10v16h-10zM30 144h10v16h-10zM40 144h10v16h-10zM140 144h10v16h-10zM40 160h10v16h-10zM100 160h10v16h-10zM120 160h10v16h-10zM10 176h10v16h-10zM30 176h10v16h-10zM60 176h10v16h-10zM80 176h10v16h-10zM140 176h10v16h-10z'/%3E%3C/svg%3E");
+  --kx-cells-1: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 192' width='160' height='192'%3E%3Cpath stroke='%23000' stroke-width='.6' d='M40 0h10v16h-10zM60 0h10v16h-10zM90 0h10v16h-10zM110 0h10v16h-10zM150 0h10v16h-10zM0 16h10v16h-10zM30 16h10v16h-10zM130 16h10v16h-10zM70 32h10v16h-10zM0 48h10v16h-10zM30 48h10v16h-10zM50 48h10v16h-10zM90 48h10v16h-10zM100 48h10v16h-10zM130 48h10v16h-10zM150 48h10v16h-10zM10 64h10v16h-10zM30 64h10v16h-10zM40 64h10v16h-10zM60 64h10v16h-10zM150 64h10v16h-10zM90 80h10v16h-10zM110 80h10v16h-10zM130 80h10v16h-10zM0 96h10v16h-10zM60 96h10v16h-10zM90 96h10v16h-10zM100 96h10v16h-10zM120 96h10v16h-10zM140 96h10v16h-10zM30 112h10v16h-10zM50 112h10v16h-10zM10 128h10v16h-10zM40 128h10v16h-10zM80 128h10v16h-10zM140 128h10v16h-10zM20 144h10v16h-10zM60 144h10v16h-10zM100 144h10v16h-10zM130 144h10v16h-10zM90 160h10v16h-10zM140 160h10v16h-10zM0 176h10v16h-10zM20 176h10v16h-10zM50 176h10v16h-10zM70 176h10v16h-10zM100 176h10v16h-10zM130 176h10v16h-10z'/%3E%3C/svg%3E");
+  --kx-cells-2: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 192' width='160' height='192'%3E%3Cpath stroke='%23000' stroke-width='.6' d='M30 0h10v16h-10zM80 0h10v16h-10zM10 16h10v16h-10zM40 16h10v16h-10zM70 16h10v16h-10zM110 16h10v16h-10zM120 16h10v16h-10zM150 16h10v16h-10zM20 32h10v16h-10zM50 32h10v16h-10zM90 32h10v16h-10zM130 32h10v16h-10zM150 32h10v16h-10zM10 48h10v16h-10zM60 48h10v16h-10zM110 48h10v16h-10zM70 64h10v16h-10zM80 64h10v16h-10zM110 64h10v16h-10zM130 64h10v16h-10zM10 80h10v16h-10zM30 80h10v16h-10zM50 80h10v16h-10zM150 80h10v16h-10zM30 96h10v16h-10zM0 112h10v16h-10zM40 112h10v16h-10zM70 112h10v16h-10zM90 112h10v16h-10zM110 112h10v16h-10zM130 112h10v16h-10zM150 112h10v16h-10zM20 128h10v16h-10zM50 128h10v16h-10zM150 128h10v16h-10zM0 144h10v16h-10zM70 144h10v16h-10zM90 144h10v16h-10zM110 144h10v16h-10zM120 144h10v16h-10zM0 160h10v16h-10zM20 160h10v16h-10zM50 160h10v16h-10zM70 160h10v16h-10zM80 160h10v16h-10zM110 176h10v16h-10zM120 176h10v16h-10zM150 176h10v16h-10z'/%3E%3C/svg%3E");
+  --kx-cells-3: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 192' width='160' height='192'%3E%3Cpath stroke='%23000' stroke-width='.6' d='M10 0h10v16h-10zM100 0h10v16h-10zM130 0h10v16h-10zM140 0h10v16h-10zM20 16h10v16h-10zM50 16h10v16h-10zM60 16h10v16h-10zM90 16h10v16h-10zM10 32h10v16h-10zM30 32h10v16h-10zM40 32h10v16h-10zM60 32h10v16h-10zM80 32h10v16h-10zM100 32h10v16h-10zM120 32h10v16h-10zM140 32h10v16h-10zM0 64h10v16h-10zM50 64h10v16h-10zM90 64h10v16h-10zM120 64h10v16h-10zM140 64h10v16h-10zM20 80h10v16h-10zM60 80h10v16h-10zM100 80h10v16h-10zM10 96h10v16h-10zM50 96h10v16h-10zM80 96h10v16h-10zM20 112h10v16h-10zM60 112h10v16h-10zM100 112h10v16h-10zM120 112h10v16h-10zM140 112h10v16h-10zM30 128h10v16h-10zM60 128h10v16h-10zM110 128h10v16h-10zM120 128h10v16h-10zM10 144h10v16h-10zM50 144h10v16h-10zM80 144h10v16h-10zM150 144h10v16h-10zM10 160h10v16h-10zM30 160h10v16h-10zM60 160h10v16h-10zM110 160h10v16h-10zM130 160h10v16h-10zM150 160h10v16h-10zM40 176h10v16h-10zM90 176h10v16h-10z'/%3E%3C/svg%3E");
+}
+
+/* ── The dissolving edge ─────────────────────────────────────────────────────
+   Four groups of cells, each shown by its own soft sweep, a beat behind the
+   last: a picture resolves in place, cell by cell, from the bottom left. What
+   has arrived is one solid layer, so no seams between cells show in it. The
+   sweeps are nested (each reaches less far than the one before), which is what
+   lets one mask hold all four. `--kx-tile` scales the cells for small boxes. */
+@keyframes kx-resolve { from { --kx-p: 0; } to { --kx-p: 1; } }
+@keyframes kx-fade { from { opacity: 0; } }
+img[data-kx-reveal='pending'] { opacity: 0; }
+.kx-resolve,
+img[data-kx-reveal='in'] {
+  --kx-soft: 26%;
+  --kx-lag: 13%;
+  --kx-edge: calc(var(--kx-p) * (100% + var(--kx-soft) + var(--kx-lag) * 3));
+  mask-image:
+    linear-gradient(72deg, #000 calc(var(--kx-edge) - var(--kx-soft) - var(--kx-lag) * 3), transparent 0),
+    linear-gradient(72deg, #000 calc(var(--kx-edge) - var(--kx-soft)), transparent var(--kx-edge)), var(--kx-cells-0),
+    linear-gradient(72deg, #000 calc(var(--kx-edge) - var(--kx-soft) - var(--kx-lag)), transparent calc(var(--kx-edge) - var(--kx-lag))), var(--kx-cells-1),
+    linear-gradient(72deg, #000 calc(var(--kx-edge) - var(--kx-soft) - var(--kx-lag) * 2), transparent calc(var(--kx-edge) - var(--kx-lag) * 2)), var(--kx-cells-2),
+    linear-gradient(72deg, #000 calc(var(--kx-edge) - var(--kx-soft) - var(--kx-lag) * 3), transparent calc(var(--kx-edge) - var(--kx-lag) * 3)), var(--kx-cells-3);
+  --kx-t: var(--kx-tile, 160px 192px);
+  mask-size: 100% 100%, 100% 100%, var(--kx-t), 100% 100%, var(--kx-t), 100% 100%, var(--kx-t), 100% 100%, var(--kx-t);
+  mask-composite: add, intersect;
+  animation: kx-resolve var(--kx-ms-resolve) cubic-bezier(0.33, 0, 0.2, 1) both;
+}
+/* A picture that was nearly here already only fades: a wall of covers out of
+   the browser's cache does not perform. */
+img[data-kx-reveal='in'][data-quick] { mask-image: none; animation: kx-fade 180ms ease-out backwards; }
+
+/* ── What opens from a control: it grows out of it, and goes back ────────────
+   `--kx-from` is where the control's middle is, across the menu (measured by
+   use-anchored-menu.ts on the site and `Floating` in Desktop), so a menu opens
+   from the thing that was pressed. A list's rows (`.kx-rows` where the list is
+   inside the menu) follow a beat apart, the one nearest the control first; past
+   the seventh they come together, so a long list is not a wait. */
+@keyframes kryo-dropdown-in { from { opacity: 0; transform: translateY(-8px) scale(0.955); } }
+@keyframes kryo-dropdown-up-in { from { opacity: 0; transform: translateY(8px) scale(0.955); } }
+@keyframes kryo-dropdown-out { to { opacity: 0; transform: translateY(-4px) scale(0.975); } }
+@keyframes kryo-dropdown-up-out { to { opacity: 0; transform: translateY(4px) scale(0.975); } }
+@keyframes kryo-row-in { from { opacity: 0; transform: translateY(var(--kx-row-from, -5px)); } }
+.kryo-dropdown-in { transform-origin: var(--kx-from, 50%) top; animation: kryo-dropdown-in var(--kx-ms-menu) var(--kx-out) backwards; }
+.kryo-dropdown-up-in { transform-origin: var(--kx-from, 50%) bottom; animation: kryo-dropdown-up-in var(--kx-ms-menu) var(--kx-out) backwards; --kx-row-from: 5px; }
+.kryo-dropdown-out { transform-origin: var(--kx-from, 50%) top; animation: kryo-dropdown-out var(--kx-ms-leave) var(--kx-in) forwards; pointer-events: none; }
+.kryo-dropdown-up-out { transform-origin: var(--kx-from, 50%) bottom; animation: kryo-dropdown-up-out var(--kx-ms-leave) var(--kx-in) forwards; pointer-events: none; }
+:is(:is(.kryo-dropdown-in, .kryo-dropdown-up-in):is(.kx-menu, .kx-float--menu), :is(.kryo-dropdown-in, .kryo-dropdown-up-in) .kx-rows) > :nth-child(-n + 40) { animation: kryo-row-in 240ms var(--kx-out) var(--kx-row-wait, 84ms) backwards; }
+:is(.kryo-dropdown-in:is(.kx-menu, .kx-float--menu), .kryo-dropdown-in .kx-rows) > :nth-child(1), :is(.kryo-dropdown-up-in:is(.kx-menu, .kx-float--menu), .kryo-dropdown-up-in .kx-rows) > :nth-last-child(1) { --kx-row-wait: 0ms; }
+:is(.kryo-dropdown-in:is(.kx-menu, .kx-float--menu), .kryo-dropdown-in .kx-rows) > :nth-child(2), :is(.kryo-dropdown-up-in:is(.kx-menu, .kx-float--menu), .kryo-dropdown-up-in .kx-rows) > :nth-last-child(2) { --kx-row-wait: 12ms; }
+:is(.kryo-dropdown-in:is(.kx-menu, .kx-float--menu), .kryo-dropdown-in .kx-rows) > :nth-child(3), :is(.kryo-dropdown-up-in:is(.kx-menu, .kx-float--menu), .kryo-dropdown-up-in .kx-rows) > :nth-last-child(3) { --kx-row-wait: 24ms; }
+:is(.kryo-dropdown-in:is(.kx-menu, .kx-float--menu), .kryo-dropdown-in .kx-rows) > :nth-child(4), :is(.kryo-dropdown-up-in:is(.kx-menu, .kx-float--menu), .kryo-dropdown-up-in .kx-rows) > :nth-last-child(4) { --kx-row-wait: 36ms; }
+:is(.kryo-dropdown-in:is(.kx-menu, .kx-float--menu), .kryo-dropdown-in .kx-rows) > :nth-child(5), :is(.kryo-dropdown-up-in:is(.kx-menu, .kx-float--menu), .kryo-dropdown-up-in .kx-rows) > :nth-last-child(5) { --kx-row-wait: 48ms; }
+:is(.kryo-dropdown-in:is(.kx-menu, .kx-float--menu), .kryo-dropdown-in .kx-rows) > :nth-child(6), :is(.kryo-dropdown-up-in:is(.kx-menu, .kx-float--menu), .kryo-dropdown-up-in .kx-rows) > :nth-last-child(6) { --kx-row-wait: 60ms; }
+:is(.kryo-dropdown-in:is(.kx-menu, .kx-float--menu), .kryo-dropdown-in .kx-rows) > :nth-child(7), :is(.kryo-dropdown-up-in:is(.kx-menu, .kx-float--menu), .kryo-dropdown-up-in .kx-rows) > :nth-last-child(7) { --kx-row-wait: 72ms; }
+
+/* The label over a control that is pointed at. */
+@keyframes kryo-tooltip-in { from { opacity: 0; transform: translateY(3px) scale(0.96); } }
+@keyframes kryo-tooltip-out { to { opacity: 0; transform: translateY(2px) scale(0.98); } }
+
+/* ── The light that slides (SlideInk): one per row, never two that swap ──────
+   Its two edges travel at their own pace, the leading one first, so it
+   stretches towards the choice and gathers itself there. Only this layer is
+   painted: the edges are a clip, not a width. */
+.kx-ink {
+  position: absolute;
+  inset: 0 auto 0 0;
+  pointer-events: none;
+  background: var(--kx-ink-color, currentColor);
+  clip-path: inset(var(--kx-ink-t, 0px) calc(100% - var(--kx-ink-r)) var(--kx-ink-b, 0px) var(--kx-ink-l) round var(--kx-ink-round, 0px));
+}
+/* Not measured yet (or no scripts): the choice's own mark shows instead. */
+.kx-ink:not([data-ready]) { visibility: hidden; }
+.kx-ink--page { --kx-ink-color: var(--primary); --kx-ink-round: var(--kryo-radius); }
+:has(> .kx-ink--page[data-ready]) > .kx-nav__item[aria-current='page'] { background-color: transparent !important; }
+:root:not([data-design='shelf']) :is(.kx-ink--tab, .kx-ink--option) { display: none; }
+.kx-ink[data-slide] { --kx-lead: 240ms var(--kx-out); --kx-tail: 380ms var(--kx-move); }
+.kx-ink[data-slide='right'] { transition: --kx-ink-r var(--kx-lead), --kx-ink-l var(--kx-tail), --kx-ink-t 300ms var(--kx-move), --kx-ink-b 300ms var(--kx-move), opacity 160ms ease; }
+.kx-ink[data-slide='left'] { transition: --kx-ink-l var(--kx-lead), --kx-ink-r var(--kx-tail), --kx-ink-t 300ms var(--kx-move), --kx-ink-b 300ms var(--kx-move), opacity 160ms ease; }
+/* A list down the side (a settings rail). */
+.kx-ink[data-slide='down'] { transition: --kx-ink-b var(--kx-lead), --kx-ink-t var(--kx-tail), --kx-ink-l 300ms var(--kx-move), --kx-ink-r 300ms var(--kx-move), opacity 160ms ease; }
+.kx-ink[data-slide='up'] { transition: --kx-ink-t var(--kx-lead), --kx-ink-b var(--kx-tail), --kx-ink-l 300ms var(--kx-move), --kx-ink-r 300ms var(--kx-move), opacity 160ms ease; }
+
+/* ── Dialogs ─────────────────────────────────────────────────────────────────
+   The page behind dims; the panel grows from the press that opened it (its
+   `transform-origin`, use-presence.ts) and leaves faster than it came. The
+   dim is one fade: the frost over the page is on or off, never animated. The
+   names and lengths are in lib/motion.ts (`dialogMotion`). */
+@keyframes kryo-backdrop-in { from { opacity: 0; } }
+@keyframes kryo-backdrop-out { to { opacity: 0; } }
+.kryo-modal-backdrop {
+  background: color-mix(in oklch, black 50%, transparent);
+  backdrop-filter: blur(4px);
+  animation: kryo-backdrop-in 200ms ease-out backwards;
+}
+.kryo-modal-backdrop-out { animation: kryo-backdrop-out 200ms ease-in forwards; pointer-events: none; }
+.kryo-modal-panel { animation-timing-function: var(--kx-out); animation-fill-mode: both; }
+
+/* panel - editors and details: rises and settles. */
+@keyframes kryo-modal-panel-in { from { opacity: 0; transform: translateY(18px) scale(0.965); } }
+@keyframes kryo-modal-panel-out { to { opacity: 0; transform: translateY(8px) scale(0.98); } }
+/* pop - a quick decision. */
+@keyframes kryo-modal-pop-in { from { opacity: 0; transform: scale(0.92); } }
+@keyframes kryo-modal-pop-out { to { opacity: 0; transform: scale(0.96); } }
+/* sheet - off the bottom edge, the whole way. */
+@keyframes kryo-modal-sheet-in { from { transform: translateY(100%); } }
+@keyframes kryo-modal-sheet-out { to { transform: translateY(100%); } }
+/* drawer - against the right edge; the staff menu's, against the left. */
+@keyframes kryo-modal-drawer-in { from { transform: translateX(100%); } }
+@keyframes kryo-modal-drawer-out { to { transform: translateX(100%); } }
+@keyframes kryo-admin-drawer-in { from { transform: translateX(-100%); } }
+@keyframes kryo-admin-drawer-out { to { transform: translateX(-100%); } }
+/* unfold - search: down from its own top edge. */
+@keyframes kryo-modal-unfold-in { from { opacity: 0; transform: translateY(-14px) scale(0.97); } }
+@keyframes kryo-modal-unfold-out { to { opacity: 0; transform: translateY(-8px) scale(0.98); } }
+
+/* ── Toasts: up off the bar, and out to the side ─────────────────────────────
+   The stack closes over the one that left by its own height (`--kx-h`,
+   toast.tsx), after it has gone. */
+@keyframes kryo-toast-in { from { opacity: 0; transform: translateY(20px) scale(0.94); margin-top: calc(-0.5rem - var(--kx-h, -0.5rem)); } }
+@keyframes kryo-toast-out {
+  0% { opacity: 1; transform: none; height: var(--kx-h); margin-bottom: 0; }
+  45% { opacity: 0; transform: translateX(28px) scale(0.97); height: var(--kx-h); margin-bottom: 0; }
+  100% { opacity: 0; transform: translateX(28px) scale(0.97); height: 0; margin-bottom: -0.5rem; }
+}
+.kryo-toast-in { animation: kryo-toast-in 340ms var(--kx-out) backwards; }
+.kryo-toast-out { animation: kryo-toast-out 300ms ease both; border-block-width: 0; pointer-events: none; }
+/* The time a toast has left, draining. */
+@keyframes kryo-toast-timer { to { transform: scaleX(0); } }
+.kryo-toast-timer { transform-origin: left center; animation: kryo-toast-timer linear both; }
+
+/* ── A panel changed in place ────────────────────────────────────────────────
+   It comes from the side its tab is on: the row's light says which way it
+   went (`data-kx-dir` on <html>, SlideInk). A row that has none: a small rise. */
+@keyframes kryo-pane-in { from { opacity: 0; transform: translate3d(var(--kx-pane-x, 0), var(--kx-pane-y, 6px), 0); } }
+[data-kx-dir='right'] .kryo-tab-pane { --kx-pane-x: 18px; --kx-pane-y: 0; }
+[data-kx-dir='left'] .kryo-tab-pane { --kx-pane-x: -18px; --kx-pane-y: 0; }
+.kryo-tab-pane { animation: kryo-pane-in 320ms var(--kx-out) backwards; }
+
+/* A list or a page drawn again: the new one fades in over nothing moving.
+   `backwards`, never `both`: a fill that outlives the animation would keep
+   `main` a stacking context, and the fixed controls inside it would stop
+   layering against the rest of the page. A page's placeholder waits a moment,
+   so a page that loads quickly never flashes grey boxes. */
+@keyframes kryo-view-in { from { opacity: 0; } }
+.kryo-view-in { animation: kryo-view-in 260ms ease-out backwards; }
+
+/* A number that changed (Num): the new one comes from below when it went up,
+   from above when it went down. The first one just stands there. */
+@keyframes kx-num-in { from { opacity: 0; transform: translateY(var(--kx-num-from)); } }
+.kx-num { display: inline-block; }
+.kx-num[data-way] { --kx-num-from: 0.55em; animation: kx-num-in 260ms var(--kx-out) backwards; }
+.kx-num[data-way='down'] { --kx-num-from: -0.55em; }
+
+/* Anything that just needs to arrive. */
+@keyframes kryo-fade-up { from { opacity: 0; transform: translateY(10px); } }
+.kryo-fade-up { animation: kryo-fade-up 360ms var(--kx-out) backwards; }
+
+/* ── What opens in place (details) ───────────────────────────────────────────
+   Its height eases both ways where the browser can animate to `auto`, and
+   what is inside comes in with it; the page under it never jumps. */
+@keyframes kryo-accordion-open { from { opacity: 0; transform: translateY(-6px); } }
+details[open] > :not(summary) { animation: kryo-accordion-open 320ms var(--kx-out) backwards; }
+@supports (interpolate-size: allow-keywords) {
+  details { interpolate-size: allow-keywords; }
+  details::details-content {
+    block-size: 0;
+    overflow-y: clip;
+    opacity: 0;
+    transition: block-size 320ms var(--kx-move), opacity 200ms ease, content-visibility 320ms allow-discrete;
+  }
+  details[open]::details-content { block-size: auto; opacity: 1; }
+}
+
+/* ── Something that is not here yet ──────────────────────────────────────────
+   The block in its own weight, and one soft light that crosses it. The light
+   is a layer that moves; the block itself is painted once. */
+@keyframes kryo-skeleton-pass { from { transform: translateX(-100%); } 62%, to { transform: translateX(100%); } }
+:where(.kryo-skeleton:not(.absolute, .fixed, .sticky)) { position: relative; }
+.kryo-skeleton { overflow: hidden; }
+.kryo-skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(100deg, transparent 20%, color-mix(in oklch, var(--foreground) 8%, transparent) 50%, transparent 80%);
+  transform: translateX(-100%);
+  animation: kryo-skeleton-pass 2.1s cubic-bezier(0.4, 0.1, 0.4, 1) infinite;
+}
+
+/* ── How far along ───────────────────────────────────────────────────────────
+   The fill is as wide as its track and slides in from the left (`--p`, 0 to
+   1), so nothing is laid out again as it grows. Its front is the dissolving
+   edge, in cells of 3px; full, it is whole. */
+.kx-fill {
+  position: absolute;
+  inset: 0;
+  background: var(--kx-fill, currentColor);
+  transform: translateX(calc((clamp(0, var(--p, 0), 1) - 1) * 100%));
+  transition: transform 620ms var(--kx-move);
+  mask-image:
+    linear-gradient(90deg, #000 calc(100% - 28px), transparent 0),
+    linear-gradient(90deg, #000 calc(100% - 4px), transparent 0), var(--kx-cells-0),
+    linear-gradient(90deg, #000 calc(100% - 12px), transparent 0), var(--kx-cells-1),
+    linear-gradient(90deg, #000 calc(100% - 20px), transparent 0), var(--kx-cells-2),
+    linear-gradient(90deg, #000 calc(100% - 28px), transparent 0), var(--kx-cells-3);
+  --kx-t: 48px 57.6px; /* the pattern's own shape, 160 x 192: any other leaves holes */
+  mask-size: 100% 100%, 100% 100%, var(--kx-t), 100% 100%, var(--kx-t), 100% 100%, var(--kx-t), 100% 100%, var(--kx-t);
+  mask-position: right top;
+  mask-composite: add, intersect;
+}
+.kx-fill[data-full] { mask-image: none; }
+@keyframes kx-fill-grow { from { transform: translateX(-100%); } }
+.kx-fill--grow { animation: kx-fill-grow 700ms var(--kx-out) backwards; }
+/* Work with no total: a run crosses the track, its front the same edge and
+   its tail fading out behind it. */
+@keyframes kx-fill-run { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+.kx-fill--run {
+  right: auto;
+  width: 40%;
+  background: linear-gradient(90deg, transparent, var(--kx-fill, currentColor) 70%);
+  animation: kx-fill-run 1.5s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
+/* A page on its way (nav-progress.tsx): it eases toward the edge and is taken
+   away the moment the page lands, and never claims to have arrived. */
+@keyframes kryo-nav-progress {
+  0% { transform: translateX(-100%); }
+  40% { transform: translateX(-45%); }
+  75% { transform: translateX(-18%); }
+}
+.kryo-nav-progress { transform: translateX(-6%); animation: kryo-nav-progress 8s var(--kx-out) backwards; }
+
+/* ── The 3x3 matrix ──────────────────────────────────────────────────────────
+   Kryoto's nine dots for working, arriving, checking, waiting, done, failed
+   (components/ui/matrix.tsx says which). A dot lights quickly and dims slowly,
+   so what runs round the ring is one light with a tail, not nine switches;
+   a shape's dots land one after another, as the stroke is drawn. Each dot's
+   still ink is `--o`; off is a trace, so the grid can always be read. */
+.kryo-matrix {
+  display: inline-grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  gap: 14%;
+  vertical-align: middle;
+}
+/* One dot of the matrix, wherever a dot stands alone (a timeline node). Its
+   shape is the matrix's, not the reader's corner choice: a dot is a dot. */
+.kryo-dot,
+.kryo-matrix > i {
+  border-radius: var(--kryo-m-r, 20%);
+  background: currentColor;
+  opacity: var(--o, 0.14);
+}
+@keyframes kryo-m-orbit { 0% { opacity: 1; } 14% { opacity: 0.66; } 30% { opacity: 0.34; } 50%, 88% { opacity: 0.14; } 100% { opacity: 1; } }
+@keyframes kryo-m-orbit2 { 0%, 50%, 100% { opacity: 1; } 12%, 62% { opacity: 0.5; } 26%, 40%, 76%, 90% { opacity: 0.14; } }
+@keyframes kryo-m-stage-1 { 0%, 8% { opacity: 0.14; } 22%, 86% { opacity: 1; } 100% { opacity: 0.14; } }
+@keyframes kryo-m-stage-2 { 0%, 28% { opacity: 0.14; } 42%, 86% { opacity: 1; } 100% { opacity: 0.14; } }
+@keyframes kryo-m-stage-3 { 0%, 48% { opacity: 0.14; } 62%, 86% { opacity: 1; } 100% { opacity: 0.14; } }
+@keyframes kryo-m-scan { 0% { opacity: 1; } 45%, 78% { opacity: 0.14; } 100% { opacity: 1; } }
+@keyframes kryo-m-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.14; } }
+@keyframes kryo-m-resolve { from { opacity: 0.14; transform: scale(0.4); } 60% { transform: scale(1.16); } to { opacity: var(--o); transform: none; } }
+
+/* ── Less motion: the end state, at once ─────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  .kx-resolve,
+  img[data-kx-reveal='in'] { animation: none !important; mask-image: none; }
+  .kryo-dropdown-in, .kryo-dropdown-up-in, .kryo-dropdown-out, .kryo-dropdown-up-out,
+  :is(:is(.kryo-dropdown-in, .kryo-dropdown-up-in):is(.kx-menu, .kx-float--menu), :is(.kryo-dropdown-in, .kryo-dropdown-up-in) .kx-rows) > :nth-child(-n + 40),
+  .kryo-modal-panel, .kryo-modal-backdrop, .kryo-modal-backdrop-out,
+  .kryo-toast-in, .kryo-toast-out, .kryo-toast-timer,
+  .kryo-tab-pane, .kryo-view-in, .kryo-fade-up, .kx-num, main, main.kryo-skeleton-in,
+  details[open] > :not(summary),
+  .kryo-skeleton::after, .kryo-nav-progress, .kryo-matrix > i, .kx-fill--grow { animation: none !important; }
+  .kryo-nav-progress { opacity: 0.5; }
+  details::details-content, .kx-ink[data-slide], .kx-fill { transition: none !important; }
+  .kx-fill--run { animation: none; transform: translateX(75%); }
+}
+[data-motion='reduced'] :is(.kx-resolve, img[data-kx-reveal='in']) { animation: none !important; mask-image: none; }
+[data-motion='reduced'] :is(
+  .kryo-dropdown-in, .kryo-dropdown-up-in, .kryo-dropdown-out, .kryo-dropdown-up-out,
+  :is(:is(.kryo-dropdown-in, .kryo-dropdown-up-in):is(.kx-menu, .kx-float--menu), :is(.kryo-dropdown-in, .kryo-dropdown-up-in) .kx-rows) > :nth-child(-n + 40),
+  .kryo-modal-panel, .kryo-modal-backdrop, .kryo-modal-backdrop-out,
+  .kryo-toast-in, .kryo-toast-out, .kryo-toast-timer,
+  .kryo-tab-pane, .kryo-view-in, .kryo-fade-up, .kx-num, main,
+  details[open] > :not(summary),
+  .kryo-nav-progress, .kryo-matrix > i, .kx-fill--grow
+) { animation: none !important; }
+[data-motion='reduced'] .kryo-skeleton::after { animation: none !important; }
+[data-motion='reduced'] .kryo-nav-progress { opacity: 0.5; }
+[data-motion='reduced'] details::details-content { transition: none !important; }
+[data-motion='reduced'] :is(.kx-ink[data-slide], .kx-fill) { transition: none !important; }
+[data-motion='reduced'] .kx-fill--run { animation: none; transform: translateX(75%); }
+
+/* Linux's WebKit paints a mask again for every frame of every picture: a plain fade there. */
+[data-os='linux'] :is(.kx-resolve, img[data-kx-reveal='in']) { mask-image: none; animation: kx-fade 260ms ease backwards; }

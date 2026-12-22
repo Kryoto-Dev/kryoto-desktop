@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft, ArrowRight, Library, Store, User, Users, type LucideIcon } from '@/ui/pixel-icons'
 import { Floating, IconButton, MENU_PANEL, MenuList, useDismiss, useNativeOpen, type MenuEntry } from '@/ui'
+import { SlideInk } from '@/ui/SlideInk'
 import { useI18n } from '@/i18n'
 import { isTauri } from '@/lib/bridge'
 import { closeMenu, onPopupHover, openMenu, popupOpen } from '@/lib/popup'
@@ -70,30 +71,6 @@ export function NavBar({
   }, [current, target])
   const active = target ?? current
 
-  const track = useRef<HTMLDivElement | null>(null)
-  const slots = useRef(new Map<TopTab, HTMLElement>())
-  const [pill, setPill] = useState<{ left: number; width: number } | null>(null)
-  const measure = useCallback(() => {
-    const el = slots.current.get(active)
-    if (!el) return setPill(null)
-    setPill((p) => (p && p.left === el.offsetLeft && p.width === el.offsetWidth ? p : { left: el.offsetLeft, width: el.offsetWidth }))
-  }, [active])
-  useLayoutEffect(measure)
-  useEffect(() => {
-    if (!track.current) return
-    // On the next frame, as every observer here does (KB-0251).
-    let frame = 0
-    const ro = new ResizeObserver(() => {
-      cancelAnimationFrame(frame)
-      frame = requestAnimationFrame(measure)
-    })
-    ro.observe(track.current)
-    slots.current.forEach((el) => ro.observe(el))
-    return () => {
-      cancelAnimationFrame(frame)
-      ro.disconnect()
-    }
-  }, [measure, tabs.length])
   const shownTabs = fold >= FOLD.profile ? tabs.filter((t) => t.id !== 'profile') : tabs
 
   return (
@@ -106,14 +83,8 @@ export function NavBar({
           <ArrowRight className="size-4" />
         </IconButton>
       </div>
-      <div ref={track} className="k-dock kryo-pill relative flex shrink-0 items-center gap-1 border border-border bg-card p-1">
-        {pill ? (
-          <span
-            aria-hidden
-            className="kryo-pill pointer-events-none absolute bottom-1 top-1 bg-primary transition-[left,width] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]"
-            style={{ left: pill.left, width: pill.width }}
-          />
-        ) : null}
+      <div className="k-dock kryo-pill relative flex shrink-0 items-center gap-1 border border-border bg-card p-1">
+        <SlideInk of="nav" />
         {shownTabs.map((t) => (
           <NavTab
             key={t.id}
@@ -122,10 +93,6 @@ export function NavBar({
             noIcon={fold >= FOLD.tabIcons && fold < FOLD.labels}
             current={active === t.id}
             native={overStore && isTauri()}
-            slot={(el) => {
-              if (el) slots.current.set(t.id, el)
-              else slots.current.delete(t.id)
-            }}
             onPress={() => setTarget(t.id)}
           />
         ))}
@@ -155,7 +122,6 @@ function NavTab({
   noIcon,
   current,
   native,
-  slot,
   onPress,
 }: {
   tab: NavTabSpec
@@ -164,7 +130,6 @@ function NavTab({
   noIcon: boolean
   current: boolean
   native: boolean
-  slot: (el: HTMLElement | null) => void
   onPress: () => void
 }) {
   const TabIcon = TAB_ICONS[tab.id]
@@ -225,10 +190,7 @@ function NavTab({
 
   return (
     <div
-      ref={(el) => {
-        wrapper.current = el
-        slot(el)
-      }}
+      ref={wrapper}
       className="relative"
       onPointerEnter={() => {
         onTab.current = true
@@ -271,7 +233,7 @@ function NavTab({
           tab.onOpen()
         }}
         className={cn(
-          'kryo-pill relative flex h-9 max-w-56 items-center gap-2 text-xs font-bold uppercase tracking-[0.16em] transition-colors duration-300',
+          'k-nav__tab kryo-pill relative flex h-9 max-w-56 items-center gap-2 text-xs font-bold uppercase tracking-[0.16em] transition-colors duration-150',
           iconOnly ? 'px-3' : 'px-3.5',
           current ? 'text-primary-foreground' : 'text-muted-foreground hover:bg-secondary hover:text-foreground',
         )}

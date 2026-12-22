@@ -19,18 +19,18 @@ import { cn } from '@/lib/utils'
  *   tick   in a queue
  *   checker  processing
  *
- * Motion is always hard steps (`step-end`), never an ease: a matrix switches,
- * it does not glide. Shapes "resolve" - their dots light one at a time in the
- * order you would draw the stroke - and then hold. With motion reduced, every
- * state is a still frame that still says the same thing.
+ * A dot lights quickly and dims slowly, so what runs round the ring is one
+ * light with a tail. Shapes "resolve" - their dots land one after another in
+ * the order you would draw the stroke - and then hold. With motion reduced,
+ * every state is a still frame that still says the same thing.
  *
  * Four levels of ink, and nothing else: full, half, low, and a trace that
  * keeps the grid legible when a dot is "off".
  *
  * kryo.to's components/ui/matrix.tsx, copied: the Store in this window is the
  * site, and a state has to look the same on both sides of that edge. Keep the
- * two in step - the CSS is "The 3x3 matrix" in styles.css here and in the
- * site's globals.css. Pure markup and CSS, costing nothing while idle. Size with `size-*`, colour
+ * two in step - the CSS is "The 3x3 matrix" in motion.css here and on the
+ * site. Pure markup and CSS, costing nothing while idle. Size with `size-*`, colour
  * with `text-*`: the dots are `currentColor`.
  */
 
@@ -98,12 +98,12 @@ function cellAnimation(motion: Motion, cell: Cell, spec: Spec): string | null {
       const k = RING.indexOf(cell)
       if (k < 0) return null
       const name = motion === 'orbit' ? 'kryo-m-orbit' : 'kryo-m-orbit2'
-      return `${name} 880ms step-end ${k * 110 - 880}ms infinite`
+      return `${name} 960ms linear ${k * 120 - 960}ms infinite`
     }
     case 'fill': {
       // Rows arrive bottom-up: empty, one row, two, full, and round again.
       const stage = 3 - Math.floor(cell / 3)
-      return `kryo-m-stage-${stage} 1320ms step-end infinite`
+      return `kryo-m-stage-${stage} 1500ms ease-in-out infinite`
     }
     case 'signal': {
       // Three bars of rising height: columns 0, 1, 2 are one, two and three
@@ -111,24 +111,24 @@ function cellAnimation(motion: Motion, cell: Cell, spec: Spec): string | null {
       const col = cell % 3
       const row = Math.floor(cell / 3)
       if (row < 2 - col) return null
-      return `kryo-m-stage-${col + 1} 1320ms step-end infinite`
+      return `kryo-m-stage-${col + 1} 1500ms ease-in-out infinite`
     }
     case 'tick': {
       if (cell < 6) return null
-      return `kryo-m-stage-${cell - 5} 1320ms step-end infinite`
+      return `kryo-m-stage-${cell - 5} 1500ms ease-in-out infinite`
     }
     case 'scan': {
       const col = cell % 3
-      return `kryo-m-scan 660ms step-end ${col * 220 - 660}ms infinite`
+      return `kryo-m-scan 1100ms ease-in-out ${col * 220 - 1100}ms infinite`
     }
     case 'blink':
-      return cell === 4 ? 'kryo-m-blink 1400ms step-end infinite' : null
+      return cell === 4 ? 'kryo-m-blink 1600ms ease-in-out infinite' : null
     case 'checker':
-      return `kryo-m-blink 440ms step-end ${cell % 2 === 0 ? 0 : -220}ms infinite`
+      return `kryo-m-blink 1000ms ease-in-out ${cell % 2 === 0 ? 0 : -500}ms infinite`
     case 'resolve': {
       const n = spec.stroke?.indexOf(cell) ?? -1
       if (n < 0) return null
-      return `kryo-m-resolve 1ms step-end ${90 + n * 60}ms both`
+      return `kryo-m-resolve 260ms var(--kx-out) ${80 + n * 45}ms both`
     }
     default:
       return null
@@ -210,7 +210,7 @@ export function Matrix({
         if (determinate) {
           const order = FILL_ORDER.indexOf(cell)
           ink = order < lit ? FULL : TRACE
-          animation = cell === head ? 'kryo-m-blink 880ms step-end infinite' : null
+          animation = cell === head ? 'kryo-m-blink 1100ms ease-in-out infinite' : null
           if (cell === head) ink = HALF
         } else {
           ink = spec.frame[cell] ?? TRACE

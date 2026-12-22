@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Play } from '@/ui/pixel-icons'
 import { Matrix } from '@/ui'
 import { on } from '@/lib/bridge'
@@ -7,6 +7,8 @@ import type { ChatMessage } from '@/lib/chat'
 import { notify } from '@/lib/notify'
 import { play } from '@/lib/sound'
 import type { SettingsTarget } from '@/lib/settings-links'
+import { reducedMotion } from '@/lib/motion'
+import { leaves } from '@/ui/leave'
 import { cn } from '@/lib/utils'
 
 /** A button beside the notice: Undo, for one that confirms something the player can take back. */
@@ -127,11 +129,13 @@ export function toastLine(t: Pick<Toast, 'title' | 'body'>): string {
  * latest one instead. `children` sit above them in the same corner.
  */
 export function Toasts({ toasts, onOpen, onDismiss, children }: { toasts: Toast[]; onOpen: (t: Toast) => void; onDismiss: (key: number) => void; children?: ReactNode }) {
+  const stack = useRef<HTMLDivElement>(null)
+  useSettle(stack)
   return (
-    <div aria-live="polite" className="fixed bottom-14 right-4 z-[600] grid max-w-[min(30rem,calc(100vw-2rem))] justify-items-end gap-1.5">
+    <div ref={stack} aria-live="polite" className="fixed bottom-14 right-4 z-[600] grid max-w-[min(30rem,calc(100vw-2rem))] justify-items-end gap-1.5">
       {children}
       {toasts.map((t) => (
-        <div key={t.key} className="kryo-toast kryo-pill flex min-h-8 max-w-full items-center gap-1 border border-border bg-card py-1 pl-1 pr-1.5 shadow-lg shadow-black/40">
+        <div key={t.key} ref={leaves} className="kryo-toast kryo-pill flex min-h-8 max-w-full items-center gap-1 border border-border bg-card py-1 pl-1 pr-1.5 shadow-lg shadow-black/40">
           <button
             type="button"
             onClick={() => {
@@ -158,6 +162,22 @@ export function Toasts({ toasts, onOpen, onDismiss, children }: { toasts: Toast[
       ))}
     </div>
   )
+}
+
+/** The notices that stay slide to their new places when one comes or goes, rather than jumping there. */
+function useSettle(stack: React.RefObject<HTMLElement | null>) {
+  const tops = useRef(new WeakMap<Element, number>())
+  useLayoutEffect(() => {
+    const el = stack.current
+    if (!el) return
+    const from = el.getBoundingClientRect().top
+    for (const one of el.children as Iterable<HTMLElement>) {
+      const top = from + one.offsetTop
+      const was = tops.current.get(one)
+      tops.current.set(one, top)
+      if (was !== undefined && Math.abs(was - top) > 1 && !reducedMotion()) one.animate([{ translate: `0 ${was - top}px` }, { translate: '0 0' }], { duration: 280, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' })
+    }
+  })
 }
 
 /** The notice's Undo (or other action, or its No): runs it and puts the notice away. */
