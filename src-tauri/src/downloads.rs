@@ -170,6 +170,11 @@ pub struct Download {
     /// has any (`ask_for_parts`).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub may_ask_parts: bool,
+    /// The answer to "Updates" in the install dialog: it updates by itself, or
+    /// asks. None: as Settings says (`library::upsert_installed`).
+    pub auto_update: Option<bool>,
+    /// An update Kryoto started, not a press: it never opens a window.
+    pub by_itself: bool,
     /// Waiting for that answer (`download_pick_parts`); the queue goes past it.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub ask_parts: bool,
@@ -1240,6 +1245,38 @@ pub(crate) fn enqueue_release<R: Runtime>(app: &AppHandle<R>, slug: &str, title:
         return if status == Status::Paused { requeue(app, &id) } else { Ok(()) };
     }
     enqueue_item(app, format!("{RELEASE_URL}{slug}"), Some(slug.to_string()), title, None, release, None)
+}
+
+/// Update on an installed game (its button, or by itself): kryo.to's current
+/// build straight into the queue, from KDN or the archive's sources. No page
+/// opens, unless kryo.to wants its check first (`mint_link`).
+#[tauri::command(async)]
+pub fn game_update(app: AppHandle, id: String, by_itself: bool) -> Result<(), String> {
+    let game = library::load(&app)?.into_iter().find(|g| g.id == id).ok_or("That game is not in the library.")?;
+    let slug = game.slug.ok_or("This game is not linked to kryo.to.")?;
+    let of_this = |d: &Download| d.slug.as_deref() == Some(slug.as_str()) && d.addon.is_none() && d.addon_release.is_none() && !d.url.starts_with("kdn:");
+    // One that stopped part way carries on with what it has.
+    let part_way = app.state::<Downloads>().list.lock().map_err(|_| "download list lock poisoned")?.iter().find(|d| of_this(d) && d.release.is_none() && d.status == Status::Failed && (d.received > 0 || d.kdn.is_some())).map(|d| d.id.clone());
+    // Before it runs: whether a window may open is read as it asks for its link.
+    if let Some(id) = part_way {
+        edit(&app, &id, |d| d.by_itself = by_itself);
+        requeue(&app, &id)?;
+    } else {
+        enqueue_release(&app, &slug, Some(game.title), None)?;
+        if let Ok(mut list) = app.state::<Downloads>().list.lock() {
+            list.iter_mut().filter(|d| of_this(d) && !matches!(d.status, Status::Installed | Status::Canceled)).for_each(|d| d.by_itself = by_itself);
+        }
+    }
+    persist(&app);
+    Ok(())
+}
+
+/// "Updates" in the install dialog, for the game this row installs.
+#[tauri::command(async)]
+pub fn download_set_updates(app: AppHandle, id: String, auto: bool) -> Result<(), String> {
+    edit(&app, &id, |d| d.auto_update = Some(auto)).ok_or("That download is gone.")?;
+    persist(&app);
+    Ok(())
 }
 
 /// The address of a row that is a release by its name alone: KDN or, failing
@@ -2653,6 +2690,13 @@ async fn mint_link<R: Runtime>(app: &AppHandle<R>, id: &str) -> Result<(), Strin
                 return Err(ADDON_CHALLENGE.into());
             }
             Err(crate::phone::MintError::Challenge) => {
+                // Update was pressed: its sheet opens, and the link its Download
+                // mints carries this row on (`failed_copy`).
+                if d.url.starts_with(RELEASE_URL) && !d.by_itself {
+                    if let Some(slug) = d.slug.as_deref().filter(|s| open_window_once(s)) {
+                        let _ = app.emit_to("main", "store-download-page", slug.to_string());
+                    }
+                }
                 return Err(format!("kryo.to wants a check only its page can pass. Press Download on {}'s page, or Retry later.", d.meta.title));
             }
         }
@@ -7168,6 +7212,7 @@ pub(crate) fn installed_entry(item: &Download, title: &str, root: &Path, executa
         build_sha: item.sha256.clone().filter(|_| item.verified || item.installed_unmatched),
         // The player's own file that matched nothing kryo.to lists.
         unverified: item.from_file && !item.verified,
+        auto_update: item.auto_update,
         // An older build keeps itself; the current one follows updates.
         pinned_version: item.release.clone(),
         short: item.meta.short.clone(),

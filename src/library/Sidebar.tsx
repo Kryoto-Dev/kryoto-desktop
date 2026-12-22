@@ -20,6 +20,8 @@ import { gameContext } from '@/library/context'
 import { BranchTag, copyLabel } from '@/library/BranchTag'
 import { askInstall, collections, useCollections, type Collection, type CollectionGame } from '@/lib/collections'
 import { NewDot } from '@/ui/FeatureNotice'
+import { updateState } from '@/library/UpdateState'
+import type { GameUpdate } from '@/lib/game-updates'
 import { requestPath } from '@/lib/game-help'
 
 type Shelf = 'installed' | 'saved' | SavedStatus
@@ -62,6 +64,7 @@ export const Sidebar = memo(function Sidebar({
   onHome,
   onSelect,
   onPlay,
+  updates,
   onStop,
   onContext,
   onSavedContext,
@@ -83,7 +86,10 @@ export const Sidebar = memo(function Sidebar({
   homeActive: boolean
   onHome: () => void
   onSelect: (id: string) => void
+  /** A game's main button: Play, or its update when it has one. */
   onPlay: (game: LibraryGame) => void
+  /** By game id (lib/game-updates.ts). */
+  updates?: ReadonlyMap<string, GameUpdate>
   onStop: (game: LibraryGame) => void
   onContext: (game: LibraryGame, x: number, y: number) => void
   onSavedContext?: (game: SavedEntry, x: number, y: number) => void
@@ -327,6 +333,11 @@ export const Sidebar = memo(function Sidebar({
           <span className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider text-success">
             <span className="kryo-blink size-1.5 rounded-full bg-success" />
             Running
+          </span>
+        ) : updates?.has(g.id) ? (
+          <span className="flex shrink-0 items-center gap-1 text-[10px] tabular-nums" title={updateState(t, updates.get(g.id)!)}>
+            {updates.get(g.id)!.state === 'going' ? `${Math.floor(updates.get(g.id)!.progress * 100)}%` : null}
+            <DownloadIcon className="size-3" aria-label={updateState(t, updates.get(g.id)!)} />
           </span>
         ) : null}
       </button>

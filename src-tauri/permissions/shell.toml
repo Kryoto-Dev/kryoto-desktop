@@ -135,7 +135,7 @@ commands.allow = [
   "download_cancel",
   "download_pick_folder",
   "kdn_install",
-  "download_take_mirror",
+  "download_take_mirror", "game_update", "download_set_updates",
   "kdn_verify",
   "kdn_verify_cancel",
   "kdn_row_parts",

@@ -69,6 +69,9 @@ pub struct LibraryGame {
     /// alone: no update is offered or fetched for it, and a repair left
     /// unfinished no longer stops Play. Reinstalling it clears this.
     pub keep_files: bool,
+    /// Updates: by itself, or Ask me. Set when it is installed, changed in
+    /// Properties; None (an older install) follows Settings.
+    pub auto_update: Option<bool>,
     pub playtime_seconds: u64,
     pub last_played: Option<u64>,
     pub added_at: u64,
@@ -1192,6 +1195,7 @@ pub fn upsert_installed<R: Runtime>(app: &AppHandle<R>, mut game: LibraryGame) -
     // What the folder remembers from an earlier install, read before this
     // install writes its own marker over it.
     let remembered = read_marker(Path::new(&game.install_dir));
+    let auto_update = crate::settings::load(app).auto_update_games;
     update(app, |games| {
         if let Some(slug) = game.slug.clone() {
             if let Some(slot) = games.iter_mut().find(|g| g.slug.as_deref() == Some(slug.as_str())) {
@@ -1237,6 +1241,7 @@ pub fn upsert_installed<R: Runtime>(app: &AppHandle<R>, mut game: LibraryGame) -
         }
         game.id = id;
         game.apply_overrides = true;
+        game.auto_update = game.auto_update.or(Some(auto_update));
         game.added_at = now();
         // Installed again into a folder that remembers hours played: offered
         // back on the first Play, never added by itself.

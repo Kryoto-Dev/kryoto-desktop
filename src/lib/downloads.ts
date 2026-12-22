@@ -64,6 +64,8 @@ export type Download = {
   parts?: string[] | null
   /** Waiting for the player to pick them. */
   askParts?: boolean
+  /** "Updates" as answered for it; none: as Settings says. */
+  autoUpdate?: boolean | null
   /** KDN is not open to this account now, in kryo.to's words (in `error` too), with its page that explains it. */
   locked?: { message: string; learnMore?: string } | null
   /** The archive is the player's own file, installed from where it is (from_file.rs). */
@@ -121,6 +123,10 @@ export const downloads = {
   list: () => call<Download[]>('downloads_list'),
   /** Sleep or shut down when the queue finishes; `null` is do nothing, and cancels a countdown. */
   whenDone: (action: WhenDone['action']) => call<WhenDone>('downloads_when_done', { action }),
+  /** Update an installed game to kryo.to's current build. `byItself`: nobody pressed anything. */
+  update: (gameId: string, byItself: boolean) => call<void>('game_update', { id: gameId, byItself }),
+  /** "Updates" for the game a waiting download installs. */
+  setUpdates: (id: string, auto: boolean) => call<void>('download_set_updates', { id, auto }),
   pause: (id: string) => call<void>('download_pause', { id }),
   resume: (id: string) => call<void>('download_resume', { id }),
   /** A row KDN is locked for carries on from one of its mirrors. */

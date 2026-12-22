@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Busy, Button, Check, Modal } from '@/ui'
+import { Busy, Button, Check, Label, Modal, Segmented } from '@/ui'
 import { errorText } from '@/lib/bridge'
 import { downloads, formatBytes, useDownloads, type RowParts } from '@/lib/downloads'
 import { FolderChoice, defaultFolder, useLibraryFolders } from '@/downloads/FolderChoice'
@@ -36,7 +36,10 @@ export function InstallFolderPrompt() {
   const choices = release?.parts ?? null
   const [parts, setParts] = useState<ReadonlySet<string>>(new Set())
   // Also ticked: Settings > Game language, else this PC's, when the release has it.
-  const mine = `lang:${preferredLanguage(null, useSettings()?.gameLanguage, navigator.languages) ?? ''}`
+  const settings = useSettings()
+  const [auto, setAuto] = useState<boolean | null>(null)
+  const updates = auto ?? settings?.autoUpdateGames ?? false
+  const mine = `lang:${preferredLanguage(null, settings?.gameLanguage, navigator.languages) ?? ''}`
 
   useEffect(() => {
     setError(null)
@@ -47,6 +50,7 @@ export function InstallFolderPrompt() {
   useEffect(() => {
     setRelease(null)
     setError(null)
+    setAuto(null)
     if (!id) return
     let cancelled = false
     void downloads
@@ -87,6 +91,7 @@ export function InstallFolderPrompt() {
   }
   const install = (folder: string, alwaysDefault: boolean) =>
     answer(async () => {
+      await downloads.setUpdates(waiting.id, updates)
       // The parts first: picking the folder is what starts it.
       if (choices?.length) await downloads.pickParts(waiting.id, chosen.map((c) => c.id))
       if (asksFolder) await downloads.pickFolder(waiting.id, folder, alwaysDefault)
@@ -134,6 +139,11 @@ export function InstallFolderPrompt() {
           label={t('downloads.folder.alwaysDefault')}
         />
       ) : null}
+      <div className="grid gap-2">
+          <Label>{t('updates.setting')}</Label>
+          <Segmented label={t('updates.setting')} value={updates ? 'auto' : 'ask'} options={[{ value: 'auto', label: t('updates.automatic') }, { value: 'ask', label: t('updates.ask') }]} onChange={(v) => setAuto(v === 'auto')} />
+          <p className="text-[11px] leading-relaxed text-muted-foreground">{t('updates.hint')}</p>
+      </div>
       {error || (asksFolder && foldersError) ? <p className="text-xs text-destructive">{error ?? foldersError}</p> : null}
     </Modal>
   )

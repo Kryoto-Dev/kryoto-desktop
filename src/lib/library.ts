@@ -1,3 +1,4 @@
+import { NEW_UPLOAD } from '@/lib/game-updates'
 import { call, errorText, isTauri, isWeb, on } from '@/lib/bridge'
 import { logWarn } from '@/lib/log'
 import { catalogApiUrl } from '@/lib/endpoint'
@@ -92,6 +93,8 @@ export type LibraryGame = {
   mangohud?: boolean | null
   /** The player changed its files: Kryoto stops offering updates and asking to repair it. */
   keepFiles?: boolean
+  /** Updates: by itself (true) or Ask me; null follows Settings (installed before games had their own). */
+  autoUpdate?: boolean | null
   playtimeSeconds: number
   lastPlayed: number | null
   addedAt: number
@@ -193,13 +196,8 @@ export type KryoAddon = {
   language?: string | null
 }
 
-/**
- * Marks a "latest" that is the installed build number uploaded again: the file
- * on kryo.to was replaced under the same number, or a new upload came with no
- * number at all. Compared as a version, it differs from the one installed, so
- * every place that offers updates offers it.
- */
-export const NEW_UPLOAD = ' (new upload)'
+/** Every place that offers updates reads this as newer (lib/game-updates.ts). */
+export { NEW_UPLOAD }
 
 /** The build kryo.to offers this installed game now, given its current version: that, or the same one marked {@link NEW_UPLOAD}. */
 export async function latestFor(game: Pick<LibraryGame, 'slug' | 'version' | 'buildSha' | 'unverified'>, version: string | null): Promise<string | null> {

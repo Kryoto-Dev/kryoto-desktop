@@ -1,12 +1,13 @@
 import { useState } from 'react'
-import { Button, Check, Section } from '@/ui'
+import { useT } from '@/i18n'
+import { Button, Section, Segmented } from '@/ui'
 import { errorText } from '@/lib/bridge'
 import { pickPath } from '@/lib/pick'
 import type { Settings } from '@/lib/settings'
 
 /**
- * Settings > Downloads: game updates. Automatic updates are opt-in, with the
- * reason they are not on by default said out loud, and the backup folder that
+ * Settings > Downloads: Updates. What a new game starts with (Automatic or Ask
+ * me; each game has its own in Properties), and the backup folder that
  * makes an update undoable (src-tauri game_update.rs).
  */
 export function GameUpdatesSection({
@@ -16,6 +17,7 @@ export function GameUpdatesSection({
   settings: Settings
   set: <K extends keyof Settings>(k: K, v: Settings[K]) => void
 }) {
+  const t = useT()
   const [error, setError] = useState<string | null>(null)
 
   async function choose() {
@@ -30,10 +32,15 @@ export function GameUpdatesSection({
 
   return (
     <Section
-      title="Game updates"
-      hint="A new build can stop working with its emulator setup, a fix or a mod made for the old one, so this is off unless you turn it on. Kept builds (Properties > Builds) and games installed from your own file are never updated."
+      title={t('updates.setting')}
+      hint={t('updates.settingsHint')}
     >
-      <Check checked={s.autoUpdateGames} onChange={(v) => set('autoUpdateGames', v)} label="Update my games automatically" />
+      <Segmented
+        label={t('updates.setting')}
+        value={s.autoUpdateGames ? 'auto' : 'ask'}
+        options={[{ value: 'auto', label: t('updates.automatic') }, { value: 'ask', label: t('updates.ask') }]}
+        onChange={(v) => set('autoUpdateGames', v === 'auto')}
+      />
       <div className="grid gap-1.5">
         <p className="text-xs leading-relaxed text-muted-foreground">
           Before an update replaces any file, Kryoto can copy the old ones to a folder of your choice. If the update fails or is

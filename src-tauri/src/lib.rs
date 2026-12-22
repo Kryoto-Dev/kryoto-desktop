@@ -3169,6 +3169,8 @@ pub fn run() {
             downloads::download_pick_folder,
             kdn::kdn_install,
             downloads::download_take_mirror,
+            downloads::game_update,
+            downloads::download_set_updates,
             kdn::kdn_verify,
             kdn::kdn_verify_cancel,
             kdn::kdn_row_parts,

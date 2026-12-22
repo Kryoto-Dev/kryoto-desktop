@@ -171,7 +171,7 @@ export type Settings = {
   vrStartSteamvr: boolean
   /** The Store's address bar refuses ad servers on other sites (adblock.rs). kryo.to is never filtered. */
   blockAds: boolean
-  /** Get newer Kryoto builds of installed games without asking (game_update.rs). Off by default. */
+  /** What a newly installed game starts with: updates by itself, or asks (the default). */
   autoUpdateGames: boolean
   /** Where an update copies the files it replaces first, so it can be undone. Empty: no copies. */
   updateBackupDir: string

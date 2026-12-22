@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useT } from '@/i18n'
+import { useSettings } from '@/lib/settings'
 import { GameParts, useGameParts } from './GameParts'
 import { pickPath } from '@/lib/pick'
 import { FolderOpen, Glasses, Play, Trash2 } from '@/ui/pixel-icons'
@@ -81,6 +82,7 @@ export function GameProperties({
   const [tab, setTab] = useState<Tab>(startTab)
   const { on: padsOn } = usePadStore()
   const [draft, setDraft] = useState<LibraryGame>(game)
+  const usualUpdates = !!useSettings()?.autoUpdateGames
   const [preview, setPreview] = useState('')
   const [size, setSize] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -299,6 +301,20 @@ export function GameProperties({
                   )}
                   {choiceRow(draft.askEachTime, () => set('askEachTime', true), 'Ask every time', undefined, 'ask')}
                 </div>
+              </Section>
+            ) : null}
+            {draft.slug && !draft.launcher ? (
+              <Section title={t('updates.setting')} hint={t('updates.hint')}>
+                {draft.unverified || draft.keepFiles || (draft.pinnedVersion && draft.pinnedVersion === draft.version) ? (
+                  <p className="text-xs text-muted-foreground">{t(draft.unverified ? 'updates.ownFile' : 'updates.held')}</p>
+                ) : (
+                  <Segmented
+                    label={t('updates.setting')}
+                    value={(draft.autoUpdate ?? usualUpdates) ? 'auto' : 'ask'}
+                    options={[{ value: 'auto', label: t('updates.automatic') }, { value: 'ask', label: t('updates.ask') }]}
+                    onChange={(v) => set('autoUpdate', v === 'auto')}
+                  />
+                )}
               </Section>
             ) : null}
             <Section title="Executable" hint="The file Play starts. Change it when the game only starts from a different .exe in its folder.">

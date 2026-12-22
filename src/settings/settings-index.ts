@@ -86,7 +86,7 @@ export const SETTING_INDEX: SettingEntry[] = [
   { section: 'downloads', anchor: 'delete-archives', label: 'Delete archives after installing', keywords: 'archive zip delete space clean up' },
   { section: 'downloads', anchor: 'auto-shortcut', label: 'Shortcut when a game is installed', keywords: 'shortcut desktop icon start menu launcher entry' },
   { section: 'downloads', anchor: 'install-ready', label: 'Tell me when a game is ready to play', keywords: 'notification notify ready finished download' },
-  { section: 'downloads', label: 'Game updates', keywords: 'updates auto update automatic backups rollback' },
+  { section: 'downloads', label: 'Updates', keywords: 'game updates ask me auto update automatic backups rollback' },
   { section: 'downloads', label: 'Debrid', keywords: 'real-debrid torbox premium links hosts unlock fast' },
 
   // ── Storage ───────────────────────────────────────────────────────────

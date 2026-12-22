@@ -1,7 +1,7 @@
 import { TeamName } from '@/ui/TeamName'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { Play, Square } from '@/ui/pixel-icons'
+import { Download, Play, Square } from '@/ui/pixel-icons'
 import { Matrix } from '@/ui'
 import { KryoMark } from '@/ui/ascii/KryoMark'
 import { Art } from '@/library/Art'
@@ -13,6 +13,9 @@ import type { LibraryGame } from '@/lib/library'
 import { isTauri, setFullscreen } from '@/lib/window'
 import { cn } from '@/lib/utils'
 import { gameContext } from '@/library/context'
+import { startsUpdate, updateButton, UpdateFill, UpdatePill } from '@/library/UpdateState'
+import type { GameUpdate } from '@/lib/game-updates'
+import { useT } from '@/i18n'
 import { play } from '@/lib/sound'
 import { dialogCount } from '@/ui/dialog-focus'
 import { BigPictureIntro } from './BigPictureIntro'
@@ -38,6 +41,8 @@ export function BigPicture({
   games,
   running,
   onPlay,
+  onUpdate,
+  updates,
   onStop,
   onExit,
   playerName,
@@ -48,6 +53,9 @@ export function BigPicture({
   games: LibraryGame[]
   running: Set<string>
   onPlay: (g: LibraryGame) => void
+  onUpdate: (g: LibraryGame) => void
+  /** By game id (lib/game-updates.ts). */
+  updates: ReadonlyMap<string, GameUpdate>
   onStop: (g: LibraryGame) => void
   onExit: () => void
   playerName: string
@@ -55,6 +63,7 @@ export function BigPicture({
   onProfile?: () => void
   onContext?: (g: LibraryGame, x: number, y: number) => void
 }) {
+  const t = useT()
   const exit = useRef(onExit)
   exit.current = () => {
     play('bpExit', { bigPicture: true })
@@ -66,6 +75,7 @@ export function BigPicture({
   const family: PadFamily = familyOf(pad, pad ? config?.pads[pad.guid] : null)
   const [tab, setTab] = useState<Tab>('library')
   const [open, setOpenState] = useState<LibraryGame | null>(null)
+  const openUpdate = (open && updates.get(open.id)) || null
   const [intro, setIntro] = useState(true)
   const introOn = useRef(true)
   introOn.current = intro
@@ -235,6 +245,8 @@ export function BigPicture({
               play('bpLaunch', { bigPicture: true })
               onPlay(open)
             }}
+            update={openUpdate}
+            onUpdate={() => onUpdate(open)}
             onStop={() => {
               play('bpBack', { bigPicture: true })
               onStop(open)
@@ -282,7 +294,9 @@ export function BigPicture({
                         <Matrix state="busy" className="size-2.5" />
                         Running
                       </span>
-                    ) : null}
+                    ) : (
+                      <UpdatePill update={updates.get(g.id)} className="absolute right-2 top-2 px-2.5 py-1 text-[10px]" />
+                    )}
                   </button>
                 ))}
               </section>
@@ -298,7 +312,7 @@ export function BigPicture({
       {/* What each button does here, named the way this pad prints it. Narrow (a small
           window, or a large text size) it drops the shoulder buttons: the tabs above show them. */}
       <footer className="flex items-center gap-8 border-t border-border bg-card/60 px-12 py-4 text-sm text-muted-foreground">
-        {hint(confirmOf(family), open ? (running.has(open.id) ? 'Stop' : 'Play') : 'Open')}
+        {hint(confirmOf(family), open ? (running.has(open.id) ? 'Stop' : openUpdate && startsUpdate(openUpdate) ? updateButton(t, openUpdate) : 'Play') : 'Open')}
         {hint(backOf(family), open ? 'Back' : 'Leave Big Picture')}
         {open ? null : (
           <span className="hidden items-center gap-2 whitespace-nowrap lg:flex">
@@ -319,7 +333,11 @@ export function BigPicture({
   )
 }
 
-function Detail({ game, running, onPlay, onStop, family, onContext }: { game: LibraryGame; running: boolean; onPlay: () => void; onStop: () => void; family: PadFamily; onContext?: (x: number, y: number) => void }) {
+function Detail({ game, running, onPlay, update, onUpdate, onStop, family, onContext }: { game: LibraryGame; running: boolean; onPlay: () => void; update: GameUpdate | null; onUpdate: () => void; onStop: () => void; family: PadFamily; onContext?: (x: number, y: number) => void }) {
+  const t = useT()
+  // Update stands where Play is; on its way it only tells, and Play is beside it.
+  const waits = !running && !!update && startsUpdate(update)
+  const under = !running && !!update && !waits
   const hours = Math.floor(game.playtimeSeconds / 3600)
   const minutes = Math.floor((game.playtimeSeconds % 3600) / 60)
   return (
@@ -337,7 +355,7 @@ function Detail({ game, running, onPlay, onStop, family, onContext }: { game: Li
           <button
             type="button"
             data-bp-first
-            onClick={running ? onStop : onPlay}
+            onClick={running ? onStop : waits ? onUpdate : onPlay}
             className={cn(
               'kryo-bp-tile kryo-pill flex h-14 items-center gap-3 px-10 text-base font-bold uppercase tracking-wider',
               running ? 'bg-secondary text-foreground' : 'bg-primary text-primary-foreground',
@@ -348,12 +366,26 @@ function Detail({ game, running, onPlay, onStop, family, onContext }: { game: Li
               <>
                 <Square className="size-6" /> Stop
               </>
+            ) : waits ? (
+              <>
+                <Download className="size-6" /> {updateButton(t, update)}
+              </>
             ) : (
               <>
-                <Play className="size-6" /> Play
+                <Play className="size-6" /> {under ? t('updates.playWithout') : 'Play'}
               </>
             )}
           </button>
+          {waits ? (
+            <button type="button" onClick={onPlay} className="kryo-bp-tile kryo-pill flex h-14 items-center gap-3 bg-secondary px-8 text-base font-bold uppercase tracking-wider text-foreground">
+              <Play className="size-6" /> {t('updates.playWithout')}
+            </button>
+          ) : under ? (
+            <span role="status" className="kryo-pill relative flex h-14 items-center gap-3 overflow-hidden border border-border px-8 text-base font-bold uppercase tracking-wider tabular-nums text-muted-foreground">
+              <UpdateFill update={update} onDark />
+              <Download className="size-6" /> {updateButton(t, update)}
+            </span>
+          ) : null}
         </div>
       </div>
     </div>
