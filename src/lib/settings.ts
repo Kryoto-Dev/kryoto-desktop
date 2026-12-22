@@ -583,7 +583,12 @@ export const settingsApi = {
    * earlier, so a notice marked seen came back at the next start.
    */
   change: (patch: (now: Settings) => Settings) => {
-    const done = changing.then(async () => settingsApi.save(patch(await settingsApi.get())))
+    const done = changing.then(async () => {
+      const now = await settingsApi.get()
+      const next = patch(now)
+      // The same object back: nothing to write.
+      return next === now ? now : settingsApi.save(next)
+    })
     changing = done.catch(() => undefined)
     return done
   },

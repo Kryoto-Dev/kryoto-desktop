@@ -243,7 +243,6 @@ export function useNewSettings(guest = false): SettingsSection[] {
     .map(([section]) => section)
 }
 
-/** The small dot beside something new. */
 /**
  * The dot beside one new setting inside a section that already has its own
  * (`NEW_IN_SETTINGS`): shown the first time it is on screen, which marks it seen.
@@ -252,9 +251,11 @@ export function NewHere({ id }: { id: string }) {
   const settings = useSettings()
   const shown = useRef<boolean | null>(null)
   if (shown.current === null && settings) shown.current = !settings.seenNotices.includes(id)
+  // Once, not on every settings change: marking it seen is itself one, and went round without end.
+  const isNew = shown.current === true
   useEffect(() => {
-    if (shown.current) markSeen(id)
-  }, [id, settings])
+    if (isNew) markSeen(id)
+  }, [id, isNew])
   return shown.current ? <NewDot /> : null
 }
 
@@ -267,9 +268,11 @@ export function NewTag({ id }: { id: string }) {
   const settings = useSettings()
   const shown = useRef<boolean | null>(null)
   if (shown.current === null && settings) shown.current = !settings.seenNotices.includes(id)
+  // Once, not on every settings change: marking it seen is itself one, and went round without end.
+  const isNew = shown.current === true
   useEffect(() => {
-    if (shown.current) markSeen(id)
-  }, [id, settings])
+    if (isNew) markSeen(id)
+  }, [id, isNew])
   if (!shown.current) return null
   return <span className="kryo-pill inline-flex items-center border border-primary/60 px-1.5 text-[9px] font-bold uppercase tracking-wider text-primary">New</span>
 }
