@@ -890,6 +890,14 @@ pub fn unpacking<R: Runtime>(app: &AppHandle<R>, slug: &str) -> bool {
     list.iter().any(|d| d.slug.as_deref() == Some(slug) && d.addon.is_none() && d.status == Status::Extracting)
 }
 
+/// Whether a row of this game is in Downloads and not over: waiting, going,
+/// paused, or failed with its Retry.
+pub fn has_open_row<R: Runtime>(app: &AppHandle<R>, slug: &str) -> bool {
+    let state = app.state::<Downloads>();
+    let list = state.list.lock().unwrap_or_else(|e| e.into_inner());
+    list.iter().any(|d| d.slug.as_deref() == Some(slug) && !matches!(d.status, Status::Installed | Status::Canceled))
+}
+
 pub fn snapshot<R: Runtime>(app: &AppHandle<R>, id: &str) -> Option<Download> {
     edit(app, id, |_| {})
 }

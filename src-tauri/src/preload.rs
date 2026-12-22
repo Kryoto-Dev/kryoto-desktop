@@ -192,9 +192,10 @@ pub async fn preload_cancel(app: AppHandle, slug: String) -> Result<Vec<Preload>
     Ok(load(&app))
 }
 
-/// Deletes a folder only when this preload made it.
+/// Deletes a folder only when this preload made it, and never one that has
+/// become an installed game.
 fn remove_own(dir: &Path) {
-    if dir.join(MARKER).is_file() && dir.components().count() > 2 {
+    if dir.join(MARKER).is_file() && !dir.join(crate::library::MARKER).exists() && dir.components().count() > 2 {
         let _ = std::fs::remove_dir_all(dir);
     }
 }
@@ -363,6 +364,26 @@ struct Remote {
     release: Option<String>,
 }
 
+/// A preload whose release was queued: what became of that install.
+#[derive(Debug, PartialEq, Eq)]
+enum Handed {
+    /// Its row is still in Downloads.
+    Going,
+    /// It is in the library.
+    Installed,
+    /// The row is gone without the game (removed by the player): the preload
+    /// is as it was before, with its Cancel, and is queued again next time.
+    Dropped,
+}
+
+fn handed(row: bool, in_library: bool) -> Handed {
+    match (row, in_library) {
+        (true, _) => Handed::Going,
+        (false, true) => Handed::Installed,
+        (false, false) => Handed::Dropped,
+    }
+}
+
 /// At start: carry on what was going, then ask kryo.to now and then.
 pub fn start<R: Runtime>(app: AppHandle<R>) {
     tauri::async_runtime::spawn(async move {
@@ -397,8 +418,17 @@ async fn follow<R: Runtime>(app: &AppHandle<R>) {
     };
     let Ok(remote) = serde_json::from_value::<Vec<Remote>>(answer["preloads"].clone()) else { return };
     for p in load(app) {
+        if p.state == State::Installing {
+            let in_library = crate::library::load(app).is_ok_and(|games| games.iter().any(|g| g.slug.as_deref() == Some(&p.slug)));
+            match handed(crate::downloads::has_open_row(app, &p.slug), in_library) {
+                Handed::Going => {}
+                Handed::Installed => installed(app, &p.slug),
+                Handed::Dropped => edit(app, &p.slug, |q| q.state = State::Ready),
+            }
+            continue;
+        }
         match remote.iter().find(|r| r.slug == p.slug) {
-            Some(r) if r.release.is_some() && p.state != State::Installing => {
+            Some(r) if r.release.is_some() => {
                 let (app2, slug) = (app.clone(), p.slug.clone());
                 let _ = tauri::async_runtime::spawn_blocking(move || stop(&slug)).await;
                 edit(app, &p.slug, |q| q.state = State::Installing);
@@ -418,14 +448,13 @@ async fn follow<R: Runtime>(app: &AppHandle<R>) {
             }
             Some(_) => {}
             // kryo.to no longer has it going (stopped on the site): it goes here too.
-            None if p.state != State::Installing => {
+            None => {
                 let slug = p.slug.clone();
                 let _ = tauri::async_runtime::spawn_blocking(move || stop(&slug)).await;
                 change(app, |list| list.retain(|q| q.slug != p.slug));
                 let dir = PathBuf::from(&p.dir);
                 let _ = tauri::async_runtime::spawn_blocking(move || remove_own(&dir)).await;
             }
-            None => {}
         }
     }
 }
@@ -452,7 +481,8 @@ pub fn take_folder<R: Runtime>(app: &AppHandle<R>, slug: &str, dest: &Path) {
         }
     }
     let _ = std::fs::remove_dir_all(dest.join(".DepotDownloader"));
-    let _ = std::fs::remove_file(dest.join(MARKER));
+    // `.kryoto-preload` stays until the game is installed: an install that is
+    // given up leaves a folder Cancel may still delete.
     edit(app, slug, |q| {
         q.state = State::Installing;
         q.dir = dest.to_string_lossy().into_owned();
@@ -461,9 +491,8 @@ pub fn take_folder<R: Runtime>(app: &AppHandle<R>, slug: &str, dest: &Path) {
 
 /// Kryoto's release is installed over the preload: kryo.to is told, and it is done.
 pub fn installed<R: Runtime>(app: &AppHandle<R>, slug: &str) {
-    if !load(app).iter().any(|p| p.slug == slug) {
-        return;
-    }
+    let Some(p) = load(app).into_iter().find(|p| p.slug == slug) else { return };
+    let _ = std::fs::remove_file(Path::new(&p.dir).join(MARKER));
     change(app, |list| list.retain(|p| p.slug != slug));
     let (app, slug) = (app.clone(), slug.to_string());
     tauri::async_runtime::spawn(async move {
@@ -491,6 +520,49 @@ mod tests {
         remove_own(&theirs);
         assert!(!ours.exists());
         assert!(theirs.join("save.dat").is_file());
+        // One that became a game stays, whatever is left in it.
+        std::fs::write(theirs.join(MARKER), "theirs").unwrap();
+        std::fs::write(theirs.join(crate::library::MARKER), "{}").unwrap();
+        remove_own(&theirs);
+        assert!(theirs.join("save.dat").is_file());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_dropped_install_gives_the_preload_back() {
+        assert_eq!(handed(true, false), Handed::Going);
+        assert_eq!(handed(true, true), Handed::Going);
+        assert_eq!(handed(false, true), Handed::Installed);
+        assert_eq!(handed(false, false), Handed::Dropped);
+    }
+
+    /// The hand-over in an app of its own: Steam's folder becomes the
+    /// install's and stays the preload's until the game is in.
+    #[test]
+    fn the_install_takes_the_preloads_folder() {
+        let app = tauri::test::mock_builder().manage(crate::downloads::Downloads::new()).build(tauri::test::mock_context(tauri::test::noop_assets())).unwrap();
+        let app = app.handle();
+        let base = std::env::temp_dir().join(format!("kry-preload-take-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let (steam, dest) = (base.join("lib").join("coming-soon"), base.join("lib").join("Coming Soon"));
+        std::fs::create_dir_all(steam.join(".DepotDownloader")).unwrap();
+        std::fs::write(steam.join(MARKER), "coming-soon-test").unwrap();
+        std::fs::write(steam.join("game.pak"), "steam").unwrap();
+        let slug = "coming-soon-test";
+        change(app, |list| {
+            list.retain(|p| p.slug != slug);
+            list.push(Preload { slug: slug.into(), dir: steam.to_string_lossy().into_owned(), state: State::Ready, ..Default::default() })
+        });
+        take_folder(app, slug, &dest);
+        assert!(!steam.exists() && dest.join("game.pak").is_file() && !dest.join(".DepotDownloader").exists());
+        assert!(dest.join(MARKER).is_file());
+        let p = load(app).into_iter().find(|p| p.slug == slug).unwrap();
+        assert_eq!((p.state, p.dir.as_str()), (State::Installing, &*dest.to_string_lossy()));
+        assert!(!crate::downloads::has_open_row(app, slug));
+        installed(app, slug);
+        assert!(!dest.join(MARKER).exists() && dest.join("game.pak").is_file());
+        assert!(!load(app).iter().any(|p| p.slug == slug));
+        let _ = std::fs::remove_file(path(app));
         let _ = std::fs::remove_dir_all(&base);
     }
 
