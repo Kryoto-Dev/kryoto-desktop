@@ -56,7 +56,7 @@ export function BottomBar({
     count('queued') ? t('shell.footer.queued', { count: count('queued') }) : '',
   ].filter(Boolean)
   return (
-    <footer className="grid h-10 shrink-0 grid-cols-[1fr_auto_1fr] items-center border-t border-border bg-background px-2">
+    <footer className="grid h-10 shrink-0 grid-cols-[1fr_auto_1fr] items-center overflow-x-clip border-t border-border bg-background px-2">
       <div className="flex">
         <button type="button" className={chip} onClick={onAddGame}>
           <Plus className="size-3" />

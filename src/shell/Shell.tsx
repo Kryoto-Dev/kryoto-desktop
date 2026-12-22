@@ -1639,6 +1639,8 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   const selectedId = shownView.kind === 'game' ? shownView.id : catalogInstalled?.id ?? null
   const selected = selectedId ? gameById(selectedId) : null
   const catalogSlug = shownView.kind === 'catalog' && !catalogInstalled ? shownView.slug : null
+  // The Library's home with games to list: in a narrow window, the list alone.
+  const listOnly = !catalogSlug && !selected && lib.loaded && lib.games.length > 0
   const selectedDownload = useMemo(() => (selected?.slug ? (dl.find((d) => d.slug === selected.slug) ?? null) : null), [dl, selected?.slug])
   const selectedSavedStatus = useMemo(
     () => (selected?.slug ? (saved.find((e) => e.slug === selected.slug)?.status ?? null) : null),
@@ -1749,6 +1751,10 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
     content = (
       <div className="absolute inset-0 flex bg-background">
         <Sidebar
+          // A narrow window (under 640 px) has room for one: the list is the
+          // Library's home, a game's page takes the whole width (the Library
+          // tab and Back lead back to the list).
+          className={listOnly ? 'max-sm:w-full max-sm:border-r-0' : 'max-sm:hidden'}
           games={lib.games}
           hiddenSlugs={hiddenSlugs}
           downloads={sidebarDownloads}
@@ -1771,6 +1777,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
           onBulk={onBulkSaved}
           onRemoveLauncher={onRemoveLauncher}
         />
+        <div className={listOnly ? 'contents max-sm:hidden' : 'contents'}>
         {catalogSlug ? (
           <CatalogGamePage
             key={catalogSlug}
@@ -1841,6 +1848,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
             onSavedContext={onSavedContext}
           />
         )}
+        </div>
       </div>
     )
   }

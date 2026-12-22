@@ -1,7 +1,7 @@
 import { ProfileLink, TeamName } from '@/ui/TeamName'
 import { Face } from '@/ui/Face'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { Wand2, Bell, Cloud, Download, FolderInput, HardDrive, Heart, LogOut, MessageCircle, Monitor, Palette, Package, ScrollText, Shield, SlidersHorizontal, Smartphone, User, ChevronDown } from '@/ui/pixel-icons'
+import { Wand2, Bell, Cloud, Download, FolderInput, HardDrive, Heart, LogIn, LogOut, MessageCircle, Monitor, Palette, Package, ScrollText, Shield, SlidersHorizontal, Smartphone, User, ChevronDown } from '@/ui/pixel-icons'
 import { AsciiBar, Button, Caption, Check, Dropdown, Section, Segmented, inputCls } from '@/ui'
 import { Choice, ChoiceGroup, SwitchList, SwitchRow } from '@/ui/Choice'
 import { call, errorText, on } from '@/lib/bridge'
@@ -111,26 +111,28 @@ export function SettingsPage({
   const name = account.displayName || account.username
 
   return (
-    <div className="grid min-h-0 grow grid-cols-[232px_1fr]">
-      <nav aria-label="Settings" className="flex min-h-0 flex-col gap-5 overflow-auto border-r border-border bg-card/40 p-3">
+    // A narrow window (under 768 px): the rail keeps its icons, each named on hover and to screen readers.
+    <div className="grid min-h-0 grow grid-cols-[232px_1fr] max-md:grid-cols-[52px_1fr]">
+      <nav aria-label="Settings" className="flex min-h-0 flex-col gap-5 overflow-auto border-r border-border bg-card/40 p-3 max-md:gap-3 max-md:p-1.5">
         <ProfileLink username={guest ? null : account.username} className="flex items-center gap-2.5 px-2 pt-2 focus-visible:outline-2 focus-visible:outline-primary">
           <Face url={account.avatarUrl} name={name} className="size-9 text-xs" />
-          <span className="grid min-w-0">
+          <span className="grid min-w-0 max-md:hidden">
             <b className="truncate text-xs text-foreground"><TeamName username={account.guest ? null : account.username}>{name}</TeamName></b>
             <span className="truncate text-[10px] text-muted-foreground">{guest ? 'No account' : <TeamName username={account.username}>@{account.username}</TeamName>}</span>
           </span>
         </ProfileLink>
         {guest ? null : <Rail title="kryo.to account" items={kryo} current={railSection} onSection={onSection} fresh={fresh} />}
         <Rail title="Kryoto Desktop" items={desktop} current={railSection} onSection={onSection} fresh={fresh} />
-        <div className="mt-auto px-1">
+        <div className="mt-auto px-1 max-md:px-0">
           {guest ? (
             <Button variant="primary" size="sm" className="w-full" onClick={onSignIn}>
-              Sign in to kryo.to
+              <LogIn className="size-3 md:hidden" aria-hidden />
+              <span className="max-md:sr-only">Sign in to kryo.to</span>
             </Button>
           ) : (
             <Button variant="ghost" size="sm" className="w-full justify-start" onClick={onSignOut}>
               <LogOut className="size-3" />
-              Sign out
+              <span className="max-md:sr-only">Sign out</span>
             </Button>
           )}
         </div>
@@ -148,21 +150,22 @@ export function SettingsPage({
 function Rail({ title, items, current, onSection, fresh = [] }: { title: string; items: RailItem[]; current: SettingsSection; onSection: (s: SettingsSection) => void; fresh?: SettingsSection[] }) {
   return (
     <div className="grid gap-1">
-      <Caption className="px-2 pb-1">{title}</Caption>
+      <Caption className="px-2 pb-1 max-md:hidden">{title}</Caption>
       {items.map((it) => (
         <button
           key={it.id}
           type="button"
           aria-current={current === it.id ? 'page' : undefined}
           onClick={() => onSection(it.id)}
+          title={it.label}
           className={cn(
-            'k-rail__item kryo-pill flex h-9 items-center gap-2.5 px-3 text-left text-[11px] uppercase tracking-wider [&>svg]:size-3.5',
+            'k-rail__item kryo-pill relative flex h-9 items-center gap-2.5 px-3 text-left text-[11px] uppercase tracking-wider [&>svg]:size-3.5 max-md:justify-center max-md:px-0',
             current === it.id ? 'bg-primary font-bold text-primary-foreground' : 'text-muted-foreground hover:bg-secondary hover:text-foreground',
           )}
         >
           {it.icon}
-          {it.label}
-          {fresh.includes(it.id) && current !== it.id ? <NewDot className="ml-auto" /> : null}
+          <span className="max-md:sr-only">{it.label}</span>
+          {fresh.includes(it.id) && current !== it.id ? <NewDot className="ml-auto max-md:absolute max-md:right-1 max-md:top-1" /> : null}
         </button>
       ))}
     </div>

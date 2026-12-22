@@ -141,7 +141,7 @@ export function NavBar({
       <div
         data-maximize={right ? undefined : ''}
         aria-hidden={right ? undefined : true}
-        className={cn('flex w-[25rem] items-center gap-2 self-stretch', fold >= FOLD.address ? 'min-w-40' : 'min-w-56', !right && 'drag')}
+        className={cn('flex w-[25rem] items-center gap-2 self-stretch', fold >= FOLD.labels ? 'min-w-24' : fold >= FOLD.address ? 'min-w-40' : 'min-w-56', !right && 'drag')}
       >
         {right}
       </div>
