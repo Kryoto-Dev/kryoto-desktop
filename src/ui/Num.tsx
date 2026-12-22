@@ -8,7 +8,7 @@ import { useState, type ReactNode } from 'react'
  */
 export function Num({ value, children }: { value: number; children?: ReactNode }) {
   const [last, setLast] = useState<{ value: number; way?: 'up' | 'down' }>({ value })
-  if (last.value !== value) setLast({ value, way: value > last.value ? 'up' : 'down' })
+  if (!Object.is(last.value, value)) setLast({ value, way: value > last.value ? 'up' : 'down' })
   return (
     <span key={value} className="kx-num" data-way={last.way}>
       {children ?? value}
