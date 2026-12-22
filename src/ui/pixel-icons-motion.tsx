@@ -26,7 +26,6 @@
  */
 
 import { useEffect, type CSSProperties, type ReactElement } from 'react'
-import { BIG, PIXEL_BIG_CSS, bigBands, hasBig } from './pixel-big'
 import { PIXEL_SCENE_CSS } from './pixel-scene'
 import { ANIM, GRID, LIFT, artOffset, boxOf, cellsOf, fitOf, gridPaths, iconPaths, type Grid, type IconAnim, type LucideIcon, type PixelIconName } from './pixel-icons'
 
@@ -521,7 +520,7 @@ export function PixelIconMotion({ stored = false }: { stored?: boolean }): React
   useEffect(() => install(), [])
   return (
     <style href="kryoto-pixel-icons" precedence="default">
-      {PIXEL_ICON_CSS + PIXEL_SCENE_CSS + PIXEL_BIG_CSS}
+      {PIXEL_ICON_CSS + PIXEL_SCENE_CSS}
     </style>
   )
 }
@@ -544,9 +543,7 @@ function linesPath(grid: number[][], step: number): string {
 const LINES_FROM = 72
 
 /**
- * The big variant of an icon, for empty states and setups. The icons used at
- * this size have a drawing of their own (`pixel-big.tsx`, shown at a multiple
- * of 48 pixels); any other is its own icon, larger. Its rows rise into
+ * The big variant of an icon, for empty states and setups. Its rows rise into
  * place from the bottom up in about half a second, then the double line the
  * K// mark wears comes in behind them, and the picture holds still. Whole
  * from the start with reduced motion.
@@ -565,31 +562,6 @@ export function PixelSplash({
   label?: string
 }) {
   const name = (typeof icon === 'string' ? icon : icon.displayName) as PixelIconName
-  if (hasBig(name)) {
-    const bands = bigBands(name)
-    return (
-      <svg
-        key={name}
-        viewBox={`0 0 ${BIG} ${BIG}`}
-        className={`kp-splash ${className ?? ''}`.trim()}
-        style={style}
-        fill="currentColor"
-        shapeRendering="crispEdges"
-        role={label ? 'img' : undefined}
-        aria-label={label}
-        aria-hidden={label ? undefined : true}
-        data-kp-splash={name}
-      >
-        {bands.map((band, i) =>
-          band.length ? (
-            <g key={i} style={{ '--kp-row': bands.length - 1 - i } as CSSProperties}>
-              {band.map(({ shade, d }) => <path key={shade} className={`kb-${shade}`} d={d} />)}
-            </g>
-          ) : null,
-        )}
-      </svg>
-    )
-  }
   const [dx, dy] = artOffset(name)
   const grid = cellsOf(name).map((row) => row.map((v) => (v ? 1 : 0)))
   const lined = (boxOf(undefined, className ?? '') ?? LINES_FROM) >= LINES_FROM
