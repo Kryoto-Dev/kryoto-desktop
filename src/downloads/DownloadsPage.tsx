@@ -14,7 +14,6 @@ import { catalogApiUrl } from '@/lib/endpoint'
 import { openExternal, STORE_HOME } from '@/lib/window'
 import { EmptyState } from '@/ui/EmptyState'
 import { BranchTag } from '@/library/BranchTag'
-import { INBOX } from '@/ui/ascii/scenes'
 import { useT } from '@/i18n'
 
 /**
@@ -69,13 +68,13 @@ export function DownloadsPage({
   const queueGoing = Boolean(current) || waiting.some((d) => d.status === 'queued')
 
   if (!list.length && (loading || error)) {
-    return <EmptyState art={INBOX} title={error ? 'Downloads unavailable' : 'Loading downloads'} body={error ?? 'Getting your download list.'}>
+    return <EmptyState scene="tray" title={error ? 'Downloads unavailable' : 'Loading downloads'} body={error ?? 'Getting your download list.'}>
       {error ? <Button onClick={onRetry}>Retry</Button> : null}
     </EmptyState>
   }
   if (list.length === 0) {
     return (
-      <EmptyState art={INBOX} title="No downloads" body="Press Download on a game in the store. It installs itself and appears in your library. Already downloaded a game's .7z? Install it from the file, or drop it here.">
+      <EmptyState scene="tray" title="No downloads" body="Press Download on a game in the store. It installs itself and appears in your library. Already downloaded a game's .7z? Install it from the file, or drop it here.">
         <Button variant="primary" onClick={onStore}>
           Browse the store
         </Button>
@@ -512,9 +511,9 @@ function openFor(d: Dl, onOpenGame: (id: string) => void, onOpenCatalog: (slug: 
 
 /** The download's banner; a button to its game when there is one to open. */
 function Banner({ d, open }: { d: Dl; open: (() => void) | null }) {
-  // Frozen until the game is in: Permafrost's ice thaws with the real progress,
-  // moving while the download works and still while it waits or is paused.
-  const frozen = d.status !== 'installed' && d.status !== 'canceled'
+  // The cover arrives with the game: in blocks until the real progress reaches
+  // them, alive while the download works and still while it waits or is paused.
+  const coming = d.status !== 'installed' && d.status !== 'canceled'
   const art = (
     <Art
       adult={d.meta.nsfw}
@@ -523,7 +522,7 @@ function Banner({ d, open }: { d: Dl; open: (() => void) | null }) {
       title={d.meta.title}
       where="downloads"
       className="kryo-radius aspect-[460/215] w-full object-cover"
-      thaw={frozen ? progressOf(d) : undefined}
+      thaw={coming ? progressOf(d) : undefined}
       thawing={WORKING.has(d.status)}
     />
   )

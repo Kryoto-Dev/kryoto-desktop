@@ -43,6 +43,7 @@ import { DefenderSection } from '@/settings/DefenderSection'
 import { anchorId, revealSetting } from '@/lib/settings-links'
 import { ScreensaverSection } from './ScreensaverSection'
 import { useSettled } from '@/hooks/useSettled'
+import { SlideInk } from '@/ui/SlideInk'
 
 /**
  * Settings: one page for everything you can set.
@@ -110,7 +111,8 @@ export function SettingsPage({
 
   return (
     <div className="grid min-h-0 grow grid-cols-[232px_1fr]">
-      <nav aria-label="Settings" className="flex min-h-0 flex-col gap-5 overflow-auto border-r border-border bg-card/40 p-3">
+      <nav aria-label="Settings" className="relative flex min-h-0 flex-col gap-5 overflow-auto border-r border-border bg-card/40 p-3">
+        <SlideInk of="rail" />
         <ProfileLink username={guest ? null : account.username} className="flex items-center gap-2.5 px-2 pt-2 focus-visible:outline-2 focus-visible:outline-primary">
           <Face url={account.avatarUrl} name={name} className="size-9 text-xs" />
           <span className="grid min-w-0">
@@ -154,7 +156,7 @@ function Rail({ title, items, current, onSection, fresh = [] }: { title: string;
           aria-current={current === it.id ? 'page' : undefined}
           onClick={() => onSection(it.id)}
           className={cn(
-            'k-rail__item kryo-pill flex h-9 items-center gap-2.5 px-3 text-left text-[11px] uppercase tracking-wider [&>svg]:size-3.5',
+            'k-rail__item kryo-pill relative flex h-9 items-center gap-2.5 px-3 text-left text-[11px] uppercase tracking-wider [&>svg]:size-3.5',
             current === it.id ? 'bg-primary font-bold text-primary-foreground' : 'text-muted-foreground hover:bg-secondary hover:text-foreground',
           )}
         >
@@ -307,7 +309,7 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
           </span>
         </header>
 
-        <div className={cn('grid gap-7 transition-opacity duration-150', !settled && 'opacity-0')}>
+        <div className={cn('grid gap-7', settled ? 'kryo-tab-pane' : 'opacity-0')}>
         {section === 'storage' ? (
           <>
             <StoragePane onChanged={() => void settingsApi.get().then((v) => setS((cur) => (cur ? { ...cur, libraryDir: v.libraryDir, libraryFolders: v.libraryFolders } : v)))} />
@@ -718,9 +720,9 @@ function BridgeButton() {
 /** kryo.to's words for each mascot (lib/mascot/bus.ts `MASCOT_OPTIONS`). */
 const PET_HINTS: Record<PetMascot, string> = {
   telly: 'A little Teletext TV.',
-  kubi: 'An ice cube.',
+  kubi: 'A soft cube.',
   yuki: 'An arctic fox kit.',
-  blip: 'A frost slime.',
+  blip: 'A round little slime.',
 }
 
 /** The mascots' faces need the pixel engine: loaded with the choices, not with the window. */

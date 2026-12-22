@@ -3,13 +3,17 @@ import { createPortal } from 'react-dom'
 import { containDialog } from './dialog-focus'
 import { Check as CheckIcon, ChevronDown, Copy, X } from '@/ui/pixel-icons'
 import { cn } from '@/lib/utils'
-import { reducedMotion } from '@/lib/motion'
 import { isTauri, isWeb } from '@/lib/bridge'
 import { anchorId, anchorOf } from '@/lib/setting-anchor'
 import { placeFloat } from './float-place'
 import { ACTION_FAILED_EVENT } from '@/lib/action-failed'
 
+import { useDesign } from '@/lib/design'
+import { PixelBar } from '@/ui/pixel-scene'
 import { Busy } from './Busy'
+import { Fill } from './Fill'
+import { growFromPress, useLeave } from './leave'
+import { SlideInk } from './SlideInk'
 export { Busy }
 export { Matrix, type MatrixState } from './Matrix'
 import { closeMenu, onPopupChange, openMenu, popupOpen, pressHandled, useStoreShown, warmMenus } from '@/lib/popup'
@@ -209,12 +213,15 @@ export function Modal({
   const close = useRef(onClose)
   close.current = onClose
   useLayoutEffect(() => {
-    if (overlay.current && dialog.current) return containDialog(overlay.current, dialog.current, () => close.current())
+    if (!overlay.current || !dialog.current) return
+    growFromPress(dialog.current)
+    return containDialog(overlay.current, dialog.current, () => close.current())
   }, [])
+  useLeave(overlay)
   return createPortal(
     <div
       ref={overlay}
-      className="k-scrim kryo-fade fixed inset-0 z-[500] grid place-items-center bg-black/70 p-6 backdrop-blur-sm"
+      className="k-scrim fixed inset-0 z-[500] grid place-items-center bg-black/70 p-6 backdrop-blur-sm"
       onPointerDown={(e) => e.target === e.currentTarget && onClose()}
     >
       <div
@@ -224,7 +231,7 @@ export function Modal({
         aria-modal="true"
         aria-label={title}
         className={cn(
-          'k-dialog kryo-pop kryo-radius grid max-h-[calc(100vh-48px)] w-full grid-rows-[auto_1fr_auto] overflow-hidden border border-border bg-card shadow-2xl shadow-black/60 outline-none',
+          'k-dialog kryo-radius grid max-h-[calc(100vh-48px)] w-full grid-rows-[auto_1fr_auto] overflow-hidden border border-border bg-card shadow-2xl shadow-black/60 outline-none',
           wide ? 'h-[min(620px,calc(100vh-48px))] max-w-4xl' : 'max-w-lg',
         )}
       >
@@ -267,7 +274,8 @@ export function Panes<T extends string>({
   // dialog cut off the bottom of both and nothing could reach it (Properties, 2026-11-21).
   return (
     <div className="-m-5 grid h-[calc(100%+2.5rem)] min-h-0 grid-cols-[minmax(0,180px)_minmax(0,1fr)] grid-rows-[minmax(0,1fr)]">
-      <nav aria-label="Sections" className="k-rail grid min-h-0 content-start gap-1 overflow-y-auto border-r border-border p-3">
+      <nav aria-label="Sections" className="k-rail relative grid min-h-0 content-start gap-1 overflow-y-auto border-r border-border p-3">
+        <SlideInk of="rail" />
         {tabs.map(([id, label]) => (
           <button
             key={id}
@@ -275,7 +283,7 @@ export function Panes<T extends string>({
             aria-current={current === id}
             onClick={() => onChange(id)}
             className={cn(
-              'k-rail__item kryo-pill px-3 py-2 text-left text-[11px] uppercase tracking-wider transition-colors',
+              'k-rail__item kryo-pill relative px-3 py-2 text-left text-[11px] uppercase tracking-wider transition-colors',
               current === id
                 ? 'bg-primary font-bold text-primary-foreground'
                 : 'text-muted-foreground hover:bg-secondary hover:text-foreground',
@@ -285,7 +293,7 @@ export function Panes<T extends string>({
           </button>
         ))}
       </nav>
-      <div className="grid min-h-0 content-start gap-6 overflow-auto p-5">{children}</div>
+      <div key={current} className="kryo-tab-pane grid min-h-0 content-start gap-6 overflow-auto p-5">{children}</div>
     </div>
   )
 }
@@ -313,7 +321,7 @@ export function MenuList({ items, onDone, autoFocus = true }: { items: MenuEntry
   // A menu opened by pointing at it starts with nothing lit; one opened from the keyboard starts on its first row.
   useLayoutEffect(() => { if (autoFocus) ref.current?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus() }, [autoFocus])
   return (
-    <div ref={ref} onKeyDown={(e) => menuArrows(e, ref.current)}>
+    <div ref={ref} className="kx-rows" onKeyDown={(e) => menuArrows(e, ref.current)}>
       {items.map((item, i) =>
         'separator' in item ? (
           <div key={i} className="k-menu__rule my-1 h-px bg-border" />
@@ -360,7 +368,7 @@ export function menuArrows(e: React.KeyboardEvent, root: HTMLElement | null) {
   buttons[index]?.focus()
 }
 
-export const MENU_PANEL = 'k-menu kryo-pop kryo-radius min-w-52 max-w-[min(420px,calc(100vw-16px))] overflow-y-auto overflow-x-hidden border border-border bg-popover py-1 shadow-2xl shadow-black/60'
+export const MENU_PANEL = 'k-menu kryo-radius min-w-52 max-w-[min(420px,calc(100vw-16px))] overflow-y-auto overflow-x-hidden border border-border bg-popover py-1 shadow-2xl shadow-black/60'
 
 /** How close to the window's edge anything that floats may come. */
 const WINDOW_EDGE = 8
@@ -405,6 +413,7 @@ export function Floating({
   useLayoutEffect(() => {
     const el = box.current
     if (!el) return
+    let opened = el.classList.contains('kryo-dropdown-in') || el.classList.contains('kryo-dropdown-up-in')
     const place = () => {
       const a = where.current()
       if (!a) return
@@ -431,6 +440,11 @@ export function Floating({
       el.style.top = `${at.top}px`
       el.style.left = `${at.left}px`
       el.scrollTop = scrolled
+      if (opened) return
+      // It grows out of what was pressed, and away from it (styles/motion.css).
+      opened = true
+      el.style.setProperty('--kx-from', `${Math.max(12, Math.min(el.offsetWidth - 12, a.left + a.width / 2 - at.left))}px`)
+      el.classList.add(at.top < a.top ? 'kryo-dropdown-up-in' : 'kryo-dropdown-in')
     }
     place()
     // `place` sets this box's own height: from inside the observer's callback that
@@ -456,6 +470,7 @@ export function Floating({
       window.removeEventListener('scroll', onScroll, true)
     }
   }, [side, align, gap, match, cover])
+  useLeave(box)
   return createPortal(
     <div
       {...rest}
@@ -681,7 +696,8 @@ export function Segmented<T extends string>({
   label?: string
 }) {
   return (
-    <div role="radiogroup" aria-label={label ?? options.map(o => o.label).join(' or ')} className="k-seg kryo-pill inline-flex w-fit flex-wrap gap-1 border border-border p-1">
+    <div role="radiogroup" aria-label={label ?? options.map(o => o.label).join(' or ')} className="k-seg kryo-pill relative inline-flex w-fit flex-wrap gap-1 border border-border p-1">
+      <SlideInk of="seg" />
       {options.map((o) => (
         <button
           key={o.value}
@@ -700,7 +716,7 @@ export function Segmented<T extends string>({
           }}
           onClick={() => onChange(o.value)}
           className={cn(
-            'k-seg__opt kryo-pill h-7 px-3 text-[10px] font-bold uppercase tracking-wider transition-colors',
+            'k-seg__opt kryo-pill relative h-7 px-3 text-[10px] font-bold uppercase tracking-wider transition-colors',
             value === o.value ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground',
           )}
         >
@@ -778,7 +794,7 @@ export function Dropdown<T extends string>({
           const currentIndex = items.indexOf(document.activeElement as HTMLButtonElement)
           const index = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : (currentIndex + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length
           items[index]?.focus()
-        }} className={cn(MENU_PANEL, 'max-h-64')}>
+        }} className={cn(MENU_PANEL, 'kx-menu max-h-64')}>
           {options.map((o) => (
             <button
               key={o.value}
@@ -834,75 +850,7 @@ export function CommandLine({ text }: { text: string }) {
   )
 }
 
-/* ── ASCII ───────────────────────────────────────────────── */
-
-const FILLED = '█'
-const PARTIAL = ['', '▏', '▎', '▍', '▌', '▋', '▊', '▉']
-const EMPTY = '·'
-
-/** kryo.to's AsciiBar track: whole blocks, an eighth-block head, dotted rest. */
-export function asciiTrack(fraction: number, cells: number): string {
-  const f = Math.max(0, Math.min(1, fraction))
-  const exact = f * cells
-  const whole = Math.floor(exact)
-  const head = whole >= cells ? '' : (PARTIAL[Math.floor((exact - whole) * 8)] ?? '')
-  return FILLED.repeat(Math.min(whole, cells)) + head + EMPTY.repeat(Math.max(0, cells - whole - (head ? 1 : 0)))
-}
-
-/**
- * Work with no total: a run of blocks travels left to right an eighth of a
- * cell a tick, its head in the eighth blocks and its tail in a half block, and
- * comes round again from the left. It bounced a whole cell at a time before,
- * which read as a stutter.
- */
-export function sweep(tick: number, cells: number): string {
-  const width = Math.max(2, Math.min(6, Math.round(cells / 4)))
-  const lap = (cells + width) * 8
-  const head = (((Math.abs(tick) % lap) + lap) % lap)
-  const tail = head - width * 8
-  let out = ''
-  for (let i = 0; i < cells; i++) {
-    const from = Math.max(i * 8, tail)
-    const to = Math.min(i * 8 + 8, head)
-    const covered = Math.max(0, to - from)
-    if (covered >= 8) out += FILLED
-    else if (covered === 0) out += EMPTY
-    // The head: filled from the cell's left.
-    else if (from === i * 8) out += PARTIAL[covered] || EMPTY
-    // The tail: filled from the cell's right, which only a half block draws.
-    else out += covered >= 4 ? '▐' : EMPTY
-  }
-  return out
-}
-
-/**
- * The bar's drawn progress, carried to each new figure over the next quarter
- * second in eighth-cell steps. Downloads report four times a second, so a fast
- * one hopped half a cell or more at each report; now it runs. Going back, a
- * leap of more than a quarter, the first figure and reduced motion are drawn
- * at once. The percentage beside it is always the real one.
- */
-function useGlide(target: number | null): number | null {
-  const [drawn, setDrawn] = useState(target)
-  const at = useRef(target)
-  useEffect(() => {
-    const from = at.current
-    if (target === null || from === null || target <= from || target - from > 0.25 || reducedMotion()) {
-      at.current = target
-      setDrawn(target)
-      return
-    }
-    const start = performance.now()
-    const id = window.setInterval(() => {
-      const k = Math.min(1, (performance.now() - start) / 240)
-      at.current = from + (target - from) * k
-      setDrawn(at.current)
-      if (k >= 1) window.clearInterval(id)
-    }, 40)
-    return () => window.clearInterval(id)
-  }, [target])
-  return drawn
-}
+/* ── Progress ────────────────────────────────────────────── */
 
 /** Progress as the site draws it. `null` sweeps, for work with no total. */
 export function AsciiBar({
@@ -916,24 +864,33 @@ export function AsciiBar({
   className?: string
   showPct?: boolean
 }) {
-  // Under reduced motion the run of blocks holds still in the middle of the track.
-  const [tick, setTick] = useState(() => (reducedMotion() ? Math.round(cells * 0.6) * 8 : 0))
-  useEffect(() => {
-    if (fraction !== null || reducedMotion()) return
-    // An eighth of a cell every 40 ms: about three cells a second, as before, without the jumps.
-    const t = window.setInterval(() => setTick((n) => n + 1), 40)
-    return () => window.clearInterval(t)
-  }, [fraction])
-  const drawn = useGlide(fraction)
+  const design = useDesign()
+  // New design: a track that fills, its front the dissolving edge (kryo.to's bars). Classic has a row of square cells.
+  if (design === 'shelf') {
+    return (
+      <span
+        role="progressbar"
+        aria-valuenow={fraction === null ? undefined : Math.round(fraction * 100)}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        className={cn('k-bar inline-flex max-w-full items-center gap-3 text-xs leading-none', className)}
+      >
+        <span className="k-bar__track kryo-pill relative min-w-0 overflow-hidden" style={{ width: `${cells}ch` }}>
+          <Fill at={fraction} />
+        </span>
+        {showPct && fraction !== null ? <span className="w-12 text-right tabular-nums text-muted-foreground">{(fraction * 100).toFixed(fraction >= 0.995 ? 0 : 1)}%</span> : null}
+      </span>
+    )
+  }
   return (
     <span
       role="progressbar"
       aria-valuenow={fraction === null ? undefined : Math.round(fraction * 100)}
       aria-valuemin={0}
       aria-valuemax={100}
-      className={cn('k-progress kryo-ascii-art inline-flex items-baseline gap-2 whitespace-pre text-xs leading-none', className)}
+      className={cn('k-progress inline-flex max-w-full items-baseline gap-2 text-xs leading-none', className)}
     >
-      <span>{drawn === null ? sweep(tick, cells) : asciiTrack(drawn, cells)}</span>
+      <PixelBar at={fraction} cells={cells} />
       {showPct ? (
         <span className="w-12 text-right tabular-nums text-muted-foreground">
           {fraction === null ? '···' : `${(fraction * 100).toFixed(fraction >= 0.995 ? 0 : 1)}%`}
@@ -943,17 +900,39 @@ export function AsciiBar({
   )
 }
 
-const SPARK = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█']
+/** The steps a bar of the speed graph stands in. */
+const SPARK_ROWS = 8
 
-/** A speed graph in block characters, newest on the right. */
+/** A speed graph in square cells, newest on the right; each column stands as high as its share of the fastest. */
 export function AsciiSpark({ samples, width = 48, className }: { samples: number[]; width?: number; className?: string }) {
   const recent = samples.slice(-width)
   const max = Math.max(1, ...recent)
-  const line = recent.map((v) => SPARK[Math.min(7, Math.round((v / max) * 7))] ?? '▁').join('')
+  const from = width - recent.length
+  let bars = ''
+  let tops = ''
+  recent.forEach((v, i) => {
+    const high = Math.max(1, Math.round((v / max) * SPARK_ROWS))
+    const x = (from + i) * 4
+    for (let r = 0; r < high; r++) {
+      const cell = `M${x} ${(SPARK_ROWS - 1 - r) * 4}h3v3h-3z`
+      if (r === high - 1) tops += cell
+      else bars += cell
+    }
+  })
+  const rest = Array.from({ length: width }, (_, i) => `M${i * 4} ${(SPARK_ROWS - 1) * 4}h3v3h-3z`).join('')
   return (
-    <span className={cn('kryo-ascii-art whitespace-pre text-sm leading-none text-foreground/80', className)} aria-hidden>
-      {'·'.repeat(Math.max(0, width - recent.length))}
-      {line}
-    </span>
+    <svg
+      viewBox={`0 0 ${width * 4 - 1} ${SPARK_ROWS * 4 - 1}`}
+      width={width * 4 - 1}
+      height={SPARK_ROWS * 4 - 1}
+      fill="currentColor"
+      shapeRendering="crispEdges"
+      className={cn('block max-w-full text-foreground', className)}
+      aria-hidden
+    >
+      <path d={rest} opacity={0.18} />
+      <path d={bars} opacity={0.4} />
+      <path d={tops} />
+    </svg>
   )
 }

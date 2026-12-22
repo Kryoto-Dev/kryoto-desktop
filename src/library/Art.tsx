@@ -1,8 +1,10 @@
+import { useLayoutEffect, useRef, useState } from 'react'
 import { adultBlur, useShowAdult } from '@/lib/adult'
 import { artTint, useArt, withSharpHeroes } from '@/lib/art'
+import { mayResolve } from '@/lib/picture-reveal'
 import { cn } from '@/lib/utils'
 import { Busy } from '@/ui'
-import { Frost } from '@/ui/ascii/FrostCover'
+import { ArrivingCover } from '@/ui/ArrivingCover'
 import { RotateCcw } from '@/ui/pixel-icons'
 import { FittedTitle } from '@/ui/Picture'
 import { useDesign } from '@/lib/design'
@@ -48,9 +50,48 @@ function ArtFailed({ title, className, onRetry, small = false, lettered = true }
   )
 }
 
+/** When the wait for a picture began. */
+function useAsked(loading: boolean) {
+  const asked = useRef({ loading, at: performance.now() })
+  if (loading && !asked.current.loading) asked.current.at = performance.now()
+  asked.current.loading = loading
+  return asked.current.at
+}
+
+/**
+ * A picture that is here: it resolves out of its own colour, cell by cell
+ * (styles/motion.css), and one that was nearly here already only fades, so a
+ * library out of the cache does not perform (nor does more than a few at a
+ * time: lib/picture-reveal.ts).
+ */
+function Arrived({ src, tint, asked, className, fit = 'object-cover', blur }: { src: string; tint?: string; asked: number; className?: string; fit?: string; blur?: string }) {
+  const [quick, setQuick] = useState(true)
+  const img = useRef<HTMLImageElement>(null)
+  useLayoutEffect(() => {
+    if (img.current && performance.now() - asked >= 250 && mayResolve(img.current)) setQuick(false)
+    // Decided as it arrives, once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  const [settled, setSettled] = useState(false)
+  return (
+    <span className={cn('relative block overflow-hidden', className)} style={settled || !tint ? undefined : { background: tint }}>
+      <img
+        ref={img}
+        decoding="async"
+        src={src}
+        alt=""
+        data-kx-reveal={settled ? undefined : 'in'}
+        data-quick={quick ? '' : undefined}
+        onAnimationEnd={() => setSettled(true)}
+        className={cn('block size-full', fit, blur)}
+      />
+    </span>
+  )
+}
+
 /**
  * A game's picture: the first of `src` and `fallback` that exists, through
- * the art cache. A soft shimmer while it loads; the title on a plain card
+ * the art cache. Its own colour while it loads; the title on a plain card
  * only when there is no picture at all.
  */
 export function Art({
@@ -84,11 +125,11 @@ export function Art({
   /** Named in the log when nothing loads. */
   where?: string
   /**
-   * A game on its way (Downloads): the picture frozen in Permafrost's ice,
-   * thawing from 0 to 1 with the real progress (`ui/ascii/FrostCover.tsx`).
+   * A game on its way (Downloads): the picture arriving in blocks, from 0 to
+   * 1 with the real progress (`ui/ArrivingCover.tsx`).
    */
   thaw?: number
-  /** The download is working, so the ice moves; otherwise it is a still picture. */
+  /** The download is working, so a light passes over what is still to come; otherwise it is a still picture. */
   thawing?: boolean
   /**
    * Offer Try again when it fails (Shelf). Only where the art is not inside a
@@ -100,7 +141,9 @@ export function Art({
   const showAdult = useShowAdult()
   const art = useArt([src, ...fallback], where)
   const design = useDesign()
-  if (art.status === 'loading') return <ArtLoading className={className} tint={artTint([src, ...fallback])} />
+  const tint = artTint([src, ...fallback])
+  const asked = useAsked(art.status === 'loading')
+  if (art.status === 'loading') return <ArtLoading className={className} tint={tint} />
   if (!art.src && design === 'shelf') return <ArtFailed title={title} className={className} small={small} lettered={lettered} onRetry={retry && art.failed && !small ? art.retry : undefined} />
   if (!art.src) {
     return (
@@ -113,12 +156,12 @@ export function Art({
   if (thaw !== undefined && thaw < 1) {
     return (
       <span className={cn('relative block overflow-hidden', className)}>
-        <img decoding="async" src={art.src} alt="" className={cn('kryo-fade block size-full object-cover', blur)} />
-        <Frost src={art.src} thaw={thaw} live={thawing} masked={!!blur} />
+        <img decoding="async" src={art.src} alt="" className={cn('block size-full object-cover', blur)} data-kx-reveal="in" data-quick="" />
+        <ArrivingCover src={art.src} at={thaw} live={thawing} masked={!!blur} />
       </span>
     )
   }
-  return <img decoding="async" src={art.src} alt="" className={cn('kryo-fade', className, blur)} />
+  return <Arrived key={art.src} src={art.src} tint={tint} asked={asked} className={className} blur={blur} />
 }
 
 /** The banner's byline: developer · year, whichever kryo.to has said. */
@@ -169,9 +212,9 @@ export function GameBanner({
   caption?: React.ReactNode
   /** Better art is on its way: keep the spinner until it arrives. */
   pending?: boolean
-  /** How much of the game's download is done (0..1): the banner thaws with it, like its card in Downloads. */
+  /** How much of the game's download is done (0..1): the banner arrives with it, like its card in Downloads. */
   thaw?: number
-  /** The download is working, so the ice moves; otherwise it holds still. */
+  /** The download is working, so a light passes over it; otherwise it holds still. */
   thawing?: boolean
 }) {
   const showAdult = useShowAdult()
@@ -179,6 +222,7 @@ export function GameBanner({
   const found = useArt(pending ? [] : withSharpHeroes(banners), 'banner')
   const heroTint = artTint(banners)
   const hero = pending ? { src: null, status: 'loading' as const, width: undefined } : found
+  const asked = useAsked(hero.status === 'loading')
   const mark = useArt(pending ? [] : [logo], 'logo')
   const blur = adultBlur(adult, showAdult)
   // Under 1200px wide, filling a page that is usually wider means stretching it.
@@ -196,16 +240,16 @@ export function GameBanner({
         </div>
       ) : hero.src && small ? (
         <>
-          <img decoding="async" src={hero.src} alt="" aria-hidden className={cn('kryo-fade absolute inset-0 size-full scale-110 object-cover opacity-50 blur-2xl', blur)} />
-          <img decoding="async" src={hero.src} alt="" className={cn('kryo-fade absolute inset-y-0 right-0 h-full w-auto max-w-[70%] object-contain', blur)} />
+          <img decoding="async" src={hero.src} alt="" aria-hidden className={cn('kryo-fade-up absolute inset-0 size-full scale-110 object-cover opacity-50 blur-2xl', blur)} />
+          <img decoding="async" src={hero.src} alt="" className={cn('absolute inset-y-0 right-0 h-full w-auto max-w-[70%] object-contain', blur)} data-kx-reveal="in" data-quick="" />
         </>
       ) : hero.src && thaw !== undefined && thaw < 1 ? (
         <span className="absolute inset-0 block overflow-hidden">
-          <img decoding="async" src={hero.src} alt="" className={cn('kryo-fade block size-full object-cover object-center', blur)} />
-          <Frost src={hero.src} thaw={thaw} live={thawing} masked={!!blur} />
+          <img decoding="async" src={hero.src} alt="" className={cn('block size-full object-cover object-center', blur)} data-kx-reveal="in" data-quick="" />
+          <ArrivingCover src={hero.src} at={thaw} live={thawing} masked={!!blur} />
         </span>
       ) : hero.src ? (
-        <img decoding="async" src={hero.src} alt="" className={cn('kryo-fade absolute inset-0 size-full object-cover object-center', blur)} />
+        <Arrived key={hero.src} src={hero.src} tint={heroTint} asked={asked} className="absolute inset-0" fit="object-cover object-center" blur={blur} />
       ) : (
         <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_left,var(--secondary),transparent_70%)]" />
       )}

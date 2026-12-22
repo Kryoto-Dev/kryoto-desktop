@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { NotebookPen, X } from '@/ui/pixel-icons'
 import { Button, Caption, IconButton } from '@/ui'
+import { leaves } from '@/ui/leave'
 import { useSettings } from '@/lib/settings'
 import { viaStore } from '@/lib/friends'
 import { isTauri } from '@/lib/bridge'
@@ -151,6 +152,7 @@ export function WriteupNudge({
 
   return (
     <aside
+      ref={leaves}
       role="status"
       aria-label={`Write up ${shown.title}?`}
       className="kryo-pop kryo-radius grid w-[380px] max-w-[calc(100vw-32px)] gap-3 border border-border bg-card/95 p-4 shadow-2xl shadow-black/60 backdrop-blur"

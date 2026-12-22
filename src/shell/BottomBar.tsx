@@ -1,9 +1,12 @@
+import { PixelBar } from '@/ui/pixel-scene'
 import { Bell, Download, FileArchive, MessageCircle, MessagesSquare, Pin, Play, Plus } from '@/ui/pixel-icons'
 import { asciiTrack } from '@/ui'
 import { formatSpeed, isWorking, phaseOf, progressOf, type Download as Dl } from '@/lib/downloads'
 import { useSettings } from '@/lib/settings'
+import { leaves } from '@/ui/leave'
 import { useDesign } from '@/lib/design'
 import { NameProgress } from '@/ui/NameProgress'
+import { Num } from '@/ui/Num'
 import { ToastActionButton, type Toast } from '@/shell/Toasts'
 import { useSocialBadge } from '@/hooks/useSocialBadge'
 import { useI18n } from '@/i18n'
@@ -101,9 +104,7 @@ export function BottomBar({
                 <span className="max-w-40 truncate text-foreground">
                   {active.status === 'downloading' ? active.meta.title : phaseOf(active)}
                 </span>
-                <span aria-hidden className="kryo-ascii-art text-[11px] tracking-normal text-foreground">
-                  {asciiTrack(progressOf(active), 16)}
-                </span>
+                <PixelBar at={progressOf(active)} cells={16} className="text-[11px] text-foreground" />
               </>
             )}
             {/* A fixed width: the whole group is centred, so a figure changing length would slide it. */}
@@ -136,6 +137,7 @@ export function BottomBar({
           <button
             type="button"
             onClick={() => onNotice(notice)}
+            ref={leaves}
             className="kryo-pill kryo-toast flex h-7 max-w-80 items-center gap-2 bg-primary px-3 text-[10px] font-bold uppercase tracking-wider text-primary-foreground"
           >
             {notice.gameId ? <Play className="size-3" /> : <Bell className="size-3" />}
@@ -162,7 +164,7 @@ export function BottomBar({
           {fluxerChat ? 'Fluxer' : t('shell.footer.friends')}
           {waitingSocial ? (
             <span className="kryo-pill bg-primary px-1.5 text-[10px] font-bold tabular-nums tracking-normal text-primary-foreground" aria-hidden>
-              {waitingSocial > 99 ? '99+' : waitingSocial}
+              <Num value={waitingSocial}>{waitingSocial > 99 ? '99+' : waitingSocial}</Num>
             </span>
           ) : fluxerChat ? (
             <MessagesSquare className="size-3" />

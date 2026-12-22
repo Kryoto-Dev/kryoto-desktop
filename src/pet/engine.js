@@ -115,6 +115,10 @@ export function makeColors(theme, mode) {
     k.j = k.a
     k.l = k.B
   }
+  // Halfway between a body and its shade, so a side turns away instead of stopping.
+  const between = (p, q) => p.map((v, i) => Math.round((v + q[i]) / 2))
+  k.i = between(k.b, k.B)
+  k.I = between(k.J, k.j)
   k.F = [...oklch(...site.fg), 255]
   k.D = [...oklch(...site.muted), 255]
   k.x = [...oklch(...site.fg), mode === 'dark' ? 46 : 34]
@@ -124,7 +128,7 @@ export function makeColors(theme, mode) {
   if (t.neon && mode === 'dark') Object.assign(k, { y: f(0.22, 0.06, 88), Y: f(0.14, 0.04, 85), u: f(0.32, 0.08, 92), n: f(0.88, 0.17, 92) })
   else if (mode === 'light') Object.assign(k, { y: f(0.88, 0.16, 96), Y: f(0.76, 0.15, 82), u: f(0.96, 0.09, 100), n: f(0.34, 0.08, 62) })
   else Object.assign(k, { y: f(0.86, 0.16, 96), Y: f(0.71, 0.15, 80), u: f(0.95, 0.1, 100), n: f(0.16, 0.04, 70) })
-  Object.assign(k, { t: f(0.82, 0.15, 80), T: f(0.64, 0.13, 60), v: f(0.74, 0.19, 140), r: f(0.62, 0.21, 28), m: f(0.44, 0.08, 45) })
+  Object.assign(k, { t: f(0.82, 0.15, 80), T: f(0.64, 0.13, 60), v: f(0.74, 0.19, 140), r: f(0.62, 0.21, 28), R: f(0.47, 0.17, 27), m: f(0.44, 0.08, 45) })
   return k
 }
 
@@ -221,7 +225,14 @@ class Mask {
   }
 }
 
-/** Paint a mask: a 1px outline around it, then the fill with a shaded rim. */
+// The step between a body colour and its shade.
+const SOFT = { B: 'i', j: 'I', A: 'a' }
+
+/**
+ * Paint a mask: a 1px outline around it, then the fill. With a `shade` it is
+ * a round thing lit from the top left: a light edge above, and a side and an
+ * underside that turn away in two steps.
+ */
 function fill(g, mask, key, { outline = 'o', shade = null, light = null } = {}) {
   const { w, h } = mask
   if (outline)
@@ -234,7 +245,12 @@ function fill(g, mask, key, { outline = 'o', shade = null, light = null } = {}) 
       if (!mask.has(x, y)) continue
       let k = key
       if (light && !mask.has(x, y - 1)) k = light
-      if (shade && (!mask.has(x, y + 2) || (!mask.has(x + 1, y) && !mask.has(x + 1, y + 1)))) k = shade
+      if (shade) {
+        const under = !mask.has(x, y + 2)
+        const right = !mask.has(x + 1, y)
+        if (under || (right && !mask.has(x + 1, y + 1))) k = shade
+        else if (SOFT[shade] && (!mask.has(x, y + 4) || !mask.has(x + 2, y) || (!mask.has(x + 1, y + 3) && !mask.has(x + 2, y + 2)))) k = SOFT[shade]
+      }
       g.set(x, y, k)
     }
 }
@@ -292,12 +308,12 @@ export const textWidth = (str) => String(str).length * 4 - 1
 // Eye glyphs are drawn for the left eye; the right eye mirrors them. 'K' is
 // the feature colour, 'W' a shine, 'A'/'L' accent, 'C' cheek.
 const EYES = {
-  open: { rows: ['WK', 'KK', 'KK'] },
-  open4: { rows: ['WK', 'KK', 'KK', 'KK'] },
+  open: { rows: ['WK', 'KK', 'KK', 'KK'], dy: -1 },
+  open4: { rows: ['WK', 'WK', 'KK', 'KK', 'KK'], dy: -1 },
   closed: { rows: ['...', '...', 'K..', '.KK'], off: -1, dy: -1 },
   happy: { rows: ['...', '.K.', 'K.K'], off: -1 },
   squeeze: { rows: ['K.', '.K', 'K.'] },
-  wide: { rows: ['WKK', 'KKK', 'KKK', 'KKK'], off: -1, dy: -1 },
+  wide: { rows: ['WWK', 'WKK', 'KKK', 'KKK', 'KKK'], off: -1, dy: -2 },
   dot: { rows: ['..', '.K', '.K'] },
   x: { rows: ['K.K', '.K.', 'K.K'], off: -1 },
   heart: { rows: ['.A.A.', 'AAAAA', '.AAA.', '..A..'], off: -2, dy: -1 },
@@ -305,7 +321,7 @@ const EYES = {
   spiral: { rows: ['KKK', '..K', 'K.K', 'KKK'], off: -1, dy: -1 },
   sleepy: { rows: ['...', 'KKK', '.KK'], off: -1 },
   line: { rows: ['...', '...', 'KKK'], off: -1 },
-  teary: { rows: ['WK', 'KK', 'KK', 'LL'] },
+  teary: { rows: ['WK', 'KK', 'KK', 'KK', 'LL'], dy: -1 },
   none: { rows: ['..'] },
 }
 const BROWS = {
@@ -441,6 +457,26 @@ function accessory(g, theme, A) {
   }
 }
 
+// Themes whose accessory sits where a hat goes.
+const HEADWEAR = new Set(['emerald', 'nord', 'sepia'])
+
+// The Christmas hat (the picture in components/seasonal/pixel-art.tsx), drawn
+// on the head's own anchor so it nods, leans, flips, jumps and sleeps with it.
+const SANTA = ['.....rrrr....', '...rrrrrrRR..', '..rrrrrrrRRR.', '.rrrrrrrRR.ww', '.rrrrrrrRR.ww', 'wwwwwwwwwwww.', 'wwwwwwwwwwww.']
+function santaHat(g, A) {
+  const [hx, hy] = A.hat
+  const x0 = Math.round(hx) - 6
+  const y0 = Math.round(hy) - 5
+  const at = (i, j) => (j >= 0 && j < SANTA.length && i >= 0 && i < 13 && SANTA[j][i] !== '.' ? SANTA[j][i] : null)
+  // Outlined above and beside, never below: under the brim is the head itself.
+  for (let j = -1; j < SANTA.length; j++)
+    for (let i = -1; i <= 13; i++) {
+      const k = at(i, j)
+      if (k) g.set(x0 + i, y0 + j, k)
+      else if (at(i - 1, j) || at(i + 1, j) || at(i, j + 1) || (j > 0 && at(i, j - 1))) g.set(x0 + i, y0 + j, 'o')
+    }
+}
+
 /* ------------------------------------------------------------------------ */
 /* The four candidates                                                      */
 /* ------------------------------------------------------------------------ */
@@ -454,14 +490,15 @@ function feet(g, P, xs, bot, w, h, key) {
   })
 }
 
-// Kubi: an ice cube with a frost shard on top. Square, like the sharp corner
-// setting; melts when things go wrong and refreezes when they're fixed.
+// Kubi: a cube with the two strokes of the K// on its head. Square, like the
+// sharp corner setting; goes soft when things go wrong and pulls itself
+// together when they're fixed.
 const kubi = {
   id: 'kubi',
   name: 'Kubi',
-  tagline: 'A tiny ice cube. Kryo means cold.',
+  tagline: 'A small cube with the two strokes of the K// on its head.',
   pitch:
-    'An ice cube with a frost shard on its head. Square, so it fits the sharp corners. It melts into a puddle on an error and freezes back when things work again.',
+    'A cube with the two strokes of the K// on its head. Square, so it fits the sharp corners. It sinks into a puddle on an error and pulls itself together when things work again.',
   shadow: 11,
   draw(g, P) {
     const melt = P.melt || 0
@@ -477,27 +514,26 @@ const kubi = {
     let hL = [L - 2, ay + 3]
     let hR = [R + 2, ay + 3]
     if (melt < 0.55) {
-      hL = arm(g, L + 1.5, ay, P.armL, 4.5, -1, 'b')
-      hR = arm(g, R - 1.5, ay, P.armR, 4.5, 1, 'b')
+      hL = arm(g, L + 1.5, ay, P.armL, 5.5, -1, 'b')
+      hR = arm(g, R - 1.5, ay, P.armR, 5.5, 1, 'b')
     }
     const m = new Mask().rrect(L, top, bw, bh, 4)
     if (melt) m.ellipse(24, GROUND - 0.5, bw / 2 + 8 * melt, 1 + 2.2 * melt)
     fill(g, m, 'b', { shade: 'B' })
-    // ice: a lighter top face and a glint
+    // a lighter top face and a glint
     for (let x = L + 3; x < R - 3; x++) g.set(x, top + 1, 'h')
     if (bh > 8) {
       g.set(L + 2, top + 3, 'w'); g.set(L + 2, top + 4, 'w'); g.set(L + 3, top + 3, 'w')
       g.set(R - 3, bot - 3, 'h')
       g.set(R - 4, bot - 2, 'h')
     }
-    // frost shard
-    const shard = ['..k..', '.kwk.', '.kkk.', 'kkAkk']
-    if (melt < 0.5) sprite(g, 22, top - 4, shard, { outline: 'o', map: { A: 'a' } })
+    // the two strokes of the K//, leaning with the head
+    if (melt < 0.5) sprite(g, 20, top - 5, ['...kk.kk', '..kk.kk.', '..kk.kk.', '.kk.kk..', 'kA.kA...'], { outline: 'o', map: { A: 'a' } })
     const ey = top + Math.max(2, Math.round(bh * 0.37))
     const my = ey + (bh > 10 ? 4 : 3)
     if (P.sx > 0.5) face(g, P, { fx: 24, ey, d: 3, my })
     return {
-      top: [24, top - 4], hat: [24, top], hatW: bw - 6, side: [R - 3, top + 1],
+      top: [24, top - 5], hat: [24, top], hatW: bw - 6, side: [R - 3, top + 1],
       handL: hL, handR: hR, eyeL: [20.5, ey + 3], eyeR: [27.5, ey + 3], mouth: [24, my + 1],
       center: [24, top + bh / 2], w: bw / 2, screen: null,
     }
@@ -526,15 +562,16 @@ const telly = {
     if (P.sx > 0.45) {
       for (const side of [-1, 1]) {
         const tip = [24 + side * (6.5 + (side < 0 ? ear : -ear)), top - 6 + Math.abs(ear) * 0.5]
-        const am = new Mask().line(24 + side * 1.5, top, tip[0], tip[1], 0.5)
-        fill(g, am, 'l', { outline: null })
-        fill(g, new Mask().circle(tip[0], tip[1], 1.5), 'a', {})
+        const am = new Mask().line(24 + side * 1.5, top, tip[0], tip[1], 0.62)
+        fill(g, am, 'i', {})
+        fill(g, new Mask().circle(tip[0], tip[1], 2), 'k', { shade: 'a' })
+        g.set(tip[0] - 1, tip[1] - 1, 'w')
       }
     }
     feet(g, P, [24 - 5, 24 + 5], GROUND, 3, legH + 1, 'B')
     const ay = top + Math.round(bh * 0.55)
-    const hL = arm(g, L + 1, ay, P.armL, 4.5, -1, 'b', 0.7)
-    const hR = arm(g, R - 1, ay, P.armR, 4.5, 1, 'b', 0.7)
+    const hL = arm(g, L + 1, ay, P.armL, 5.5, -1, 'b', 0.7)
+    const hR = arm(g, R - 1, ay, P.armR, 5.5, 1, 'b', 0.7)
     fill(g, new Mask().rrect(L, top, bw, bh, 3), 'b', { shade: 'B' })
     for (let x = L + 3; x < R - 3; x++) g.set(x, top + 1, 'h')
     // screen
@@ -665,14 +702,14 @@ function screenContent(g, P, s, t) {
   }
 }
 
-// Yuki: an arctic fox kit. The cutest of the four; ears and a big tail do a
+// Yuki: a white fox kit. The cutest of the four; ears and a big tail do a
 // lot of the acting.
 const yuki = {
   id: 'yuki',
   name: 'Yuki',
-  tagline: 'An arctic fox kit. Yuki is Japanese for snow.',
+  tagline: 'A white fox kit.',
   pitch:
-    'A white arctic fox kit with big ears and a fluffy tail. The cutest of the four. The ears and tail do a lot of the acting: they droop when sad, prick up when surprised, and the tail wags when it is happy.',
+    'A white fox kit with big ears and a fluffy tail. The cutest of the four. The ears and tail do a lot of the acting: they droop when sad, prick up when surprised, and the tail wags when it is happy.',
   shadow: 10,
   draw(g, P, _ctx, t) {
     const sx = P.sx
@@ -738,14 +775,14 @@ const yuki = {
   },
 }
 
-// Blip: a frost slime. Squash and stretch is its whole body, so it has the
+// Blip: a slime. Squash and stretch is its whole body, so it has the
 // widest range of motion.
 const blip = {
   id: 'blip',
   name: 'Blip',
-  tagline: 'A frost slime that squishes into shapes.',
+  tagline: 'A slime that squishes into shapes.',
   pitch:
-    'A small slime with a frozen curl on top, in the accent colour of whichever palette is active. Its whole body squashes and stretches, so it can flatten, wobble, stretch tall or melt into a puddle. It has the most bounce.',
+    'A small slime with a curl on top, in the accent colour of whichever palette is active. Its whole body squashes and stretches, so it can flatten, wobble, stretch tall or melt into a puddle. It has the most bounce.',
   shadow: 12,
   draw(g, P) {
     const rx = 11 * P.sx
@@ -755,7 +792,7 @@ const blip = {
     const top = Math.round(cy - ry)
     const m = new Mask().ellipse(24, cy, rx, ry).clipBelow(base)
     m.ellipse(24, base - 1, rx + 1.2, 2).clipBelow(base)
-    // frozen curl on top
+    // the curl on top
     m.circle(24.5, top - 0.2, 1.7).circle(26.6, top - 1.8, 1.15)
     // arms are part of the same goo, so they share one outline
     const ay = cy + 1
@@ -925,15 +962,6 @@ function drawProps(g, P, A, t) {
           const key = ['a', 'k', 'c', 'F', 'A'][i % 5]
           g.set(x, y, key)
           if ((f + i) % 3) g.set(x + 1, y, key)
-        }
-        break
-      case 'snow':
-        for (let i = 0; i < 10; i++) {
-          const l = (pt * (0.25 + hash(i, 2) * 0.2) + hash(i, 5)) % 1
-          const x = 2 + hash(i, 9) * 44 + Math.sin(l * 6 + i) * 2
-          const y = l * 44
-          if (i % 3 === 0) sprite(g, x - 1, y - 1, ['.D.', 'DkD', '.D.'])
-          else g.set(x, y, 'D')
         }
         break
       case 'dust': {
@@ -1226,7 +1254,7 @@ function drawProps(g, P, A, t) {
 export const BASE = {
   dx: 0, dy: 0, sx: 1, sy: 1, lean: 0, flip: false,
   eyes: 'open', eyesR: null, look: [0, 0], brow: null, mouth: 'smile', blush: false,
-  armL: 14, armR: 14, step: 0, tail: 0, ear: 0, wag: 1, melt: 0, gold: 0, shine: null, screen: null, props: [], clip: false,
+  armL: 26, armR: 26, step: 0, tail: 0, ear: 0, wag: 1, melt: 0, gold: 0, shine: null, screen: null, props: [], clip: false,
 }
 
 export const CATEGORIES = [
@@ -1378,7 +1406,6 @@ def('hiccup', 'Hiccup', 'idle', 1.5, (t) => {
 })
 def('cold', 'Shivering', 'idle', 1.2, (t) => ({
   dx: pick(t, [-1, 0, 1, 0], 12), eyes: 'squeeze', mouth: 'teeth', armL: 4, armR: 4, blush: true, sy: 0.95, ear: 1,
-  props: [{ type: 'snow' }],
 }))
 def('sing', 'Sing', 'idle', 2.4, (t) => ({
   mouth: pick(t, ['open', 'o', 'smile', 'open'], 3), eyes: 'happy', lean: pick(t, [-1, 0, 1, 0], 2), armR: 120,
@@ -1629,14 +1656,14 @@ def('melt', 'Melting', 'own', 3.4, (t) => {
     props: [{ type: 'drips' }, { type: 'sweat' }],
   }
 }, { only: 'kubi' })
-def('refreeze', 'Refreezing', 'own', 3, (t) => {
+def('refreeze', 'Pulling together', 'own', 3, (t) => {
   const melt = lerp(0.85, 0, (t - 0.2) / 1.6)
   return {
     melt, eyes: melt > 0.1 ? 'closed' : 'happy', mouth: melt > 0.1 ? 'small' : 'open', dy: t > 2 ? Math.round(3 * hop((t - 2) / 0.5)) : 0,
-    armL: melt ? 14 : 160, armR: melt ? 14 : 160, props: [{ type: 'snow' }, { type: 'sparkles', key: 'w' }],
+    armL: melt ? 14 : 160, armR: melt ? 14 : 160, props: [{ type: 'sparkles', key: 'w' }],
   }
 }, { only: 'kubi' })
-def('skate', 'Ice skating', 'own', 3, (t) => {
+def('skate', 'Skating', 'own', 3, (t) => {
   const left = (t / 3) % 1 >= 0.5
   return {
     dx: Math.round(lerp(-12, 12, tri(t, 3))), lean: left ? -2 : 2, flip: left, armL: 90, armR: 90, eyes: 'happy', mouth: 'open',
@@ -1840,7 +1867,8 @@ export function animsFor(mascot) {
 
 /**
  * One frame as a grid of palette keys.
- * opts: theme, mode, progress (0..1), override (pose fields), extras (bool).
+ * opts: theme, mode, progress (0..1), override (pose fields), extras (bool),
+ * season ('christmas' puts the hat on).
  */
 export function render(mascot, anim, t, opts = {}) {
   const M = MASCOTS[mascot]
@@ -1849,12 +1877,12 @@ export function render(mascot, anim, t, opts = {}) {
   const local = A.once ? Math.min(tq, A.dur) : tq % A.dur
   const prog = opts.progress ?? local / A.dur
   const pose = { ...BASE, ...A.fn(local, prog, mascot), ...(opts.override || {}) }
-  return compose(M, pose, local, { theme: opts.theme || 'monochrome', mode: opts.mode || 'dark', extras: opts.extras !== false })
+  return compose(M, pose, local, { theme: opts.theme || 'monochrome', mode: opts.mode || 'dark', extras: opts.extras !== false, season: opts.season })
 }
 
 // Sponsor gold washes over the body from the feet up, a cell at a time in an
 // ordered dither, so it steps in like the rest of the motion. `v` is 0..1.
-const GOLD = { o: 'n', b: 'y', B: 'Y', h: 'u', k: 'u', J: 'y', j: 'Y' }
+const GOLD = { o: 'n', b: 'y', B: 'Y', h: 'u', k: 'u', J: 'y', j: 'Y', i: 'y', I: 'y' }
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
 function goldTint(g, v) {
   for (let y = 0; y < g.h; y++)
@@ -1888,7 +1916,10 @@ export function compose(M, P, t, ctx) {
   const a = M.draw(mg, P, ctx, t)
   if (P.gold > 0) goldTint(mg, P.gold)
   if (P.shine != null) shine(mg, P.shine)
-  if (ctx.extras && !(THEMES[ctx.theme].neon && ctx.mode === 'dark')) accessory(mg, ctx.theme, a)
+  // In season the Christmas hat takes the head; a theme's own headwear waits (its side pieces stay).
+  const santa = ctx.season === 'christmas' && a.hat
+  if (ctx.extras && !(THEMES[ctx.theme].neon && ctx.mode === 'dark') && !(santa && HEADWEAR.has(ctx.theme))) accessory(mg, ctx.theme, a)
+  if (santa) santaHat(mg, a)
   const shift = (y) => Math.round((P.lean * (GROUND - y)) / 20)
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {

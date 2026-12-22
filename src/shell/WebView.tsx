@@ -250,8 +250,8 @@ function LoadLine({ loading }: { loading: boolean }) {
   if (progress === null) return null
   return (
     <span
-      className="absolute bottom-0 left-0 h-px bg-foreground transition-[width,opacity] duration-200"
-      style={{ width: `${progress}%`, opacity: progress >= 100 ? 0 : 1 }}
+      className="absolute inset-x-0 bottom-0 h-px origin-left bg-foreground transition-[transform,opacity] duration-200"
+      style={{ transform: `scaleX(${progress / 100})`, opacity: progress >= 100 ? 0 : 1 }}
     />
   )
 }

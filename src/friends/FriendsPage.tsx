@@ -1,5 +1,6 @@
 import { ProfileLink, TeamName } from '@/ui/TeamName'
 import { Face } from '@/ui/Face'
+import { leaves } from '@/ui/leave'
 export { Face }
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useI18n } from '@/i18n'
@@ -30,8 +31,7 @@ import {
 import { AsciiBar, Button, Caption, ContextMenu, IconButton, inputCls, Label, Modal, type MenuEntry } from '@/ui'
 import type { Account } from '@/hooks/useAccount'
 import { friendName, useFriends, type Friend, type FriendFace } from '@/hooks/useFriends'
-import { AsciiArt } from '@/ui/ascii/AsciiArt'
-import { CHAT } from '@/ui/ascii/scenes'
+import { PixelScene } from '@/ui/pixel-scene'
 import { ChatSetup } from './ChatSetup'
 import { ChatPane } from './ChatPane'
 import { AddFriendDialog, AddFriendForm } from './AddFriendDialog'
@@ -759,7 +759,7 @@ export function FriendsPage({
         />
       ) : narrow ? null : (
         <section className="grid min-h-0 min-w-0 place-content-center justify-items-center gap-6 overflow-auto p-10 text-center">
-          <AsciiArt lines={CHAT} mode="reveal" revealMs={800} className="h-24 text-muted-foreground" />
+          <PixelScene name="chat" className="text-foreground" />
           {!account.friends ? (
             <div className="grid max-w-sm gap-2">
               <Label>{t('friends.page.label')}</Label>
@@ -789,6 +789,7 @@ export function FriendsPage({
 
       {flash ? (
         <p
+          ref={leaves}
           role="status"
           className={cn(
             'kryo-pill kryo-toast pointer-events-none fixed bottom-14 left-1/2 z-[650] max-w-[min(90vw,420px)] -translate-x-1/2 truncate px-4 py-2 text-xs shadow-2xl',

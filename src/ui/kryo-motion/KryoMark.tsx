@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import { cn } from '@/lib/utils'
 import { drawLoader, drawMark, drawProgress, easeOut, LOADER_SECONDS, MARK_H, MARK_PATH, MARK_W, seg } from '@/ui/kryo-motion'
 import { useKryoCanvas } from './use-kryo-canvas'
@@ -14,9 +14,10 @@ export function KryoMark({ className }: { className?: string }) {
   )
 }
 
-/** The mark turning solid cell by cell, once. */
+/** The mark turning solid cell by cell, once; then the plain mark, which follows the page's colours and size. */
 export function KryoMarkReveal({ className, seconds = 0.85 }: { className?: string; seconds?: number }) {
   const ref = useRef<HTMLCanvasElement>(null)
+  const [whole, setWhole] = useState(false)
   useKryoCanvas(
     ref,
     (g, w, h, t, { ink }) => {
@@ -26,10 +27,12 @@ export function KryoMarkReveal({ className, seconds = 0.85 }: { className?: stri
       g.scale(w / MARK_W, h / MARK_H)
       drawMark(g, easeOut(p), ink)
       g.restore()
+      if (p >= 1) setWhole(true)
       return p >= 1
     },
     { still: seconds },
   )
+  if (whole) return <KryoMark className={className} />
   return <canvas ref={ref} aria-hidden className={cn('block w-auto', className)} style={SHAPE} />
 }
 

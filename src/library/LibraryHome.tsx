@@ -169,7 +169,7 @@ export const LibraryHome = memo(function LibraryHome({
   const ctx = (g: LibraryGame) => gameContext((x, y) => onContext(g, x, y))
 
   return (
-    <div className="grid min-h-0 grow content-start gap-8 overflow-auto p-6">
+    <div className="kryo-view-in grid min-h-0 grow content-start gap-8 overflow-auto p-6">
       {saved.length ? (
         <div className="grid gap-3">
           <Segmented

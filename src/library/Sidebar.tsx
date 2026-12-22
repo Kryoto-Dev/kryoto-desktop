@@ -1,3 +1,4 @@
+import { PixelBar } from '@/ui/pixel-scene'
 import { Fragment, memo, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { artSrc, reportArt } from '@/lib/art'
 import { coverFor } from '@/lib/game-artwork'
@@ -552,7 +553,7 @@ export const Sidebar = memo(function Sidebar({
               >
                 {design === 'shelf' ? (
                   <>
-                    {/* Shelf: a small cover that thaws with the download, and the name arriving as its bar. */}
+                    {/* Shelf: a small cover that arrives with the download, and the name arriving as its bar. */}
                     <Art
                       adult={d.meta.nsfw}
                       src={capsulesFor(d.meta)[0]}
@@ -572,9 +573,8 @@ export const Sidebar = memo(function Sidebar({
                 ) : (
                   <>
                 <span className="truncate">{d.meta.title}</span>
-                <span className="kryo-ascii-art flex justify-between text-[10px] tracking-normal">
-                  {/* Drawn for the eye; a screen reader hears the figure beside it. */}
-                  <span aria-hidden>{asciiTrack(progressOf(d), 18)}</span>
+                <span className="flex items-center justify-between gap-2 tabular-nums text-[10px] tracking-normal">
+                  <PixelBar at={progressOf(d)} cells={18} />
                   <span>{d.status === 'paused' ? 'paused' : `${Math.round(progressOf(d) * 100)}%`}</span>
                 </span>
                   </>

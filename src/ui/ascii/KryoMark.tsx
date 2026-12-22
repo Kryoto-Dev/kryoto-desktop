@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from 'react'
+import { reducedMotion } from '@/lib/motion'
 import { cn } from '@/lib/utils'
 import { MARK_H, MARK_PATH, MARK_W } from '@/ui/ascii/mark'
 
@@ -28,7 +29,7 @@ export function KryoMark({
   stepMs?: number
 }) {
   const id = useId().replace(/:/g, '')
-  const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  const reduced = reducedMotion()
   const reveals = !reduced && (mode === 'reveal' || mode === 'reveal-shimmer')
   const shimmers = !reduced && (mode === 'shimmer' || mode === 'reveal-shimmer')
   const STEPS = 14
