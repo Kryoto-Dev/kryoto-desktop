@@ -1847,8 +1847,9 @@ pub(crate) fn plan_for<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame, entry
 }
 
 fn tool_for<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame, settings: &crate::settings::Settings) -> Result<Option<PathBuf>, String> {
-    // A start script is this system's own program, with no Wine to find.
-    if cfg!(windows) || launch::is_shell_script(&game.executable) {
+    // A start script or a Linux build is this system's own program, with no
+    // Wine to find (suggestion #119).
+    if cfg!(windows) || launch::is_shell_script(&game.executable) || launch::runs_natively(&Path::new(&game.install_dir).join(game.executable.trim())) {
         return Ok(None);
     }
     let saved = game.compat_tool.as_deref().filter(|t| !t.trim().is_empty()).or(settings.default_compat_tool.as_deref().filter(|t| !t.trim().is_empty()));
@@ -2031,6 +2032,13 @@ fn launch_reserved(app: AppHandle, id: String, entry: Option<usize>, join_lobby:
         }
         crate::logging::info("library", &format!("{old} was gone; found it at {}", found.display()));
         plan.exe = found;
+    }
+    // A Linux build started as it is needs its "may run" mark (suggestion #119).
+    #[cfg(unix)]
+    {
+        if launch::runs_natively(&plan.exe) && !launch::is_shell_script(&plan.exe.to_string_lossy()) {
+            launch::make_runnable(&plan.exe)?;
+        }
     }
     // A working folder that is not there (os error 267, "The directory name is
     // invalid") would refuse the start outright: the exe's own folder instead.

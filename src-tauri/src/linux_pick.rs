@@ -63,7 +63,9 @@ pub fn open(parent: Option<gtk::Window>, ask: Ask, tx: Sender<Option<String>>) {
     }
     if !ask.directory && !ask.extensions.is_empty() {
         let patterns: Vec<(u32, String)> = ask.extensions.iter().map(|e| (0u32, format!("*.{e}"))).collect();
-        options.insert_value("filters", &vec![(ask.filter_name.clone(), patterns)].to_variant());
+        // All files second: a Linux build of a game often has no extension (suggestion #119).
+        let every = vec![(0u32, "*".to_string())];
+        options.insert_value("filters", &vec![(ask.filter_name.clone(), patterns), ("All files".to_string(), every)].to_variant());
     }
     let params = glib::Variant::tuple_from_iter([String::new().to_variant(), ask.title.to_variant(), options.end()]);
     let conn2 = conn.clone();
@@ -141,6 +143,11 @@ fn gtk_chooser(parent: Option<&gtk::Window>, ask: &Ask, tx: Answer) {
             filter.add_pattern(&format!("*.{}", e.to_uppercase()));
         }
         chooser.add_filter(filter);
+        // All files second: a Linux build of a game often has no extension (suggestion #119).
+        let every = gtk::FileFilter::new();
+        every.set_name(Some("All files"));
+        every.add_pattern("*");
+        chooser.add_filter(every);
     }
     chooser.connect_response(move |c, response| {
         let path = if response == gtk::ResponseType::Accept { c.filename().map(|p| p.display().to_string()) } else { None };

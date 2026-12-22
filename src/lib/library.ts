@@ -838,4 +838,6 @@ export const folderName = (path: string) => path.replace(/[\\/]+$/, '').split(/[
 export const plainPath = (path: string) => !/[^\x20-\x7e]/.test(path.replace(/[\\/]+$/, '').split(/[\\/]/).slice(-2).join('/'))
 
 /** What Play can start, for the file picker: a game's own start script too. */
-export const startFileTypes = () => (isWindowsHost() ? ['exe', 'bat', 'cmd'] : ['exe', 'bat', 'cmd', 'sh'])
+// Elsewhere also a game's Linux build (suggestion #119); the picker offers All
+// files second, for one with no extension.
+export const startFileTypes = () => (isWindowsHost() ? ['exe', 'bat', 'cmd'] : ['exe', 'bat', 'cmd', 'sh', 'x86_64', 'x86', 'AppImage'])
