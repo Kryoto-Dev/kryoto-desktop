@@ -63,6 +63,10 @@ pub struct Journal {
     /// it): Undo puts it back, so verifying and the next update know the build.
     #[serde(default)]
     pub from_build_sha: Option<String>,
+    /// The DLC and languages it had before, when this changed which ones are
+    /// installed (kdn.rs `kdn_set_parts`): Undo ticks them again.
+    #[serde(default)]
+    pub from_parts: Option<Vec<String>>,
 }
 
 impl Journal {
@@ -176,6 +180,7 @@ pub fn prepare_with(p: Prepare, removed: &[String], from_manifest: Option<String
         previous: None,
         from_manifest,
         from_build_sha: None,
+        from_parts: None,
     };
     journal.save()?;
     Ok(journal)
@@ -337,6 +342,8 @@ pub struct BackupInfo {
     pub bytes: u64,
     pub dir: String,
     pub state: State,
+    /// It changed which DLC and languages are installed, not the build.
+    pub parts: bool,
 }
 
 #[tauri::command]
@@ -350,6 +357,7 @@ pub fn game_update_backup(app: AppHandle, slug: String) -> Option<BackupInfo> {
         bytes: j.bytes,
         dir: j.dir.clone(),
         state: j.state.clone(),
+        parts: j.from_parts.is_some() && j.from_version == j.to_version,
     })
 }
 
@@ -385,6 +393,9 @@ pub fn game_update_undo(app: AppHandle, slug: String) -> Result<(), String> {
             if g.kdn_manifest.is_some() || j.from_manifest.is_some() {
                 g.kdn_manifest = j.from_manifest.clone();
                 g.build_sha = j.from_manifest.clone().or_else(|| j.from_build_sha.clone());
+            }
+            if let Some(parts) = j.from_parts.clone() {
+                g.kdn_parts = parts;
             }
         }
         Ok(())

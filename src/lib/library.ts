@@ -386,6 +386,8 @@ export type UpdateBackup = {
   bytes: number
   dir: string
   state: 'applying' | 'applied' | 'rolled_back'
+  /** It changed which DLC and languages are installed, not the build. */
+  parts?: boolean
 }
 
 export const playtime = {

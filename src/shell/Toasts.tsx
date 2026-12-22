@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useI18n } from '@/i18n'
+import { kdnText } from '@/lib/kdn-text'
 import { Play } from '@/ui/pixel-icons'
 import { Matrix } from '@/ui'
 import { on } from '@/lib/bridge'
@@ -36,13 +38,18 @@ export function useToasts() {
     setToasts((t) => [...t.slice(-2), { ...n, key }])
     setTimeout(() => setToasts((t) => t.filter((x) => x.key !== key)), n.controllerGuid || n.decline ? 15000 : n.action ? ACTION_MS : 7000)
   }, [])
+  // The language can change while this listens: the newest words, without listening again.
+  const { t } = useI18n()
+  const words = useRef(t)
+  words.current = t
   const dismiss = useCallback((key: number) => setToasts((t) => t.filter((x) => x.key !== key)), [])
   useEffect(() => {
     let stop: (() => void) | undefined
     let cancelled = false
     // The app's news (a game ready to play, an add-on applied): in the app,
     // and from the system too when the window is not in front.
-    void on<Notice>('notify', (n) => {
+    void on<Notice>('notify', (raw) => {
+      const n = { ...raw, title: kdnText(words.current, raw.title), body: kdnText(words.current, raw.body) }
       push(n)
       if (!document.hasFocus()) void notify(n.title, n.body, kindOfNotice(n), n.sound ?? 'notify', n.about)
       // In front, the optional sound instead (lib/sound.ts).

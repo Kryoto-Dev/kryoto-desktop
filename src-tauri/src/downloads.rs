@@ -162,6 +162,17 @@ pub struct Download {
     /// Waiting for the player to pick a folder: queued, with no task until
     /// they answer (`download_pick_folder`), so the queue goes past it.
     pub ask_folder: bool,
+    /// KDN: the DLC and languages the player picked for this one, before the
+    /// install or later (kdn.rs `kdn_set_parts`); none: what kdn.rs `parts_for` takes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parts: Option<Vec<String>>,
+    /// Someone is at this PC to pick them: a new install asks when its release
+    /// has any (`ask_for_parts`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub may_ask_parts: bool,
+    /// Waiting for that answer (`download_pick_parts`); the queue goes past it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub ask_parts: bool,
     /// Queued as part of a collection (collections.rs): it has no link yet.
     /// Links run out and a long queue outlives them, so kryo.to is asked for
     /// this one when its turn comes, and again on each Retry or Resume.
@@ -959,6 +970,7 @@ pub fn init<R: Runtime>(app: &AppHandle<R>) {
             d.speed = 0;
         }
         d.notice = None;
+        d.ask_parts = false;
         // Rows finished before their ranges were dropped (`forget_ranges`).
         forget_ranges(d);
         // The ranges are only ever saved once their bytes are on the disk;
@@ -1290,13 +1302,11 @@ fn enqueue_item<R: Runtime>(
     // Two library folders or more: the player is asked which one, unless it
     // came from another device (nobody may be at this PC) or the game is
     // already installed (an update goes where it is).
-    let ask_folder = from_here && {
-        let settings = crate::settings::load(app);
-        let installed = slug.as_ref().is_some_and(|s| library::load(app).is_ok_and(|games| games.iter().any(|g| g.slug.as_ref() == Some(s))));
-        asks_for_folder(&settings, installed)
-    };
+    let installed = slug.as_ref().is_some_and(|s| library::load(app).is_ok_and(|games| games.iter().any(|g| g.slug.as_ref() == Some(s))));
+    let ask_folder = from_here && asks_for_folder(&crate::settings::load(app), installed);
     let item = Download {
         ask_folder,
+        may_ask_parts: from_here && !installed && mirror.is_none(),
         id: id.clone(),
         queue_order,
         meta: CatalogMeta {
@@ -1492,6 +1502,91 @@ pub fn enqueue_addon<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame, req: Ad
     emit(app, true);
     start(app.clone(), id.clone());
     Ok(id)
+}
+
+/// Queue other DLC and languages for an installed KDN game (kdn.rs
+/// `kdn_set_parts`). It is a KDN row or nothing: the mirrors' archive cannot
+/// leave a part out. A kept build stays the one it is.
+pub(crate) fn enqueue_parts<R: Runtime>(app: &AppHandle<R>, slug: String, game: &LibraryGame, parts: Vec<String>) -> Result<String, String> {
+    crate::required::refuse()?;
+    let state = app.state::<Downloads>();
+    let url = format!("kdn:{slug}");
+    let id = format!("dl-{}-parts", SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0));
+    {
+        let mut list = state.list.lock().map_err(|_| "download list lock poisoned")?;
+        if list.iter().any(|d| d.slug.as_deref() == Some(slug.as_str()) && d.addon.is_none() && matches!(d.status, Status::Queued | Status::Resolving | Status::Downloading | Status::Verifying | Status::Extracting)) {
+            return Err("This game is in Downloads already. Change its DLC and languages once that is done.".into());
+        }
+        // An earlier change that stopped part way: this one says it all.
+        list.retain(|d| !(d.url == url && d.slug.as_deref() == Some(slug.as_str()) && d.parts.is_some() && matches!(d.status, Status::Paused | Status::Failed)));
+        let queue_order = list.iter().map(|d| d.queue_order).max().unwrap_or(0) + 1;
+        list.insert(
+            0,
+            Download {
+                id: id.clone(),
+                queue_order,
+                url,
+                release: game.pinned_version.clone(),
+                parts: Some(parts),
+                added_at: now(),
+                meta: CatalogMeta { title: game.title.clone(), cover: game.cover.clone(), ..Default::default() },
+                slug: Some(slug),
+                ..Default::default()
+            },
+        );
+    }
+    emit(app, true);
+    if let Err(e) = persist_checked(app) {
+        if let Ok(mut list) = state.list.lock() {
+            list.retain(|d| d.id != id);
+        }
+        emit(app, true);
+        return Err(format!("Could not save the download queue: {e}"));
+    }
+    let _ = app.emit("download-started", id.clone());
+    start(app.clone(), id.clone());
+    Ok(id)
+}
+
+/// The answer to "which DLC and languages?" for a waiting download; none: the
+/// usual ones.
+#[tauri::command(async)]
+pub fn download_pick_parts(app: AppHandle, id: String, parts: Option<Vec<String>>) -> Result<(), String> {
+    edit(&app, &id, |d| {
+        d.parts = parts;
+        d.may_ask_parts = false;
+        d.ask_parts = false;
+    })
+    .ok_or("That download is gone.")?;
+    persist(&app);
+    emit(&app, true);
+    Ok(())
+}
+
+/// Before a new install takes its place in the queue: which DLC and languages,
+/// when its release has any. Waits for the answer, with the queue going past
+/// it. False: paused or cancelled meanwhile.
+async fn ask_for_parts<R: Runtime>(app: &AppHandle<R>, id: &str, client: &reqwest::Client, flag: &AtomicU8) -> bool {
+    let Some(item) = edit(app, id, |_| {}).filter(|d| d.may_ask_parts && d.parts.is_none()) else { return true };
+    match crate::kdn::choices_of_row(app, client, &item).await {
+        Ok(choices) if !choices.parts.is_empty() => {}
+        Ok(_) => return true,
+        // The install asks kryo.to again itself, and says what is wrong if it still is.
+        Err(e) => {
+            crate::logging::warn("kdn", &format!("{id}: its DLC and languages could not be read ({e}); the usual ones"));
+            return true;
+        }
+    }
+    edit(app, id, |d| d.ask_parts = d.parts.is_none());
+    emit(app, true);
+    while edit(app, id, |_| {}).is_some_and(|d| d.ask_parts) {
+        if flag.load(Ordering::SeqCst) != RUN {
+            edit(app, id, |d| d.ask_parts = false);
+            return false;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+    flag.load(Ordering::SeqCst) == RUN
 }
 
 /// Whether a new download asks where to install. Pure, for the tests.
@@ -2239,6 +2334,10 @@ async fn fill_meta<R: Runtime>(app: &AppHandle<R>, id: &str, client: &reqwest::C
 /// build is an update and goes ahead.
 async fn already_installed<R: Runtime>(app: &AppHandle<R>, id: &str, client: &reqwest::Client, endpoint: &str) -> bool {
     let Some(d) = edit(app, id, |_| {}) else { return false };
+    // Other DLC and languages for the build that is here (`enqueue_parts`).
+    if d.parts.is_some() && d.url.starts_with("kdn:") {
+        return false;
+    }
     let installed = installed_build(app, &d);
     // kryo.to is only asked when its answer changes what happens: a mirror page
     // names no file, so even a game not installed may be a second press.
@@ -2615,6 +2714,10 @@ async fn run<R: Runtime>(app: &AppHandle<R>, id: &str, flag: &Arc<AtomicU8>) -> 
         }
     }
 
+    if !item.mint_at_turn && !ask_for_parts(app, id, &client, flag).await {
+        return settle_stopped(app, id, flag);
+    }
+
     // Not outside the download hours, nor while a game runs if so chosen; the
     // player's own file downloads nothing.
     if !item.from_file && !crate::download_rules::may_start(app, id, flag).await {
@@ -2667,11 +2770,12 @@ async fn run<R: Runtime>(app: &AppHandle<R>, id: &str, flag: &Arc<AtomicU8>) -> 
                 // release's archive from the mirrors instead, so KDN never
                 // stands alone (plan, Q39). What KDN had written is cleared:
                 // the archive unpacks into a folder of its own.
-                Err(why) if crate::kdn::take_storage_failure(id) && !item.url.starts_with("kdn:") => {
+                Err(why) if !item.url.starts_with("kdn:") && crate::kdn::storage_failure(id).is_some() => {
+                    let how = crate::kdn::take_storage_failure(id);
                     crate::logging::warn("kdn", &format!("{why}; falling back to the mirrors for {id}"));
                     let staging = edit(app, id, |d| {
                         d.kdn = None;
-                        d.notice = Some(STORAGE_FALLBACK.into());
+                        d.notice = Some(if how == Some(crate::kdn::StorageFailure::Damaged) { DAMAGE_FALLBACK } else { STORAGE_FALLBACK }.into());
                     })
                     .and_then(|d| d.staging);
                     if let Some(dir) = staging.map(PathBuf::from).filter(|p| p.join(kryoto_depot::install::PROGRESS_FILE).is_file()) {
@@ -2703,6 +2807,9 @@ async fn run<R: Runtime>(app: &AppHandle<R>, id: &str, flag: &Arc<AtomicU8>) -> 
 
 /// Said on a row whose KDN install failed and that now comes from the mirrors.
 const STORAGE_FALLBACK: &str = "Kryoto's storage could not be reached, so this comes from the mirrors instead.";
+
+/// The same when its pieces arrived but were damaged or missing there.
+const DAMAGE_FALLBACK: &str = "Some pieces of this game are damaged in Kryoto's storage, so this comes from the mirrors instead. Kryoto has been told.";
 
 /// An archive release, from the player's sources in their download order.
 async fn archive_from_sources<R: Runtime>(
@@ -4592,8 +4699,9 @@ fn next_in_line<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
     let alive: Vec<String> = state.controls.lock().ok()?.keys().cloned().collect();
     let list = state.list.lock().ok()?;
     list.iter()
-        // One that waits for its hours, or for its game to close, is not in the way.
-        .filter(|d| d.status == Status::Queued && alive.contains(&d.id) && d.hold.is_none())
+        // One that waits for its hours, for its game to close, or for the
+        // player to pick its DLC, is not in the way.
+        .filter(|d| d.status == Status::Queued && alive.contains(&d.id) && d.hold.is_none() && !d.ask_parts)
         .min_by_key(|d| queue_key(d))
         .map(|d| d.id.clone())
 }

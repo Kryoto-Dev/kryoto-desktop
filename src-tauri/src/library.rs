@@ -2061,6 +2061,11 @@ fn launch_reserved(app: AppHandle, id: String, entry: Option<usize>, join_lobby:
         None
     };
 
+    // A KDN game's first start: the Microsoft runtimes it needs, once per PC.
+    crate::first_launch::before_launch(&app, &game, &|| session.stopped());
+    if session.stopped() {
+        return Err("Launch cancelled.".into());
+    }
     // Newer saves another PC backed up, put here before the game reads them.
     crate::saves::before_launch(&app, &game);
     // The name the player picked, into the emulator's files, before it reads them.

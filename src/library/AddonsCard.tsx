@@ -5,6 +5,7 @@ import { errorText } from '@/lib/bridge'
 import { fetchAddons, library, type KryoAddon, type LibraryGame } from '@/lib/library'
 import { downloads, formatBytes, isActive, phaseOf, progressOf, useDownloads, type Download as Dl } from '@/lib/downloads'
 import { GameRepair } from './GameRepair'
+import { GameParts, useGameParts } from './GameParts'
 import { useSettings } from '@/lib/settings'
 import { isLanguagePack, languageAfterRemoving, orderPacks, packLanguage, packName, preferredLanguage } from '@/lib/language-packs'
 import { isKryotoOnlineAddon as isOnline } from '@/lib/online-addon'
@@ -50,6 +51,8 @@ export function AddonsCard({
   const [allDlc, setAllDlc] = useState(false)
   const [confirm, setConfirm] = useState<{ kind: 'addon'; file: string; label: string; count: number; replaced?: number } | { kind: 'online' } | null>(null)
   const { list: rows } = useDownloads()
+  // A KDN game's own DLC and languages: parts of its release, ticked like Steam's.
+  const parts = useGameParts(game)
   // Whose language leads the language packs: this game's own Language in
   // Properties, else Settings > Game language, else this PC's.
   const settings = useSettings()
@@ -182,7 +185,7 @@ export function AddonsCard({
   }
 
   if (available === null) return null
-  const nothing = offers.length === 0 && applied.length === 0 && !showOnline
+  const nothing = offers.length === 0 && applied.length === 0 && !showOnline && parts.length === 0
   if (nothing) return null
 
   /** The right side of a row not installed yet: Add, its progress, or why it stopped. */
@@ -257,7 +260,9 @@ export function AddonsCard({
 
   return (
     <Card className="grid gap-4">
-      <Label>{dlcOffers.length + dlcApplied.length > 0 ? 'Add-ons & DLC' : 'Add-ons'}</Label>
+      <Label>{dlcOffers.length + dlcApplied.length > 0 || parts.some((p) => p.id.startsWith('dlc:')) ? 'Add-ons & DLC' : 'Add-ons'}</Label>
+
+      <GameParts game={game} choices={parts} />
 
       {/* The game's language packs, each optional like a DLC: the player's
           language first. Remove takes a pack out and puts back the files it

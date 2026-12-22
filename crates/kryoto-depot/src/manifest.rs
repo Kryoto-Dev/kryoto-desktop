@@ -161,6 +161,45 @@ impl Manifest {
         self.parts.iter().filter(|p| p.default).map(|p| p.id.clone()).collect()
     }
 
+    /// The game without any part: `(installed bytes, sealed bytes to download)`.
+    pub fn base_sizes(&self) -> (u64, u64) {
+        let mut seen = HashSet::new();
+        let base = self.files.iter().filter(|f| f.part.is_none());
+        base.fold((0, 0), |(size, download), f| {
+            let fresh: u64 = f.chunks.iter().filter(|&&c| seen.insert(c)).map(|&c| u64::from(self.chunks[c as usize].sealed)).sum();
+            (size + f.size, download + fresh)
+        })
+    }
+
+    /// What each part adds to the base game: `(part id, installed bytes,
+    /// sealed bytes to download)`, in the order they are listed. The download
+    /// leaves out chunks the base game brings anyway; a chunk two parts share
+    /// counts for both, since either may be picked alone.
+    pub fn part_sizes(&self) -> Vec<(String, u64, u64)> {
+        let mut base = vec![false; self.chunks.len()];
+        for f in self.files.iter().filter(|f| f.part.is_none()) {
+            for &c in &f.chunks {
+                base[c as usize] = true;
+            }
+        }
+        self.parts
+            .iter()
+            .map(|p| {
+                let mut seen = HashSet::new();
+                let (mut size, mut download) = (0u64, 0u64);
+                for f in self.files.iter().filter(|f| f.part.as_deref() == Some(p.id.as_str())) {
+                    size += f.size;
+                    for &c in &f.chunks {
+                        if !base[c as usize] && seen.insert(c) {
+                            download += u64::from(self.chunks[c as usize].sealed);
+                        }
+                    }
+                }
+                (p.id.clone(), size, download)
+            })
+            .collect()
+    }
+
     /// Everything a well-made manifest promises. A signed manifest is still
     /// checked: a mistake on our side must not write outside the game's folder.
     pub fn validate(&self) -> Result<()> {

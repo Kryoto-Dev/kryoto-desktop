@@ -70,6 +70,7 @@ import { ReleaseIntro } from '@/ui/ReleaseIntro'
 import { BRIDGE_AFTER_SETUP, SETUP_AGAIN, SETUP_NEWS, SetupPromptGate } from '@/setup/setup-meta'
 import { FoundGamesAfterUpdate } from '@/library/FoundGames'
 import { InstallFolderPrompt } from '@/downloads/InstallFolderPrompt'
+import { FirstLaunchRuntimes } from '@/library/FirstLaunchRuntimes'
 import { CollectionInstall } from '@/library/CollectionInstall'
 import { usePlaytimeGate } from '@/shell/PlaytimePrompt'
 import { Toasts, useToasts, type Toast } from '@/shell/Toasts'
@@ -2316,6 +2317,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
       <ReleaseIntro onWeb={openWeb} />
       <FoundGamesAfterUpdate />
       <InstallFolderPrompt />
+      <FirstLaunchRuntimes />
       <CollectionInstall />
       <UpdatePrompt busy={updateBusy} />
       <Suspense fallback={null}>

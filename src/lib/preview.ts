@@ -118,6 +118,8 @@ const games = [
     version: 'b20488383',
   }),
   game(367520, 'Hollow Knight', {
+    kdnManifest: 'preview',
+    kdnParts: ['lang:english', 'dlc:1', 'dlc:2'],
     // Steam's square icon for the Library list; the other games draw their covers there.
     icon: 'https://shared.akamai.steamstatic.com/community_assets/images/apps/367520/f6ab055c2366237200b1a31cccbd6cf81e436d72.jpg',
     playtimeSeconds: 162000,
@@ -1314,6 +1316,31 @@ const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
     previewBus.emit('downloads', clone(downloadList))
     return null
   },
+  // A KDN release's DLC and languages (src-tauri kdn.rs): Hollow Knight has some, as does a new install of it.
+  kdn_row_parts: (a) => (downloadList.find((x) => x.id === a.id)?.slug === PARTS_GAME ? { parts: clone(previewParts), downloadSize: 3_900_000_000, installSize: 6_100_000_000 } : { parts: [], downloadSize: 0, installSize: 0 }),
+  kdn_game_parts: (a) => (games.find((g) => g.id === a.gameId)?.slug === PARTS_GAME ? clone(previewParts) : []),
+  download_pick_parts: (a) => {
+    const d = downloadList.find((x) => x.id === a.id)
+    if (d) Object.assign(d, { askParts: false, parts: a.parts, ...(d.askFolder ? {} : { status: 'downloading', speed: 36_000_000 }) })
+    previewBus.emit('downloads', clone(downloadList))
+    return null
+  },
+  kdn_set_parts: (a) => {
+    const id = `dl-${downloadList.length}-parts`
+    const picked = a.parts as string[]
+    downloadList.unshift(dl({ id, slug: PARTS_GAME, url: `kdn:${PARTS_GAME}`, parts: picked, status: 'downloading', kdn: { manifest: '', manifestId: 'preview', store: '' }, received: 0, total: 700_000_000, extracted: 0, extractTotal: 900_000_000 }))
+    previewBus.emit('downloads', clone(downloadList))
+    setTimeout(() => {
+      for (const p of previewParts) p.ticked = picked.includes(p.id)
+      const g = games.find((x) => x.slug === PARTS_GAME)
+      if (g) Object.assign(g, { kdnParts: picked })
+      const i = downloadList.findIndex((x) => x.id === id)
+      if (i >= 0) downloadList.splice(i, 1)
+      previewBus.emit('downloads', clone(downloadList))
+      previewBus.emit('library-changed', null)
+    }, 6000)
+    return id
+  },
   download_pick_folder: (a) => {
     const d = downloadList.find((x) => x.id === a.id)
     if (a.alwaysDefault) settings.askInstallFolder = false
@@ -1341,6 +1368,15 @@ const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
   },
   downloads_when_done_get: () => whenDone,
 }
+
+const PARTS_GAME = 'hollow-knight'
+const previewParts = [
+  { id: 'lang:english', name: 'English', ticked: true, installSize: 1_100_000_000, downloadSize: 800_000_000 },
+  { id: 'lang:german', name: 'German', ticked: false, installSize: 1_200_000_000, downloadSize: 900_000_000 },
+  { id: 'lang:japanese', name: 'Japanese', ticked: false, installSize: 1_300_000_000, downloadSize: 950_000_000 },
+  { id: 'dlc:1', name: 'Godmaster', ticked: true, installSize: 640_000_000, downloadSize: 410_000_000 },
+  { id: 'dlc:2', name: 'The Grimm Troupe and the soundtrack that came with it, a long name', ticked: true, installSize: 320_000_000, downloadSize: 200_000_000 },
+]
 
 let whenDone: WhenDone = { action: null, at: null }
 
@@ -1648,6 +1684,13 @@ Object.assign(HANDLERS, {
     // Two library folders and a game not installed yet: it asks where first (download_pick_folder).
     if (settings.askInstallFolder && (settings.libraryFolders as string[]).length && !games.some((g) => g.slug === a.slug)) {
       Object.assign(item, { status: 'queued', askFolder: true })
+      downloadList.unshift(item)
+      previewBus.emit('downloads', downloadList.map((x) => ({ ...x })))
+      return null
+    }
+    // A KDN release with DLC and languages: it asks which (download_pick_parts).
+    if (a.slug === PARTS_GAME && !games.some((g) => g.slug === a.slug)) {
+      Object.assign(item, { status: 'queued', askParts: true })
       downloadList.unshift(item)
       previewBus.emit('downloads', downloadList.map((x) => ({ ...x })))
       return null

@@ -60,6 +60,10 @@ export type Download = {
   libraryDir?: string | null
   /** Waiting for the player to say which library folder it goes in. */
   askFolder?: boolean
+  /** KDN: the DLC and languages picked for it. On an installed game's row: the change it makes. */
+  parts?: string[] | null
+  /** Waiting for the player to pick them. */
+  askParts?: boolean
   /** The archive is the player's own file, installed from where it is (from_file.rs). */
   fromFile?: boolean
   /** The player agreed to install their file although it matches nothing on kryo.to. */
@@ -105,6 +109,12 @@ export type Notice = {
 /** What the PC does once every download is done (suggestion #81); `at` while counting down to it. */
 export type WhenDone = { action: 'start' | 'sleep' | 'shutdown' | null; at: number | null; /** Counting down to `start`: the game. */ gameId?: string | null }
 
+/** One DLC or language of a KDN release (src-tauri kdn.rs `PartChoice`). */
+export type PartChoice = { id: string; name: string; ticked: boolean; installSize: number; downloadSize: number }
+
+/** What a new install can choose, and what the game takes without any of it. */
+export type RowParts = { parts: PartChoice[]; installSize: number; downloadSize: number }
+
 export const downloads = {
   list: () => call<Download[]>('downloads_list'),
   /** Sleep or shut down when the queue finishes; `null` is do nothing, and cancels a countdown. */
@@ -116,6 +126,14 @@ export const downloads = {
   cancel: (id: string) => call<void>('download_cancel', { id }),
   /** Where a download waiting on `askFolder` goes; `alwaysDefault` stops asking. */
   pickFolder: (id: string, folder: string, alwaysDefault: boolean) => call<void>('download_pick_folder', { id, folder, alwaysDefault }),
+  /** The DLC and languages a waiting download can choose between; empty when there are none. */
+  rowParts: (id: string) => call<RowParts>('kdn_row_parts', { id }),
+  /** The ones it installs; null for the usual ones. */
+  pickParts: (id: string, parts: string[] | null) => call<void>('download_pick_parts', { id, parts }),
+  /** Those of an installed KDN game, ticked as they are now. */
+  gameParts: (gameId: string) => call<PartChoice[]>('kdn_game_parts', { gameId }),
+  /** Change them: a download that adds the ticked ones and removes the others. Its row's id. */
+  setParts: (gameId: string, parts: string[]) => call<string>('kdn_set_parts', { gameId, parts }),
   remove: (id: string) => call<void>('download_remove', { id }),
   /** Reorder the queue. `now` puts it first and steps the running one aside, like Steam. */
   move: (id: string, to: 'up' | 'down' | 'top' | 'now') => call<void>('download_move', { id, to }),

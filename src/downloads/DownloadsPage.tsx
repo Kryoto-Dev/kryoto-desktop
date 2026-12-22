@@ -16,6 +16,7 @@ import { EmptyState } from '@/ui/EmptyState'
 import { BranchTag } from '@/library/BranchTag'
 import { INBOX } from '@/ui/ascii/scenes'
 import { useT } from '@/i18n'
+import { kdnText } from '@/lib/kdn-text'
 import { Preloads, usePreloads } from '@/downloads/Preloads'
 
 /**
@@ -660,7 +661,7 @@ function Current({ d, open }: { d: Dl; open: (() => void) | null }) {
           {d.notice ? (
             <p className="flex items-center gap-2 text-xs leading-relaxed text-muted-foreground" role="status">
               <Busy className="size-3" />
-              {d.notice}
+              {kdnText(t, d.notice)}
             </p>
           ) : !extracting && !resolving && d.kdn ? (
             /* As Steam draws them: what comes in, and what goes on the disk. */
@@ -699,6 +700,7 @@ function Row({
   /** Set for rows in the queue: where it is, for the arrows. */
   queue?: { first: boolean; last: boolean }
 }) {
+  const t = useT()
   const pct = progressOf(d)
   const { pending, failed, run, attempt } = usePending(d)
   const status =
@@ -733,7 +735,7 @@ function Row({
         </span>
         {d.status === 'paused' || d.status === 'queued' ? <AsciiBar fraction={pct} cells={30} /> : null}
         {d.status === 'queued' ? <HoldLine d={d} pending={Boolean(pending)} onNow={() => run('now', () => api.move(d.id, 'now'))} /> : null}
-        {failed ?? d.error ? <span role={failed ? 'alert' : undefined} className="text-xs text-destructive">{failed ?? d.error}</span> : null}
+        {failed ?? d.error ? <span role={failed ? 'alert' : undefined} className="text-xs text-destructive">{kdnText(t, failed ?? d.error)}</span> : null}
         {d.error && isSupporterLocked(d.error) && d.slug ? <SupporterLocked d={d} slug={d.slug} /> : null}
         {d.error && d.status === 'failed' && isShortOnRoom(d.error) ? <ShortOnSpace d={d} /> : null}
         {/* A download of a game that would not come through: the same file from the site or a mirror installs here. */}

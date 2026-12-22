@@ -1057,18 +1057,41 @@ pub enum KdnAccess {
 /// as a download link (signed in, this install, a proof of work when asked).
 /// `base` is where kryo.to is (debug builds: the local stand-in).
 pub async fn kdn_access<R: Runtime>(app: &AppHandle<R>, base: &str, slug: &str, release_id: &str) -> Result<KdnAccess, String> {
+    let Some((status, body)) = attested_post(app, &format!("{base}/api/games/{slug}/kdn"), &serde_json::json!({ "release": release_id })).await? else {
+        return Ok(KdnAccess::Refused("sign_in".into()));
+    };
+    match status {
+        200..=299 => Ok(KdnAccess::Granted(body)),
+        401 | 403 | 404 | 409 => Ok(KdnAccess::Refused(body["error"].as_str().unwrap_or("refused").to_string())),
+        // kdn_off from a server without a store says so for good; anything else is passing.
+        503 if body["error"].as_str() == Some("kdn_off") => Ok(KdnAccess::Refused("kdn_off".into())),
+        code => Err(format!("kryo.to answered {code}.")),
+    }
+}
+
+/// Tell kryo.to which stored pieces of a KDN release arrived damaged or were
+/// missing (`POST /api/games/<slug>/kdn/report`, body in kdn.rs `report_body`).
+/// kryo.to reads the objects again itself, so one PC's report proves nothing
+/// by itself. The answer's status; none when signed out.
+pub async fn kdn_report<R: Runtime>(app: &AppHandle<R>, base: &str, slug: &str, body: &serde_json::Value) -> Result<Option<u16>, String> {
+    Ok(attested_post(app, &format!("{base}/api/games/{slug}/kdn/report"), body).await?.map(|(status, _)| status))
+}
+
+/// A POST kryo.to takes only from a signed-in app: this account, this
+/// install, and a proof of work when it asks for one. None when signed out.
+async fn attested_post<R: Runtime>(app: &AppHandle<R>, url: &str, json: &serde_json::Value) -> Result<Option<(u16, serde_json::Value)>, String> {
     let session = session(app)?;
     if !session.signed_in {
-        return Ok(KdnAccess::Refused("sign_in".into()));
+        return Ok(None);
     }
     let install = logging::install_id(app);
     let post = |proof: Option<String>| {
         let mut req = session
             .client
-            .post(format!("{base}/api/games/{slug}/kdn"))
+            .post(url)
             .header(reqwest::header::COOKIE, &session.cookie)
             .header("x-kryo-install", &install)
-            .json(&serde_json::json!({ "release": release_id }));
+            .json(json);
         if let Some(token) = &session.token {
             req = req.bearer_auth(token);
         }
@@ -1093,13 +1116,7 @@ pub async fn kdn_access<R: Runtime>(app: &AppHandle<R>, base: &str, slug: &str, 
         })?;
         (status, body) = send(post(Some(proof))).await?;
     }
-    match status {
-        200..=299 => Ok(KdnAccess::Granted(body)),
-        401 | 403 | 404 | 409 => Ok(KdnAccess::Refused(body["error"].as_str().unwrap_or("refused").to_string())),
-        // kdn_off from a server without a store says so for good; anything else is passing.
-        503 if body["error"].as_str() == Some("kdn_off") => Ok(KdnAccess::Refused("kdn_off".into())),
-        code => Err(format!("kryo.to answered {code}.")),
-    }
+    Ok(Some((status, body)))
 }
 
 /// One `POST /api/download/v/<release>`: its status and its JSON.

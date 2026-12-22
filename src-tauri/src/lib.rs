@@ -15,6 +15,7 @@ mod antivirus;
 mod defender;
 mod custom_sounds;
 mod display_env;
+mod first_launch;
 mod from_file;
 mod game_logs;
 mod game_update;
@@ -3143,6 +3144,10 @@ pub fn run() {
             kdn::kdn_install,
             kdn::kdn_verify,
             kdn::kdn_verify_cancel,
+            kdn::kdn_row_parts,
+            kdn::kdn_game_parts,
+            kdn::kdn_set_parts,
+            downloads::download_pick_parts,
             game_update::game_update_backup,
             game_update::game_update_undo,
             downloads::download_remove,

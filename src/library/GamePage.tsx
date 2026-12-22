@@ -1,4 +1,5 @@
 import { memo, useEffect, useRef, useState } from 'react'
+import { useT } from '@/i18n'
 import { useDesign } from '@/lib/design'
 import { gameContext } from './context'
 import { ChevronDown, CircleHelp, Download, FolderOpen, Glasses, Globe, History, NotebookPen, Play, Settings2, Square, X } from '@/ui/pixel-icons'
@@ -519,7 +520,7 @@ export const GamePage = memo(function GamePage({
       <div className={cn('transition-opacity duration-150', !settled && 'opacity-0')}>
       {shelf ? null : notices}
 
-      {!going && game.slug ? <UndoUpdate slug={game.slug} version={game.version ?? null} running={running} onDone={() => onGameChanged?.(game)} /> : null}
+      {!going && game.slug ? <UndoUpdate key={(game.kdnParts ?? []).join()} slug={game.slug} version={game.version ?? null} running={running} onDone={() => onGameChanged?.(game)} /> : null}
 
       <div className="k-game-cols grid items-start gap-4 p-6 lg:grid-cols-[minmax(0,1fr)_320px] [&>*]:min-w-0">
         <div className="grid gap-4">
@@ -622,6 +623,7 @@ export const GamePage = memo(function GamePage({
  * the installed build is the one that update brought.
  */
 function UndoUpdate({ slug, version, running, onDone }: { slug: string; version: string | null; running: boolean; onDone: () => void }) {
+  const t = useT()
   const [backup, setBackup] = useState<UpdateBackup | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -650,11 +652,17 @@ function UndoUpdate({ slug, version, running, onDone }: { slug: string; version:
     <Banner>
       <History className="size-4 shrink-0" />
       <span className="grow text-xs">
-        Updated to <b className="text-foreground">{backup.to_version}</b>. If it does not run right, the files it replaced are backed up.
+        {backup.parts ? (
+          t('kdn.parts.undone')
+        ) : (
+          <>
+            Updated to <b className="text-foreground">{backup.to_version}</b>. If it does not run right, the files it replaced are backed up.
+          </>
+        )}
         {error ? <span className="block text-destructive">{error}</span> : null}
       </span>
       <Button size="sm" variant="outline" disabled={busy || running} onClick={() => undo()}>
-        {busy ? 'Putting it back' : `Undo update${backup.from_version ? ` (back to ${backup.from_version})` : ''}`}
+        {busy ? 'Putting it back' : backup.parts ? t('common.undo') : `Undo update${backup.from_version ? ` (back to ${backup.from_version})` : ''}`}
       </Button>
     </Banner>
   )

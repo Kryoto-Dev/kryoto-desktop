@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { useT } from '@/i18n'
+import { GameParts, useGameParts } from './GameParts'
 import { pickPath } from '@/lib/pick'
 import { FolderOpen, Glasses, Play, Trash2 } from '@/ui/pixel-icons'
 import { Button, Check, CommandLine, Dropdown, Modal, Panes, Section, Segmented, inputCls } from '@/ui'
@@ -410,6 +412,7 @@ export function GameProperties({
 
         {tab === 'files' ? (
           <>
+            <PartsSection game={game} />
             <VerifyFiles game={game} running={false} />
             <Section title="Size on disk">
               <p className="text-sm text-foreground">{size == null ? 'Measuring...' : formatBytes(size)}</p>
@@ -506,5 +509,17 @@ export function GameProperties({
         {tab === 'logs' ? <GameLogs id={game.id} /> : null}
       </Panes>
     </Modal>
+  )
+}
+
+/** Its DLC and languages, as in the Add-ons & DLC card; nothing for a game without any. */
+function PartsSection({ game }: { game: LibraryGame }) {
+  const t = useT()
+  const parts = useGameParts(game)
+  if (!parts.length) return null
+  return (
+    <Section title={t('kdn.parts.title')} hint={t('kdn.parts.hint')}>
+      <GameParts game={game} choices={parts} />
+    </Section>
   )
 }
