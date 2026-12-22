@@ -1,3 +1,4 @@
+import { oneAtATime } from '@/lib/one-at-a-time'
 import { useEffect, useState } from 'react'
 import { call, on } from '@/lib/bridge'
 import { ACTION_FAILED_EVENT } from '@/lib/action-failed'
@@ -555,8 +556,6 @@ export function useStillBackgrounds(): boolean {
 /** Where saves or achievements are kept: kryo.to, this PC, or your own server. */
 export type KeptIn = 'account' | 'local' | 'patchbay'
 
-let changing: Promise<unknown> = Promise.resolve()
-
 export const settingsApi = {
   recover: async () => {
     const settings = await call<Settings>('settings_recover')
@@ -582,16 +581,10 @@ export const settingsApi = {
    * together both started from the same copy, and the later one undid the
    * earlier, so a notice marked seen came back at the next start.
    */
-  change: (patch: (now: Settings) => Settings) => {
-    const done = changing.then(async () => {
-      const now = await settingsApi.get()
-      const next = patch(now)
-      // The same object back: nothing to write.
-      return next === now ? now : settingsApi.save(next)
-    })
-    changing = done.catch(() => undefined)
-    return done
-  },
+  change: oneAtATime<Settings>(
+    (): Promise<Settings> => settingsApi.get(),
+    (next): Promise<Settings> => settingsApi.save(next),
+  ),
   /** Re-read after the native side changed them (Storage writes folders). */
   reload: () => settingsApi.get(),
 }

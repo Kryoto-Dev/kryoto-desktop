@@ -175,7 +175,7 @@ export function AddGameDialog({
       ) : manual ? (
         <>
           <Section title="Name">
-            <input className={inputCls} value={title} autoFocus placeholder="Taken from the .exe when empty" onChange={(e) => setTitle(e.target.value)} />
+            <input className={inputCls} aria-label="Name" value={title} autoFocus placeholder="Taken from the .exe when empty" onChange={(e) => setTitle(e.target.value)} />
           </Section>
           <p className="text-xs text-muted-foreground">Steam artwork is matched automatically when you add the game. You can also pick it now.</p>
           <ArtworkEditor title={title} value={artwork} onChange={(art) => setArtwork((current) => ({ ...current, ...art }))} onBusy={setArtBusy} />

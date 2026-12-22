@@ -214,7 +214,7 @@ export function Modal({
   return createPortal(
     <div
       ref={overlay}
-      className="k-scrim kryo-fade fixed inset-0 z-[500] grid place-items-center bg-black/70 p-6 backdrop-blur-sm"
+      className="k-scrim kryo-fade fixed inset-0 z-[500] grid place-items-center bg-black/70 p-6"
       onPointerDown={(e) => e.target === e.currentTarget && onClose()}
     >
       <div

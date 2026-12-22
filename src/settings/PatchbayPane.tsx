@@ -245,6 +245,7 @@ function TokenField({
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             placeholder="Paste the token"
+            aria-label="Token"
             spellCheck={false}
           />
           <Button
