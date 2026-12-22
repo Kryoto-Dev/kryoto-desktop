@@ -22,8 +22,16 @@ export function NotesSyncSection({ who, s, patch }: { /** The signed-in account'
           checked={syncsAll(s, who)}
           onChange={(on) => {
             setError(null)
-            patch({ notesSync: withSyncAll(s, who, on) })
-            if (on) void notes.share(null, null).catch((e: unknown) => setError(errorText(e)))
+            if (!on) {
+              patch({ notesSync: withSyncAll(s, who, false) })
+              return
+            }
+            // On only once the notes here are on their way: a switch that says
+            // "every note" while none went would be a promise not kept.
+            void notes
+              .share(null, null)
+              .then(() => patch({ notesSync: withSyncAll(s, who, true) }))
+              .catch((e: unknown) => setError(errorText(e)))
           }}
           label={t('settings.notesSync.on')}
           hint={t('settings.notesSync.hint')}

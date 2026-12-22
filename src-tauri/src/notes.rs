@@ -27,7 +27,9 @@ use tauri::{AppHandle, Manager, Runtime};
 pub const GLOBAL: &str = "global";
 /// Characters in one entry, as the old note box allowed.
 const MAX_TEXT: usize = 10_000;
-/// Entries in one game's notes; the oldest go past it.
+/// Entries one writer (this PC, or an account) keeps in one game's notes: a
+/// new one past it is refused, nothing is dropped. What the account sends
+/// back is not counted here (kryo.to holds each account to its own limit).
 const MAX_ENTRIES: usize = 500;
 /// Matches a search returns.
 const MAX_HITS: usize = 60;
@@ -152,31 +154,42 @@ fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
-/// Read, change and save under one lock. A file that cannot be read is kept
-/// aside rather than written over.
+/// What the notes file holds. Only a file that is not there is empty: one
+/// that another program holds or that cannot be read for now is an error, so
+/// nothing is written over it. A file that is not notes any more is kept
+/// aside under its own name first, and only then started over.
+fn read_stored(path: &std::path::Path) -> Result<Stored, String> {
+    match std::fs::read(path) {
+        Ok(bytes) => match serde_json::from_slice::<Stored>(&bytes) {
+            Ok(s) => Ok(s),
+            Err(e) => {
+                let aside = path.with_extension(format!("json.unreadable-{}", now_ms()));
+                std::fs::rename(path, &aside).map_err(|re| format!("Your notes file could not be read ({e}) and could not be set aside ({re}). Nothing was changed."))?;
+                crate::logging::warn("notes", &format!("notes.json could not be read ({e}); kept as {}", aside.display()));
+                Ok(Stored::default())
+            }
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Stored::default()),
+        Err(e) => Err(format!("Your notes could not be read just now ({e}). Another program may be using the file; try again in a moment.")),
+    }
+}
+
+/// Read, change and save under one lock. A change is kept in memory only once
+/// it is on disk, so a failed save tried again does not make two of a note.
 fn with<R: Runtime, T>(app: &AppHandle<R>, save: bool, change: impl FnOnce(&mut Stored) -> Result<T, String>) -> Result<T, String> {
     let mut slot = STORE.lock().map_err(|_| "notes lock poisoned".to_string())?;
     let path = file(app)?;
     if slot.is_none() {
-        let read = match std::fs::read(&path) {
-            Ok(bytes) => match serde_json::from_slice::<Stored>(&bytes) {
-                Ok(s) => s,
-                Err(e) => {
-                    let aside = path.with_extension("json.unreadable");
-                    let _ = std::fs::rename(&path, &aside);
-                    crate::logging::warn("notes", &format!("notes.json could not be read ({e}); kept as {}", aside.display()));
-                    Stored::default()
-                }
-            },
-            Err(_) => Stored::default(),
-        };
-        *slot = Some(read);
+        *slot = Some(read_stored(&path)?);
     }
     let stored = slot.as_mut().ok_or("notes unavailable")?;
-    let out = change(stored)?;
-    if save {
-        crate::saves::write_json(&path, stored)?;
+    if !save {
+        return change(stored);
     }
+    let mut next = stored.clone();
+    let out = change(&mut next)?;
+    crate::saves::write_json(&path, &next)?;
+    *stored = next;
     Ok(out)
 }
 
@@ -293,7 +306,7 @@ pub fn notes_shelves(app: AppHandle) -> Result<Vec<NotesShelf>, String> {
                 })
             })
             .collect();
-        list.sort_by(|a, b| b.updated.cmp(&a.updated));
+        list.sort_by_key(|s| std::cmp::Reverse(s.updated));
         Ok(list)
     })
 }
@@ -311,6 +324,12 @@ pub fn notes_add(app: AppHandle, book: String, text: String, sync: Option<bool>)
     let who = owner().filter(|_| sync == Some(true));
     with(&app, true, |s| {
         let b = s.books.entry(book.clone()).or_default();
+        // Counted for whoever writes (this PC's own, or the account's): one
+        // account's notes never make room by taking another's, and nothing is
+        // ever dropped to make room.
+        if b.entries.iter().filter(|e| e.owner == who).count() >= MAX_ENTRIES {
+            return Err(format!("These notes are full ({MAX_ENTRIES} notes). Delete some to write more."));
+        }
         if let Some(g) = &game {
             b.title = Some(g.title.clone());
         }
@@ -329,10 +348,6 @@ pub fn notes_add(app: AppHandle, book: String, text: String, sync: Option<bool>)
             updated_at: now,
         };
         b.entries.push(entry.clone());
-        if b.entries.len() > MAX_ENTRIES {
-            let extra = b.entries.len() - MAX_ENTRIES;
-            b.entries.drain(..extra);
-        }
         Ok(entry)
     })
 }
@@ -395,7 +410,7 @@ pub fn notes_pinned(app: AppHandle, books: Vec<String>) -> Result<Vec<NotesHit>,
                     .map(|e| NotesHit { book: id.clone(), title: b.title.clone(), entry: e.clone() })
             })
             .collect();
-        hits.sort_by(|a, b| b.entry.created_at.cmp(&a.entry.created_at));
+        hits.sort_by_key(|h| std::cmp::Reverse(h.entry.created_at));
         Ok(hits)
     })
 }
@@ -439,40 +454,46 @@ pub fn notes_search(app: AppHandle, query: String) -> Result<Vec<NotesHit>, Stri
                     .map(|e| NotesHit { book: id.clone(), title: b.title.clone(), entry: e.clone() })
             })
             .collect();
-        hits.sort_by(|a, b| b.entry.created_at.cmp(&a.entry.created_at));
+        hits.sort_by_key(|h| std::cmp::Reverse(h.entry.created_at));
         hits.truncate(MAX_HITS);
         Ok(hits)
     })
 }
 
-/// The overlay's old notes, brought over once: `(book, text)`, `global` for
-/// the general one. Each becomes the first entry of its notes, unstamped (no
-/// one knows which build it was written for). Says how many came over.
+/// The overlay's old notes, brought over: `(book, text)`, `global` for the
+/// general one. Each becomes the first entry of its notes, unstamped (no one
+/// knows which build it was written for). One already there word for word is
+/// not brought twice, so the page may hand over whatever it still finds: after
+/// going back to an older version and updating again, the notes written
+/// meanwhile come over too. Says how many came over; once this answers, every
+/// one handed over is here, and the page may remove its copies.
 #[tauri::command(async)]
 pub fn notes_import(app: AppHandle, notes: Vec<(String, String)>) -> Result<usize, String> {
     let games: Vec<crate::library::LibraryGame> = crate::library::load(&app).unwrap_or_default();
-    with(&app, true, |s| {
-        if s.imported {
-            return Ok(0);
+    with(&app, true, |s| Ok(import(s, notes, &games)))
+}
+
+fn import(s: &mut Stored, notes: Vec<(String, String)>, games: &[crate::library::LibraryGame]) -> usize {
+    s.imported = true;
+    let mut n = 0;
+    for (book, text) in notes {
+        let text = clean_text(&text);
+        if valid_book(&book).is_err() || text.trim().is_empty() {
+            continue;
         }
-        s.imported = true;
-        let mut n = 0;
-        for (book, text) in notes {
-            let text = clean_text(&text);
-            if valid_book(&book).is_err() || text.trim().is_empty() {
-                continue;
-            }
-            let b = s.books.entry(book.clone()).or_default();
-            if b.title.is_none() {
-                b.title = games.iter().find(|g| g.id == book).map(|g| g.title.clone());
-            }
-            let now = now_ms();
-            let entry = Entry { id: new_id(&b.entries), text, created_at: now, edited_at: None, stamp: None, imported: true, updated_at: now, ..Default::default() };
-            b.entries.insert(0, entry);
-            n += 1;
+        if s.books.get(&book).is_some_and(|b| b.entries.iter().any(|e| e.text == text)) {
+            continue;
         }
-        Ok(n)
-    })
+        let b = s.books.entry(book.clone()).or_default();
+        if b.title.is_none() {
+            b.title = games.iter().find(|g| g.id == book).map(|g| g.title.clone());
+        }
+        let now = now_ms();
+        let entry = Entry { id: new_id(&b.entries), text, created_at: now, edited_at: None, stamp: None, imported: true, updated_at: now, ..Default::default() };
+        b.entries.insert(0, entry);
+        n += 1;
+    }
+    n
 }
 
 /* ── the account's copy ───────────────────────────────────────────── */
@@ -801,6 +822,34 @@ mod tests {
         assert!(merge(&mut s, "7", vec![r], None));
         let e = &s.books["g"].entries[0];
         assert!(s.books["g"].entries.len() == 1 && e.sync && !e.dirty && e.owner.as_deref() == Some("7"));
+    }
+
+    #[test]
+    fn old_notes_come_over_again_after_a_downgrade_but_never_twice() {
+        let mut s = Stored::default();
+        assert_eq!(import(&mut s, vec![("global".into(), "door 4471".into())], &[]), 1);
+        // Back on an older version, one more line written there; updated again.
+        let again = vec![("global".into(), "door 4471".into()), ("g".into(), "boss at the well".into())];
+        assert_eq!(import(&mut s, again, &[]), 1);
+        assert_eq!((s.books["global"].entries.len(), s.books["g"].entries.len()), (1, 1));
+    }
+
+    #[test]
+    fn a_file_held_by_another_program_is_never_taken_for_empty() {
+        let dir = std::env::temp_dir().join(format!("kryo-notes-test-{}", now_ms()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Not there: empty, to be written.
+        assert!(read_stored(&dir.join("notes.json")).unwrap().books.is_empty());
+        // A folder where the file should be cannot be read: an error, nothing written over it.
+        let held = dir.join("held.json");
+        std::fs::create_dir_all(&held).unwrap();
+        assert!(read_stored(&held).is_err());
+        // Not notes: set aside, then started over.
+        let broken = dir.join("broken.json");
+        std::fs::write(&broken, b"{not json").unwrap();
+        assert!(read_stored(&broken).unwrap().books.is_empty());
+        assert!(!broken.exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

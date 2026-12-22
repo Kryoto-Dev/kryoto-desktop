@@ -16,6 +16,12 @@ import { cn } from '@/lib/utils'
 
 /** Characters in one note, as notes.rs keeps them. */
 const MAX = 10_000
+/**
+ * What was typed and not kept yet, per notes list, until Kryoto closes: going
+ * back to the game closes the overlay, and half a note must be there when it
+ * opens again (or on the game's page).
+ */
+const drafts = new Map<string, string>()
 /** Recently played games the switcher offers. */
 const RECENT = 5
 
@@ -190,7 +196,11 @@ function Composer({ book, game }: { book: string; game: LibraryGame | null }) {
   const t = useT()
   const account = useAccount()
   const settings = useSettings()
-  const [text, setText] = useState('')
+  const [text, setText] = useState(() => drafts.get(book) ?? '')
+  useEffect(() => {
+    if (text) drafts.set(book, text)
+    else drafts.delete(book)
+  }, [book, text])
   const [error, setError] = useState<string | null>(null)
   // The note just kept, while asking whether it goes to the account too.
   const [asking, setAsking] = useState<string | null>(null)
