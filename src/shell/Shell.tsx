@@ -118,7 +118,6 @@ import { flushPlays, isExpectedReportError, reportPlay } from '@/lib/play-report
 import { syncPlaytime } from '@/lib/playtime-sync'
 import { markStoreLooked, noteUpdates } from '@/bigpicture/screensavers/info'
 import { FLUXER_URL, REDDIT_URL, SOURCE_URL, YOUTUBE_URL } from '@/lib/community'
-import { FLUXER_URL, REDDIT_URL, SOURCE_URL, YOUTUBE_URL } from '@/lib/community'
 import { FluxerChat, SitePage, SitesList } from '@/shell/SitePage'
 import { FLUXER_ID, FLUXER_LINK_PATH, isFluxer, isKryotoChat, isMedia, setChatProvider, siteById, siteOpenOutside, siteStartAt, useSites, useSitesAccountSync } from '@/lib/sites'
 import { PROBLEM_LABEL, problemPath, requestPath } from '@/lib/game-help'

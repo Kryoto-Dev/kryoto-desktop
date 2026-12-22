@@ -65,6 +65,8 @@ async function mount() {
     root.render(
       <StrictMode>
         <PlayerApp />
+      </StrictMode>,
+    )
   } else if (label === 'notices') {
     const [{ NoticesApp }, { I18nProvider }] = await Promise.all([import('./notices/NoticesApp'), import('./i18n')])
     root.render(

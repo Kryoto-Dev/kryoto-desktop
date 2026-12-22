@@ -20,7 +20,6 @@ import { markSeen } from '@/ui/FeatureNotice'
 import type { LibraryGame } from '@/lib/library'
 import type { PinnedSite } from '@/lib/sites'
 import { OverlaySites } from '@/shell/OverlaySites'
-import { useI18n } from '@/i18n'
 
 /** The words of the overlay's notice, the same in Settings. */
 export const COMPANION_WHERE =
@@ -35,7 +34,6 @@ type AudioState = { supported: boolean; deviceName: string; volume: number; mute
 type SystemStats = { cpuPercent: number; ramUsedBytes: number; ramTotalBytes: number; batteryPercent: number | null; batteryCharging: boolean }
 
 type OverlayTab = 'game' | 'chat' | 'sites' | 'sound' | 'downloads'
-type OverlayTab = 'game' | 'chat' | 'sound' | 'downloads'
 /** What a clicked notice asks for (overlay_notices.rs `overlay_notice_open`): a tab, and what on it. */
 export type OverlayAsk = { tab: OverlayTab | 'site'; about: string | null; at: number }
 
@@ -130,8 +128,6 @@ export function CompanionOverlay({
   /** Pinned sites (OverlaySites), each opened by `sitesSlot`. */
   sites: PinnedSite[]
   sitesSlot: (id: string) => ReactNode
-}) {
-  const { t } = useI18n()
   /** A notice over the game was clicked: open on its tab. */
   ask?: OverlayAsk | null
 }) {
