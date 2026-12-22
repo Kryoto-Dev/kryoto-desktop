@@ -149,17 +149,19 @@ async fn open_listed(job: &Job, slug: &str, client: reqwest::Client, listing: &s
     (Arc::new(m), id, line)
 }
 
-/// Every file against the manifest, byte for byte: how many, and their bytes.
+/// Every file against the manifest (no DLC or language ticked), byte for byte:
+/// how many, and their bytes.
 fn check_files(m: &Manifest, dest: &Path) -> (usize, u64) {
     let mut bytes_checked = 0u64;
-    for f in &m.files {
+    let files = m.files_of(&[]);
+    for f in files.iter().map(|&i| &m.files[i as usize]) {
         let path = dest.join(&f.path);
         let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
         assert_eq!(data.len() as u64, f.size, "{}", f.path);
         assert_eq!(hex::encode(ring::digest::digest(&ring::digest::SHA256, &data).as_ref()), f.sha256, "{}", f.path);
         bytes_checked += f.size;
     }
-    (m.files.len(), bytes_checked)
+    (files.len(), bytes_checked)
 }
 
 async fn begin(m: &Arc<Manifest>, id: &str, staging: &Path, files: Vec<u32>) -> Arc<Install> {
@@ -204,8 +206,10 @@ async fn install_and_check(job: Job) {
         return;
     }
     let mut install = begin(&m, &id, &staging, m.files_of(&[])).await;
-    let had = m.chunks.len() - install.remaining().len();
-    assert_eq!(job.resume, had > 0, "{had} of {} pieces were there already", m.chunks.len());
+    // Those of an unticked DLC or language are not this install's.
+    let needed = m.files_of(&[]).iter().flat_map(|&f| m.files[f as usize].chunks.iter().copied()).collect::<std::collections::HashSet<_>>().len();
+    let had = needed - install.remaining().len();
+    assert_eq!(job.resume, had > 0, "{had} of {needed} pieces were there already");
     if let Some(share) = job.pause_at {
         let (stop, counters, at) = (line.stop.clone(), line.counters.clone(), (m.download_size() as f64 * share) as u64);
         let watch = tokio::spawn(async move {

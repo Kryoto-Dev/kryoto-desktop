@@ -1,15 +1,15 @@
 // KDN against a real local kryo.to: publishes a small game whose DLC and
 // language are parts, moves an add-on that replaces some of its files, and has
 // Desktop's own engine install, change, update, repair and remove them
-// (src-tauri/src/kdn_e2e.rs `parts_and_a_layered_addon_from_kryo_to`). Then
-// KDN for supporters only, as the site says it.
+// (src-tauri/src/kdn_e2e.rs `parts_and_a_layered_addon_from_kryo_to`). Then an
+// install paused and resumed, one killed and carried on, and KDN for supporters only, as the site says it.
 //
 //   node scripts/kdn-site-tests.mjs --exe <test program> --site http://localhost:3107 --work <empty folder>
 //
 // Needs kryo.to running there on the LOCAL databases (scripts/dev-local-db.mjs)
 // with KDN_STORE=standin, and scripts/kdn-standin.mjs on 4710. It makes its own
 // account and game, turns the local `kdn` flag on, and puts all of that back.
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes, scryptSync } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -22,6 +22,7 @@ if (!/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(site)) throw new Error('loca
 
 const SLUG = 'kdn-desktop-e2e'
 const USER = 'kdndesktope2e'
+const STORE = 'http://127.0.0.1:4710'
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 function sql(db, text) {
   const r = spawnSync('psql', ['-w', '-X', '-q', '-t', '-A', '-v', 'ON_ERROR_STOP=1', '-c', text, `postgresql://postgres:postgres@127.0.0.1:5432/${db}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
@@ -45,6 +46,25 @@ function run(test, job) {
   const said = r.stdout + r.stderr
   console.log(said.trim())
   return r.status === 0 && /1 passed/.test(said)
+}
+
+/** The current build installed whole (`a_published_release_installs_from_kdn`), `kill` ending it once that many bytes were sent. */
+async function install(what, job, kill) {
+  const child = spawn(exe, ['--ignored', '--exact', 'kdn::e2e::a_published_release_installs_from_kdn', '--nocapture'], { env: { ...process.env, KDN_E2E: JSON.stringify(job) }, stdio: ['ignore', 'pipe', 'pipe'] })
+  let said = ''
+  for (const s of [child.stdout, child.stderr]) s.on('data', (d) => (said += d))
+  const done = new Promise((r) => child.once('close', r))
+  if (kill) {
+    const until = Date.now() + 60_000
+    while ((await (await fetch(`${STORE}/stats`)).json()).sent < kill && Date.now() < until) await sleep(100)
+    child.kill('SIGKILL')
+    await done
+    return true
+  }
+  const code = await done
+  const line = said.split('\n').find((l) => /as the manifest says/.test(l))
+  console.log(code === 0 && line ? `ok  ${what}: ${line.trim()}` : `${what} failed (${code}):\n${said.slice(-3000)}`)
+  return code === 0 && !!line
 }
 
 const flag = sql('kryo_accounts', "SELECT enabled || '|' || percent FROM feature_flags WHERE key = 'kdn'").split('|')
@@ -72,6 +92,23 @@ try {
   fs.mkdirSync(work, { recursive: true })
   const job = { site, token, slug: SLUG, work, addons }
   ok = run('parts_and_a_layered_addon_from_kryo_to', job)
+  if (ok) {
+    // From here an account of some days: a new one answers a proof of work for
+    // every ask (lib/download-gate.ts), which the run above did, and which a
+    // debug build takes half a minute over.
+    sql('kryo_accounts', `UPDATE users SET created_at = now() - interval '3 days' WHERE username = '${USER}'`)
+    // Slow enough (about 20 s) that a pause and a kill land in the middle, the
+    // kill after the engine's first save at 10 s.
+    const { downloadSize: size } = (await (await fetch(`${site}/api/games/${SLUG}/downloads`)).json()).releases.find((r) => r.version === '1.1').kdn
+    const post = (where) => fetch(`${STORE}${where}`, { method: 'POST' })
+    await post(`/rate?mbit=${(size * 8) / 20 / 1e6}`)
+    const one = { site, token, slug: SLUG }
+    ok = await install('paused at 40% and resumed', { ...one, work: path.join(work, 'pause'), pauseAt: 0.4 })
+    await post('/reset')
+    const killed = { ...one, work: path.join(work, 'kill') }
+    ok = ok && (await install('killed', killed, size * 0.75)) && (await install('killed at three quarters and carried on', { ...killed, resume: true }))
+    await post('/rate?mbit=0')
+  }
   if (ok) {
     sql('kryo_accounts', "UPDATE site_settings SET direct_downloads = 'supporters' WHERE id")
     // kryo.to keeps the setting for a while.
