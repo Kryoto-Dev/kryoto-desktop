@@ -8,12 +8,15 @@ import { isWindowsHost, library, type LibraryGame } from '@/lib/library'
 import { keyLabel, screenshots, takenLabel, type AllShots } from '@/lib/screenshots'
 import { openSettingsSection } from '@/lib/window'
 import { ShotViewer, Thumb, useTaken } from '@/library/Screenshots'
+import { CloudShots } from '@/library/CloudShots'
 
 /** The Library's Screenshots page: every game's, newest game first. */
 export function ScreenshotsPage({ games, onOpenGame }: { games: LibraryGame[]; onOpenGame: (id: string) => void }) {
   const [data, setData] = useState<AllShots | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [open, setOpen] = useState<{ folder: string; at: number } | null>(null)
+  // A supporter's go to their account too (CloudShots): then they are not on this PC only.
+  const [onAccount, setOnAccount] = useState(false)
   const showAdult = useShowAdult()
   const load = useCallback(() => {
     screenshots
@@ -40,7 +43,7 @@ export function ScreenshotsPage({ games, onOpenGame }: { games: LibraryGame[]; o
           <span className="grid gap-1">
             <h1 className="text-xl font-bold text-foreground">Screenshots</h1>
             <Caption>
-              {data ? `${total} in ${data.games.length} game${data.games.length === 1 ? '' : 's'} · on this PC only` : 'Looking for your screenshots'}
+              {data ? `${total} in ${data.games.length} game${data.games.length === 1 ? '' : 's'}${onAccount ? '' : ' · on this PC only'}` : 'Looking for your screenshots'}
             </Caption>
           </span>
           {data ? (
@@ -56,6 +59,7 @@ export function ScreenshotsPage({ games, onOpenGame }: { games: LibraryGame[]; o
           ) : null}
         </header>
         {error ? <p className="text-xs text-destructive">{error}</p> : null}
+        <CloudShots onState={setOnAccount} />
         {data && !data.games.length ? (
           <EmptyState
             art={CAMERA}

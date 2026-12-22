@@ -170,6 +170,29 @@ pub fn storage_client() -> reqwest::Client {
         .unwrap_or_default()
 }
 
+/// A client for kryo.to as the account signed in to the Store: the client,
+/// kryo.to's address and the Store view's cookies to send. Shared with cloud
+/// screenshots (screenshots/cloud.rs), which have no Patchbay or local
+/// target. Call from async code or a worker thread.
+pub(crate) fn account_http<R: Runtime>(app: &AppHandle<R>) -> Result<(reqwest::Client, String, String), ApiError> {
+    let base = crate::settings::catalog_endpoint(&crate::settings::load(app));
+    let url = url::Url::parse(&base).map_err(|e| ApiError::Other(e.to_string()))?;
+    let cookie = app
+        .get_webview(crate::STORE)
+        .and_then(|view| view.cookies_for_url(url).ok())
+        .map(|jar| jar.iter().map(|c| format!("{}={}", c.name(), c.value())).collect::<Vec<_>>().join("; "))
+        .filter(|c| !c.is_empty())
+        .ok_or(ApiError::SignedOut)?;
+    // kryo.to's name encrypted where that works (net.rs `kryoto_tls`, KB-0347).
+    let http = crate::net::kryoto_tls(&base, crate::net::builder())
+        .user_agent(ua())
+        .timeout(Duration::from_secs(30))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|e| ApiError::Other(e.to_string()))?;
+    Ok((http, base, cookie))
+}
+
 impl Api {
     /// As the account signed in to the Store. Call from async code or a
     /// worker thread, never a synchronous command on the main thread.
@@ -185,21 +208,7 @@ impl Api {
             }
             super::Target::Account => {}
         }
-        let base = crate::settings::catalog_endpoint(&crate::settings::load(app));
-        let url = url::Url::parse(&base).map_err(|e| ApiError::Other(e.to_string()))?;
-        let cookie = app
-            .get_webview(crate::STORE)
-            .and_then(|view| view.cookies_for_url(url).ok())
-            .map(|jar| jar.iter().map(|c| format!("{}={}", c.name(), c.value())).collect::<Vec<_>>().join("; "))
-            .filter(|c| !c.is_empty())
-            .ok_or(ApiError::SignedOut)?;
-        // kryo.to's name encrypted where that works (net.rs `kryoto_tls`, KB-0347).
-        let http = crate::net::kryoto_tls(&base, crate::net::builder())
-            .user_agent(ua())
-            .timeout(Duration::from_secs(30))
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .map_err(|e| ApiError::Other(e.to_string()))?;
+        let (http, base, cookie) = account_http(app)?;
         Ok(Api { http, base, auth: Auth::Cookie(cookie), place: "kryo.to".into() })
     }
 
@@ -333,7 +342,7 @@ impl Api {
 /// Where a server says to put or fetch a backup. Only a web address is taken
 /// from a server: a `file:` address names a file on this PC, and only the
 /// folder kept on this PC (local.rs) hands those out.
-fn web_address(url: &str, place: &str) -> Result<(), ApiError> {
+pub(crate) fn web_address(url: &str, place: &str) -> Result<(), ApiError> {
     match url::Url::parse(url) {
         Ok(u) if matches!(u.scheme(), "https" | "http") => Ok(()),
         _ => Err(ApiError::Other(format!("{place} answered with a storage address that is not a web address."))),

@@ -1,0 +1,21 @@
+{
+  "shots.cloud.alt": "{title}, {when}",
+  "shots.cloud.choose": "Choose for your profile",
+  "shots.cloud.delete": "Delete",
+  "shots.cloud.ended": "Your supporter perks have ended, so new screenshots stay on this PC. The ones on your account stay until 180 days after your perks ended.",
+  "shots.cloud.full": "Your account's screenshot space is full, so new ones stay on this PC. Remove some to make room.",
+  "shots.cloud.line": "{machine} · {size}",
+  "shots.cloud.next": "Next screenshot",
+  "shots.cloud.offer": "Supporters keep their screenshots on their account, see them on every PC they sign in on, and can show their favourites on their profile.",
+  "shots.cloud.onProfile": "on your profile",
+  "shots.cloud.open": "Open",
+  "shots.cloud.otherPcs": "From your other PCs",
+  "shots.cloud.perks": "Supporter perks",
+  "shots.cloud.pressAgain": "Press again to delete it everywhere",
+  "shots.cloud.previous": "Previous screenshot",
+  "shots.cloud.showAdult": "Show adult picture",
+  "shots.cloud.showAll": "Show all {count}",
+  "shots.cloud.title": "On your account",
+  "shots.cloud.unknownPc": "Unknown PC",
+  "shots.cloud.usage": "{used} of {total} · {count, plural, one {# screenshot} other {# screenshots}}"
+}

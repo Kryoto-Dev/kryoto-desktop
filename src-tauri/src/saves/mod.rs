@@ -21,6 +21,7 @@ pub(crate) mod local;
 pub mod precise;
 mod steam_id;
 mod sync;
+pub(crate) use sync::machine;
 pub mod tracer;
 #[cfg(windows)]
 mod win;

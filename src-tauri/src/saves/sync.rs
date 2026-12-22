@@ -171,7 +171,8 @@ fn local_from<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame, rules: Vec<Rul
     Local { rules, found, files, registry, hash, machine: None }
 }
 
-fn machine() -> String {
+/// This PC's name, as backups and cloud screenshots are labelled with it.
+pub(crate) fn machine() -> String {
     std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).unwrap_or_else(|_| "This PC".into()).chars().take(60).collect()
 }
 

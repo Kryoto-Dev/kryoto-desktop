@@ -2819,6 +2819,7 @@ dependencies = [
  "kryoto-repair",
  "kryoto-saves",
  "libc",
+ "md-5",
  "notify",
  "notify-rust",
  "padmap",

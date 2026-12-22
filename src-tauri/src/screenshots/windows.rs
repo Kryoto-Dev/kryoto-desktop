@@ -408,6 +408,8 @@ fn take(app: &AppHandle, r: Request) {
 fn told(app: &AppHandle, taken: &Taken) {
     let _ = app.emit_to("main", "screenshot-taken", taken);
     let _ = app.emit_to("main", "notify", Notice::new("Screenshot saved", &taken.title, Some(taken.id.clone())).sound("screenshot"));
+    // A supporter's goes to their account too (cloud.rs); quiet for everyone else.
+    super::cloud::kick(app);
 }
 
 /// Now in this PC's time zone.

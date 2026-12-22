@@ -20,9 +20,11 @@
 //!   takes the key from the game only when it takes the picture.
 //! - **Linux**: not yet. X11 and Wayland need different capture paths, and
 //!   Wayland asks through a portal each time; Settings says so.
-//! - **Local only**: nothing here is sent anywhere. (kryo.to has screenshots
-//!   players contribute; [`Shot`] is the seam a "share to the game's page"
-//!   would start from.)
+//! - **On the account** (`cloud.rs`, a supporter perk): pictures taken once
+//!   the perk is seen here also go to the player's kryo.to account, and the
+//!   ones from their other PCs show on the Screenshots page. For everyone
+//!   else nothing here is sent anywhere. ([`Shot`] is also the seam a "share
+//!   to the game's page" would start from.)
 //!
 //! Each game's folder name is kept in `screenshot-folders.json`, so renaming a
 //! game does not lose its pictures. Uninstalling leaves the folder, unless the
@@ -35,6 +37,7 @@
 
 #[cfg(windows)]
 mod windows;
+pub(crate) mod cloud;
 
 use base64::Engine;
 use serde::{Deserialize, Serialize};
@@ -541,6 +544,10 @@ pub(crate) fn save<R: Runtime>(app: &AppHandle<R>, id: &str, title: &str, w: u32
 /// Answer a `kimg` request for `kryoto-shot://full/<token>` or `.../thumb/<token>`.
 pub(crate) fn serve<R: Runtime>(app: &AppHandle<R>, rest: &str) -> Option<Vec<u8>> {
     let (kind, token) = rest.split_once('/')?;
+    // One on the account, from another PC (cloud.rs).
+    if token.starts_with(cloud::CLOUD_TOKEN) {
+        return cloud::serve(app, kind, token);
+    }
     let path = path_of(app, token).ok()?;
     if kind == "thumb" {
         if let Some(bytes) = thumbs_dir(app).and_then(|d| std::fs::read(d.join(format!("{}.jpg", thumb_key(token)))).ok()) {
@@ -637,6 +644,8 @@ pub fn screenshot_delete(app: AppHandle, token: String) -> Result<(), String> {
     if let Some(thumbs) = thumbs_dir(&app) {
         let _ = std::fs::remove_file(thumbs.join(format!("{}.jpg", thumb_key(&token))));
     }
+    // Its copy on the account, if it has one, goes at once too.
+    cloud::deleted_here(&app, &token);
     Ok(())
 }
 
