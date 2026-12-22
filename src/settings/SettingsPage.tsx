@@ -38,6 +38,7 @@ import { LanguageSection } from '@/settings/LanguageSection'
 import { LookSection } from '@/settings/LookSection'
 import { GameUpdatesSection } from '@/settings/GameUpdatesSection'
 import { DownloadOrderSection } from '@/settings/DownloadOrderSection'
+import { DownloadTimesSection } from '@/settings/DownloadTimesSection'
 import { DefenderSection } from '@/settings/DefenderSection'
 import { anchorId, revealSetting } from '@/lib/settings-links'
 import { ScreensaverSection } from './ScreensaverSection'
@@ -369,6 +370,7 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
                 onChange={(v) => set('speedLimitMb', Number(v))}
               />
             </Section>
+            <DownloadTimesSection s={s} set={set} />
             <Section title="Speed shown in" hint="Internet plans are sold in megabits a second: 100 Mbps is about 12 MB/s.">
               <Segmented
                 label="Speed shown in" value={s.speedInBits ? 'bits' : 'bytes'}

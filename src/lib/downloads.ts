@@ -64,6 +64,13 @@ export type Download = {
   fromFile?: boolean
   /** The player agreed to install their file although it matches nothing on kryo.to. */
   notVerified?: boolean
+  /** A KDN release, installed while it downloads (src-tauri kdn.rs): `extracted`
+   *  of `extractTotal` is what is in place, `received` of `total` the download. */
+  kdn?: { manifest: string; manifestId: string; store: string } | null
+  /** Bytes a second written to the disk (KDN rows). */
+  diskSpeed?: number
+  /** Why it waits or goes slowly (src-tauri download_rules.rs). `from` is minutes past midnight. */
+  hold?: { why: 'hours'; from: number } | { why: 'playing' } | { why: 'slowed' } | { why: 'close'; title: string } | null
   meta: {
     title: string
     cover: string | null
@@ -130,6 +137,9 @@ export const isWorking = (d: Download) =>
 export function progressOf(d: Download): number {
   if (d.status === 'installed') return 1
   const part = d.extractTotal ? Math.min(1, d.extracted / d.extractTotal) : 0
+  // KDN: what is written is installed, so one bar from start to end (downloads.rs `overall_progress`).
+  // Downloaded and waiting for its game to close: all but there.
+  if (d.kdn) return d.status === 'extracting' || d.hold?.why === 'close' ? Math.max(0.99, part) : part
   // The player's own file: nothing to download, so checking it is the first
   // part of the bar and unpacking the rest (src-tauri downloads.rs `overall_progress`).
   if (d.fromFile) {
@@ -140,6 +150,11 @@ export function progressOf(d: Download): number {
   if (d.status === 'verifying') return 0.85 + 0.05 * part
   if (d.status === 'extracting') return d.extractTotal ? 0.9 + 0.1 * part : 0.95
   return d.total ? Math.min(1, d.received / d.total) * 0.85 : 0
+}
+
+/** Minutes past midnight as this PC writes a time: 23:00, or 11:00 PM. */
+export function formatMinute(minute: number): string {
+  return new Date(2000, 0, 1, 0, minute).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 }
 
 /** What the download is doing, in one word, for labels. */

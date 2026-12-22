@@ -25,7 +25,7 @@ import { cn } from '@/lib/utils'
 import { openSettingsSection } from '@/lib/window'
 import { VersionsList, type GetOurs } from '@/library/Versions'
 import { GameRepair } from '@/library/GameRepair'
-import { FilesRow } from '@/library/FilesRow'
+import { FilesRow, VerifyFiles } from '@/library/FilesRow'
 import { GameLogs } from '@/library/GameLogs'
 import { GameController } from '@/library/GameController'
 import { usePadStore } from '@/hooks/usePads'
@@ -410,6 +410,7 @@ export function GameProperties({
 
         {tab === 'files' ? (
           <>
+            <VerifyFiles game={game} running={false} />
             <Section title="Size on disk">
               <p className="text-sm text-foreground">{size == null ? 'Measuring...' : formatBytes(size)}</p>
             </Section>

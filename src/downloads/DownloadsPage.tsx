@@ -5,7 +5,7 @@ import { HatchZipExplainer } from '@/ui/FeatureNotice'
 import { AsciiBar, AsciiSpark, Busy, Button, Caption, Dropdown, IconButton, Label, Matrix, Modal, Stat, type MatrixState } from '@/ui'
 import { FolderChoice, defaultFolder, useLibraryFolders } from '@/downloads/FolderChoice'
 import { pickPath } from '@/lib/pick'
-import { downloads as api, formatBytes, formatSpeed, formatClock, formatEta, formatLeft, formatTook, isActive, isWorking, phaseOf, progressOf, useWhenDone, type Download as Dl, type WhenDone } from '@/lib/downloads'
+import { downloads as api, formatBytes, formatMinute, formatSpeed, formatClock, formatEta, formatLeft, formatTook, isActive, isWorking, phaseOf, progressOf, useWhenDone, type Download as Dl, type WhenDone } from '@/lib/downloads'
 import { Art } from '@/library/Art'
 import { capsulesFor, library } from '@/lib/library'
 import { getRelease, useReleases } from '@/library/Versions'
@@ -15,6 +15,7 @@ import { openExternal, STORE_HOME } from '@/lib/window'
 import { EmptyState } from '@/ui/EmptyState'
 import { BranchTag } from '@/library/BranchTag'
 import { INBOX } from '@/ui/ascii/scenes'
+import { useT } from '@/i18n'
 
 /**
  * Downloads: the game moving now across the top with its speed drawn in
@@ -289,9 +290,9 @@ function ShortOnSpace({ d }: { d: Dl }) {
   return (
     <div className="kryo-radius grid gap-3 border border-border bg-background/40 p-3">
       {/* The player's own file is never unpacked in place: that would eat it. */}
-      {d.fromFile || folderGone(d.error ?? '') ? null : <HatchZipExplainer />}
+      {d.fromFile || d.kdn || folderGone(d.error ?? '') ? null : <HatchZipExplainer />}
       <div className="flex flex-wrap gap-2">
-        {!d.fromFile && !settings.extractInPlace && /^Not enough space/.test(d.error ?? '') ? (
+        {!d.fromFile && !d.kdn && !settings.extractInPlace && /^Not enough space/.test(d.error ?? '') ? (
           <Button size="sm" disabled={busy} onClick={() => turnOn()} className="w-fit">
             <HardDrive className="size-3" />
             Extract in place and retry
@@ -468,9 +469,35 @@ function StatusGlyph({ d, className }: { d: Dl; className?: string }) {
   const tone =
     d.status === 'failed' ? 'text-destructive' : d.status === 'installed' ? 'text-success' : 'text-foreground'
   if (d.status === 'downloading') {
-    return <Matrix progress={d.total ? d.received / d.total : 0} className={`${tone} ${className ?? ''}`} />
+    return <Matrix progress={d.kdn ? progressOf(d) : d.total ? d.received / d.total : 0} className={`${tone} ${className ?? ''}`} />
   }
   return <Matrix state={GLYPH[d.status] ?? 'busy'} className={`${tone} ${className ?? ''}`} />
+}
+
+/**
+ * Why a download waits or goes slowly (Settings > Downloads: the hours, and a
+ * running game), with the way past it. An update waiting for its game to close
+ * has none: closing the game is what it needs.
+ */
+function HoldLine({ d, pending, onNow }: { d: Dl; pending: boolean; onNow: () => void }) {
+  const t = useT()
+  const hold = d.hold
+  if (!hold) return null
+  const text =
+    hold.why === 'hours' ? t('kdn.hold.hours', { time: formatMinute(hold.from) })
+    : hold.why === 'playing' ? t('kdn.hold.playing')
+    : hold.why === 'slowed' ? t('kdn.hold.slowed')
+    : t('kdn.hold.close', { title: hold.title })
+  return (
+    <span role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+      {text}
+      {hold.why === 'close' ? null : (
+        <button type="button" disabled={pending} onClick={onNow} className="kryo-square text-foreground underline underline-offset-4 disabled:opacity-60">
+          {t(hold.why === 'slowed' ? 'kdn.hold.fullSpeed' : 'kdn.hold.now')}
+        </button>
+      )}
+    </span>
+  )
 }
 
 /** The states in which a download is moving, so its frozen cover moves too. */
@@ -509,15 +536,17 @@ function Banner({ d, open }: { d: Dl; open: (() => void) | null }) {
 }
 
 function Current({ d, open }: { d: Dl; open: (() => void) | null }) {
-  const samples = useSpeedHistory(d)
+  const t = useT()
+  const samples = useSpeedHistory(d, d.speed)
+  const diskSamples = useSpeedHistory(d, d.diskSpeed ?? 0)
   const bits = !!useSettings()?.speedInBits
-  const { pending, failed, run } = usePending(d)
+  const { pending, failed, run, attempt } = usePending(d)
   // Past the download: checking the hash, then unpacking.
   const extracting = d.status === 'extracting' || d.status === 'verifying'
   const unpackRate = useRate(extracting ? d.extracted : null, `${d.id}:${d.status}`)
   const resolving = d.status === 'resolving'
   // The same figure as the rail and the bottom bar, so all three agree and it never runs back to nothing between phases.
-  const fraction = resolving || (extracting && !d.extractTotal) || (!extracting && !d.total) ? null : progressOf(d)
+  const fraction = d.kdn ? (d.extractTotal ? progressOf(d) : null) : resolving || (extracting && !d.extractTotal) || (!extracting && !d.total) ? null : progressOf(d)
   return (
     <section className="kryo-radius kryo-in grid grid-cols-[260px_1fr] gap-6 border border-border bg-card p-5">
       <Banner d={d} open={open} />
@@ -577,6 +606,13 @@ function Current({ d, open }: { d: Dl; open: (() => void) | null }) {
                     <Stat label="Time left" value={formatLeft((d.extractTotal - d.extracted) / unpackRate)} />
                   ) : null}
                 </>
+              ) : d.kdn ? (
+                /* KDN: downloading is installing, so the network, the disk, and what is in place. */
+                <>
+                  <Stat label={t('kdn.network')} value={formatSpeed(d.speed, bits)} />
+                  <Stat label={t('kdn.disk')} value={formatSpeed(d.diskSpeed ?? 0, false)} />
+                  <Stat label={t('kdn.installed')} value={`${formatBytes(d.extracted)}${d.extractTotal ? ` / ${formatBytes(d.extractTotal)}` : ''}`} />
+                </>
               ) : (
                 <>
                   <Stat label="Speed" value={formatSpeed(d.speed, bits)} />
@@ -591,9 +627,18 @@ function Current({ d, open }: { d: Dl; open: (() => void) | null }) {
               <Busy className="size-3" />
               {d.notice}
             </p>
+          ) : !extracting && !resolving && d.kdn ? (
+            /* As Steam draws them: what comes in, and what goes on the disk. */
+            <dl className="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-2 text-[10px] uppercase tracking-wider text-muted-foreground">
+              <dt>{t('kdn.network')}</dt>
+              <dd className="m-0 min-w-0 overflow-hidden"><AsciiSpark samples={samples} width={48} /></dd>
+              <dt>{t('kdn.disk')}</dt>
+              <dd className="m-0 min-w-0 overflow-hidden"><AsciiSpark samples={diskSamples} width={48} /></dd>
+            </dl>
           ) : !extracting && !resolving ? (
             <AsciiSpark samples={samples} width={56} />
           ) : null}
+          <HoldLine d={d} pending={Boolean(pending)} onNow={() => attempt(() => api.move(d.id, 'now'))} />
         </div>
       </div>
     </section>
@@ -651,6 +696,7 @@ function Row({
           {d.total ? ` · ${formatBytes(d.status === 'installed' || d.fromFile ? d.total : d.received)}${d.status === 'installed' || d.fromFile ? '' : ` of ${formatBytes(d.total)}`}` : ''}
         </span>
         {d.status === 'paused' || d.status === 'queued' ? <AsciiBar fraction={pct} cells={30} /> : null}
+        {d.status === 'queued' ? <HoldLine d={d} pending={Boolean(pending)} onNow={() => run('now', () => api.move(d.id, 'now'))} /> : null}
         {failed ?? d.error ? <span role={failed ? 'alert' : undefined} className="text-xs text-destructive">{failed ?? d.error}</span> : null}
         {d.error && isSupporterLocked(d.error) && d.slug ? <SupporterLocked d={d} slug={d.slug} /> : null}
         {d.error && d.status === 'failed' && isShortOnRoom(d.error) ? <ShortOnSpace d={d} /> : null}
@@ -767,7 +813,7 @@ function useRate(value: number | null, key: string) {
 }
 
 /** The last minute or so of speed readings, for the graph. */
-function useSpeedHistory(d: Dl) {
+function useSpeedHistory(d: Dl, speed: number) {
   const [samples, setSamples] = useState<number[]>([])
   const id = useRef(d.id)
   useEffect(() => {
@@ -775,7 +821,7 @@ function useSpeedHistory(d: Dl) {
       id.current = d.id
       setSamples([])
     }
-    setSamples((s) => [...s.slice(-79), d.speed])
-  }, [d.id, d.speed, d.received])
+    setSamples((s) => [...s.slice(-79), speed])
+  }, [d.id, speed, d.received])
   return samples
 }

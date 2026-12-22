@@ -80,6 +80,8 @@ export const SETTING_INDEX: SettingEntry[] = [
   },
   { section: 'downloads', label: 'Connections', keywords: 'download connections threads parallel speed' },
   { section: 'downloads', label: 'Speed limit', keywords: 'bandwidth throttle limit slow mb/s network' },
+  { section: 'downloads', anchor: 'download-hours', label: 'Download hours', keywords: 'schedule time night when download only between' },
+  { section: 'downloads', anchor: 'while-playing', label: 'While a game runs', keywords: 'playing pause slow down downloads game running lag ping' },
   { section: 'downloads', label: 'Speed shown in', keywords: 'mbps bits bytes units speed display' },
   { section: 'downloads', anchor: 'delete-archives', label: 'Delete archives after installing', keywords: 'archive zip delete space clean up' },
   { section: 'downloads', anchor: 'auto-shortcut', label: 'Shortcut when a game is installed', keywords: 'shortcut desktop icon start menu launcher entry' },

@@ -88,6 +88,13 @@ pub struct Settings {
     pub connections: u32,
     /// Download speed cap in MB/s; 0 is no cap.
     pub speed_limit_mb: u32,
+    /// Download only between `download_from` and `download_to`, minutes past
+    /// midnight (download_rules.rs).
+    pub download_hours: bool,
+    pub download_from: u32,
+    pub download_to: u32,
+    /// What downloads do while a game runs.
+    pub while_playing: crate::download_rules::WhilePlaying,
     /// Speeds shown in megabits a second (Mbps, as internet plans are sold)
     /// instead of megabytes a second (suggestion #105). Display only.
     pub speed_in_bits: bool,
@@ -314,6 +321,10 @@ impl Default for Settings {
             share_playtime: true,
             connections: 16,
             speed_limit_mb: 0,
+            download_hours: false,
+            download_from: 23 * 60,
+            download_to: 7 * 60,
+            while_playing: Default::default(),
             speed_in_bits: false,
             download_order: Vec::new(),
             catalog_endpoint: String::new(),

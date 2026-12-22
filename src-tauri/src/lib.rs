@@ -22,10 +22,12 @@ mod remote;
 mod pet;
 mod phone;
 mod downloads;
+mod download_rules;
 mod handoff;
 mod health;
 mod idle_saver;
 mod hatchzip;
+mod kdn;
 mod bridge;
 mod busy;
 mod channel;
@@ -3132,6 +3134,9 @@ pub fn run() {
             shortcuts::game_shortcut,
             downloads::download_cancel,
             downloads::download_pick_folder,
+            kdn::kdn_install,
+            kdn::kdn_verify,
+            kdn::kdn_verify_cancel,
             game_update::game_update_backup,
             game_update::game_update_undo,
             downloads::download_remove,

@@ -56,6 +56,9 @@ pub struct Journal {
     /// The backup this one takes over from, until this update is in for good.
     #[serde(default)]
     pub previous: Option<String>,
+    /// The KDN manifest of the build it replaced (kdn.rs); none for an archive's.
+    #[serde(default)]
+    pub from_manifest: Option<String>,
 }
 
 impl Journal {
@@ -124,7 +127,15 @@ pub struct Prepare<'a> {
 /// Copy what the update will replace and write the journal, before the merge.
 /// Fails without touching the game when the copies cannot all be made.
 pub fn prepare(p: Prepare) -> Result<Journal, String> {
-    let (replaced, added) = plan(p.staging, p.dest);
+    prepare_with(p, &[], None)
+}
+
+/// `prepare` for a KDN update, which also deletes the files the new build no
+/// longer has (`removed`): they are copied like the replaced ones, so Undo
+/// brings them back.
+pub fn prepare_with(p: Prepare, removed: &[String], from_manifest: Option<String>) -> Result<Journal, String> {
+    let (mut replaced, added) = plan(p.staging, p.dest);
+    replaced.extend(removed.iter().filter(|r| p.dest.join(r).is_file()).cloned());
     let now = chrono_like_now();
     let dir = p.backup_root.join(format!("{}-{}", safe(p.title), now));
     let files_dir = dir.join("files");
@@ -159,6 +170,7 @@ pub fn prepare(p: Prepare) -> Result<Journal, String> {
         created_at: now,
         state: State::Applying,
         previous: None,
+        from_manifest,
     };
     journal.save()?;
     Ok(journal)
@@ -364,6 +376,11 @@ pub fn game_update_undo(app: AppHandle, slug: String) -> Result<(), String> {
     crate::library::update(&app, |games| {
         if let Some(g) = games.iter_mut().find(|g| g.slug.as_deref() == Some(slug.as_str())) {
             g.version = from;
+            // Which build that was, for the next update and for verifying.
+            if g.kdn_manifest.is_some() || j.from_manifest.is_some() {
+                g.kdn_manifest = j.from_manifest.clone();
+                g.build_sha = j.from_manifest.clone();
+            }
         }
         Ok(())
     })?;
