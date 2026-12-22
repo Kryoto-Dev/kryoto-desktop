@@ -1329,7 +1329,7 @@ const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
   game_update: (a) => {
     const g = games.find((x) => x.id === a.id)
     const busy = downloadList.some((d) => d.status === 'downloading')
-    if (g) downloadList.unshift(dl({ id: `dl-update-${g.id}`, slug: g.slug, url: `release:${g.slug}`, gameId: g.id, status: busy ? 'queued' : 'downloading', kdn: { manifest: '', manifestId: 'preview', store: '' }, received: 180_000_000, total: 640_000_000, extracted: 1_300_000_000, extractTotal: 4_100_000_000, queueOrder: downloadList.length + 1, meta: { ...dl({}).meta, title: g.title, cover: g.cover, hero: g.hero } }))
+    if (g) downloadList.unshift(dl({ id: `dl-update-${g.id}`, slug: g.slug, url: `release:${g.slug}`, gameId: g.id, status: busy ? 'queued' : 'downloading', kdn: { manifestId: 'preview' }, received: 180_000_000, total: 640_000_000, extracted: 1_300_000_000, extractTotal: 4_100_000_000, queueOrder: downloadList.length + 1, meta: { ...dl({}).meta, title: g.title, cover: g.cover, hero: g.hero } }))
     previewBus.emit('downloads', clone(downloadList))
     return null
   },
@@ -1358,7 +1358,7 @@ const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
   kdn_set_parts: (a) => {
     const id = `dl-${downloadList.length}-parts`
     const picked = a.parts as string[]
-    downloadList.unshift(dl({ id, slug: PARTS_GAME, url: `kdn:${PARTS_GAME}`, parts: picked, status: 'downloading', kdn: { manifest: '', manifestId: 'preview', store: '' }, received: 0, total: 700_000_000, extracted: 0, extractTotal: 900_000_000 }))
+    downloadList.unshift(dl({ id, slug: PARTS_GAME, url: `kdn:${PARTS_GAME}`, parts: picked, status: 'downloading', kdn: { manifestId: 'preview' }, received: 0, total: 700_000_000, extracted: 0, extractTotal: 900_000_000 }))
     previewBus.emit('downloads', clone(downloadList))
     setTimeout(() => {
       partsBefore = previewParts.filter((p) => p.ticked).map((p) => p.id)

@@ -30,7 +30,7 @@ use kryoto_depot::install::{Fetch, Install};
 use kryoto_depot::local::LocalChunks;
 use kryoto_depot::{GameKey, Manifest};
 use serde::{Deserialize, Serialize};
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
@@ -47,7 +47,8 @@ use tauri::{AppHandle, Emitter, Manager, Runtime};
 pub struct KdnRelease {
     /// kryo.to's id for the release, which a damaged-piece report names.
     pub release: String,
-    /// The signed manifest's address.
+    /// The signed manifest's address. On Mocha a link that ends, so not kept.
+    #[serde(skip_serializing)]
     pub manifest: String,
     /// Its id (SHA-256 of its payload), checked once it is fetched.
     pub manifest_id: String,
@@ -56,8 +57,17 @@ pub struct KdnRelease {
     /// (`kdn/<id>.key`), and a fresh one comes with every access.
     #[serde(skip_serializing)]
     pub game_key: String,
-    /// Base address chunks, packs and manifests are fetched from by key.
+    /// Base address chunks and packs are fetched from by key: only a store read
+    /// by prefix has one (the local stand-in). Empty: each object has a link of
+    /// its own, asked for at `objects`.
+    #[serde(deserialize_with = "or_default")]
     pub store: String,
+    /// The path on kryo.to that signs links to the release's objects.
+    #[serde(deserialize_with = "or_default")]
+    pub objects: String,
+    /// The most objects one ask may name.
+    #[serde(deserialize_with = "or_default")]
+    pub batch: usize,
     /// A short-lived token for the store, bound to this network like today's
     /// links. Kept in memory only, as the game's key.
     #[serde(skip_serializing)]
@@ -65,6 +75,11 @@ pub struct KdnRelease {
     /// The most connections kryo.to allows this account (Faster KDN, a
     /// supporter perk, allows more); none: the app's own choice.
     pub connections: Option<u32>,
+}
+
+/// `null` as nothing, where kryo.to says it has none.
+fn or_default<'de, D: serde::Deserializer<'de>, T: Deserialize<'de> + Default>(d: D) -> Result<T, D::Error> {
+    Option::<T>::deserialize(d).map(Option::unwrap_or_default)
 }
 
 /// Requests are joined up to this much.
@@ -160,7 +175,7 @@ pub fn listed_addon(listing: &serde_json::Value, wanted: impl Fn(&Listed) -> boo
 pub fn granted(listed: &Listed, body: &serde_json::Value) -> Option<KdnRelease> {
     let mut kdn: KdnRelease = serde_json::from_value(body.clone()).ok()?;
     kdn.release = listed.release.clone();
-    (kdn.manifest_id == listed.manifest_id && !kdn.manifest.is_empty() && !kdn.store.is_empty() && GameKey::from_hex(&kdn.game_key).is_some()).then_some(kdn)
+    (kdn.manifest_id == listed.manifest_id && !kdn.manifest.is_empty() && (!kdn.store.is_empty() || kdn.objects.starts_with("/api/")) && GameKey::from_hex(&kdn.game_key).is_some()).then_some(kdn)
 }
 
 /// What becomes of a KDN build for this app now.
@@ -321,6 +336,10 @@ async fn fetch_manifest<R: Runtime>(app: &AppHandle<R>, client: &reqwest::Client
             return Ok(m);
         }
     }
+    // What a row remembers has no address: that one ends, so kryo.to is asked each time.
+    if kdn.manifest.is_empty() {
+        return Err("Could not fetch the release's file list: no answer.".into());
+    }
     let mut failures = 0;
     let bytes = loop {
         match manifest_bytes(client, kdn).await {
@@ -391,6 +410,8 @@ pub enum Trouble {
     Network(String),
     /// The store does not take the token (any more): a fresh one is asked for.
     Expired,
+    /// The object is not there (404 or 410).
+    Missing,
     /// Trying again would change nothing.
     Refused(String),
     /// This PC's side: a full or failing disk, a file held by something.
@@ -401,7 +422,7 @@ impl Trouble {
     fn of_status(code: u16) -> Self {
         match code {
             401 | 403 => Trouble::Expired,
-            404 | 410 => Trouble::Refused("a piece of this release is missing from Kryoto's storage".into()),
+            404 | 410 => Trouble::Missing,
             _ => Trouble::Network(format!("HTTP {code}")),
         }
     }
@@ -411,6 +432,7 @@ impl std::fmt::Display for Trouble {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Trouble::Stopped => downloads::STOPPED,
+            Trouble::Missing => "a piece of this release is missing from Kryoto's storage",
             Trouble::Expired => "Kryoto's storage did not accept this download's pass",
             Trouble::Network(e) | Trouble::Refused(e) | Trouble::Disk(e) => e,
         })
@@ -485,12 +507,134 @@ impl Counters {
     }
 }
 
+/// Links to a release's objects, one each: Mocha has no shared address and no
+/// token (kdn-store-contract). kryo.to signs up to `batch` in one ask.
+pub struct Links {
+    ask: Ask,
+    batch: usize,
+    /// One ask at a time: the others find their links in its answer.
+    asking: tokio::sync::Mutex<()>,
+    have: Mutex<HashMap<String, Link>>,
+    /// The objects still to fetch, in order: asked for ahead of their turn.
+    wanted: Mutex<Vec<String>>,
+}
+
+/// Asks kryo.to to sign links to these objects.
+type Ask = Box<dyn Fn(Vec<String>) -> futures_util::future::BoxFuture<'static, Result<HashMap<String, String>, Trouble>> + Send + Sync>;
+
+#[derive(Clone)]
+struct Link {
+    url: String,
+    asked: Instant,
+}
+
+/// Links last about 6 hours. Told by this PC's own count, as its clock can be
+/// wrong; one that ended sooner is refused by the store and asked for again.
+const LINK_LIFE: Duration = Duration::from_secs(5 * 3600);
+/// The most objects kryo.to signs at once.
+const MOST_LINKS: usize = 200;
+
+impl Links {
+    pub fn new(batch: usize, ask: Ask) -> Arc<Self> {
+        let batch = if batch == 0 { MOST_LINKS } else { batch.min(MOST_LINKS) };
+        Arc::new(Links { ask, batch, asking: Default::default(), have: Default::default(), wanted: Default::default() })
+    }
+
+    fn held(&self, key: &str) -> Option<Link> {
+        self.have.lock().unwrap_or_else(|p| p.into_inner()).get(key).filter(|l| l.asked.elapsed() < LINK_LIFE).cloned()
+    }
+
+    fn want(&self, plan: &[Fetch]) {
+        let mut keys: Vec<String> = plan.iter().map(|f| f.key.clone()).collect();
+        let mut seen = std::collections::HashSet::new();
+        keys.retain(|k| seen.insert(k.clone()));
+        *self.wanted.lock().unwrap_or_else(|p| p.into_inner()) = keys;
+    }
+
+    /// The object's link, asked for with those of the objects after it.
+    async fn link(&self, key: &str) -> Result<Link, Trouble> {
+        if let Some(l) = self.held(key) {
+            return Ok(l);
+        }
+        let _one = self.asking.lock().await;
+        if let Some(l) = self.held(key) {
+            return Ok(l);
+        }
+        let mut keys = vec![key.to_string()];
+        {
+            let wanted = self.wanted.lock().unwrap_or_else(|p| p.into_inner());
+            let after = wanted.iter().position(|k| k == key).map_or(wanted.len(), |i| i + 1);
+            keys.extend(wanted[after..].iter().filter(|k| self.held(k).is_none()).take(self.batch - 1).cloned());
+        }
+        let urls = (self.ask)(keys).await?;
+        let asked = Instant::now();
+        let mut have = self.have.lock().unwrap_or_else(|p| p.into_inner());
+        have.extend(urls.into_iter().map(|(k, url)| (k, Link { url, asked })));
+        have.get(key).filter(|l| l.asked == asked).cloned().ok_or_else(|| no_link("an object it was asked for has none"))
+    }
+
+    /// The store refused this link: it goes, with every one as old.
+    fn forget(&self, link: &Link) {
+        self.have.lock().unwrap_or_else(|p| p.into_inner()).retain(|_, l| l.asked > link.asked);
+    }
+}
+
+/// An object kryo.to gives no usable link to: for the player, a missing piece.
+fn no_link(why: &str) -> Trouble {
+    crate::logging::warn("kdn", &format!("links to the release's objects: {why}"));
+    Trouble::Refused(Trouble::Missing.to_string())
+}
+
+/// kryo.to's answer to an ask for links: every address by its object.
+fn links_in(status: u16, body: &serde_json::Value) -> Result<HashMap<String, String>, Trouble> {
+    match status {
+        200..=299 => {
+            let urls: HashMap<String, String> = serde_json::from_value(body["urls"].clone()).map_err(|_| Trouble::Network("no answer".into()))?;
+            // What arrives is checked against its hash; the way there is HTTPS all the same.
+            let fine = |u: &str| url::Url::parse(u).is_ok_and(|u| u.scheme() == "https" || (u.scheme() == "http" && matches!(u.host_str(), Some("127.0.0.1" | "localhost"))));
+            if urls.values().all(|u| fine(u)) { Ok(urls) } else { Err(no_link("one is not an https address")) }
+        }
+        400 => Err(no_link(body["error"].as_str().unwrap_or("refused"))),
+        // Not for this account, or this release, any more: asked for afresh (`access`), which says why.
+        401 | 403 | 404 | 409 => Err(Trouble::Expired),
+        code => Err(Trouble::Network(format!("kryo.to answered {code}"))),
+    }
+}
+
+/// What an `objects` route takes, whichever one the release named.
+fn objects_body(kdn: &KdnRelease, keys: &[String]) -> serde_json::Value {
+    serde_json::json!({ "release": kdn.release, "manifestId": kdn.manifest_id, "keys": keys })
+}
+
+/// How a release's objects are found when it has no `store` of its own.
+fn links_of<R: Runtime>(app: &AppHandle<R>, kdn: &KdnRelease) -> Option<Arc<Links>> {
+    if !kdn.store.is_empty() {
+        return None;
+    }
+    let (app, url, kdn) = (app.clone(), format!("{}{}", downloads::listing_base(app), kdn.objects), kdn.clone());
+    Some(Links::new(
+        kdn.batch,
+        Box::new(move |keys| {
+            let (app, url, body) = (app.clone(), url.clone(), objects_body(&kdn, &keys));
+            Box::pin(async move {
+                match crate::phone::kdn_objects(&app, &url, &body).await {
+                    Ok(Some((status, body))) => links_in(status, &body),
+                    Ok(None) => Err(Trouble::Expired),
+                    Err(e) => Err(Trouble::Network(e)),
+                }
+            })
+        }),
+    ))
+}
+
 /// One go at a store: where, how many connections, how fast.
 #[derive(Clone)]
 pub struct Line {
     pub client: reqwest::Client,
     pub store: String,
     pub token: Option<String>,
+    /// Set when each object has its own link, and `store` is not used.
+    pub links: Option<Arc<Links>>,
     pub connections: usize,
     pub limiter: Arc<Limiter>,
     pub stop: Arc<AtomicU8>,
@@ -500,6 +644,20 @@ pub struct Line {
 impl Line {
     fn stopped(&self) -> bool {
         self.stop.load(Ordering::SeqCst) != RUN
+    }
+
+    /// The object's own link, when it needs one. Pause does not wait for kryo.to.
+    async fn link(&self, key: &str) -> Result<Option<Link>, Trouble> {
+        let Some(links) = &self.links else { return Ok(None) };
+        let paused = async {
+            while !self.stopped() {
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            }
+        };
+        tokio::select! {
+            l = links.link(key) => l.map(Some),
+            () = paused => Err(Trouble::Stopped),
+        }
     }
 }
 
@@ -533,6 +691,9 @@ async fn fetch_rounds(install: &Arc<Install>, line: &Line) -> Result<(), Trouble
         let plan = blocking(move || i.plan(MAX_SPAN, MAX_GAP)).await.map_err(Trouble::Disk)?;
         if plan.is_empty() {
             return Ok(());
+        }
+        if let Some(links) = &line.links {
+            links.want(&plan);
         }
         let queue = Arc::new(Mutex::new(VecDeque::from(plan)));
         let damaged = Arc::new(AtomicU64::new(0));
@@ -592,17 +753,35 @@ fn still_needed(install: &Install, mut fetch: Fetch) -> Option<Fetch> {
 
 async fn fetch_with_retries(install: &Arc<Install>, line: &Line, mut fetch: Fetch, damaged: &AtomicU64) -> Result<(), Trouble> {
     let mut failures = 0u32;
+    // This object's link was asked for again, and nothing has come since.
+    let mut renewed = false;
     loop {
         if line.stopped() {
             return Err(Trouble::Stopped);
         }
         let before = fetch.chunks.len();
-        let trouble = match fetch_one(install, line, &fetch, damaged).await {
+        let link = line.link(&fetch.key).await;
+        let got = match &link {
+            Ok(l) => fetch_one(install, line, l.as_ref(), &fetch, damaged).await,
+            Err(e) => Err(e.clone()),
+        };
+        if let (Err(Trouble::Expired | Trouble::Missing), Ok(Some(old)), Some(links), false) = (&got, &link, &line.links, renewed) {
+            links.forget(old);
+            renewed = true;
+            continue;
+        }
+        let trouble = match got {
             Ok(()) => {
                 line.counters.say(None);
                 return Ok(());
             }
             Err(Trouble::Network(e)) => e,
+            Err(Trouble::Missing) => {
+                for &(_, start, len) in &fetch.chunks {
+                    line.counters.problem(Problem { object: fetch.key.clone(), offset: fetch.offset + start, length: u64::from(len), kind: "missing" });
+                }
+                return Err(Trouble::Refused(Trouble::Missing.to_string()));
+            }
             Err(other) => return Err(other),
         };
         match still_needed(install, fetch) {
@@ -610,7 +789,9 @@ async fn fetch_with_retries(install: &Arc<Install>, line: &Line, mut fetch: Fetc
             None => return Ok(()),
         }
         // Something arrived: the line works, so the count starts again.
-        failures = if fetch.chunks.len() < before { 1 } else { failures + 1 };
+        let arrived = fetch.chunks.len() < before;
+        failures = if arrived { 1 } else { failures + 1 };
+        renewed &= !arrived;
         if failures >= downloads::MAX_FAILURES {
             return Err(Trouble::Refused(format!("Kryoto's storage could not be reached ({trouble}). What arrived is kept: press Retry to carry on.")));
         }
@@ -627,12 +808,13 @@ async fn fetch_with_retries(install: &Arc<Install>, line: &Line, mut fetch: Fetc
 
 /// One ranged GET; each chunk is opened, checked and written as soon as its
 /// bytes are in, and only the chunk still arriving is held in memory.
-async fn fetch_one(install: &Arc<Install>, line: &Line, fetch: &Fetch, damaged: &AtomicU64) -> Result<(), Trouble> {
+async fn fetch_one(install: &Arc<Install>, line: &Line, link: Option<&Link>, fetch: &Fetch, damaged: &AtomicU64) -> Result<(), Trouble> {
     let mut req = line
         .client
-        .get(format!("{}{}", line.store, fetch.key))
+        .get(link.map_or_else(|| format!("{}{}", line.store, fetch.key), |l| l.url.clone()))
         .header(reqwest::header::RANGE, format!("bytes={}-{}", fetch.offset, fetch.offset + fetch.len - 1));
-    if let Some(t) = &line.token {
+    // A signed link is the whole pass: a token beside it would be refused.
+    if let Some(t) = line.token.as_ref().filter(|_| link.is_none()) {
         req = req.bearer_auth(t);
     }
     let res = answered(req).await?;
@@ -643,11 +825,6 @@ async fn fetch_one(install: &Arc<Install>, line: &Line, fetch: &Fetch, damaged: 
         return Err(Trouble::Refused("Kryoto's storage sent a whole file for a piece of it".into()));
     }
     if code != 206 && !whole {
-        if matches!(code, 404 | 410) {
-            for &(_, start, len) in &fetch.chunks {
-                line.counters.problem(Problem { object: fetch.key.clone(), offset: fetch.offset + start, length: u64::from(len), kind: "missing" });
-            }
-        }
         return Err(Trouble::of_status(code));
     }
     let mut stream = res.bytes_stream();
@@ -1258,7 +1435,7 @@ async fn fetch_into<R: Runtime>(
         let (limiter, _governor) = crate::download_rules::govern(app, id, flag);
         let counters = Arc::new(Counters::default());
         let _reporter = Reporter::start(app, id, &install, &counters);
-        let mut line = Line { client: client.clone(), store: kdn.store.clone(), token: kdn.token.clone(), connections, limiter, stop: flag.clone(), counters };
+        let mut line = Line { client: client.clone(), store: kdn.store.clone(), token: kdn.token.clone(), links: links_of(app, kdn), connections, limiter, stop: flag.clone(), counters };
         let mut refreshes = 0;
         loop {
             let before = line.counters.received.load(Ordering::SeqCst);
@@ -1273,7 +1450,7 @@ async fn fetch_into<R: Runtime>(
                         storage_failed(id, StorageFailure::Unreachable);
                         return Err("Kryoto's storage no longer accepts this download. Press Retry to ask kryo.to for it again: what arrived is kept.".into());
                     };
-                    (line.store, line.token) = (fresh.store.clone(), fresh.token.clone());
+                    (line.store, line.token, line.links) = (fresh.store.clone(), fresh.token.clone(), links_of(app, &fresh));
                     *kdn = fresh;
                     downloads::edit_row(app, id, |d| d.kdn = Some(kdn.clone()));
                 }
@@ -1697,6 +1874,7 @@ async fn verify<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame, stop: &Arc<A
             client: client.clone(),
             store: kdn.store.clone(),
             token: kdn.token.clone(),
+            links: links_of(app, &kdn),
             connections,
             limiter: Arc::new(Limiter::new(settings.speed_limit_mb)),
             stop: stop.clone(),
@@ -1834,6 +2012,19 @@ mod tests {
         assert_eq!(granted(&listed, &answer(&"a".repeat(64), &"b".repeat(64))).unwrap().store, "http://x/kdn/");
         assert!(granted(&listed, &answer(&"c".repeat(64), &"b".repeat(64))).is_none(), "another build than the listing named");
         assert!(granted(&listed, &answer(&"a".repeat(64), "short")).is_none());
+        // Mocha: no store and no token, but where to ask for links.
+        let mut mocha = answer(&"a".repeat(64), &"b".repeat(64));
+        (mocha["store"], mocha["token"]) = (serde_json::Value::Null, serde_json::Value::Null);
+        assert!(granted(&listed, &mocha).is_none(), "nowhere to fetch from");
+        (mocha["objects"], mocha["batch"]) = ("https://evil.example/".into(), 200.into());
+        assert!(granted(&listed, &mocha).is_none(), "asked of kryo.to only");
+        mocha["objects"] = "/api/games/g/kdn/objects".into();
+        let kdn = granted(&listed, &mocha).unwrap();
+        assert_eq!((kdn.store.as_str(), kdn.token.as_deref(), kdn.batch), ("", None, 200));
+        // Neither its key nor a link is written to the queue's file; the next start reads it all the same.
+        let kept = serde_json::to_string(&kdn).unwrap();
+        assert!(!kept.contains("http://x/m") && !kept.contains(&"b".repeat(64)), "{kept}");
+        assert_eq!(serde_json::from_str::<KdnRelease>(&kept).unwrap().objects, kdn.objects);
     }
 
     #[test]
@@ -1867,6 +2058,8 @@ mod tests {
         busy: AtomicU64,
         /// The token it takes; empty takes any.
         token: Mutex<String>,
+        /// The signature its links must carry, alone; empty: it has no links.
+        signed: Mutex<String>,
         requests: AtomicU64,
     }
 
@@ -1900,11 +2093,17 @@ mod tests {
                         let _ = socket.write_all(say("403 Forbidden").as_bytes()).await;
                         return;
                     }
+                    let (path, query) = head.split(' ').nth(1).map(|p| p.split_once('?').unwrap_or((p, ""))).unwrap();
+                    let signed = faults.signed.lock().unwrap().clone();
+                    if !signed.is_empty() && (query != format!("sig={signed}") || header("authorization").is_some()) {
+                        let _ = socket.write_all(say("403 Forbidden").as_bytes()).await;
+                        return;
+                    }
                     if due(&faults.busy) {
                         let _ = socket.write_all(say("503 Busy").as_bytes()).await;
                         return;
                     }
-                    let key = head.split(' ').nth(1).unwrap().trim_start_matches("/kdn/").to_string();
+                    let key = path.trim_start_matches("/kdn/").to_string();
                     let Ok(bytes) = std::fs::read(key.split('/').fold(root, |p, k| p.join(k))) else {
                         let _ = socket.write_all(say("404 Not Found").as_bytes()).await;
                         return;
@@ -2003,6 +2202,7 @@ mod tests {
             client: reqwest::Client::new(),
             store: store.into(),
             token: None,
+            links: None,
             connections: 4,
             limiter: Arc::new(Limiter::new(limit_mb)),
             stop: Arc::new(AtomicU8::new(RUN)),
@@ -2102,6 +2302,98 @@ mod tests {
         let problems = l.counters.take_problems();
         assert!(!problems.is_empty() && problems.len() <= MAX_PROBLEMS && problems.iter().all(|p| p.kind == "missing"), "{problems:?}");
         assert!(l.counters.take_problems().is_empty(), "told once");
+    }
+
+    /// Links to `base`'s objects under the signature `faults` takes now, and
+    /// how many objects each ask named.
+    fn signing(base: &str, faults: &Arc<Faults>, batch: usize) -> (Arc<Links>, Arc<Mutex<Vec<usize>>>) {
+        let asks = Arc::new(Mutex::new(Vec::new()));
+        let (base, faults, seen) = (base.to_string(), faults.clone(), asks.clone());
+        let ask: Ask = Box::new(move |keys| {
+            seen.lock().unwrap().push(keys.len());
+            let sig = faults.signed.lock().unwrap().clone();
+            let urls: HashMap<String, String> = keys.into_iter().map(|k| (k.clone(), format!("{base}{k}?sig={sig}"))).collect();
+            Box::pin(async move { links_in(200, &serde_json::json!({ "urls": urls })) })
+        });
+        (Links::new(batch, ask), asks)
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn each_object_comes_by_its_own_link_and_an_ended_one_is_asked_for_again() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("Game");
+        sample_game(&src);
+        let store = FolderStore::new(tmp.path().join("store")).unwrap();
+        let (manifest, mid) = publish(&src, &store);
+        let faults = Arc::new(Faults { signed: Mutex::new("one".into()), cut: 1.into(), busy: 1.into(), ..Default::default() });
+        let base = serve(store.root().to_path_buf(), faults.clone()).await;
+        let files: Vec<u32> = (0..manifest.files.len() as u32).collect();
+        let begin = |name: &str| Arc::new(Install::begin(manifest.clone(), &mid, &tmp.path().join(name), files.clone()).unwrap());
+        let mut l = line("", 0);
+        let objects = {
+            let plan = begin("count").plan(MAX_SPAN, MAX_GAP);
+            plan.iter().map(|f| f.key.clone()).collect::<std::collections::HashSet<_>>().len()
+        };
+        assert!(objects > 2, "{objects}");
+
+        // One ask names them all, and no token goes with a link.
+        let (links, asks) = signing(&base, &faults, 200);
+        (l.links, l.token) = (Some(links), Some("never sent".into()));
+        let install = begin("linked");
+        fetch_missing(install.clone(), &l).await.unwrap();
+        install.finish().unwrap();
+        assert_eq!(hashes(&tmp.path().join("linked")), hashes(&src));
+        assert_eq!(*asks.lock().unwrap(), [objects]);
+
+        // The links end: the same go asks for them once more and carries on.
+        *faults.signed.lock().unwrap() = "two".into();
+        let install = begin("renewed");
+        fetch_missing(install.clone(), &l).await.unwrap();
+        install.finish().unwrap();
+        assert_eq!(hashes(&tmp.path().join("renewed")), hashes(&src));
+        assert!(asks.lock().unwrap().len() <= 1 + l.connections, "{:?}", asks.lock().unwrap());
+
+        // Never more in one ask than kryo.to takes.
+        let (links, asks) = signing(&base, &faults, 2);
+        l.links = Some(links);
+        fetch_missing(begin("batched"), &l).await.unwrap();
+        assert!(asks.lock().unwrap().iter().all(|n| *n <= 2) && asks.lock().unwrap().iter().sum::<usize>() == objects);
+
+        // Gone from the store: a new link is tried once, then it is said and reported.
+        std::fs::remove_dir_all(store.root()).unwrap();
+        assert!(matches!(fetch_missing(begin("gone"), &l).await, Err(Trouble::Refused(e)) if e.contains("missing")));
+        let problems = l.counters.take_problems();
+        assert!(!problems.is_empty() && problems.iter().all(|p| p.kind == "missing" && !p.object.contains("sig=")), "{problems:?}");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_refused_ask_goes_back_to_kryo_to_and_pause_does_not_wait_for_one() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("Game");
+        sample_game(&src);
+        let store = FolderStore::new(tmp.path().join("store")).unwrap();
+        let (manifest, mid) = publish(&src, &store);
+        let files: Vec<u32> = (0..manifest.files.len() as u32).collect();
+        let install = Arc::new(Install::begin(manifest, &mid, &tmp.path().join("Game.installing"), files).unwrap());
+        let mut l = line("", 0);
+        l.links = Some(Links::new(0, Box::new(|_| Box::pin(async { links_in(403, &serde_json::json!({ "error": "supporters" })) }))));
+        assert_eq!(fetch_missing(install.clone(), &l).await, Err(Trouble::Expired));
+
+        l.links = Some(Links::new(0, Box::new(|_| Box::pin(std::future::pending()))));
+        let stop = l.stop.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            stop.store(downloads::PAUSE, Ordering::SeqCst);
+        });
+        let ended = tokio::time::timeout(Duration::from_secs(5), fetch_missing(install, &l)).await;
+        assert_eq!(ended.expect("pause waits for nothing"), Err(Trouble::Stopped));
+
+        assert!(matches!(links_in(400, &serde_json::json!({ "error": "not_in_release" })), Err(Trouble::Refused(_))));
+        assert!(matches!(links_in(429, &serde_json::json!({})), Err(Trouble::Network(_))));
+        assert!(matches!(links_in(200, &serde_json::json!({})), Err(Trouble::Network(_))));
+        for bad in ["http://store.example/x", "file:///c:/x", "nonsense"] {
+            assert!(matches!(links_in(200, &serde_json::json!({ "urls": { "packs/a": bad } })), Err(Trouble::Refused(_))), "{bad}");
+        }
     }
 
     #[test]

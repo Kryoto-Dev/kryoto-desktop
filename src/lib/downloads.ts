@@ -74,7 +74,7 @@ export type Download = {
   notVerified?: boolean
   /** A KDN release, installed while it downloads (src-tauri kdn.rs): `extracted`
    *  of `extractTotal` is what is in place, `received` of `total` the download. */
-  kdn?: { manifest: string; manifestId: string; store: string } | null
+  kdn?: { manifestId: string } | null
   /** Bytes a second written to the disk (KDN rows). */
   diskSpeed?: number
   /** It installs to a hard disk (KDN rows). */

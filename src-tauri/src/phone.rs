@@ -1046,7 +1046,7 @@ pub async fn mint_release<R: Runtime>(app: &AppHandle<R>, session: &Session, rel
 
 /// What kryo.to said to `POST /api/games/<slug>/kdn` (kdn.rs `access`).
 pub enum KdnAccess {
-    /// The release's manifest, key, store and token.
+    /// The release's manifest, key, and where its objects are.
     Granted(serde_json::Value),
     /// KDN is not for this account, this release or this server now (signed
     /// out, the `kdn` flag, no store, an archive release): the mirrors' archive
@@ -1068,6 +1068,12 @@ pub async fn kdn_access<R: Runtime>(app: &AppHandle<R>, base: &str, slug: &str, 
         503 if body["error"].as_str() == Some("kdn_off") => Ok(KdnAccess::Refused("kdn_off".into(), None)),
         code => Err(format!("kryo.to answered {code}.")),
     }
+}
+
+/// Links to a KDN release's stored objects (`POST /api/games/<slug>/kdn/objects`,
+/// kdn.rs `links_of`), asked for as the release itself is. None when signed out.
+pub async fn kdn_objects<R: Runtime>(app: &AppHandle<R>, url: &str, body: &serde_json::Value) -> Result<Option<(u16, serde_json::Value)>, String> {
+    attested_post(app, url, body).await
 }
 
 /// Tell kryo.to which stored pieces of a KDN release arrived damaged or were

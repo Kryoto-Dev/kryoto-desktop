@@ -71,14 +71,33 @@ async fn open_release(job: &Job, slug: &str, version: Option<&str>) -> (Arc<Mani
 /// Access, as `phone::kdn_access` asks for it: a proof of work when kryo.to
 /// wants one, as for a download link.
 async fn ask_kdn(job: &Job, slug: &str, client: &reqwest::Client, release: &str) -> (reqwest::StatusCode, serde_json::Value) {
+    ask_site(job.site.clone(), job.token.clone(), format!("/api/games/{slug}/kdn"), serde_json::json!({ "release": release }), client.clone()).await
+}
+
+/// The release's objects by their own links when kryo.to signs them, as the
+/// app does it (`links_of`), so both ways are tried against the stand-in.
+fn links_for(job: &Job, client: &reqwest::Client, kdn: &KdnRelease) -> Option<Arc<Links>> {
+    if kdn.objects.is_empty() {
+        return None;
+    }
+    let (site, token, path, named, client) = (job.site.clone(), job.token.clone(), kdn.objects.clone(), kdn.clone(), client.clone());
+    Some(Links::new(
+        kdn.batch,
+        Box::new(move |keys| {
+            let ask = ask_site(site.clone(), token.clone(), path.clone(), objects_body(&named, &keys), client.clone());
+            Box::pin(async move {
+                let (status, body) = ask.await;
+                links_in(status.as_u16(), &body)
+            })
+        }),
+    ))
+}
+
+async fn ask_site(site: String, token: String, path: String, json: serde_json::Value, client: reqwest::Client) -> (reqwest::StatusCode, serde_json::Value) {
     // One per sign-in: kryo.to counts an install's downloads for ten minutes.
-    let install = format!("kdn-e2e-{}", &hex::encode(kryoto_depot::id::sha256(job.token.as_bytes()))[..24]);
+    let install = format!("kdn-e2e-{}", &hex::encode(kryoto_depot::id::sha256(token.as_bytes()))[..24]);
     let ask = |proof: Option<String>| {
-        let mut req = client
-            .post(format!("{}/api/games/{}/kdn", job.site, slug))
-            .bearer_auth(&job.token)
-            .header("x-kryo-install", &install)
-            .json(&serde_json::json!({ "release": release }));
+        let mut req = client.post(format!("{site}{path}")).bearer_auth(&token).header("x-kryo-install", &install).json(&json);
         if let Some(proof) = proof {
             req = req.header(crate::proof::HEADER, proof);
         }
@@ -89,8 +108,8 @@ async fn ask_kdn(job: &Job, slug: &str, client: &reqwest::Client, release: &str)
     let mut body: serde_json::Value = answer.json().await.unwrap();
     if crate::proof::asked_for(status.as_u16(), body["error"].as_str()) {
         let challenge: serde_json::Value = client
-            .get(format!("{}{}", job.site, crate::proof::CHALLENGE_PATH))
-            .bearer_auth(&job.token)
+            .get(format!("{site}{}", crate::proof::CHALLENGE_PATH))
+            .bearer_auth(&token)
             .header("x-kryo-install", &install)
             .send()
             .await
@@ -116,10 +135,12 @@ async fn open_listed(job: &Job, slug: &str, client: reqwest::Client, listing: &s
     let bytes = manifest_bytes(&client, &kdn).await.unwrap();
     let (m, id) = Manifest::open(&bytes, &trusted_keys(), &GameKey::from_hex(&kdn.game_key).unwrap()).unwrap();
     assert_eq!(id, listed.manifest_id);
+    let links = links_for(job, &client, &kdn);
     let line = Line {
         client,
         store: kdn.store.clone(),
         token: kdn.token.clone(),
+        links,
         connections: connections_for(16, crate::storage::is_hard_disk(&job.work)),
         limiter: Arc::new(Limiter::new(0)),
         stop: Arc::new(AtomicU8::new(RUN)),

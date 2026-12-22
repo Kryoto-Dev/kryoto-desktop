@@ -11,6 +11,9 @@
 //   the programs: cargo test --lib --no-run --manifest-path src-tauri/Cargo.toml
 //                 cargo build --example publish (in crates/kryoto-depot)
 //
+// LINKS=1 LINK_SECONDS=2 in front runs it as from Mocha, by links that keep ending
+// (kdn-standin.mjs).
+//
 // Nothing leaves this PC. The folders it makes under --root and --work are its own and go again.
 import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -88,17 +91,19 @@ try {
   await post('/reset')
   const dir = fresh(works[0], 'kill')
   current = start({ slug: 'game-new', work: dir })
-  while ((await stats()).bytes < size * 0.5) await sleep(50)
+  while ((await stats()).sent < size * 0.5) await sleep(50)
   current.child.kill('SIGKILL')
   await current.done
-  const before = (await stats()).bytes
+  const before = (await stats()).sent
   await run('killed at half way and carried on', { slug: 'game-new', work: dir, resume: true })
-  const again = (await stats()).bytes - size
+  const again = (await stats()).sent - size
   console.log(`    killed after ${(before / 1e6).toFixed(0)} MB of ${(size / 1e6).toFixed(0)} MB; ${(again / 1e6).toFixed(1)} MB came twice`)
   // At most one save's worth, and a little for a slow one.
   if (again > (slow / 8) * 1e6 * 12) throw new Error('more than the last 12 seconds came twice')
   await post(`/rate?mbit=${opt.mbit ?? '400'}`)
 
+  const { asks, ended } = await stats()
+  if (process.env.LINKS === '1') console.log(`    links asked for ${asks} times, ${ended} refused as ended`)
   if (opt.old) await run('update between two builds, then Undo', { slug: 'game-new', from: 'game-old', work: fresh(works[0], 'update') })
   if (opt.steam) await run('over Steam\'s files, as a preload ends', { slug: 'game-new', over: path.resolve(opt.steam), work: fresh(works[0], 'preload') })
 } finally {

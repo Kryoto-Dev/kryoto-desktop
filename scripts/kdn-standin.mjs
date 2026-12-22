@@ -14,6 +14,7 @@
 //   GET /api/games/<slug>/downloads   the listing, with `format: "depot"` and `kdn.manifestId`
 //   POST /api/games/<slug>/kdn        access to it, as kryo.to answers a signed-in app:
 //                                     the manifest's address, the game key, the store, a token
+//   POST /api/games/<slug>/kdn/objects  links to its objects, {release, manifestId, keys} -> {urls, expiresAt}
 //   GET /kdn/<key>                    a stored object, Range honoured (206); HEAD for its size
 //   PUT /kdn/<key>                    store a chunk, pack or manifest (what Forge's upload
 //                                     addresses and kryo.to's manifest write point at)
@@ -27,6 +28,9 @@
 //   GET /files/<name>                 an archive from ROOT/archives, for the benchmark
 //   POST /reset                       stats and hooks back to nothing (the rate stays)
 //
+// LINKS=1 answers as Mocha does: no store and no token, and an object only by a
+// link of its own that has not ended (LINK_SECONDS, 6 hours unless said).
+//
 // MEMORY=1 serves from memory: every object and archive is read once at the
 // start, so a benchmark's downloads do not read from the disk they write to.
 import http from 'node:http'
@@ -37,7 +41,12 @@ const PORT = Number(process.env.PORT || 4710)
 const ROOT = path.resolve(process.env.ROOT || 'kdn-store')
 fs.mkdirSync(ROOT, { recursive: true })
 
-const fresh = () => ({ requests: 0, bytes: 0, byKind: {}, failed: 0, cut: 0, corrupted: 0, ranges: [] })
+const LINKS = process.env.LINKS === '1'
+const LINK_SECONDS = Number(process.env.LINK_SECONDS || 6 * 3600)
+/** An object's own address, good until it ends. */
+const linkTo = (base, key) => `${base}/kdn/${key}?until=${Date.now() + LINK_SECONDS * 1000}`
+
+const fresh = () => ({ asks: 0, ended: 0, requests: 0, bytes: 0, sent: 0, byKind: {}, failed: 0, cut: 0, corrupted: 0, ranges: [] })
 let stats = fresh()
 
 const memory = new Map()
@@ -83,6 +92,7 @@ async function send(res, file, start, end) {
       if (kept) body = kept.subarray(at, at + len)
       else fs.readSync(fd, (body = Buffer.alloc(len)), 0, len, at)
       await turnOnTheLine(len)
+      stats.sent += len
       if (!res.write(body)) await new Promise((r) => { const go = () => { res.off('drain', go); res.off('close', go); r() }; res.once('drain', go); res.once('close', go) })
     }
   } finally {
@@ -134,11 +144,13 @@ function access(slug, base) {
   return {
     release: String(rel.release),
     manifestId: rel.manifestId,
-    manifest: `${base}/kdn/manifests/${rel.manifestId}.kdnm`,
-    store: `${base}/kdn/`,
+    manifest: linkTo(base, `manifests/${rel.manifestId}.kdnm`),
+    objects: `/api/games/${slug}/kdn/objects`,
+    batch: 200,
+    store: LINKS ? null : `${base}/kdn/`,
     gameKey: rel.gameKey,
     // kryo.to sends a short-lived token the store checks. The stand-in takes any.
-    token: 'standin',
+    token: LINKS ? null : 'standin',
     expiresAt: new Date(Date.now() + 6 * 3600_000).toISOString(),
   }
 }
@@ -188,6 +200,17 @@ http
       const body = access(decodeURIComponent(kdnAccess[1]), base)
       return body ? json(res, 200, body) : json(res, 409, { error: 'not_kdn' })
     }
+    const objects = /^\/api\/games\/([^/]+)\/kdn\/objects$/.exec(url.pathname)
+    if (req.method === 'POST' && objects) {
+      const { release, manifestId, keys } = JSON.parse(String(await bodyOf(req)) || '{}')
+      const rel = released(decodeURIComponent(objects[1]))
+      if (!rel || String(rel.release) !== String(release) || rel.manifestId !== manifestId) return json(res, 409, { error: 'not_kdn' })
+      if (!Array.isArray(keys) || !keys.length || keys.length > 200) return json(res, 400, { error: 'bad_keys' })
+      const strange = keys.filter((k) => !fileFor(k))
+      if (strange.length) return json(res, 400, { error: 'not_in_release', keys: strange })
+      stats.asks++
+      return json(res, 200, { urls: Object.fromEntries(keys.map((k) => [k, linkTo(base, k)])), expiresAt: new Date(Date.now() + LINK_SECONDS * 1000).toISOString() })
+    }
     if ((req.method === 'PUT' || req.method === 'DELETE') && url.pathname.startsWith('/kdn/')) {
       const key = url.pathname.slice('/kdn/'.length)
       const file = fileFor(key)
@@ -216,6 +239,10 @@ http
     if ((req.method === 'GET' || req.method === 'HEAD') && (archive || url.pathname.startsWith('/kdn/'))) {
       const key = archive ? `archives/${archive[1]}` : url.pathname.slice('/kdn/'.length)
       const file = archive ? path.join(ROOT, 'archives', archive[1]) : fileFor(key)
+      if (LINKS && !archive && req.method === 'GET' && (!(Number(url.searchParams.get('until')) > Date.now()) || req.headers.authorization)) {
+        stats.ended++
+        return json(res, 403, { error: 'AccessDenied' })
+      }
       if (!file || !fs.existsSync(file)) return json(res, 404, { error: 'not_found', key })
       if (hooks.delay) await new Promise((r) => setTimeout(r, hooks.delay))
       if (hooks.fail > 0) {

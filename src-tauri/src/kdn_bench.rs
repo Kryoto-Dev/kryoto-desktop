@@ -153,6 +153,7 @@ async fn one_install() {
             client,
             store: job.kdn.store.clone(),
             token: job.kdn.token.clone(),
+            links: None,
             connections,
             limiter: Arc::new(Limiter::new(0)),
             stop: Arc::new(AtomicU8::new(RUN)),
