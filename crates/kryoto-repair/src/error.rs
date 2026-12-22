@@ -26,7 +26,8 @@ pub fn copy_failed(from: &std::path::Path, to: &std::path::Path, e: &std::io::Er
         );
     }
     if e.kind() == std::io::ErrorKind::PermissionDenied {
-        return format!("Windows did not let {name} be written to {game}. Close the game and anything using its folder, then try again ({e}).");
+        let system = if cfg!(windows) { "Windows" } else { "Your system" };
+        return format!("{system} did not let {name} be written to {game}. Close the game and anything using its folder, then try again ({e}).");
     }
     format!("Copying {name} to {game}: {e}")
 }
