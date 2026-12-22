@@ -39,7 +39,7 @@ export function LookSection({ signedIn, theme, onTheme }: { signedIn: boolean; t
   const look = useShownLook()
   const [size, pickSize] = useTextSize()
   const pick = (patch: Partial<LookOptions>) => chooseLook(patch, look)
-  // Density, contrast and transparency are drawn by the New design's stylesheet.
+  // Density and contrast are drawn by the New design's stylesheet.
   const newOnly = look.design === 'classic' ? <span className="normal-case tracking-normal text-muted-foreground/70">(New design only)</span> : null
   return (
     <div className="grid gap-8">
@@ -77,10 +77,6 @@ export function LookSection({ signedIn, theme, onTheme }: { signedIn: boolean; t
       <ChoiceGroup label="Contrast" anchor="contrast" tag={newOnly}>
         <Choice selected={look.contrast === 'standard'} label="Standard" hint="Default." onSelect={() => pick({ contrast: 'standard' })} />
         <Choice selected={look.contrast === 'more'} label="More" hint="Stronger borders, clearer secondary text and a thicker focus ring." onSelect={() => pick({ contrast: 'more' })} />
-      </ChoiceGroup>
-      <ChoiceGroup label="Transparency" anchor="transparency" tag={newOnly}>
-        <Choice selected={look.transparency === 'glass'} label="Glass" hint="Frosted bars over the page. Default." onSelect={() => pick({ transparency: 'glass' })} />
-        <Choice selected={look.transparency === 'solid'} label="Solid" hint="Solid bars and backdrops. Also used when your system asks for less transparency." onSelect={() => pick({ transparency: 'solid' })} />
       </ChoiceGroup>
     </div>
   )
