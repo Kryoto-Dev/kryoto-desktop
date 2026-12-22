@@ -400,7 +400,7 @@ export function PadSetup({ pad, family, onClose }: { pad: PadInfo; family: PadFa
               {phase === 'saving' ? (
                 <Matrix state="busy" className="size-20 text-muted-foreground" announce />
               ) : (
-                <PixelSplash icon={error ? 'X' : 'Check'} className={cn('size-32', error ? 'text-destructive' : 'text-success')} label={error ? t('bigpicture.setup.failed') : t('bigpicture.setup.done')} />
+                <PixelSplash icon={error ? 'X' : 'Check'} className={cn('size-36', error ? 'text-destructive' : 'text-success')} label={error ? t('bigpicture.setup.failed') : t('bigpicture.setup.done')} />
               )}
             </div>
           ) : (
