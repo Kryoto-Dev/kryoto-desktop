@@ -1145,7 +1145,6 @@
   "shell.webView.adblockTitle": "Annonsblockerare",
   "shell.webView.addToLibrary": "Lägg till i bibliotek",
   "shell.webView.address": "Adress",
-  "shell.webView.adsSwept": "Annonser borta från en webbsida",
   "shell.webView.answeredInPlace": "Något i ditt nätverk svarade i dess ställe: en internetleverantörs blockering, ett DNS-filter eller ett webbfilter (i en VPN-app, en router, ett skol- eller arbetsnätverk). Själva Kryoto fungerar.",
   "shell.webView.blockedStillWorks": "Ditt bibliotek och dina installerade spel fungerar fortfarande, och Butiken kommer tillbaka av sig själv när kryo.to svarar.",
   "shell.webView.browserPreview": "Webbläsarförhandsvisningen kan inte visa det: webbplatsen vägrar att ramas in. Allt annat fungerar med exempeldata.",

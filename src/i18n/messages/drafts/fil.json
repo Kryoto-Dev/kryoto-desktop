@@ -1145,7 +1145,6 @@
   "shell.webView.adblockTitle": "Ad blocker",
   "shell.webView.addToLibrary": "Idagdag sa library",
   "shell.webView.address": "Address",
-  "shell.webView.adsSwept": "Mga ad na naalis sa isang web page",
   "shell.webView.answeredInPlace": "May bagay sa network mo na sumagot bilang kapalit nito: block ng internet provider, DNS filter o web filter (sa VPN app, router, network sa school o trabaho). Gumagana ang Kryoto mismo.",
   "shell.webView.blockedStillWorks": "Gumagana pa rin ang library at mga naka-install na laro mo, at kusang babalik ang Store kapag sumagot na ang kryo.to.",
   "shell.webView.browserPreview": "Hindi maipakita ito ng browser preview: tumatanggi ang site na i-frame. Gumagana ang lahat ng iba sa sample data.",

@@ -1145,7 +1145,6 @@
   "shell.webView.adblockTitle": "Mainostenesto",
   "shell.webView.addToLibrary": "Lisää kirjastoon",
   "shell.webView.address": "Osoite",
-  "shell.webView.adsSwept": "Mainokset pyyhitty pois verkkosivulta",
   "shell.webView.answeredInPlace": "Jokin verkossasi vastasi sen puolesta: internetoperaattorin esto, DNS-suodatin tai verkkosuodatin (VPN-sovelluksessa, reitittimessä, koulu- tai työverkossa). Kryoto itse toimii.",
   "shell.webView.blockedStillWorks": "Kirjastosi ja asennetut pelisi toimivat edelleen, ja Kauppa palaa itsestään, kun kryo.to vastaa.",
   "shell.webView.browserPreview": "Selainesikatselu ei voi näyttää sitä: sivusto kieltäytyy näkymästä kehyksessä. Kaikki muu toimii esimerkkitiedoilla.",

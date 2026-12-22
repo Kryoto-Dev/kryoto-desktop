@@ -2,8 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Download, FolderOpen, Library, Store, Undo2, Upload } from '@/ui/pixel-icons'
 import { Button, Check, Dropdown, IconButton, inputCls, Matrix, Modal } from '@/ui'
 import { PixelSplash } from '@/ui/pixel-icons-motion'
-import { SceneMotion } from '@/ui/ascii/SceneMotion'
-import { SHELF_MOVE, SHELF_SEND } from '@/ui/ascii/motion'
+import { KryoLoader } from '@/ui/kryo-motion/KryoMark'
 import { errorText } from '@/lib/bridge'
 import { pickPath } from '@/lib/pick'
 import { artSrc } from '@/lib/art'
@@ -555,7 +554,7 @@ function Stage({
   if (phase === 'working') {
     return (
       <>
-        <SceneMotion scene={way === 'in' && !keeps ? SHELF_MOVE : SHELF_SEND} className="h-24 text-foreground" label={way === 'out' ? `Games moving from Kryoto's shelf to ${name}'s` : `Games moving from ${name}'s shelf to Kryoto's`} />
+        <KryoLoader className="h-20" label={way === 'out' ? `Games moving from Kryoto's shelf to ${name}'s` : `Games moving from ${name}'s shelf to Kryoto's`} />
         <Words
           title={way === 'out' ? `Sending them to ${name}` : 'Bringing them in'}
           text={way === 'out' ? 'Copying their pictures too.' : hours ? `${formatPlaytime(hours)} of play time comes with them.` : 'Adding them to your library.'}

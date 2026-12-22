@@ -1145,7 +1145,6 @@
   "shell.webView.adblockTitle": "Blocator de reclame",
   "shell.webView.addToLibrary": "Adaugă în bibliotecă",
   "shell.webView.address": "Adresă",
-  "shell.webView.adsSwept": "Reclame măturate de pe o pagină web",
   "shell.webView.answeredInPlace": "Ceva din rețeaua ta a răspuns în locul lui: o blocare a furnizorului de internet, un filtru DNS sau un filtru web (într-o aplicație VPN, un router, o rețea școlară sau de la serviciu). Kryoto în sine funcționează.",
   "shell.webView.blockedStillWorks": "Biblioteca ta și jocurile instalate funcționează în continuare, iar magazinul revine singur când kryo.to răspunde.",
   "shell.webView.browserPreview": "Previzualizarea în browser nu îl poate afișa: site-ul refuză să fie încadrat. Restul funcționează cu date de exemplu.",

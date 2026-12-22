@@ -1145,7 +1145,6 @@
   "shell.webView.adblockTitle": "विज्ञापन ब्लॉकर",
   "shell.webView.addToLibrary": "लाइब्रेरी में जोड़ें",
   "shell.webView.address": "पता",
-  "shell.webView.adsSwept": "वेब पेज से झाड़े गए विज्ञापन",
   "shell.webView.answeredInPlace": "आपके नेटवर्क पर किसी चीज़ ने उसकी जगह जवाब दिया: इंटरनेट प्रोवाइडर का ब्लॉक, DNS फ़िल्टर या वेब फ़िल्टर (किसी VPN ऐप, राउटर, स्कूल या ऑफ़िस के नेटवर्क में)। Kryoto खुद चालू है।",
   "shell.webView.blockedStillWorks": "आपकी लाइब्रेरी और इंस्टॉल किए गेम अब भी काम करते हैं, और kryo.to के जवाब देते ही स्टोर अपने आप वापस आ जाता है।",
   "shell.webView.browserPreview": "ब्राउज़र प्रीव्यू इसे नहीं दिखा सकता: साइट फ़्रेम में खुलने से मना करती है। बाकी सब सैंपल डेटा पर काम करता है।",

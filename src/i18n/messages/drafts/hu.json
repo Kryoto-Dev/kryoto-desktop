@@ -1145,7 +1145,6 @@
   "shell.webView.adblockTitle": "Hirdetésblokkoló",
   "shell.webView.addToLibrary": "Hozzáadás a könyvtárhoz",
   "shell.webView.address": "Cím",
-  "shell.webView.adsSwept": "Egy weboldalról lesöpört hirdetések",
   "shell.webView.answeredInPlace": "A hálózatodon valami válaszolt helyette: egy internetszolgáltatói blokk, egy DNS-szűrő vagy egy webszűrő (egy VPN-alkalmazásban, routeren, iskolai vagy munkahelyi hálózaton). Maga a Kryoto működik.",
   "shell.webView.blockedStillWorks": "A könyvtárad és a telepített játékaid továbbra is működnek, és az Áruház magától visszatér, amint a kryo.to válaszol.",
   "shell.webView.browserPreview": "A böngészős előnézet ezt nem tudja megmutatni: az oldal nem engedi a keretezést. Minden más mintaadatokon működik.",

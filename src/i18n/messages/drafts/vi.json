@@ -1145,7 +1145,6 @@
   "shell.webView.adblockTitle": "Trình chặn quảng cáo",
   "shell.webView.addToLibrary": "Thêm vào thư viện",
   "shell.webView.address": "Địa chỉ",
-  "shell.webView.adsSwept": "Quảng cáo bị quét khỏi một trang web",
   "shell.webView.answeredInPlace": "Có thứ gì đó trên mạng của bạn đã trả lời thay: một chặn của nhà cung cấp internet, bộ lọc DNS hoặc bộ lọc web (trong ứng dụng VPN, bộ định tuyến, mạng trường học hoặc công sở). Bản thân Kryoto vẫn hoạt động.",
   "shell.webView.blockedStillWorks": "Thư viện và các trò chơi đã cài của bạn vẫn hoạt động, và Cửa hàng tự trở lại khi kryo.to phản hồi.",
   "shell.webView.browserPreview": "Bản xem trước trên trình duyệt không thể hiển thị nó: trang từ chối bị nhúng khung. Mọi thứ khác chạy trên dữ liệu mẫu.",

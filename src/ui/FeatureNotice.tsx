@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowUpRight, BookOpen, Camera, MessageCircle, CircleHelp, Download, FileArchive, FileWarning, FolderInput, Layers, LayoutGrid, Maximize2, Monitor, Search, Settings, Snowflake, Trash2, X } from '@/ui/pixel-icons'
 import { Button, Caption, IconButton } from '@/ui'
-import { SceneMotion, type AnyScene } from '@/ui/ascii/SceneMotion'
-import { HATCH } from '@/ui/ascii/motion'
 import { settingsApi, useSettings } from '@/lib/settings'
 import { openExternal, openSettingsSection } from '@/lib/window'
 import type { SettingsTarget } from '@/lib/settings-links'
@@ -30,7 +28,6 @@ export type FeatureNoticeSpec = {
   id: string
   title: string
   body: ReactNode
-  scene: AnyScene
   /** A kryo.to path, opened in the Store. */
   learnMore?: string
   /** A video to watch, opened in the browser. */
@@ -44,7 +41,6 @@ export const FEATURE_NOTICES: FeatureNoticeSpec[] = [
     id: 'hatchzip',
     title: 'Room for the game, not for its archive too',
     body: 'When a drive is short, Kryoto now unpacks a game in place, so it needs about the size of the game and not twice that. Settings, Downloads can turn it on for every install.',
-    scene: HATCH,
     learnMore: '/faq#free-space',
     settings: { section: 'downloads', anchor: 'unpacking', label: 'Open Downloads' },
   },
@@ -274,14 +270,11 @@ export function NewTag({ id }: { id: string }) {
   return <span className="kryo-pill inline-flex items-center border border-primary/60 px-1.5 text-[9px] font-bold uppercase tracking-wider text-primary">New</span>
 }
 
-export function HatchZipExplainer({ compact = false, className }: { compact?: boolean; className?: string }) {
+export function HatchZipExplainer({ className }: { className?: string }) {
   return (
-    <div className={cn('flex items-start gap-4', className)}>
-      <SceneMotion scene={HATCH} className={compact ? 'h-12 text-muted-foreground' : 'h-[72px] text-muted-foreground'} label="HatchZip off, the drive runs out; on, the archive shrinks as the game appears" />
-      <p className="text-xs leading-relaxed text-muted-foreground">
-        Unpacking usually needs room for the game and its archive at the same time. In place, the archive is read from its end and cut short as each file lands, so the drive only has to hold the game and a little extra. A few archives packed as one block gain nothing from it, and 7-Zip unpacks those as before.
-      </p>
-    </div>
+    <p className={cn('text-xs leading-relaxed text-muted-foreground', className)}>
+      Unpacking usually needs room for the game and its archive at the same time. In place, the archive is read from its end and cut short as each file lands, so the drive only has to hold the game and a little extra. A few archives packed as one block gain nothing from it, and 7-Zip unpacks those as before.
+    </p>
   )
 }
 
@@ -313,7 +306,6 @@ export function FeatureNotice({ onWeb }: { onWeb: (path: string) => void }) {
           <X className="size-3.5" />
         </IconButton>
       </div>
-      <SceneMotion scene={next.scene} className="h-[72px] text-foreground" />
       <div className="grid gap-1">
         <p className="text-sm font-bold text-foreground">{next.title}</p>
         <p className="text-xs leading-relaxed text-muted-foreground">{next.body}</p>

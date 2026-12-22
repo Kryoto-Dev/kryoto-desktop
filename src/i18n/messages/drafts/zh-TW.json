@@ -1145,7 +1145,6 @@
   "shell.webView.adblockTitle": "廣告封鎖",
   "shell.webView.addToLibrary": "加入遊戲庫",
   "shell.webView.address": "網址",
-  "shell.webView.adsSwept": "網頁上的廣告被一掃而空",
   "shell.webView.answeredInPlace": "你網路上有其他東西代為回應了：可能是網際網路服務供應商的封鎖、DNS 過濾或網頁過濾（在 VPN 應用程式、路由器、學校或公司網路中）。Kryoto 本身運作正常。",
   "shell.webView.blockedStillWorks": "你的遊戲庫和已安裝的遊戲仍可使用，待 kryo.to 恢復回應後，商店會自動恢復。",
   "shell.webView.browserPreview": "瀏覽器預覽無法顯示：該網站拒絕被嵌入框架。其他功能皆以範例資料運作。",

@@ -22,8 +22,6 @@ import { CloudPane } from '@/settings/CloudPane'
 import { DebridSection, PatchbayPane } from '@/settings/PatchbayPane'
 import { ControllerWelcome } from '@/controller/ControllerWelcome'
 import { ChatSettingsPanel } from '@/friends/ChatSettings'
-import { SceneMotion } from '@/ui/ascii/SceneMotion'
-import { BACKUP, TRAY, type CellScene } from '@/ui/ascii/motion'
 import { HatchZipExplainer, NEW_IN_SETTINGS, NewDot, NewHere, markSeen, useNewSettings } from '@/ui/FeatureNotice'
 import { FindGamesButton } from '@/library/FoundGames'
 import { SameGameSetting } from '@/library/PlayersHere'
@@ -51,12 +49,6 @@ import { useSettled } from '@/hooks/useSettled'
  * each thing and it is the same place as on the web. Under it, what only the
  * app has. Changes save as you make them.
  */
-
-/** A small moving picture beside a section's title: what the section is about, at a glance. */
-const SECTION_SCENES: Partial<Record<SettingsSection, CellScene>> = {
-  downloads: TRAY,
-  cloud: BACKUP,
-}
 
 import { isWebSection, WEB_SECTIONS as WEB, type SettingsSection } from '@/settings/sections'
 export { isWebSection, type SettingsSection }
@@ -308,7 +300,6 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
             <span className={cn('text-[10px] uppercase tracking-wider', state === 'saved' || state === 'saving' || state === 'idle' ? 'text-muted-foreground' : 'text-destructive')}>
               {state === 'saving' ? 'Saving' : state === 'saved' ? 'Saved' : state === 'idle' ? '' : state}
             </span>
-            {SECTION_SCENES[section] ? <SceneMotion scene={SECTION_SCENES[section]!} className="h-9 text-muted-foreground" /> : null}
           </span>
         </header>
 
@@ -351,7 +342,7 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
               <Check checked={s.extractInPlace} onChange={(v) => set('extractInPlace', v)} label="Extract in place (HatchZip) for every install" />
               <details className="group">
                 <summary className="w-fit cursor-pointer list-none text-[10px] uppercase tracking-wider text-muted-foreground transition-colors hover:text-foreground">How it works</summary>
-                <HatchZipExplainer compact className="pt-3" />
+                <HatchZipExplainer className="pt-3" />
               </details>
             </Section>
             <DownloadOrderSection settings={s} set={set} />

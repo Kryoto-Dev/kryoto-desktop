@@ -45,7 +45,7 @@ import {
   MessagesSquare,
 } from '@/ui/pixel-icons'
 import { ACTION_FAILED_EVENT, Button, ContextMenu, Modal, type MenuEntry } from '@/ui'
-import { KryoAscii } from '@/ui/ascii/KryoAscii'
+import { KryoMarkReveal } from '@/ui/kryo-motion/KryoMark'
 import { EmptyState } from '@/ui/EmptyState'
 import { SHELF } from '@/ui/ascii/scenes'
 import { branchLabel, copyLabel, titleWithBranch } from '@/library/BranchTag'
@@ -2314,7 +2314,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
       {overlay?.kind === 'about' ? (
         <Modal title={t('shell.about.title')} onClose={() => setOverlay(null)}>
           <div className="grid justify-items-center gap-5 py-4 text-center">
-            <KryoAscii animate className="text-[11px]" />
+            <KryoMarkReveal className="h-20" />
             <p className="text-[10px] uppercase tracking-[0.3em] text-muted-foreground">Kryoto Desktop {__APP_VERSION__}</p>
             <div className="flex gap-2">
               <Button size="sm" onClick={() => { setOverlay(null); openWeb('/changelog') }}>

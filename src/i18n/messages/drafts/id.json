@@ -1145,7 +1145,6 @@
   "shell.webView.adblockTitle": "Pemblokir iklan",
   "shell.webView.addToLibrary": "Tambahkan ke pustaka",
   "shell.webView.address": "Alamat",
-  "shell.webView.adsSwept": "Iklan disapu dari halaman web",
   "shell.webView.answeredInPlace": "Sesuatu di jaringanmu menjawab sebagai gantinya: blokir penyedia internet, filter DNS, atau filter web (di aplikasi VPN, router, jaringan sekolah atau kantor). Kryoto sendiri aktif.",
   "shell.webView.blockedStillWorks": "Pustaka dan game terinstal-mu tetap berfungsi, dan Toko kembali sendiri setelah kryo.to menjawab.",
   "shell.webView.browserPreview": "Pratinjau browser tidak dapat menampilkannya: situs menolak dibingkai. Semua yang lain berfungsi dengan data contoh.",

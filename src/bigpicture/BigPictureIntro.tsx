@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
-import { SplashScene } from '@/boot/SplashScene'
+import { LIT_AFTER_MS, SplashScene } from '@/boot/SplashScene'
 import { reducedMotion } from '@/lib/motion'
 import { play } from '@/lib/sound'
 import { useT } from '@/i18n'
 
 /**
  * Big Picture's opening: Kryoto Desktop's own start screen (SplashScene, the
- * same one Kryoto Mobile opens with), full screen. The game cases spiral in
- * and light the K//, BIG PICTURE comes in under it where the start box names
+ * same one Kryoto Mobile opens with), full screen. The camera flies
+ * through the K// onto the wall of games, BIG PICTURE comes in under it where the start box names
  * the app, and it gives way to the library. Any button, key or click skips
  * it; with reduced motion it moves straight on.
  */
@@ -15,8 +15,6 @@ import { useT } from '@/i18n'
 /** How long BIG PICTURE holds once the mark is lit, then the fade. */
 const HOLD_MS = 650
 const FADE_MS = 350
-/** The scene lights the mark this long after it starts (SplashScene's burst). */
-const LIGHTS_AT_MS = 1745
 /** Where the sound's chord sits (sound-recipes.ts, `bpIntro`). */
 const CHORD_AT_MS = 900
 
@@ -41,14 +39,14 @@ export function BigPictureIntro({ onDone }: { onDone: () => void }) {
       return
     }
     // The chord lands as the mark lights.
-    const sound = window.setTimeout(() => play('bpIntro', { bigPicture: true }), LIGHTS_AT_MS - CHORD_AT_MS)
+    const sound = window.setTimeout(() => play('bpIntro', { bigPicture: true }), LIT_AFTER_MS - CHORD_AT_MS)
     const skip = () => finish.current()
     window.addEventListener('keydown', skip, { capture: true, once: true })
     window.addEventListener('pointerdown', skip, { capture: true, once: true })
     window.addEventListener('kryo-pad-back', skip, { once: true })
     window.addEventListener('kryo-pad-confirm', skip, { once: true })
     // A hidden window gets no frames: never wait on them past this.
-    const fallback = window.setTimeout(skip, LIGHTS_AT_MS + 1500 + HOLD_MS + FADE_MS)
+    const fallback = window.setTimeout(skip, LIT_AFTER_MS + 1500 + HOLD_MS + FADE_MS)
     return () => {
       window.clearTimeout(sound)
       window.clearTimeout(fallback)

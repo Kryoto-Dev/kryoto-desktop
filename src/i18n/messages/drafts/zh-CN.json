@@ -1145,7 +1145,6 @@
   "shell.webView.adblockTitle": "广告拦截器",
   "shell.webView.addToLibrary": "添加到游戏库",
   "shell.webView.address": "地址",
-  "shell.webView.adsSwept": "已从网页中清除的广告",
   "shell.webView.answeredInPlace": "你网络中的某个环节代替它做出了响应：互联网服务提供商的屏蔽、DNS 过滤器或网页过滤器（在 VPN 应用、路由器、学校或公司网络中）。Kryoto 本身运行正常。",
   "shell.webView.blockedStillWorks": "你的游戏库和已安装的游戏仍可使用，待 kryo.to 恢复响应后，商店会自动恢复。",
   "shell.webView.browserPreview": "浏览器预览无法显示它：该网站拒绝被嵌入框架。其他所有内容都使用示例数据正常运行。",

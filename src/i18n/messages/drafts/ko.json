@@ -1145,7 +1145,6 @@
   "shell.webView.adblockTitle": "광고 차단기",
   "shell.webView.addToLibrary": "라이브러리에 추가",
   "shell.webView.address": "주소",
-  "shell.webView.adsSwept": "웹 페이지에서 쓸려 나가는 광고",
   "shell.webView.answeredInPlace": "네트워크의 무언가가 대신 응답했어요. 인터넷 제공업체의 차단, DNS 필터, 웹 필터(VPN 앱, 공유기, 학교나 회사 네트워크)일 수 있어요. Kryoto 자체는 정상이에요.",
   "shell.webView.blockedStillWorks": "라이브러리와 설치된 게임은 그대로 작동하고, kryo.to가 응답하면 스토어도 저절로 돌아와요.",
   "shell.webView.browserPreview": "브라우저 미리보기에서는 표시할 수 없어요. 이 사이트는 프레임 삽입을 거부해요. 그 외 모든 기능은 샘플 데이터로 작동해요.",
