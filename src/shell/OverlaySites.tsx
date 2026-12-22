@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useState, type CSSProperties, type ReactNode } from 'react'
 import { Eye, Pause, Play, Shrink, Volume2, VolumeX, X } from '@/ui/pixel-icons'
 import { Button, Caption, IconButton } from '@/ui'
 import { useI18n } from '@/i18n'
@@ -40,7 +40,8 @@ export function OverlaySites({ sites, slot }: { sites: PinnedSite[]; slot: (id: 
 /** The mini player's volume, here and on its own bar. */
 export function VolumeSlider({ value, onChange, className }: { value: number; onChange: (v: number) => void; className: string }) {
   const { t } = useI18n()
-  return <input type="range" min={0} max={100} value={Math.round(value * 100)} aria-label={t('shell.sites.volume')} className={`shrink-0 accent-foreground ${className}`} onChange={(e) => onChange(Number(e.target.value) / 100)} />
+  const at = Math.round(value * 100)
+  return <input type="range" min={0} max={100} value={at} aria-label={t('shell.sites.volume')} style={{ '--at': `${at}%` } as CSSProperties} className={`kryo-range shrink-0 ${className}`} onChange={(e) => onChange(Number(e.target.value) / 100)} />
 }
 
 /** The mini player's controls, where the player can always click: the overlay and the Pinned sites page. */

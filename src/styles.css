@@ -205,6 +205,10 @@
 
   /* The reader's accent on the browser's own sliders, never its blue. */
   input[type='range'] { accent-color: var(--primary); }
+  /* The mini player's volume: a thin line that fills up to its handle. */
+  .kryo-range { appearance: none; height: 16px; background: transparent; cursor: pointer; }
+  .kryo-range::-webkit-slider-runnable-track { height: 4px; border-radius: 999px; background: linear-gradient(to right, var(--foreground) var(--at, 0%), var(--border) var(--at, 0%)); }
+  .kryo-range::-webkit-slider-thumb { appearance: none; width: 12px; height: 12px; margin-top: -4px; border-radius: 999px; background: var(--foreground); }
 
   html { scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
   ::-webkit-scrollbar { width: 10px; height: 10px; }
