@@ -83,7 +83,7 @@ async function send(res, file, start, end) {
       if (kept) body = kept.subarray(at, at + len)
       else fs.readSync(fd, (body = Buffer.alloc(len)), 0, len, at)
       await turnOnTheLine(len)
-      if (!res.write(body)) await new Promise((r) => { res.once('drain', r); res.once('close', r) })
+      if (!res.write(body)) await new Promise((r) => { const go = () => { res.off('drain', go); res.off('close', go); r() }; res.once('drain', go); res.once('close', go) })
     }
   } finally {
     if (fd !== null) fs.closeSync(fd)

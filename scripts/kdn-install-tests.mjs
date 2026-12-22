@@ -81,6 +81,10 @@ try {
   await run('paused at 40% and resumed', { slug: 'game-new', work: fresh(works[0], 'pause'), pauseAt: 0.4 })
 
   // Killed outright, as a crash or a power cut would: no goodbye to save anything in.
+  // The engine saves what it has every 10 s, so the line is slowed until half
+  // way is 16 s in: what came before the last save must not come again.
+  const slow = (size * 8) / 32 / 1e6
+  await post(`/rate?mbit=${slow}`)
   await post('/reset')
   const dir = fresh(works[0], 'kill')
   current = start({ slug: 'game-new', work: dir })
@@ -91,6 +95,9 @@ try {
   await run('killed at half way and carried on', { slug: 'game-new', work: dir, resume: true })
   const again = (await stats()).bytes - size
   console.log(`    killed after ${(before / 1e6).toFixed(0)} MB of ${(size / 1e6).toFixed(0)} MB; ${(again / 1e6).toFixed(1)} MB came twice`)
+  // At most one save's worth, and a little for a slow one.
+  if (again > (slow / 8) * 1e6 * 12) throw new Error('more than the last 12 seconds came twice')
+  await post(`/rate?mbit=${opt.mbit ?? '400'}`)
 
   if (opt.old) await run('update between two builds, then Undo', { slug: 'game-new', from: 'game-old', work: fresh(works[0], 'update') })
   if (opt.steam) await run('over Steam\'s files, as a preload ends', { slug: 'game-new', over: path.resolve(opt.steam), work: fresh(works[0], 'preload') })
