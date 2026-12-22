@@ -1,12 +1,13 @@
 // `pnpm test`: node's own runner, which reads TypeScript as it is.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { capDelay, capReady, dot, FULL, glyph, HALF, INK_ALPHA, isGlyph, levelOf, LOW, PEAK, pitchFor, restSpots, ROW_PITCH, type Scene, seeded, STILL_MS, TRACE, type VariantSpec, wholeBacking } from './engine.ts'
+import { capDelay, capReady, dot, FULL, glyph, HALF, INK_ALPHA, isGlyph, levelOf, LOW, PEAK, pitchFor, restSpots, ROW_PITCH, type Scene, seeded, stageRows, STILL_MS, TRACE, type VariantSpec, wholeBacking } from './engine.ts'
+import { daysAgo, friendsOnline, INFO_IDS, newSince, playedAmount, quietTitle, shiftAt, stageFor } from './info.ts'
 import { MARK_CELLS, MARK_COLS, MARK_DOTS, MARK_ROWS } from './mark-data.ts'
 import { cellInk } from './matrix-ink.ts'
 import { clockDigits, COLON, NUMERAL_H, NUMERAL_W, NUMERALS } from './numerals.ts'
 import { makeShuffle, SHUFFLE_MS, shuffleOrder } from './shuffle.ts'
-import { lastPlayedTitle, saverText, saverTitles } from './titles.ts'
+import { lastPlayedGame, lastPlayedTitle, saverText, saverTitles } from './titles.ts'
 
 test('every numeral is five dots across and seven down, and no two are alike', () => {
   const digits = '0123456789'
@@ -114,7 +115,8 @@ test('with motion reduced, Shuffle still moves on, and keeps the one showing up 
   const child = (id: string, stillFor?: (now: Date) => number): VariantSpec => ({ id, name: id, stillFor, make: () => ({ frame: () => void drawn.push(id) }) })
   const shuffle = makeShuffle([child('still'), child('clock', () => 1_000)])
   const grid = { cols: 2, rows: 2, cells: new Uint32Array(4), view: { c0: 0, r0: 0, c1: 2, r1: 2 }, rowPitch: ROW_PITCH }
-  const scene: Scene = { grid, titles: () => [], lastPlayed: () => null, reduced: true, thumb: false, rand: seeded(7), underlay: () => {}, setScale: () => grid }
+  const told: string[] = []
+  const scene: Scene = { grid, titles: () => [], lastPlayed: () => null, reduced: true, thumb: false, info: false, rand: seeded(7), underlay: () => {}, showing: (id) => void told.push(id), setScale: () => grid }
   const runner = shuffle.make(scene)
   const now = new Date(2026, 10, 23, 9, 41)
   runner.frame(0)
@@ -126,6 +128,7 @@ test('with motion reduced, Shuffle still moves on, and keeps the one showing up 
   assert.equal(runner.stillFor?.(now), 10, 'no later than the end of its turn')
   runner.frame(SHUFFLE_MS)
   assert.notEqual(drawn.at(-1), first, 'the other one, once the turn is over')
+  assert.deepEqual(told, [first, drawn.at(-1)], 'says which one shows, so the time is not shown twice under Clock')
 
   // A Settings thumbnail does not cut to another every few seconds either.
   const thumb = shuffle.make({ ...scene, thumb: true, rand: seeded(7) })
@@ -158,18 +161,97 @@ test('titles are set in capitals, plain ASCII, and cut to fit', () => {
   assert.ok(saverText('A very long game title indeed', 10).length <= 10)
 })
 
-test('a picture rests in the middle or a modest step from it, whole cells, never at an edge', () => {
+test('a picture rests in the middle, or one cell off it, in whole cells', () => {
   const view = { c0: 0, r0: 0, c1: 80, r1: 51 }
   const spots = restSpots(view, 46, 30)
   assert.equal(spots.length, 5)
   assert.deepEqual(spots[0], { c0: 17, r0: 10 }, 'the middle first')
   for (const s of spots) {
     assert.ok(Number.isInteger(s.c0) && Number.isInteger(s.r0))
-    assert.ok(s.c0 >= 5 && s.c0 + 46 <= 75, `clear of the sides: ${s.c0}`)
-    assert.ok(s.r0 >= 3 && s.r0 + 30 <= 48, `clear of top and bottom: ${s.r0}`)
+    assert.ok(Math.abs(s.c0 - 17) <= 1 && Math.abs(s.r0 - 10) <= 1, `a cell from the middle at most: ${s.c0}, ${s.r0}`)
   }
+  assert.equal(new Set(spots.map((s) => `${s.c0},${s.r0}`)).size, 5, 'five different places')
   // A picture as big as the screen simply sits in the middle.
   for (const s of restSpots(view, 80, 51)) assert.deepEqual(s, { c0: 0, r0: 0 })
+  // In a stage, the middle is the stage's.
+  const stage = { c0: 0, r0: 10, c1: 80, r1: 41 }
+  assert.deepEqual(restSpots(stage, 46, 21)[0], { c0: 17, r0: 15 })
+})
+
+test("the stage is the rows between the information's bands, the same height above and below", () => {
+  // 1080 pixels of 18-pixel rows, starting 0 down.
+  assert.deepEqual(stageRows(1080, 0, 18, 60, null), { r0: 0, r1: 60 })
+  const { r0, r1 } = stageRows(1080, 0, 18, 60, { top: 0.2, bottom: 0.2 })
+  assert.deepEqual({ r0, r1 }, { r0: 12, r1: 48 })
+  assert.equal(r0, 60 - r1, 'as many rows kept above as below')
+  // Bands that leave nothing still give the picture somewhere to be.
+  assert.deepEqual(stageRows(100, 0, 18, 5, { top: 0.5, bottom: 0.5 }), { r0: 0, r1: 5 })
+  assert.deepEqual(stageFor(new Set()), null, 'nothing picked: the picture has the whole screen')
+  assert.deepEqual(stageFor(new Set(INFO_IDS)), { top: 0.2, bottom: 0.2 })
+})
+
+test('the information steps a few pixels once a minute, round nine places, never far', () => {
+  const places = Array.from({ length: 9 }, (_, n) => shiftAt(n, 1080))
+  assert.equal(new Set(places.map((p) => `${p.x},${p.y}`)).size, 9)
+  for (const p of places) assert.ok(Math.abs(p.x) <= 7 && Math.abs(p.y) <= 7, `${p.x},${p.y}`)
+  assert.deepEqual(shiftAt(9, 1080), shiftAt(0, 1080), 'and round again')
+  assert.ok(Math.abs(shiftAt(1, 2160).x) > Math.abs(shiftAt(1, 1080).x), 'a little further on a bigger screen')
+})
+
+test('friends online: playing first, then favourites, and an adult game named only when the reader allows', () => {
+  const friends = [
+    { id: '1', name: 'Zed', online: true },
+    { id: '2', name: 'Bo', online: true, favourite: true },
+    { id: '3', name: 'Cy', online: true, playing: { title: 'Hades II' } },
+    { id: '4', name: 'Dee', online: true, playing: { title: 'Grown-up Game', nsfw: true } },
+    { id: '5', name: 'Eve', online: false },
+  ]
+  const safe = friendsOnline(friends, { show: false, hide: false })
+  assert.deepEqual(
+    safe.map((f) => [f.name, f.game, f.masked]),
+    [
+      ['Cy', 'Hades II', false],
+      ['Dee', null, true],
+      ['Bo', null, false],
+      ['Zed', null, false],
+    ],
+  )
+  assert.equal(friendsOnline(friends, { show: true, hide: false }).find((f) => f.id === '4')?.game, 'Grown-up Game')
+  assert.equal(friendsOnline(friends, { show: true, hide: true }).find((f) => f.id === '4')?.game, null, "the account's Hide wins")
+})
+
+test('new in the store: added after the last look, by when it went live, never adult', () => {
+  const since = Date.parse('2026-12-20T12:00:00Z')
+  const games = [
+    { slug: 'a', title: 'After', published_at: '2026-12-20T13:00:00Z', created_at: '2026-12-01T00:00:00Z' },
+    { slug: 'b', title: 'Before', published_at: '2026-12-20T11:00:00Z' },
+    { slug: 'c', title: 'Adult', published_at: '2026-12-20T14:00:00Z', nsfw: true },
+    { slug: 'd', title: 'Created only', created_at: '2026-12-20T15:00:00Z' },
+  ]
+  assert.deepEqual(newSince(games, since).map((g) => g.slug), ['a', 'd'])
+})
+
+test('titles on the screensaver keep their words, not their emoji', () => {
+  assert.equal(quietTitle('Road 96 🛣️'), 'Road 96')
+  assert.equal(quietTitle('👨‍👩‍👧 Family Night'), 'Family Night')
+  assert.equal(quietTitle('🎮'), '🎮', 'a title that is only emoji stays as it is')
+})
+
+test('the game played last and how long, said plainly', () => {
+  const games = [
+    { title: 'Old', lastPlayed: 100, playtimeSeconds: 10 },
+    { title: 'Hidden', lastPlayed: 300, hidden: true, playtimeSeconds: 10 },
+    { title: 'Adult', lastPlayed: 400, nsfw: true, playtimeSeconds: 10 },
+    { title: 'New', lastPlayed: 200, playtimeSeconds: 10 },
+  ]
+  assert.equal(lastPlayedGame(games, { show: false, hide: false })?.title, 'New')
+  assert.equal(lastPlayedGame(games, { show: true, hide: false })?.title, 'Adult')
+  assert.equal(playedAmount(30), null)
+  assert.deepEqual(playedAmount(90 * 60), { unit: 'minutes', count: 90 })
+  assert.deepEqual(playedAmount(12.44 * 3600), { unit: 'hours', count: 12.4 })
+  const noon = new Date(2026, 11, 20, 12).getTime()
+  assert.equal(daysAgo(new Date(2026, 11, 20, 0, 5).getTime(), noon), 0)
+  assert.equal(daysAgo(new Date(2026, 11, 19, 23, 55).getTime(), noon), 1, 'yesterday by the calendar, not by 24 hours')
 })
 
 test('full ink stays below the foreground itself; only the passing light reaches it', () => {

@@ -5,11 +5,12 @@ import { saverText } from './titles.ts'
 /**
  * Clock: the time in matrix-dot numerals, big enough to read from a couch,
  * on a board of trace dots; the date and KRYOTO, then the game played last,
- * small beneath as a quieter block. A numeral changes by its dots switching,
- * one by one, never by sliding; the colon breathes slowly in the reader's
- * accent, in soft steps. Every minute and a half the whole clock goes out dot
- * by dot and comes back at the next of five balanced places, the numerals
- * always the visual centre. 12 or 24 hours as the system shows them.
+ * small beneath as a quieter block (left to the information around it when
+ * that is shown). A numeral changes by its dots switching, one by one, never
+ * by sliding; the colon breathes slowly in the reader's accent, in soft steps.
+ * Every minute and a half the whole clock goes out dot by dot and comes back
+ * a cell off the middle, the numerals always the visual centre. 12 or 24
+ * hours as the system shows them.
  */
 
 /** Cells a little larger than the default screensavers'. */
@@ -83,7 +84,8 @@ function make(scene: Scene) {
   // The board: the numerals, with room either side for AM/PM so the numerals stay centred.
   const side = PANEL_SIDE + (twelve ? AMPM_W : 0)
   const boardW = NUMERALS_W + 2 * side
-  const boardH = NUMERALS_H + TEXT_GAP + 3 + 2 * PANEL_EDGE
+  // With the information shown, the board is the numerals' alone, centred on the stage.
+  const boardH = NUMERALS_H + 2 * PANEL_EDGE + (scene.info ? 0 : TEXT_GAP + 3)
   // The numerals are the visual centre: the places are worked out for them,
   // and the quieter lines of text hang below (kept on screen).
   const numeralsBox = NUMERALS_H + 2 * PANEL_EDGE
@@ -170,8 +172,9 @@ function make(scene: Scene) {
         }
       }
 
-      // The date and KRYOTO, then the game played last: a quieter block, centred under the numerals.
-      if (!scene.thumb) {
+      // The date and KRYOTO, then the game played last: a quieter block, centred
+      // under the numerals. With the information shown, it says those instead.
+      if (!scene.thumb && !scene.info) {
         const last = scene.lastPlayed()
         const lines: [string, number][] = [
           [dateLine(now), HALF],

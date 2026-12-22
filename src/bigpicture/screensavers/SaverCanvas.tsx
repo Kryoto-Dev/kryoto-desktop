@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { SplashScene } from '@/boot/SplashScene'
 import { reducedMotion } from '@/lib/motion'
 import { cn } from '@/lib/utils'
-import { mountSaver, STILL_MS } from './engine'
+import { mountSaver, STILL_MS, type Stage } from './engine'
 import { saverSpec, type SaverId } from './index'
 
 /** In the page server only: frames drawn and their cost, read from the console as `__kryoSaverFrames`. */
@@ -15,22 +15,17 @@ function countFrame(ms: number) {
 }
 
 /**
- * Field's start-screen scene starts over somewhere else this often, in whole
- * pixels. With motion reduced, only as often as the cells' still changes.
+ * Field's start-screen scene starts over this often. With motion reduced,
+ * only as often as the cells' still changes.
  */
 const SPLASH_MOVE_MS = 90_000
 /**
- * Where it starts over: the middle, then four places a modest step from it,
- * in turn (vw, vh). Field's names sit in the bands above and below, clear of
- * the mark wherever it is.
+ * How big the mark is each time it starts over, in turn: a little larger or
+ * smaller, so its edges are not lit on the same pixels for hours. The scene
+ * itself is never moved: it fills its box to the edges, and a shifted one
+ * would show where it ends.
  */
-const SPLASH_PLACES: readonly [number, number][] = [
-  [0, 0],
-  [-5, -4],
-  [5, 4],
-  [5, -4],
-  [-5, 4],
-]
+const SPLASH_FITS = [0.7, 0.66, 0.74, 0.68, 0.72] as const
 /**
  * As a screensaver, the start screen's scene draws half as often as the
  * cells around it: it redraws its whole picture each frame, and its shimmer
@@ -50,6 +45,8 @@ export function SaverCanvas({
   titles,
   lastPlayed,
   thumb = false,
+  stage = null,
+  onShowing,
   className,
 }: {
   id: SaverId
@@ -57,47 +54,60 @@ export function SaverCanvas({
   titles: readonly string[]
   lastPlayed: string | null
   thumb?: boolean
+  /** Bands kept for the information (SaverInfo.tsx): the picture is centred between them. */
+  stage?: Stage | null
+  /** Which one is drawing: `id`, or with Shuffle the one whose turn it is. */
+  onShowing?: (id: SaverId) => void
   className?: string
 }) {
   const canvas = useRef<HTMLCanvasElement | null>(null)
   const data = useRef({ titles, lastPlayed })
   data.current = { titles, lastPlayed }
+  const showing = useRef(onShowing)
+  showing.current = onShowing
   const [underlay, setUnderlay] = useState<'splash' | null>(null)
 
   useLayoutEffect(() => {
     const el = canvas.current
     if (!el) return
+    showing.current?.(id)
     return mountSaver(el, saverSpec(id), {
       fps,
       thumb,
       titles: () => data.current.titles,
       lastPlayed: () => data.current.lastPlayed,
       onUnderlay: setUnderlay,
+      onShowing: (shown) => showing.current?.(shown as SaverId),
+      stage,
       // The page server only: what each frame cost, for checking it stays cheap.
       onFrame: import.meta.env.DEV && !thumb ? countFrame : undefined,
     })
-  }, [id, fps, thumb])
+  }, [id, fps, thumb, stage])
 
   return (
     <div className={cn('absolute inset-0 overflow-hidden', className)}>
-      {underlay === 'splash' ? <Splash fps={Math.max(1, Math.round(fps * SPLASH_FPS_SHARE))} moves={!thumb} /> : null}
+      {underlay === 'splash' ? <Splash fps={Math.max(1, Math.round(fps * SPLASH_FPS_SHARE))} moves={!thumb} stage={stage} /> : null}
       <canvas ref={canvas} aria-hidden className="pointer-events-none text-foreground" />
     </div>
   )
 }
 
-/** The start screen's scene, dimmed, starting over somewhere new now and then. */
-function Splash({ fps, moves }: { fps: number; moves: boolean }) {
+/**
+ * The start screen's scene, dimmed, over the whole screen, starting over now
+ * and then with its mark a little larger or smaller. The information's bands
+ * lie over it, so they only make the mark smaller, as they do the cells.
+ */
+function Splash({ fps, moves, stage }: { fps: number; moves: boolean; stage: Stage | null }) {
   const [turn, setTurn] = useState(0)
   useEffect(() => {
     if (!moves) return
     const t = window.setInterval(() => setTurn((n) => n + 1), reducedMotion() ? STILL_MS : SPLASH_MOVE_MS)
     return () => window.clearInterval(t)
   }, [moves])
-  const [x, y] = SPLASH_PLACES[turn % SPLASH_PLACES.length]!
+  const share = stage ? 1 - stage.top - stage.bottom : 1
   return (
-    <div className="absolute inset-0 opacity-45" style={{ transform: `translate(${Math.round((x * window.innerWidth) / 100)}px, ${Math.round((y * window.innerHeight) / 100)}px)` }}>
-      <SplashScene key={turn} fps={fps} fit={0.7} onRevealed={() => {}} />
+    <div className="absolute inset-0 opacity-45">
+      <SplashScene key={turn} fps={fps} fit={SPLASH_FITS[turn % SPLASH_FITS.length]! * share} onRevealed={() => {}} />
     </div>
   )
 }

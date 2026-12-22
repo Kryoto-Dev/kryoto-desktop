@@ -1336,7 +1336,7 @@ impl<R: Runtime> Reader<'_, R> {
 /// window itself is focused again; handing the keyboard back to the shell after
 /// the Store turned it off, and the pad moved nothing until the controller was
 /// plugged in again.
-fn in_front<R: Runtime>(app: &AppHandle<R>) -> bool {
+pub(crate) fn in_front<R: Runtime>(app: &AppHandle<R>) -> bool {
     if crate::system::EXITING.load(std::sync::atomic::Ordering::SeqCst) {
         return false;
     }

@@ -167,6 +167,8 @@ commands.allow = [
   "window_state_get",
   "window_saved_get",
   "window_saving",
+  "window_filling",
+  "idle_saver_now",
   "companion_back",
   "companion_expand",
   "companion_toggle",

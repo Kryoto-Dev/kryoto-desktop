@@ -13,11 +13,19 @@
  * - At most `fps` frames a second (20 full screen), and none at all while the
  *   window is hidden.
  * - Nothing slides. The grid holds perfectly still, every cell on whole
- *   device pixels at any screen scale. What is lit moves only by going out
- *   dot by dot and coming back a whole number of cells away, every minute
- *   or two, so nothing stays lit on the same pixels for long; the trace dots
+ *   device pixels at any screen scale, and covers the whole screen. What is
+ *   lit moves only by going out dot by dot and coming back one cell away,
+ *   every minute or two: the picture stays in the middle, yet a dot (62% of
+ *   its cell) never comes back on the pixels it lit before; the trace dots
  *   are too dim to mark a screen.
  * - With motion reduced, one still frame, changed every few minutes.
+ * - The colours are the reader's theme (the canvas's own text colour and
+ *   `--primary`, on the page's background), and a letter is Kryoto's own
+ *   type, Teletext or the reader's Typeface, centred in its cell.
+ * - With the screensaver's information shown (SaverInfo.tsx), a band at the
+ *   top and one at the bottom are kept for it: the cells are sized for the
+ *   stage between them and every picture is centred there, while the grid
+ *   still covers the screen.
  *
  * Kept free of imports from the app (and of the DOM at load time) so the pure
  * parts run under `pnpm test`; lib/motion.ts is the one exception, and it
@@ -115,7 +123,7 @@ export type Grid = {
   rows: number
   /** One value per cell, row by row (`dot`, `glyph`): what the cell shows this frame. */
   cells: Uint32Array
-  /** The cells wholly on screen. */
+  /** Where a picture goes: the cells wholly on screen, between the information's bands when it is shown. */
   view: { c0: number; r0: number; c1: number; r1: number }
   /** A row's height as a share of a column's width. */
   rowPitch: number
@@ -131,9 +139,13 @@ export type Scene = {
   reduced: boolean
   /** A thumbnail in Settings: same picture, nothing that needs reading. */
   thumb: boolean
+  /** The information is shown around the picture (SaverInfo.tsx): the picture writes no lines of its own. */
+  info: boolean
   rand: () => number
   /** Ask for the start screen's own scene underneath (Field), or none. */
   underlay: (kind: 'splash' | null) => void
+  /** Which screensaver is drawing now (Shuffle says each time it moves on), so the information can leave out what the picture already shows. */
+  showing: (id: string) => void
   /** Lay the grid out again for another screensaver's cells (Shuffle, between two). */
   setScale: (scale: number, rowPitch?: number) => Grid
 }
@@ -184,15 +196,16 @@ export function wholeBacking(css: number, dpr: number): number {
 
 /**
  * Five resting places for a block of `w` x `h` cells: the middle first, then
- * four a modest step from it (a `share` of the room there is), in whole cells.
- * A screensaver goes out and comes back at the next one, so the picture never
- * sits hard in a corner and never slides.
+ * one cell off it on each diagonal. A screensaver goes out and comes back at
+ * the next one: to the eye it never leaves the middle, and since a dot fills
+ * only 62% of its cell, no dot comes back on pixels it lit before. Where the
+ * block fills the view on a side, it does not move that way.
  */
-export function restSpots(view: Grid['view'], w: number, h: number, share = 0.35): { c0: number; r0: number }[] {
+export function restSpots(view: Grid['view'], w: number, h: number): { c0: number; r0: number }[] {
   const c0 = Math.floor((view.c0 + view.c1 - w) / 2)
   const r0 = Math.floor((view.r0 + view.r1 - h) / 2)
-  const dx = Math.max(0, Math.floor(((view.c1 - view.c0 - w) / 2) * share))
-  const dy = Math.max(0, Math.floor(((view.r1 - view.r0 - h) / 2) * share))
+  const dx = view.c1 - view.c0 - w >= 2 ? 1 : 0
+  const dy = view.r1 - view.r0 - h >= 2 ? 1 : 0
   return [
     [0, 0],
     [-1, -1],
@@ -200,6 +213,21 @@ export function restSpots(view: Grid['view'], w: number, h: number, share = 0.35
     [1, -1],
     [-1, 1],
   ].map(([a, b]) => ({ c0: c0 + a! * dx, r0: r0 + b! * dy }))
+}
+
+/** The bands kept for the screensaver's information, as shares of the screen's height. */
+export type Stage = { top: number; bottom: number }
+
+/**
+ * The rows a picture goes in: those wholly inside the stage, the screen's
+ * height less the information's bands. A grid of `rows` rows of `ph` pixels
+ * starting `oy` down a canvas `height` pixels tall.
+ */
+export function stageRows(height: number, oy: number, ph: number, rows: number, stage: Stage | null): { r0: number; r1: number } {
+  if (!stage) return { r0: 0, r1: rows }
+  const r0 = Math.max(0, Math.ceil((height * stage.top - oy) / ph))
+  const r1 = Math.min(rows, Math.floor((height * (1 - stage.bottom) - oy) / ph))
+  return r1 > r0 ? { r0, r1 } : { r0: 0, r1: rows }
 }
 
 /* ── The engine ────────────────────────────────────────────── */
@@ -210,8 +238,11 @@ export type MountOptions = {
   lastPlayed: () => string | null
   thumb?: boolean
   onUnderlay?: (kind: 'splash' | null) => void
+  onShowing?: (id: string) => void
   /** Measured for performance checks: the work of each frame, in ms. */
   onFrame?: (ms: number) => void
+  /** Bands kept for the information above and below the picture; none, the whole screen is the picture's. */
+  stage?: Stage | null
 }
 
 /**
@@ -237,6 +268,8 @@ export function mountSaver(canvas: HTMLCanvasElement, spec: VariantSpec, opts: M
   let shown = new Uint32Array(0)
 
   // Colours: the ink is the foreground, the accent the reader's palette.
+  // Letters are Kryoto's type (Teletext, or the reader's Typeface), each
+  // centred in its own cell, so a proportional face keeps the grid.
   let ink = '#ededed'
   let accent = ink
   let font = 'ui-monospace, monospace'
@@ -246,7 +279,7 @@ export function mountSaver(canvas: HTMLCanvasElement, spec: VariantSpec, opts: M
     const css = getComputedStyle(canvas)
     ink = css.color || ink
     accent = css.getPropertyValue('--primary').trim() || ink
-    font = css.getPropertyValue('--font-ascii').trim() || font
+    font = css.getPropertyValue('--kryo-text').trim() || css.getPropertyValue('--font-ascii').trim() || font
     return ink !== was[0] || accent !== was[1] || font !== was[2]
   }
 
@@ -283,10 +316,16 @@ export function mountSaver(canvas: HTMLCanvasElement, spec: VariantSpec, opts: M
       else sctx.rect(dx, dy, side, side)
       sctx.fill()
     } else {
+      // Kept inside its own slot: a wide letter is narrowed, never spilt into the next.
+      sctx.save()
+      sctx.beginPath()
+      sctx.rect(x, y, pw, ph)
+      sctx.clip()
       sctx.font = `700 ${Math.max(4, Math.round(ph * 0.92))}px ${font}`
       sctx.textAlign = 'center'
       sctx.textBaseline = 'middle'
-      sctx.fillText(String.fromCharCode(code), x + pw / 2, y + ph / 2 + ph * 0.04)
+      sctx.fillText(String.fromCharCode(code), x + pw / 2, y + ph / 2 + ph * 0.04, pw * 0.96)
+      sctx.restore()
     }
     sctx.globalAlpha = 1
     return slot
@@ -300,8 +339,10 @@ export function mountSaver(canvas: HTMLCanvasElement, spec: VariantSpec, opts: M
     lastPlayed: opts.lastPlayed,
     reduced,
     thumb: !!opts.thumb,
+    info: !!opts.stage,
     rand: Math.random,
     underlay: (kind) => opts.onUnderlay?.(kind),
+    showing: (id) => opts.onShowing?.(id),
     setScale: (next, rows) => {
       scale = next
       rowPitch = rows ?? ROW_PITCH
@@ -310,28 +351,37 @@ export function mountSaver(canvas: HTMLCanvasElement, spec: VariantSpec, opts: M
     },
   }
 
+  const stage = opts.stage ?? null
   const layout = () => {
     const box = host.getBoundingClientRect()
     const w = Math.max(1, box.width)
     const h = Math.max(1, box.height)
     dpr = window.devicePixelRatio || 1
-    pw = pitchFor(w * dpr, h * dpr, scale)
+    // Cells sized for the stage, so a picture drawn for a whole 16:9 screen
+    // fits between the information's bands; the grid still covers it all.
+    const stageShare = stage ? Math.max(0.3, 1 - stage.top - stage.bottom) : 1
+    pw = pitchFor(w * dpr, h * dpr * stageShare, scale)
     ph = Math.max(2, Math.round(pw * rowPitch))
     // Whole device pixels: the canvas is exactly as many CSS pixels as its
     // backing store allows, so the browser never resamples it (no shimmer at
-    // 125% or 150%).
+    // 125% or 150%). What that leaves over (a few device pixels at most) is
+    // shared on both sides, on whole device pixels, so the middle is the
+    // screen's middle.
     canvas.width = wholeBacking(w, dpr)
     canvas.height = wholeBacking(h, dpr)
-    Object.assign(canvas.style, { position: 'absolute', left: '0px', top: '0px', width: `${canvas.width / dpr}px`, height: `${canvas.height / dpr}px` })
+    const left = Math.floor((w * dpr - canvas.width) / 2) / dpr
+    const top = Math.floor((h * dpr - canvas.height) / 2) / dpr
+    Object.assign(canvas.style, { position: 'absolute', left: `${left}px`, top: `${top}px`, width: `${canvas.width / dpr}px`, height: `${canvas.height / dpr}px` })
     const cols = Math.floor(canvas.width / pw)
     const rows = Math.floor(canvas.height / ph)
     ox = Math.floor((canvas.width - cols * pw) / 2)
     oy = Math.floor((canvas.height - rows * ph) / 2)
+    const { r0, r1 } = stageRows(canvas.height, oy, ph, rows, stage)
     grid = {
       cols,
       rows,
       cells: new Uint32Array(cols * rows),
-      view: { c0: 0, r0: 0, c1: cols, r1: rows },
+      view: { c0: 0, r0, c1: cols, r1 },
       rowPitch,
     }
     shown = new Uint32Array(cols * rows)

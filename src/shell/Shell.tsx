@@ -109,6 +109,7 @@ import { useI18n } from '@/i18n'
 import { logError, logWarn } from '@/lib/log'
 import { flushPlays, isExpectedReportError, reportPlay } from '@/lib/play-reports'
 import { syncPlaytime } from '@/lib/playtime-sync'
+import { markStoreLooked, noteUpdates } from '@/bigpicture/screensavers/info'
 import { FLUXER_URL, REDDIT_URL, SOURCE_URL, YOUTUBE_URL } from '@/lib/community'
 import { PROBLEM_LABEL, problemPath, requestPath } from '@/lib/game-help'
 import { entryIsVr, entryLabel, folderName, gameLogs, isWindowsHost, knowsBuild, library, plainPath, playTarget, type LibraryGame } from '@/lib/library'
@@ -130,6 +131,8 @@ import {
 const FriendsPage = lazy(() => import('@/friends/FriendsPage').then((m) => ({ default: m.FriendsPage })))
 const SettingsPage = lazy(() => import('@/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })))
 const BigPicture = lazy(() => import('@/bigpicture/BigPicture').then((m) => ({ default: m.BigPicture })))
+// The normal window's screensaver (off until turned on in Settings > Display & sound).
+const IdleScreensaver = lazy(() => import('@/bigpicture/Screensaver').then((m) => ({ default: m.Screensaver })))
 const DownloadsPage = lazy(() => import('@/downloads/DownloadsPage').then((m) => ({ default: m.DownloadsPage })))
 const ScreenshotsPage = lazy(() => import('@/library/ScreenshotsPage').then((m) => ({ default: m.ScreenshotsPage })))
 const Bridge = lazy(() => import('@/library/Bridge').then((m) => ({ default: m.Bridge })))
@@ -408,6 +411,20 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   const [bigPicture, setBigPicture] = useState(false)
   // The overlay over a game holds them back too: a question would cover it.
   useEffect(() => holdPrompts(bigPicture || companion), [bigPicture, companion])
+  // The normal window's screensaver is up: the Store's native layer goes down
+  // under it, as for Big Picture. And whether something plays in the Store (a
+  // trailer, an embedded player in use), which keeps it from starting.
+  const [idleSaver, setIdleSaver] = useState(false)
+  const [storeMedia, setStoreMedia] = useState(false)
+  useEffect(() => {
+    let stop: (() => void) | undefined
+    let gone = false
+    void on<boolean>('store-media', (playing) => setStoreMedia(!!playing)).then((fn) => (gone ? fn() : (stop = fn)))
+    return () => {
+      gone = true
+      stop?.()
+    }
+  }, [])
   // Menus open in their own window over the Store; only dialogs hide it, every
   // one of them: the Store is a native layer and would cover any it left up.
   const dialogs = useDialogCount()
@@ -432,12 +449,28 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
     (view.kind === 'web' || (view.kind === 'settings' && isWebSection(view.section))) &&
     !dialogs &&
     !bigPicture &&
+    !idleSaver &&
     !page.error &&
     !page.retrying &&
     // A page asked for that has not come: the view still shows the one before.
     !page.wait &&
     !(storeBlocked && storeOpen) &&
     !settings?.recoveryError
+  // When the Store was last on screen: the screensaver's "New in the store" counts from it (bigpicture/SaverInfo.tsx).
+  const lookingAtStore = storeOpen && storeVisible
+  useEffect(() => {
+    if (!lookingAtStore) return
+    // Not while the window is minimized or in the tray, and kept up to date for when the app is closed from here.
+    const looked = () => {
+      if (!document.hidden) markStoreLooked()
+    }
+    looked()
+    const timer = window.setInterval(looked, 60_000)
+    return () => {
+      window.clearInterval(timer)
+      looked()
+    }
+  }, [lookingAtStore])
   // A guest has no kryo.to settings to show; the client's own are all there is.
   // With `anchor`, one setting in the section is scrolled to and lit
   // (lib/settings-links.ts); `at` makes asking for the same one again count.
@@ -821,6 +854,11 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
     if (g.pinnedVersion && g.pinnedVersion === g.version) return null
     return latest
   }
+  // The screensaver's "Updates ready" names the same games (bigpicture/SaverInfo.tsx).
+  useEffect(() => {
+    noteUpdates(lib.games.filter((g) => updateFor(g) !== null).map((g) => g.id))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lib.games, latestBySlug])
   /**
    * Our own copy of a game, through its Store page's download sheet. `update`
    * says the press was the app's own (Get the update, Reinstall, Switch): the
@@ -2208,6 +2246,18 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
         </Modal>
       ) : null}
       {account.voice ? <CallOverlay nameOf={callerName} avatarOf={callerAvatar} usernameOf={id => callerOf(id)?.username ?? null} /> : null}
+      {!bigPicture && !companion ? (
+        <Suspense fallback={null}>
+          <IdleScreensaver
+            place="window"
+            games={lib.games}
+            running={lib.running.size > 0}
+            media={storeMedia}
+            onShown={setIdleSaver}
+            onFriends={account.friends && !guest ? () => go({ kind: 'friends' }) : undefined}
+          />
+        </Suspense>
+      ) : null}
       {bigPicture ? (
         <Suspense fallback={null}>
           <BigPicture
