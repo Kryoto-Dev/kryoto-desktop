@@ -1,4 +1,5 @@
 import { call, errorText, isTauri, isWeb, on } from '@/lib/bridge'
+import { answerWords } from '@/lib/store-answer'
 import { logWarn } from '@/lib/log'
 import { catalogApiUrl } from '@/lib/endpoint'
 import { automaticArtwork, coverFor } from '@/lib/game-artwork'
@@ -280,7 +281,7 @@ type RawRelease = {
 export async function fetchReleases(slug: string): Promise<KryoRelease[]> {
   const res = await fetchGameApi(slug, '/downloads')
   if (!res) throw new Error(goneText(slug))
-  if (!res.ok) throw new Error(`kryo.to answered ${res.status}.`)
+  if (!res.ok) throw new Error(answerWords(res.status))
   const json = (await res.json()) as {
     releases?: RawRelease[]
     version?: string
@@ -608,7 +609,7 @@ export async function fetchCatalogGame(slug: string, { ask = false }: { ask?: bo
     void catalogGone(slug, true)
     throw new Error(goneText(slug))
   }
-  if (!res.ok) throw new Error(`kryo.to answered ${res.status}.`)
+  if (!res.ok) throw new Error(answerWords(res.status))
   if (ask) void catalogGone(slug, false)
   const answer = (await res.json()) as { game: Record<string, unknown>; art?: Record<string, unknown> } & Record<string, unknown>
   const { game, art } = answer
