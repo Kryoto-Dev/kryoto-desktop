@@ -28,12 +28,13 @@ document.documentElement.dataset.window = label
 // the look (the tray) follow the main window's copy as it changes.
 stampStoredLook()
 watchImageStates()
-// The theme and corners too: the tray's panel stayed dark in a light Kryoto.
-if (label === 'tray') stampAppliedLook()
+// The theme and corners too: the tray's panel and the mini player's bar stayed dark in a light Kryoto.
+const themed = label === 'tray' || label === 'player'
+if (themed) stampAppliedLook()
 if (label !== 'main' && label !== 'popup') {
   window.addEventListener('storage', (e) => {
     if (e.key && (Object.values(LOOK_STORAGE) as string[]).includes(e.key)) stampStoredLook()
-    if (label === 'tray' && e.key === APPLIED_LOOK) stampAppliedLook()
+    if (themed && e.key === APPLIED_LOOK) stampAppliedLook()
   })
 }
 // WebKitGTK (Linux) draws some effects on the CPU that WebView2 draws on the GPU;

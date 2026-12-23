@@ -199,7 +199,7 @@ export function Bridge({ onClose }: { onClose: () => void }) {
         <span className="min-w-0 text-[11px] text-muted-foreground">
           {way === 'in'
             ? unanswered
-              ? `Answer ${count(unanswered)} more first.`
+              ? `${count(unanswered)} still ${unanswered === 1 ? 'needs' : 'need'} an answer.`
               : `Nothing changes until you press the button. ${name}'s files are only read.`
             : closed
               ? `A copy of ${name}'s list is kept first, and you can undo this.`
