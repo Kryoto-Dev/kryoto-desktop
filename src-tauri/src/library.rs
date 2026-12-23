@@ -1952,6 +1952,13 @@ async fn launch_with(app: AppHandle, running: State<'_, Running>, id: String, en
         }
         all.insert(id.clone(), session.clone());
     }
+    // Its folder is being moved, repaired, put back or uninstalled (busy.rs).
+    if let Some(doing) = crate::busy::doing(&id) {
+        if let Ok(mut all) = running.0.lock() {
+            all.remove(&id);
+        }
+        return Err(format!("This game is {doing}. Press Play once that is done."));
+    }
     let task_id = id.clone();
     let task_session = session.clone();
     // Launch preparation includes synchronous file/process work and an async
