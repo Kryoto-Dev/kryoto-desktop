@@ -158,6 +158,8 @@ impl Journal {
 
 /// Every file under `root`, as `/`-separated paths relative to it.
 fn files(root: &Path) -> Vec<String> {
+    // Kryoto's own records at its top never go into the game (`move_tree`).
+    let stays = |rel: &str| crate::downloads::STAYS.contains(&rel);
     let mut out = Vec::new();
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
@@ -169,6 +171,9 @@ fn files(root: &Path) -> Vec<String> {
                 Ok(_) => {
                     if let Ok(rel) = path.strip_prefix(root) {
                         out.push(rel.to_string_lossy().replace('\\', "/"));
+                        if out.last().is_some_and(|rel| stays(rel)) {
+                            out.pop();
+                        }
                     }
                 }
                 Err(_) => {}
@@ -369,6 +374,16 @@ pub fn forget(data_dir: &Path, slug: &str) {
     }
 }
 
+/// A put-in that was cut off is about to be finished instead of taken back
+/// (put_in.rs), so its journal must never be rolled back over the new build:
+/// one still at "applying", or on a drive that is not connected now.
+pub fn forget_unfinished(data_dir: &Path, slug: &str) {
+    let Some(dir) = read_index(data_dir).get(slug).cloned() else { return };
+    if Journal::load(Path::new(&dir)).is_none_or(|j| j.state == State::Applying) {
+        forget(data_dir, slug);
+    }
+}
+
 /// The newest journal for a game, if its copies are still where they were.
 pub fn latest(data_dir: &Path, slug: &str) -> Option<Journal> {
     let dir = read_index(data_dir).get(slug)?.clone();
@@ -408,7 +423,9 @@ pub fn recover_on_start<R: Runtime>(app: &AppHandle<R>) {
     let app = app.clone();
     std::thread::spawn(move || {
         let library = crate::library::load(&app);
-        for found in interrupted(&data) {
+        let cut_off = interrupted(&data);
+        let put_back: Vec<String> = cut_off.iter().map(|j| j.slug.clone()).collect();
+        for found in cut_off {
             let games = library.as_deref().unwrap_or_default();
             let id = games.iter().find(|g| g.slug.as_deref() == Some(found.slug.as_str())).map_or_else(|| found.slug.clone(), |g| g.id.clone());
             let (app, data) = (app.clone(), data.clone());
@@ -416,7 +433,10 @@ pub fn recover_on_start<R: Runtime>(app: &AppHandle<R>) {
         }
         // A library that could not be read does not say which games are gone.
         match library {
-            Ok(games) => crate::addons::recover_on_start(&app, &games),
+            Ok(games) => {
+                crate::addons::recover_on_start(&app, &games);
+                crate::put_in::finish_on_start(&app, &games, &put_back);
+            }
             Err(e) => crate::logging::warn("addons", &format!("the library could not be read, so cut-off add-ons wait: {e}")),
         }
     });
@@ -432,6 +452,14 @@ fn put_back_on_start<R: Runtime>(app: &AppHandle<R>, data: &Path, found: &Journa
         // Its add-ons' copies of the files it wrote over are back too.
         crate::addons::update_undone(app, &j);
         step_back(data, &j);
+    } else {
+        // Some of it is back and some is not: not to be played as it is.
+        let _ = crate::library::update(app, |games| {
+            if let Some(g) = games.iter_mut().find(|g| g.slug.as_deref() == Some(j.slug.as_str())) {
+                g.going_in = Some(j.from_version.clone().unwrap_or_default());
+            }
+            Ok(())
+        });
     }
     let (title, body) = match &res {
         Ok(()) => (
@@ -497,6 +525,7 @@ fn place_now(j: &Journal, install: &Path, top: PathBuf) -> PathBuf {
 fn library_back(games: &mut [crate::library::LibraryGame], j: &Journal, dest: &Path) {
     let Some(g) = games.iter_mut().find(|g| g.slug.as_deref() == Some(j.slug.as_str())) else { return };
     g.version = j.from_version.clone();
+    g.going_in = None;
     if let Some(before) = &j.before {
         before.put_back(g, dest);
     }

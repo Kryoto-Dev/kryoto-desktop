@@ -222,6 +222,27 @@ pub async fn release_of_row<R: Runtime>(app: &AppHandle<R>, client: &reqwest::Cl
 /// (its token is short-lived), else, when kryo.to cannot be asked, what it
 /// was told before.
 pub async fn way_of_row<R: Runtime>(app: &AppHandle<R>, client: &reqwest::Client, row: &downloads::Download) -> Way {
+    match way_now(app, client, row).await {
+        Way::Kdn(kdn) => Way::Kdn(kdn),
+        // Cut off halfway into the game: it is finished with what is here,
+        // whatever kryo.to hands out now.
+        other => match row.kdn.clone().filter(|k| half_in(app, row, k)) {
+            Some(kdn) => Way::Kdn(kdn),
+            None => other,
+        },
+    }
+}
+
+/// Whether the row's own build is the one half in its game, with the rest of it
+/// in the staging folder still.
+fn half_in<R: Runtime>(app: &AppHandle<R>, row: &downloads::Download, kdn: &KdnRelease) -> bool {
+    let (Some(staging), true) = (row.staging.as_deref(), row.addon_release.is_none() && row.slug.is_some()) else { return false };
+    let marked = |g: &LibraryGame| g.slug == row.slug && g.going_in.as_deref().and_then(|n| n.split(' ').next()) == Some(kdn.manifest_id.as_str());
+    crate::library::load(app).is_ok_and(|games| games.iter().any(marked))
+        && kept_manifest(app, &kdn.manifest_id).is_some_and(|m| Install::begun(&m, &kdn.manifest_id, Path::new(staging)).is_some())
+}
+
+async fn way_now<R: Runtime>(app: &AppHandle<R>, client: &reqwest::Client, row: &downloads::Download) -> Way {
     let before = |kdn: Option<KdnRelease>| kdn.map_or(Way::Archive, Way::Kdn);
     // No key to trust, nothing to install: kryo.to is not even asked.
     let Some(slug) = row.slug.as_deref().filter(|_| !trusted_keys().is_empty()) else { return Way::Archive };
@@ -263,7 +284,7 @@ pub async fn start_from_page<R: Runtime>(app: &AppHandle<R>, slug: &str, release
 
 /// Whether the game is on this PC as exactly this build, its folder included.
 fn has_build(game: &LibraryGame, listed: &Listed) -> bool {
-    game.kdn_manifest.as_deref() == Some(listed.manifest_id.as_str()) && Path::new(&game.install_dir).is_dir()
+    game.kdn_manifest.as_deref() == Some(listed.manifest_id.as_str()) && game.going_in.is_none() && Path::new(&game.install_dir).is_dir()
 }
 
 async fn start_listed<R: Runtime>(app: &AppHandle<R>, slug: &str, release: Option<&str>, page: bool) -> Result<Option<String>, String> {
@@ -955,6 +976,7 @@ fn base_of(game: &LibraryGame) -> Option<PathBuf> {
 
 /// What there is to do: which files to write, which to delete, and where
 /// chunks may already be on this PC.
+#[derive(Default)]
 struct Work {
     files: Vec<u32>,
     removed: Vec<String>,
@@ -977,6 +999,38 @@ fn work_for_update(old: &Manifest, old_parts: &[String], new: &Manifest, dir: &P
     }));
     files.sort_unstable();
     Work { files, removed: d.removed, local: LocalChunks::from_manifest(old, dir) }
+}
+
+/// This very build was cut off going in (`half`, the game's mark): the rest of
+/// it is in the staging folder still, and what went in is copied back from the
+/// game, each piece checked, so only what a power cut lost is fetched.
+fn rest_of_half(half: &str, m: &Manifest, mid: &str, parts: &[String], staging: &Path, dest: &Path, before: &mut Option<Work>) -> Option<Work> {
+    let files = Some(half).filter(|h| *h == put_in_name(mid, parts)).and_then(|_| Install::begun(m, mid, staging))?;
+    let mut work = before.take().unwrap_or_default();
+    work.files = files;
+    work.local.merge(LocalChunks::from_manifest(m, dest));
+    Some(work)
+}
+
+/// A folder no manifest speaks for: installed from an archive before KDN, left
+/// behind, or with another build cut off going in. Read once and taken over,
+/// only what differs is fetched. `before`: what an update of the installed build
+/// would have been. Its list no longer says what each file is, only which go.
+fn work_over_folder(m: &Manifest, dest: &Path, had: &[String], parts: &[String], before: Option<Work>, stop: Option<&AtomicBool>, progress: &dyn Fn(u64)) -> kryoto_depot::Result<Work> {
+    let all = m.files_of(parts);
+    let found = kryoto_depot::local::adopt(m, dest, &all, stop, progress)?;
+    let same: std::collections::HashSet<u32> = found.same.into_iter().collect();
+    let files = all.into_iter().filter(|f| !same.contains(f)).collect();
+    let mut local = found.chunks;
+    if let Some(before) = before {
+        local.merge(before.local);
+        return Ok(Work { files, removed: before.removed, local });
+    }
+    // The installed build's own list is lost: what an unticked part put here is
+    // known from this one's.
+    let dropped = |p: &String| had.contains(p) && !parts.contains(p);
+    let removed = m.files.iter().filter(|f| f.part.as_ref().is_some_and(dropped)).map(|f| f.path.clone()).collect();
+    Ok(Work { files, removed, local })
 }
 
 /// The install in `staging`: the one begun there before, else a new one with
@@ -1273,7 +1327,10 @@ pub async fn run<R: Runtime>(
         let (app, id, flag, m, dest, parts, had) = (app.clone(), id.to_string(), flag.clone(), manifest.clone(), dest.clone(), parts.clone(), old_parts.clone());
         // What the game's add-ons put there: theirs, and more chunks to copy from.
         let game = existing.clone();
+        let (staging, mid) = (staging.clone(), kdn.manifest_id.clone());
         blocking(move || -> Result<Work, String> {
+            let half = game.as_ref().and_then(|g| g.going_in.clone());
+            let mut before = None;
             if let Some(old) = old {
                 let (theirs, addon_places) = game
                     .map(|g| {
@@ -1283,17 +1340,20 @@ pub async fn run<R: Runtime>(
                     .unwrap_or_default();
                 let mut work = work_for_update(&old, &had, &m, &dest, &parts, &|p| theirs.contains(&crate::release_files::key(p)));
                 work.local.merge(addon_places);
+                if half.is_none() {
+                    return Ok(work);
+                }
+                before = Some(work);
+            }
+            if let Some(work) = half.and_then(|h| rest_of_half(&h, &m, &mid, &parts, &staging, &dest, &mut before)) {
                 return Ok(work);
             }
-            let all = m.files_of(&parts);
             if !dest.is_dir() {
-                return Ok(Work { files: all, removed: Vec::new(), local: LocalChunks::default() });
+                return Ok(Work { files: m.files_of(&parts), removed: Vec::new(), local: LocalChunks::default() });
             }
-            // Installed from an archive before KDN, or a folder left behind:
-            // read once and taken over, only what differs is fetched.
-            let total: u64 = all.iter().map(|&f| m.files[f as usize].size).sum();
+            let total: u64 = m.files_of(&parts).iter().map(|&f| m.files[f as usize].size).sum();
             let halt = Halt::of(&flag);
-            let found = kryoto_depot::local::adopt(&m, &dest, &all, Some(&halt.now), &|n| {
+            let work = work_over_folder(&m, &dest, &had, &parts, before, Some(&halt.now), &|n| {
                 halt.look();
                 downloads::edit_row(&app, &id, |d| {
                     d.extracted = n.min(total);
@@ -1304,12 +1364,7 @@ pub async fn run<R: Runtime>(
             })
             .map_err(|e| e.to_string())?;
             downloads::edit_row(&app, &id, |d| d.notice = None);
-            let same: std::collections::HashSet<u32> = found.same.into_iter().collect();
-            // The installed build's own list is lost: what an unticked part put
-            // here is known from this one's.
-            let dropped: Vec<String> = had.into_iter().filter(|p| !parts.contains(p)).collect();
-            let removed = m.files.iter().filter(|f| f.part.as_ref().is_some_and(|p| dropped.contains(p))).map(|f| f.path.clone()).collect();
-            Ok(Work { files: all.into_iter().filter(|f| !same.contains(f)).collect(), removed, local: found.chunks })
+            Ok(work)
         })
         .await??
     };
@@ -1360,6 +1415,10 @@ pub async fn run<R: Runtime>(
     let (repair_lock, achievements_back) = downloads::set_repair_aside(app, &dest, existing.as_ref())?;
     let addons = existing.as_ref().filter(|g| !g.addons.is_empty()).map(|g| (crate::addons::game_root(app, g), g.addons.clone()));
     let gone = removed.clone();
+    let mark = crate::put_in::Mark::on(app, existing.as_ref(), put_in_name(&kdn.manifest_id, &parts));
+    if let Some(slug) = item.slug.as_deref().filter(|_| mark.stood()) {
+        crate::game_update::forget_unfinished(&crate::game_update::data_dir(app), slug);
+    }
     let swap = Swap {
         staging: staging.clone(),
         dest: dest.clone(),
@@ -1373,7 +1432,8 @@ pub async fn run<R: Runtime>(
             }
             None => removed,
         },
-        backup: existing.as_ref().filter(|_| !settings.update_backup_dir.trim().is_empty()).map(|g| Backup {
+        // Half put in already: a copy of that mix is nothing to go back to.
+        backup: existing.as_ref().filter(|_| !settings.update_backup_dir.trim().is_empty() && !mark.stood()).map(|g| Backup {
             root: PathBuf::from(settings.update_backup_dir.trim()),
             data: crate::game_update::data_dir(app),
             slug: item.slug.clone().unwrap_or_default(),
@@ -1385,6 +1445,7 @@ pub async fn run<R: Runtime>(
             from_parts: (g.kdn_manifest.is_some() && g.kdn_parts != parts).then(|| g.kdn_parts.clone()),
         }),
         addons: addons.clone(),
+        mark,
     };
     let (journal, over_addons, layered) = blocking(move || swap.run()).await??;
 
@@ -1395,6 +1456,8 @@ pub async fn run<R: Runtime>(
     entry.kdn_parts = parts.clone();
     entry.kdn_inside = root.strip_prefix(&dest).map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_default();
     let game = crate::library::upsert_installed(app, entry)?;
+    // Only now: until the library says so, a crash is carried on from there.
+    let _ = tokio::task::spawn_blocking(move || std::fs::remove_dir_all(staging)).await;
     if existing.is_none() {
         crate::shortcuts::after_install(app, &game);
     }
@@ -1773,6 +1836,14 @@ struct Swap {
     gone: Vec<String>,
     backup: Option<Backup>,
     addons: Option<(PathBuf, Vec<crate::addons::InstalledAddon>)>,
+    mark: crate::put_in::Mark,
+}
+
+/// A build with its parts, as the mark on a game names what is going in.
+fn put_in_name(manifest_id: &str, parts: &[String]) -> String {
+    let mut name = vec![manifest_id.to_string()];
+    name.extend(parts.iter().cloned().collect::<std::collections::BTreeSet<_>>());
+    name.join(" ")
 }
 
 struct Backup {
@@ -1794,28 +1865,26 @@ type Swapped = (Option<crate::game_update::Journal>, Vec<String>, Vec<crate::add
 
 impl Swap {
     fn run(self) -> Result<Swapped, String> {
-        let Swap { staging, dest, removed, gone, backup, addons } = self;
+        let Swap { staging, dest, removed, gone, backup, addons, mark } = self;
         if !dest.exists() {
             // A new game: one rename, all of it there or none of it.
             rename_fresh(&staging, &dest).map_err(|e| downloads::explain_os_error(format!("Installing into {} failed: {e}", dest.display())))?;
             kryoto_depot::install::forget_progress(&dest);
             return Ok((None, Vec::new(), Vec::new()));
         }
-        let progress = kryoto_depot::install::forget_progress(&staging);
+        // The record of what is in the staging folder stays there until the
+        // library is updated: Retry, or the next start after a crash, goes on
+        // from it, and need not download it all again.
         // What an add-on lies over goes under it, so it is out of the merge.
         let (root, mut list) = addons.unwrap_or_else(|| (dest.clone(), Vec::new()));
-        // Nothing has gone into the game yet when these fail (no room for the
-        // backup, say), so Retry need not download it all again.
-        let kept = |_: &String| kryoto_depot::install::put_progress_back(&staging, progress.as_deref());
-        let under = crate::addons::Under::plan(&list, &root, &staging, &dest, &gone).inspect_err(kept)?;
+        let under = crate::addons::Under::plan(&list, &root, &staging, &dest, &gone)?;
         let journal = match backup {
             Some(b) => {
                 let mut j = crate::game_update::prepare_with(
                     crate::game_update::Prepare { slug: &b.slug, title: &b.title, staging: &staging, dest: &dest, backup_root: &b.root, from_version: b.from_version, to_version: b.to_version },
                     &removed,
                     b.from_manifest,
-                )
-                .inspect_err(kept)?;
+                )?;
                 j.before = b.before;
                 j.from_parts = b.from_parts;
                 under.back_up(&list, &root, &mut j)?;
@@ -1826,11 +1895,12 @@ impl Swap {
             None => None,
         };
         let over_addons = crate::addons::shipped(&list, &root, &staging, &dest);
-        if let Err(e) = downloads::move_tree(&staging, &dest) {
+        if let Err(e) = crate::put_in::merge(&mark, &staging, &dest) {
             under.discard();
             return Err(match journal {
                 Some((mut j, data)) => match crate::game_update::restore(&mut j) {
                     Ok(()) => {
+                        mark.back();
                         crate::game_update::step_back(&data, &j);
                         format!("The update could not be applied ({e}), so the previous build was put back.")
                     }
@@ -1839,7 +1909,6 @@ impl Swap {
                 None => downloads::explain_os_error(format!("Installing into {} failed: {e}", dest.display())),
             });
         }
-        let _ = std::fs::remove_dir_all(&staging);
         // The game itself is in: Verify brings back what could not be kept.
         if let Err(e) = under.apply(&mut list, &root) {
             crate::logging::warn("addons", &e);
@@ -1910,6 +1979,11 @@ pub async fn kdn_verify(app: AppHandle, game_id: String) -> Result<VerifyProgres
     VERIFYING.lock().unwrap_or_else(|p| p.into_inner()).retain(|(id, _)| *id != game_id);
     if stop.load(Ordering::SeqCst) != RUN {
         return Ok(VerifyProgress { game_id, stage: "cancelled", done: 0, total: 0, damaged: 0, error: None });
+    }
+    // Every file is the installed build's again, whatever was going in before.
+    if game.going_in.is_some() && done.as_ref().is_ok_and(|p| p.stage == "done") {
+        crate::put_in::put(&app, &game.id, None)?;
+        let _ = app.emit("library-changed", ());
     }
     done
 }
@@ -2754,7 +2828,7 @@ mod tests {
             work.removed.retain(|p| !theirs.contains(&crate::release_files::key(p)));
             work
         };
-        let swap = |removed: Vec<String>, list: &[crate::addons::InstalledAddon]| Swap { staging: staging.clone(), dest: dest.clone(), gone: removed.clone(), removed, backup: None, addons: Some((dest.clone(), list.to_vec())) }.run().unwrap().1;
+        let swap = |removed: Vec<String>, list: &[crate::addons::InstalledAddon]| Swap { staging: staging.clone(), dest: dest.clone(), gone: removed.clone(), removed, backup: None, addons: Some((dest.clone(), list.to_vec())), mark: crate::put_in::Mark::none() }.run().unwrap().1;
 
         let (dlc, german) = (vec!["dlc:10".to_string()], vec!["lang:german".to_string()]);
         get(m.clone(), id.clone(), staging.clone(), m.files_of(&dlc), LocalChunks::default()).await;
@@ -2840,9 +2914,10 @@ mod tests {
                 before: None,
                 from_parts: None,
             };
-            let swap = Swap { staging: staging.clone(), dest: dest.clone(), removed: Vec::new(), gone: vec!["gone.pak".into()], backup: Some(backup), addons: Some((dest.clone(), list)) };
+            let swap = Swap { staging: staging.clone(), dest: dest.clone(), removed: Vec::new(), gone: vec!["gone.pak".into()], backup: Some(backup), addons: Some((dest.clone(), list)), mark: crate::put_in::Mark::none() };
             let (journal, over, mut list) = swap.run().unwrap();
-            assert!(over.is_empty() && !staging.exists() && !staging.with_extension("under").exists());
+            assert!(over.is_empty() && !staging.with_extension("under").exists());
+            std::fs::remove_dir_all(&staging).unwrap();
             let now = ["api.dll", "a.pak", "gone.pak", "fresh.pak", "plain.pak"].map(|f| read(f).unwrap());
             assert_eq!(now, ["api online", "a dlc", "gone dlc", "fresh dlc", "plain 2"]);
             assert_eq!(list[0].replaced, ["a.pak", "api.dll", "fresh.pak"]);
@@ -2892,7 +2967,7 @@ mod tests {
         fetch_missing(first.clone(), &l).await.unwrap();
         first.finish().unwrap();
         drop(first);
-        let swap = |removed: Vec<String>, backup| Swap { staging: staging.clone(), dest: dest.clone(), gone: removed.clone(), removed, backup, addons: None };
+        let swap = |removed: Vec<String>, backup| Swap { staging: staging.clone(), dest: dest.clone(), gone: removed.clone(), removed, backup, addons: None, mark: crate::put_in::Mark::none() };
         swap(Vec::new(), None).run().unwrap();
         assert!(dest.join("dlc/quest.pak").is_file() && !dest.join("german").exists());
         put(dest.join("dlc/mine.txt"), b"mine");
@@ -2936,7 +3011,7 @@ mod tests {
         nothing.finish().unwrap();
         drop(nothing);
         swap(work.removed, None).run().unwrap();
-        assert!(!dest.join("dlc/quest.pak").exists() && !staging.exists());
+        assert!(!dest.join("dlc/quest.pak").exists() && downloads::staged_files(&staging).iter().all(|f| downloads::STAYS.contains(&f.as_str())));
     }
 
     /// The game was moved, put back a build or uninstalled while its update
@@ -2986,7 +3061,7 @@ mod tests {
             before: None,
             from_parts: None,
         };
-        let swap = Swap { staging: staging.clone(), dest: dest.clone(), removed: Vec::new(), gone: Vec::new(), backup: Some(backup), addons: None };
+        let swap = Swap { staging: staging.clone(), dest: dest.clone(), removed: Vec::new(), gone: Vec::new(), backup: Some(backup), addons: None, mark: crate::put_in::Mark::none() };
         assert!(swap.run().is_err());
         assert_eq!(std::fs::read(dest.join("Game.exe")).unwrap(), b"the old build");
         assert!(Install::resumes(&m, &id, &staging, &m.files_of(&[])), "the download is kept");
@@ -3045,7 +3120,7 @@ mod tests {
         fetch_missing(first.clone(), &l).await.unwrap();
         first.finish().unwrap();
         drop(first);
-        let swap = |removed: Vec<String>, backup| Swap { staging: staging.clone(), dest: dest.clone(), gone: removed.clone(), removed, backup, addons: None };
+        let swap = |removed: Vec<String>, backup| Swap { staging: staging.clone(), dest: dest.clone(), gone: removed.clone(), removed, backup, addons: None, mark: crate::put_in::Mark::none() };
         swap(Vec::new(), None).run().unwrap();
         assert_eq!(hashes(&dest), hashes(&v1));
         put(dest.join("saves/mine.sav"), b"mine");
@@ -3082,12 +3157,115 @@ mod tests {
         let mut want = hashes(&v2);
         want.insert("saves/mine.sav".into(), hex::encode(kryoto_depot::id::sha256(b"mine")));
         assert_eq!(hashes(&dest), want);
-        assert!(!staging.exists());
+        assert!(!dest.join(kryoto_depot::install::PROGRESS_FILE).exists());
         // As the next start or Undo reads it.
         let mut journal = crate::game_update::Journal::load(Path::new(&journal.unwrap().dir)).unwrap();
         assert_eq!(journal.from_manifest.as_deref(), Some(old_id.as_str()));
         assert_eq!(journal.before.as_ref().and_then(|b| b.build_sha.as_deref()), Some("archive-sha"), "an archive's build is kept for Undo");
         crate::game_update::restore(&mut journal).unwrap();
         assert_eq!(hashes(&dest), before);
+    }
+
+    /// An update cut off while its files went in, with no backup folder: the same
+    /// build is finished from what is on this PC, another build comes out whole.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_update_cut_off_halfway_is_finished() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = |name: &str| tmp.path().join(name);
+        for v in ["v1", "v2", "v3"] {
+            sample_game(&dir(v));
+        }
+        let exe = |v: &str, seed| {
+            let mut exe = noise(6 << 20, 1);
+            exe[3 << 20..(3 << 20) + 100].fill(seed);
+            put(dir(v).join("Game.exe"), &exe);
+        };
+        exe("v2", 9);
+        put(dir("v2").join("data/new.pak"), &noise(1 << 20, 9));
+        put(dir("v2").join("scripts/s7.txt"), b"changed in 2 only");
+        std::fs::remove_file(dir("v2").join("data/b.pak")).unwrap();
+        exe("v3", 5);
+        let store = FolderStore::new(dir("store")).unwrap();
+        let ((old, _), (new, new_id), (third, third_id)) = (publish(&dir("v1"), &store), publish(&dir("v2"), &store), publish(&dir("v3"), &store));
+        let base = serve(store.root().to_path_buf(), Arc::default()).await;
+        let l = line(&base, 0);
+        let received = || l.counters.received.swap(0, Ordering::SeqCst);
+        let (dest, staging) = (dir("Game"), dir(".Game.installing"));
+        let marked = Arc::new(Mutex::new(Vec::<bool>::new()));
+        let mark = |stood| {
+            let marked = marked.clone();
+            crate::put_in::Mark::told(stood, move |on| marked.lock().unwrap().push(on))
+        };
+        let swap = |removed: &[String], stood| Swap { staging: staging.clone(), dest: dest.clone(), gone: removed.to_vec(), removed: removed.to_vec(), backup: None, addons: None, mark: mark(stood) };
+        let fetch = |m: Arc<Manifest>, id: String, work: &Work| {
+            let install = Arc::new(start_or_resume(m, &id, &staging, work.files.clone(), |_| Ok(())).unwrap());
+            install.fill_from(&work.local, None, &|_| {}).unwrap();
+            let l = &l;
+            async move {
+                fetch_missing(install.clone(), l).await.unwrap();
+                install.finish().unwrap();
+            }
+        };
+        // Half of build 2 in build 1: something holds the folder's last file.
+        let cut_off = || {
+            let _ = std::fs::remove_dir_all(&dest);
+            let _ = std::fs::remove_dir_all(&staging);
+            for f in walkdir::WalkDir::new(dir("v1")).into_iter().flatten().filter(|e| e.file_type().is_file()) {
+                put(dest.join(f.path().strip_prefix(dir("v1")).unwrap()), &std::fs::read(f.path()).unwrap());
+            }
+            work_for_update(&old, &[], &new, &dest, &[], &|_| false)
+        };
+        let block = |on: bool| {
+            let file = dest.join("scripts/s7.txt");
+            if on {
+                std::fs::remove_file(&file).unwrap();
+                put(file.join("in-the-way"), b"");
+            } else {
+                std::fs::remove_dir_all(&file).unwrap();
+            }
+        };
+        let half = put_in_name(&new_id, &[]);
+
+        let work = cut_off();
+        fetch(new.clone(), new_id.clone(), &work).await;
+        block(true);
+        assert!(swap(&work.removed, false).run().is_err());
+        block(false);
+        if cfg!(windows) {
+            // In the order Windows lists a folder: data, Game.exe, then scripts.
+            assert_eq!(*marked.lock().unwrap(), [true], "marked, and still marked");
+            assert!(dest.join("data/new.pak").is_file() && !staging.join("Game.exe").exists() && dest.join("data/b.pak").is_file());
+        }
+
+        // The power cut also lost a piece of a file that had gone in.
+        received();
+        let mut lost = std::fs::read(dest.join("data/new.pak")).unwrap();
+        lost[..4096].fill(0);
+        std::fs::write(dest.join("data/new.pak"), lost).unwrap();
+        let mut before = Some(work_for_update(&old, &[], &new, &dest, &[], &|_| false));
+        let work = rest_of_half(&half, &new, &new_id, &[], &staging, &dest, &mut before).expect("the rest is still there");
+        fetch(new.clone(), new_id.clone(), &work).await;
+        assert!((1..=1 << 20).contains(&received()), "only the lost piece is fetched again");
+        swap(&work.removed, true).run().unwrap();
+        assert_eq!(hashes(&dest), hashes(&dir("v2")));
+
+        // Cut off again, and kryo.to has build 3 by now: s7.txt is in 1 and 3
+        // alike, so the installed build's list would have left build 2's there.
+        let work = cut_off();
+        fetch(new.clone(), new_id.clone(), &work).await;
+        swap(&[], false).run().unwrap();
+        std::fs::remove_dir_all(&staging).unwrap();
+        let update = work_for_update(&old, &[], &third, &dest, &[], &|_| false);
+        let s7 = third.files.iter().position(|f| f.path == "scripts/s7.txt").unwrap() as u32;
+        let mut before = Some(update);
+        assert!(rest_of_half(&half, &third, &third_id, &[], &staging, &dest, &mut before).is_none());
+        let work = work_over_folder(&third, &dest, &[], &[], before, None, &|_| {}).unwrap();
+        assert!(work.files.contains(&s7));
+        fetch(third.clone(), third_id.clone(), &work).await;
+        swap(&work.removed, true).run().unwrap();
+        let mut now = hashes(&dest);
+        // Not build 3's and maybe the player's: left alone.
+        now.remove("data/new.pak");
+        assert_eq!(now, hashes(&dir("v3")));
     }
 }

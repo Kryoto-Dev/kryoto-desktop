@@ -92,6 +92,10 @@ pub struct LibraryGame {
     pub kdn_inside: String,
     /// The parts (DLC, languages) installed with it.
     pub kdn_parts: Vec<String>,
+    /// Set while a new build goes into its folder (put_in.rs): which one. Still
+    /// set later, that was cut off halfway and the folder is a mix of two.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub going_in: Option<String>,
     /// Installed from the player's own archive that matched no file kryo.to
     /// lists (an older build, a re-pack, a mirror's changed copy): never
     /// shown as Kryoto's copy, and kryo.to's build is offered as an update.
@@ -439,11 +443,21 @@ fn save<R: Runtime>(app: &AppHandle<R>, games: &[LibraryGame]) -> Result<(), Str
     Ok(())
 }
 
-fn write_synced(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn write_synced(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     let mut f = std::fs::File::create(path)?;
     f.write_all(bytes)?;
     f.sync_all()
+}
+
+/// A file somebody else wrote, on the disk for good. Windows only flushes a file
+/// that is open for writing; one marked read-only cannot be, and is let be.
+pub(crate) fn flush(path: &Path) -> std::io::Result<()> {
+    match std::fs::OpenOptions::new().write(true).open(path) {
+        Ok(f) => f.sync_all(),
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => Ok(()),
+        Err(e) => Err(e),
+    }
 }
 
 /// Each installed game also keeps its own entry in its folder
@@ -1214,6 +1228,8 @@ pub fn upsert_installed<R: Runtime>(app: &AppHandle<R>, mut game: LibraryGame) -
                 slot.kdn_manifest = game.kdn_manifest.clone();
                 slot.kdn_parts = game.kdn_parts.clone();
                 slot.kdn_inside = game.kdn_inside.clone();
+                // The whole build is in.
+                slot.going_in = None;
                 slot.unverified = game.unverified;
                 slot.pinned_version = game.pinned_version.clone();
                 slot.logo = game.logo.clone().or(slot.logo.take());
@@ -1443,6 +1459,7 @@ fn keep_installed(next: &mut LibraryGame, slot: &LibraryGame) {
     next.kdn_manifest = slot.kdn_manifest.clone();
     next.kdn_parts = slot.kdn_parts.clone();
     next.kdn_inside = slot.kdn_inside.clone();
+    next.going_in = slot.going_in.clone();
     next.version = slot.version.clone();
     next.build_sha = slot.build_sha.clone();
     next.unverified = slot.unverified;
@@ -1952,6 +1969,10 @@ async fn launch_with(app: AppHandle, running: State<'_, Running>, id: String, en
     // Its new files are about to go over the old ones (downloads.rs `install`).
     if load(&app)?.iter().find(|g| g.id == id).and_then(|g| g.slug.as_deref()).is_some_and(|slug| crate::downloads::unpacking(&app, slug)) {
         return Err("It is being updated. Press Play once that is done.".into());
+    }
+    // An update that was cut off halfway left a mix of two builds.
+    if let Some(game) = load(&app)?.iter().find(|g| g.id == id) {
+        crate::put_in::can_launch(&app, game)?;
     }
     let session = Arc::new(crate::handoff::Session::default());
     {

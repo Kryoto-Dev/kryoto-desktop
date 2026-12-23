@@ -38,6 +38,15 @@ test('the mirrors notices of downloads.rs too', () => {
   for (const [text] of code.matchAll(/(?:kryo\.to does not hand out|This release is not on a mirror|This game is in Downloads already)[^"]+/g)) assert.ok(kdnSaid(text), text)
 })
 
+test('and why Play cannot start a game whose update stopped halfway (put_in.rs)', () => {
+  const code = read('../../src-tauri/src/put_in.rs')
+  const said = [...code.matchAll(/format!\("(The last update of [^"]+)"\)/g)].map((m) => m[1]!)
+  assert.equal(said.length, 3)
+  const keys = said.map((s) => kdnSaid(s.replace('{title}', 'Hades II'))).map((f) => (assert.equal(f?.vars.title, 'Hades II'), f!.key))
+  assert.equal(new Set(keys).size, 3)
+  for (const key of keys) assert.ok(english[key], `${key} is not in en/kdn.json`)
+})
+
 test('what was in the sentence is kept, and a reason is said in the same language', () => {
   const t = (key: string, vars?: Record<string, unknown>) => `${key}${vars && Object.keys(vars).length ? JSON.stringify(vars) : ''}`
   assert.equal(kdnText(t as never, 'Connection trouble (no answer). Trying again in 8 s.'), 'kdn.said.tryingAgain{"reason":"kdn.said.noAnswer","seconds":"8"}')

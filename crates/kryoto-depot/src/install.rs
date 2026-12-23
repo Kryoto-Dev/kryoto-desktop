@@ -96,6 +96,13 @@ impl Install {
         read_progress(root, manifest_id, &files, manifest.chunks.len()).is_some()
     }
 
+    /// The files of the install of `manifest` begun in `root`, for a caller that
+    /// cannot tell them any more: some have gone into the game already.
+    pub fn begun(manifest: &Manifest, manifest_id: &str, root: &Path) -> Option<Vec<u32>> {
+        let saved: Saved = serde_json::from_slice(&std::fs::read(root.join(PROGRESS_FILE)).ok()?).ok()?;
+        (saved.manifest == manifest_id && saved.files.iter().all(|&f| (f as usize) < manifest.files.len())).then_some(saved.files)
+    }
+
     /// Start, or carry on, writing `files` (manifest indexes) of `manifest`
     /// into `root`. A progress file for the same manifest and files is taken
     /// up: its chunks count as written, and files that went missing or changed
@@ -528,21 +535,9 @@ impl Install {
     }
 }
 
-/// The files are in place: the progress file has done its work. What it held is
-/// for [`put_progress_back`], when they could not go where they belong after all.
-pub fn forget_progress(root: &Path) -> Option<Vec<u8>> {
-    let file = root.join(PROGRESS_FILE);
-    let held = std::fs::read(&file).ok();
-    let _ = std::fs::remove_file(file);
-    held
-}
-
-/// The files stay in `root` for another try, so what is written there counts
-/// again. One gone from there meanwhile is fetched again ([`Install::begin`]).
-pub fn put_progress_back(root: &Path, held: Option<&[u8]>) {
-    if let Some(held) = held {
-        let _ = std::fs::write(root.join(PROGRESS_FILE), held);
-    }
+/// The files are in place: the progress file has done its work.
+pub fn forget_progress(root: &Path) {
+    let _ = std::fs::remove_file(root.join(PROGRESS_FILE));
 }
 
 /// The chunks a progress file in `root` says are written, and whether the PC

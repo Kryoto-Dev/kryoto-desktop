@@ -15,6 +15,7 @@ import { useLivePlaytime } from '@/hooks/useLivePlaytime'
 import { byline, GameBanner } from '@/library/Art'
 import { formatLastPlayed, formatPlaytime } from '@/lib/format'
 import { errorText, isTauri } from '@/lib/bridge'
+import { kdnText } from '@/lib/kdn-text'
 import { cn } from '@/lib/utils'
 import { AddonsCard } from '@/library/AddonsCard'
 import { AntivirusCard } from '@/library/AntivirusCard'
@@ -297,6 +298,8 @@ export const GamePage = memo(function GamePage({
   const problem = error ?? (missing ? `Kryoto cannot find ${game.title} in its folder any more.` : null)
   // Left over from a repair: the player may simply want the files as they are.
   const repairStuck = !!error && /a repair was interrupted/i.test(error)
+  // An update cut off halfway: finished in Downloads, or by installing it again.
+  const half = error ? /stopped halfway, .* (Downloads|Reinstall) to finish it/.exec(error)?.[1] : undefined
 
   // The download, update and problem notices: under the art in Classic, inside the floating card on Shelf (reference Shelf-Game: the Get panel).
   const notices = (
@@ -324,7 +327,7 @@ export const GamePage = memo(function GamePage({
       {problem ? (
         <Banner tone="bad">
           <span className="grow text-xs">
-            {problem}
+            {kdnText(t, problem)}
             {folderGone ? <span className="block text-muted-foreground">Moved it? Point Kryoto at the game&apos;s .exe where it is now: your play time and settings stay. Or download it again.</span> : null}
             {repairStuck ? <span className="block text-muted-foreground">Changed the game yourself? Keep your files and Play works again. You can undo that on this page.</span> : null}
           </span>
@@ -343,6 +346,10 @@ export const GamePage = memo(function GamePage({
                 </Button>
               ) : null}
             </>
+          ) : half ? (
+            <Button size="sm" variant="primary" disabled={running} onClick={half === 'Downloads' ? onDownloads : onGetUpdate}>
+              {half === 'Downloads' ? t('updates.showDownloads') : 'Reinstall'}
+            </Button>
           ) : game.keepFiles ? null : (
             <>
               {repairStuck ? <Button size="sm" variant="primary" disabled={running} onClick={() => keepFiles(true)}>Keep my files</Button> : null}
