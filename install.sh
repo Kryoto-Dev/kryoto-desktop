@@ -50,8 +50,8 @@ done
 
 bold=$'\033[1m'; dim=$'\033[2m'; reset=$'\033[0m'
 [ -t 1 ] || { bold=''; dim=''; reset=''; }
-say() { printf '%s\n' "${bold}K//${reset} $*"; }
-fail() { printf '%s\n' "${bold}K//${reset} $*" >&2; exit 1; }
+say() { printf '%s\n' "${bold}kryo.to${reset} $*"; }
+fail() { printf '%s\n' "${bold}kryo.to${reset} $*" >&2; exit 1; }
 
 [ "$(uname -s)" = "Linux" ] || fail "This installer is for Linux. Windows: https://kryo.to/desktop"
 case "$(uname -m)" in

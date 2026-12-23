@@ -124,9 +124,9 @@ export const WHATS_NEW: { title: string; body: string; where: string; icon: Reac
     place: { kind: 'library' },
   },
   {
-    title: 'The K// menu',
-    body: 'Press the K// in the top left for the quick ways: the Store, searching your games, Downloads, adding a game, your last three games, Settings and Exit.',
-    where: 'Top left, K//',
+    title: 'The Kryoto menu',
+    body: 'Press the logo in the top left for the quick ways: the Store, searching your games, Downloads, adding a game, your last three games, Settings and Exit.',
+    where: 'Top left, the logo',
     icon: <LayoutGrid />,
     place: { kind: 'library' },
   },

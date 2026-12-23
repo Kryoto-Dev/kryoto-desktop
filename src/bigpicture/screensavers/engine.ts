@@ -162,7 +162,7 @@ export type VariantSpec = {
 
 /** With motion reduced, a new still this often. */
 export const STILL_MS = 180_000
-/** Rows a little closer than columns, as the mark's dots are (mark-data.ts). */
+/** Rows a little closer than columns. */
 export const ROW_PITCH = 0.885
 /** A dot's side as a share of a column (the matrix's 14% gaps: 0.62). */
 const DOT = 0.62

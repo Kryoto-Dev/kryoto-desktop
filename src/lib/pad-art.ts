@@ -9,7 +9,7 @@
  * white and black DualSense with its light bars, a black Switch Pro, a grey
  * universal pad. Every control is its own layer with its own id, so the
  * screen can light up what is pressed, move a stick with the real stick, and
- * point at the control a binding is about. The home button wears the K// mark.
+ * point at the control a binding is about. The home button wears the logo.
  *
  * Pure (no React, no DOM, no path aliases), so `scripts/pad-art.mjs` can also
  * write the drawings out as plain .svg files for kryoto-padmap's README.
@@ -82,7 +82,6 @@ const GLYPHS: Record<string, string[]> = {
   W: ['#...#', '#...#', '#.#.#', '#.#.#', '.#.#.'],
   N: ['#...#', '##..#', '#.#.#', '#..##', '#...#'],
   K: ['#.#', '#.#', '##.', '#.#', '#.#'],
-  '/': ['..#', '..#', '.#.', '#..', '#..'],
   L: ['#..', '#..', '#..', '#..', '###'],
   R: ['##.', '#.#', '##.', '#.#', '#.#'],
   T: ['###', '.#.', '.#.', '.#.', '.#.'],
@@ -95,6 +94,8 @@ const GLYPHS: Record<string, string[]> = {
   circle: ['.###.', '#...#', '#...#', '#...#', '.###.'],
   square: ['#####', '#...#', '#...#', '#...#', '#####'],
   triangle: ['..#..', '.#.#.', '.#.#.', '#...#', '#####'],
+  // The logo's icon (src/ui/logo) at half a pixel to its unit: K, light, D-pad, button.
+  logo: ['#.#....', '##...#.', '#.#....', '.......', '.#..###', '###.#.#', '.#..###'],
   // A stick cap's dish.
   dish: ['.###.', '#...#', '#...#', '#...#', '.###.'],
 }
@@ -132,9 +133,9 @@ type Part = {
 /** `decor`: drawn over the body, under the controls. */
 type Spec = { body: Shape; decor?: (body: Shape) => Part[]; parts: Part[] }
 
-/** The K// home button, the same on every pad. */
+/** The home button with the logo, the same on every pad. */
 const home = (cx: number, cy: number): Part => ({
-  control: 'guide', kind: 'btn', shape: rrect(cx - 7.5, cy - 4.5, cx + 7.5, cy + 4.5, 4.5), glyph: 'K//',
+  control: 'guide', kind: 'btn', shape: rrect(cx - 6.5, cy - 5.5, cx + 6.5, cy + 5.5, 4.5), glyph: 'logo',
 })
 
 /** A small key (View, Menu, Create, Share): big enough to show its face. */
@@ -241,9 +242,9 @@ const SPECS: Record<PadFamily, () => Spec> = {
       ...dpad(43, 37.5, 6.5, 5, 0),
       ...stick('rightstick', 67.5, 37.5, 7.5, 5.5),
       ...face(80, 27, 6.8, 4, FACE.xbox),
-      home(55.5, 18.5),
-      small('back', 47.5, 26.5),
-      small('start', 63.5, 26.5),
+      home(55.5, 21),
+      small('back', 45.5, 26.5),
+      small('start', 65.5, 26.5),
       small('misc1', 55.5, 31.5, 4, 3),
     ],
   }),
@@ -263,7 +264,7 @@ const SPECS: Record<PadFamily, () => Spec> = {
       ...stick('rightstick', 70, 34.5, 7, 5.2),
       small('back', 33.5, 20, 3, 5),
       small('start', mirror(33.5), 20, 3, 5),
-      home(55.5, 40.5),
+      home(55.5, 34.5),
     ],
   }),
   nintendo: () => ({
@@ -273,10 +274,10 @@ const SPECS: Record<PadFamily, () => Spec> = {
       ...dpad(43, 37.5, 6.5, 5, 0),
       ...stick('rightstick', 67.5, 37.5, 7.5, 5.5),
       ...face(80, 27, 6.8, 4, FACE.nintendo),
-      home(55.5, 18.5),
-      small('back', 46, 26, 5, 5, '-'),
-      small('start', 65, 26, 5, 5, '+'),
-      small('misc1', 55.5, 28, 4, 4),
+      home(55.5, 21),
+      small('back', 45.5, 26, 5, 5, '-'),
+      small('start', 65.5, 26, 5, 5, '+'),
+      small('misc1', 55.5, 31.5, 4, 4),
     ],
   }),
   generic: () => ({
@@ -286,9 +287,9 @@ const SPECS: Record<PadFamily, () => Spec> = {
       ...face(80, 28.5, 6.8, 4, FACE.generic),
       ...stick('leftstick', 44, 37.5, 7, 5),
       ...stick('rightstick', 67, 37.5, 7, 5),
-      small('back', 49, 28),
-      small('start', 62, 28),
-      home(55.5, 19.5),
+      small('back', 45.5, 27),
+      small('start', 65.5, 27),
+      home(55.5, 22),
     ],
   }),
 }

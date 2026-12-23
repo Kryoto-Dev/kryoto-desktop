@@ -1,20 +1,24 @@
+import { cn } from '@/lib/utils'
+import { coin, toPaths } from '@/ui/logo/scenes.mjs'
+
+/** Builds for 12, 14 and 16 px, a whole pixel to the cell; bigger in multiples of 16. */
+const BUILDS = [
+  { box: 12, d: 10 },
+  { box: 14, d: 12 },
+  { box: 16, d: 14 },
+].map((b) => ({ box: b.box, ...toPaths(coin(b)) }))
+
 /**
- * The Kryos coin, as kryo.to draws it at small sizes: a solid disc with K//
- * cut out of it, in the current colour. Only ever beside a balance.
+ * The Kryos coin, as kryo.to draws it: a stepped round face with the logo's K
+ * cut out of it and its edge under it, in the current colour. Only ever beside
+ * a balance.
  */
 export function KryosCoin({ size = 14, className }: { size?: number; className?: string }) {
+  const build = BUILDS[size < 14 ? 0 : size < 16 ? 1 : 2]!
   return (
-    <svg width={size} height={size} viewBox="0 0 16 16" aria-hidden className={className}>
-      <defs>
-        <mask id="kryos-coin-cut">
-          <rect width="16" height="16" fill="white" />
-          {/* K */}
-          <path d="M3.6 4.5h1.4v2.6l2.1-2.6h1.6L6.4 7.3l2.4 4.2H7.2L5.5 8.4l-.5.6v2.5H3.6z" fill="black" />
-          {/* // */}
-          <path d="M10.2 4.5h1.1l-1.9 7h-1.1zM12.5 4.5h1.1l-1.9 7h-1.1z" fill="black" />
-        </mask>
-      </defs>
-      <circle cx="8" cy="8" r="7.5" fill="currentColor" mask="url(#kryos-coin-cut)" />
+    <svg width={size} height={size} viewBox={`0 0 ${build.box} ${build.box}`} shapeRendering="crispEdges" aria-hidden className={cn('shrink-0', className)}>
+      <path d={build.side} fill="currentColor" fillOpacity="0.45" />
+      <path d={build.ink} fill="currentColor" />
     </svg>
   )
 }

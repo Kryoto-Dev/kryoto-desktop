@@ -1,7 +1,7 @@
 //! The Kryoto overlay (Suggestion #134): Ctrl+Shift+Tab over a game Kryoto
 //! started shows Kryoto as a narrow always-on-top panel on that game's monitor,
 //! and the same key (or Esc, or Close / Back to game) puts everything back. Off
-//! by default (Settings > Running games). Without a game it opens from the K//
+//! by default (Settings > Running games). Without a game it opens from the logo
 //! menu only: elsewhere the key belongs to the program in front (it is
 //! "previous tab" in every browser).
 //!

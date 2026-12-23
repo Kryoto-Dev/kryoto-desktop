@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { capDelay, capReady, dot, FULL, glyph, HALF, INK_ALPHA, isGlyph, levelOf, LOW, PEAK, pitchFor, restSpots, ROW_PITCH, type Scene, seeded, STILL_MS, TRACE, type VariantSpec, wholeBacking } from './engine.ts'
-import { MARK_CELLS, MARK_COLS, MARK_DOTS, MARK_ROWS } from './mark-data.ts'
+import { MARK_COLS, MARK_DOTS, MARK_ROWS } from './mark-data.ts'
 import { cellInk } from './matrix-ink.ts'
 import { clockDigits, COLON, NUMERAL_H, NUMERAL_W, NUMERALS } from './numerals.ts'
 import { makeShuffle, SHUFFLE_MS, shuffleOrder } from './shuffle.ts'
@@ -34,18 +34,13 @@ test('the clock reads the time in 24 hours, and in 12 without jumping sideways',
   assert.deepEqual(clockDigits(at(23, 59), true), { digits: '1159', pm: true })
 })
 
-test("the mark's dots are the Discord recipe's: every 2 x 4 block agrees with the character it was cut from", () => {
-  assert.equal(MARK_COLS, 40)
-  assert.equal(MARK_ROWS, 24)
-  for (const row of MARK_DOTS) assert.match(row, /^[#+.]{40}$/)
-  assert.equal(MARK_CELLS.length, 6)
-  for (const row of MARK_CELLS) assert.match(row, /^[#+.]{20}$/)
-  for (let r = 0; r < 6; r++) {
-    for (let c = 0; c < 20; c++) {
-      let full = 0
-      for (let y = 0; y < 4; y++) for (let x = 0; x < 2; x++) if (MARK_DOTS[r * 4 + y]![c * 2 + x] === '#') full++
-      assert.equal(full >= 4, MARK_CELLS[r]![c] === '#', `character ${c},${r}`)
-    }
+test("the mark's dots are the logo's icon, two by two to its unit", () => {
+  assert.equal(MARK_COLS, 28)
+  assert.equal(MARK_ROWS, 28)
+  for (const row of MARK_DOTS) assert.match(row, /^[#.]{28}$/)
+  for (let y = 0; y < 28; y += 2) {
+    assert.equal(MARK_DOTS[y], MARK_DOTS[y + 1])
+    for (let x = 0; x < 28; x += 2) assert.equal(MARK_DOTS[y]![x], MARK_DOTS[y]![x + 1])
   }
 })
 
