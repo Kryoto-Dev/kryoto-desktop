@@ -4,6 +4,9 @@ import { AsciiBar, Button, Caption, Card, Check, Label } from '@/ui'
 import { call, errorText, on } from '@/lib/bridge'
 import { pickPath } from '@/lib/pick'
 import type { LibraryGame } from '@/lib/library'
+import { adultBlur, useShowAdult } from '@/lib/adult'
+import { offerShotSrc } from '@/lib/screenshots'
+import { PictureThumb, PictureViewer } from '@/ui/PictureViewer'
 import { CommunityBuildInfo } from './CommunityBuildInfo'
 
 /** src-tauri community_offer.rs `OfferState`. */
@@ -38,6 +41,32 @@ const OFFER_STATE: Record<string, string> = {
 
 function minutes(s: number) {
   return `${Math.floor(s / 60)} min`
+}
+
+/** The screenshots that go with the offer, so whoever sends them has seen them. */
+function OfferShots({ game, shots }: { game: LibraryGame; shots: string[] }) {
+  const [open, setOpen] = useState<number | null>(null)
+  const blur = adultBlur(game.nsfw, useShowAdult())
+  return (
+    <>
+      <ul aria-label="Screenshots sent with the offer" className="m-0 grid list-none grid-cols-3 gap-2 p-0">
+        {shots.map((path, i) => (
+          <li key={path}>
+            <PictureThumb src={offerShotSrc(path)} label={`Open screenshot ${i + 1} of ${shots.length}`} onOpen={() => setOpen(i)} blur={blur} className="kryo-radius aspect-video border border-border bg-muted" />
+          </li>
+        ))}
+      </ul>
+      {open !== null ? (
+        <PictureViewer
+          title={game.title}
+          pictures={shots.map((path, i) => ({ src: offerShotSrc(path), alt: `${game.title}, screenshot ${i + 1}`, adult: game.nsfw }))}
+          index={open}
+          onIndex={setOpen}
+          onClose={() => setOpen(null)}
+        />
+      ) : null}
+    </>
+  )
 }
 
 /**
@@ -214,6 +243,7 @@ export function CommunityOfferCard({ game, running = false }: { game: LibraryGam
     </div>
   ) : null
   const unfinished = state.offerState === 'offered' || state.offerState === 'uploading'
+  const shots = hasShot ? <OfferShots key={game.id} game={game} shots={state.shots} /> : null
 
   return (
     <Card className="grid gap-3">
@@ -231,6 +261,7 @@ export function CommunityOfferCard({ game, running = false }: { game: LibraryGam
       {sent ? (
         <div className="grid gap-1.5">
           <p className="text-xs text-foreground">{OFFER_STATE[state.offerState ?? ''] ?? 'Sent.'}</p>
+          {shots}
           {state.reasons.length ? (
             <ul className="grid list-disc gap-1 pl-4 text-[11px] text-destructive">
               {state.reasons.map((r) => <li key={r}>{r}</li>)}
@@ -274,6 +305,7 @@ export function CommunityOfferCard({ game, running = false }: { game: LibraryGam
               </span>
             </li>
           </ul>
+          {shots}
           <div className="grid gap-1.5">
             <Check checked={works} onChange={setWorks} label="The game works on this build" />
             <Check checked={version} onChange={setVersion} label={`It really is ${state.toVersion || 'the newer build'}`} />

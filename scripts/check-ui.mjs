@@ -1187,6 +1187,139 @@ try {
       else if (await card.getByText('while you play to take one', { exact: false }).count()) throw new Error('the key to take a screenshot is offered off Windows')
     } finally { await shell.close() }
   })
+  await check("a game's Store screenshots open in the viewer, installed or not: the small copy first, then the big one", async () => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+    page.on('pageerror', e => failures.push(e.message))
+    await page.addInitScript(() => { performance.setResourceTimingBufferSize(4000); localStorage.setItem('kryo:runtimes-ask', 'never') })
+    const urls = Array.from({ length: 6 }, (_, i) => `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1/ss_${String(i).repeat(40)}.1920x1080.jpg?t=1`)
+    await page.route(/\/api\/games\/(celeste|hades-ii|captain-hardcore)$/, route => route.fulfill({ json: { game: { title: 'Fixture', nsfw: route.request().url().includes('captain') }, art: { screenshots: urls } } }))
+    // Both sizes are 16:9, as Steam's are; the big one waits until it is let through.
+    const picture = (w, h) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="#666"/></svg>`
+    const asked = []
+    let broken = false
+    let letThrough
+    const held = new Promise(done => { letThrough = done })
+    await page.route('**/api/steam/image.jpg?**', async route => {
+      const m = /ss_(\d)\d+\.(\d+)x(\d+)/.exec(decodeURIComponent(route.request().url()))
+      if (!m) return route.fulfill({ status: 404 })
+      asked.push(`${m[2]}/${m[1]}`)
+      if (m[2] === '1920' && m[1] !== '0') await held
+      if (m[2] === '1920' && broken) return route.fulfill({ status: 503 })
+      await route.fulfill({ contentType: 'image/svg+xml', body: picture(m[2], m[3]) })
+    })
+    const viewer = page.getByRole('dialog').last()
+    const strip = page.getByRole('list', { name: 'Screenshots from the Store' })
+    // The picture being looked at; its neighbours wait beside it, inert.
+    const current = page.locator('[role="dialog"] .snap-center:not([inert])')
+    try {
+      await page.goto(base)
+      await page.getByRole('complementary', { name: 'Your games' }).getByRole('button', { name: gameRow('Celeste') }).first().click()
+      const second = strip.getByRole('button').nth(1)
+      await second.locator('xpath=..').locator('img').waitFor()
+      // Drawn small, so only the small ones were asked for (the first big one is the page's banner).
+      assert.deepEqual(asked.filter(a => a.startsWith('1920') && a !== '1920/0'), [])
+      await second.focus()
+      await page.keyboard.press('Enter')
+      await viewer.getByText('2 of 6').waitFor()
+      const shown = current.getByAltText('Celeste, screenshot 2')
+      await shown.waitFor()
+      await page.waitForTimeout(400)
+      assert.match(decodeURIComponent(await shown.getAttribute('src')), /600x338/)
+      const before = await shown.boundingBox()
+      letThrough()
+      await page.waitForFunction(() => /1920x1080/.test(decodeURIComponent(document.querySelector('[role="dialog"] .snap-center:not([inert]) img')?.src ?? '')))
+      assert.deepEqual(await shown.boundingBox(), before, 'the picture moved when the big one came')
+      await page.keyboard.press('ArrowRight')
+      await viewer.getByText('3 of 6').waitFor()
+      for (let i = 0; i < 4; i++) {
+        await page.keyboard.press('Tab')
+        assert.ok(await page.evaluate(() => !!document.activeElement?.closest('[role="dialog"]')), 'Tab left the viewer')
+      }
+      await page.keyboard.press('Escape')
+      await viewer.waitFor({ state: 'detached' })
+      assert.ok(await second.evaluate(e => e === document.activeElement), 'the keyboard did not go back to the thumbnail')
+      // One not on this PC has the same.
+      await page.getByRole('button', { name: 'Library', exact: true }).click()
+      await page.getByRole('checkbox', { name: /Show games not on this PC/ }).click()
+      await page.getByRole('button', { name: 'Open Hades II', exact: true }).click()
+      await strip.getByRole('button').nth(3).click()
+      await viewer.getByText('4 of 6').waitFor()
+      await viewer.getByRole('button', { name: 'Close', exact: true }).click()
+      await viewer.waitFor({ state: 'detached' })
+      // An adult game's stay blurred until asked for, each time they are opened.
+      await page.getByRole('complementary', { name: 'Your games' }).getByRole('button', { name: gameRow('Captain Hardcore') }).first().click()
+      await strip.getByRole('button').nth(1).click()
+      await current.getByRole('button', { name: 'Show adult picture' }).click()
+      await current.getByRole('button', { name: 'Show adult picture' }).waitFor({ state: 'detached' })
+      await page.keyboard.press('Escape')
+      await strip.getByRole('button').nth(1).click()
+      await current.getByRole('button', { name: 'Show adult picture' }).waitFor()
+      await page.keyboard.press('Escape')
+      // One that does not come says so, and Try again fetches it.
+      broken = true
+      await page.reload()
+      await page.getByRole('complementary', { name: 'Your games' }).getByRole('button', { name: gameRow('Celeste') }).first().click()
+      await strip.getByRole('button').nth(1).click()
+      await current.getByText('This picture did not load.').waitFor()
+      broken = false
+      await current.getByRole('button', { name: 'Try again' }).click()
+      await current.getByAltText('Celeste, screenshot 2').waitFor()
+    } finally { await page.close() }
+  })
+  await check('a picture and a GIF in chat open in the viewer, and the picture can be saved from it', async () => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+    page.on('pageerror', e => failures.push(e.message))
+    await page.addInitScript(() => localStorage.setItem('kryo:runtimes-ask', 'never'))
+    await page.route('**/api/steam/image.jpg?**', route => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#666"/></svg>' }))
+    const viewer = page.getByRole('dialog').last()
+    try {
+      await page.goto(base)
+      await page.getByRole('button', { name: /^Friends/ }).last().click()
+      await page.getByRole('button', { name: 'Turn on chat' }).click()
+      await page.getByRole('button', { name: 'Turn on', exact: true }).click()
+      // Until chat is on, a friend's row opens the profile.
+      await page.getByRole('button', { name: 'New message' }).waitFor()
+      // The GIF is put in the conversation: only a supporter can send one, and this account is not.
+      await page.evaluate(async () => {
+        const { call } = await import('/src/lib/bridge.ts')
+        await call('chat_send_gif', { peer: '2', gif: { id: 'dance', url: 'https://media.giphy.com/media/dance/giphy.gif', width: 320, height: 180, title: 'Dance' } })
+      })
+      await page.getByRole('button', { name: /^B\s*Bobby/ }).first().click()
+      await page.getByRole('button', { name: 'Send a file' }).click()
+      const picture = page.getByRole('button', { name: 'Open tall-screenshot.svg' })
+      await picture.click()
+      await viewer.getByRole('button', { name: 'Save' }).waitFor()
+      await viewer.getByAltText('tall-screenshot.svg').waitFor()
+      await page.keyboard.press('Escape')
+      await viewer.waitFor({ state: 'detached' })
+      assert.ok(await picture.evaluate(e => e === document.activeElement))
+      await page.getByRole('button', { name: 'Open Dance' }).click()
+      await viewer.getByAltText('Dance').waitFor()
+      await viewer.getByRole('button', { name: 'Close', exact: true }).click()
+      await viewer.waitFor({ state: 'detached' })
+    } finally { await page.close() }
+  })
+  await check('the picture on a Preview report, and those sent with a community update, open in the viewer', async () => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+    page.on('pageerror', e => failures.push(e.message))
+    await page.addInitScript(() => localStorage.setItem('kryo:runtimes-ask', 'never'))
+    try {
+      await page.goto(`${base}/test/ui.html`)
+      await page.locator('#report-shot').click()
+      const report = page.getByRole('dialog', { name: 'Report a bug', exact: true })
+      await report.getByRole('button', { name: 'Kryoto Desktop when you pressed Report' }).click()
+      const picture = page.getByRole('dialog', { name: 'Kryoto Desktop when you pressed Report' })
+      await picture.getByAltText('Kryoto Desktop when you pressed Report').waitFor()
+      // Escape leaves the picture, not the report under it.
+      await page.keyboard.press('Escape')
+      await picture.waitFor({ state: 'detached' })
+      await report.waitFor()
+      await page.goto(base)
+      await page.getByRole('complementary', { name: 'Your games' }).getByRole('button', { name: gameRow('Captain Hardcore') }).first().click()
+      await page.getByRole('list', { name: 'Screenshots sent with the offer' }).getByRole('button').nth(1).click()
+      await page.getByRole('dialog').getByText('2 of 2').waitFor()
+    } finally { await page.close() }
+  })
   await check('a game page shows Playing now, Looking to play and Played, and Find players asks before posting (#133)', async () => {
     const shell = await browser.newPage({ viewport: { width: 1280, height: 800 } })
     shell.on('pageerror', e => failures.push(e.message))

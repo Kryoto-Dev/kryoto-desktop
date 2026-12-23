@@ -80,6 +80,9 @@ export const screenshots = {
   setDir: (dir: string) => call<number>('screenshots_set_dir', { dir }),
 }
 
+/** One that goes with a community update (src-tauri community_offer.rs), by its file name. */
+export const offerShotSrc = (path: string) => shotSrc(`offer:${path.split(/[\\/]/).pop() ?? ''}`)
+
 /** The picture, or its thumbnail, through the app's image scheme (art.rs). */
 export function shotSrc(token: string, thumb = false): string {
   const address = `kryoto-shot://${thumb ? 'thumb' : 'full'}/${token}`

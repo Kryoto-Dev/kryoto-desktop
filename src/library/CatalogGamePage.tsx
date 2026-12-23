@@ -178,7 +178,7 @@ export function CatalogGamePage({
         </Modal>
       ) : null}
 
-      {shelf && game ? <StoreShots urls={game.screenshots} adult={adult} /> : null}
+      {game ? <StoreShots key={slug} title={title} urls={game.screenshots} adult={adult} /> : null}
 
       <div className="k-game-cols grid items-start gap-4 p-6 lg:grid-cols-[minmax(0,1fr)_320px] [&>*]:min-w-0">
         <div className="grid gap-4">

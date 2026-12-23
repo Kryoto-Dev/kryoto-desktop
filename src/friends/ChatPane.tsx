@@ -75,6 +75,7 @@ import { cn } from '@/lib/utils'
 import { artSrc, artTint } from '@/lib/art'
 import { adultBlur, useShowAdult } from '@/lib/adult'
 import { Picture, TitleCard } from '@/ui/Picture'
+import { PictureThumb, PictureViewer } from '@/ui/PictureViewer'
 import { ArtLoading } from '@/library/Art'
 import { call } from '@/lib/bridge'
 import { RichText } from '@/rich/RichText'
@@ -131,6 +132,7 @@ function StatusIcon({ status }: { status: ChatMessage['status'] }) {
 function GifView({ gif, auto }: { gif: Gif; auto: boolean }) {
   const { t } = useI18n()
   const [load, setLoad] = useState(auto)
+  const [open, setOpen] = useState(false)
   const w = Math.min(gif.width || 240, 260)
   const h = gif.width ? Math.round((gif.height / gif.width) * w) : 180
   if (!load) {
@@ -146,16 +148,20 @@ function GifView({ gif, auto }: { gif: Gif; auto: boolean }) {
       </button>
     )
   }
+  const src = artSrc(gif.url)
+  const name = gif.title || 'GIF'
   return (
-    <Picture
-      src={artSrc(gif.url)}
-      alt={gif.title || 'GIF'}
-      lazy
-      retry
-      style={{ width: `min(${w}px, 62vw)`, aspectRatio: `${w} / ${h}` }}
-      className="kryo-radius"
-      imgClassName="object-contain"
-    />
+    <>
+      <PictureThumb
+        src={src}
+        label={t('chat.file.open', { name })}
+        onOpen={() => setOpen(true)}
+        style={{ width: `min(${w}px, 62vw)`, aspectRatio: `${w} / ${h}` }}
+        className="kryo-radius bg-secondary"
+        imgClassName="object-contain"
+      />
+      {open && src ? <PictureViewer pictures={[{ src, preview: src, alt: name, width: gif.width, height: gif.height }]} index={0} onClose={() => setOpen(false)} /> : null}
+    </>
   )
 }
 
@@ -197,53 +203,58 @@ function FileCard({ msgId, file }: { msgId: string; file: FileInfo }) {
       alive = false
     }
   }, [msgId, image, file.width])
+  const save = (
+    <Button
+      size="sm"
+      onClick={() =>
+        void chatFileSave(msgId)
+          .then((w) => w && setSaved(true))
+          .catch((e) => setError(errorText(e)))
+      }
+    >
+      <Download className="size-3" aria-hidden /> {t('chat.file.save')}
+    </Button>
+  )
+  // A bubble sizes itself to its content, so a percentage cannot hold this in on a phone.
+  const room = { width: `min(${singleMediaWidth(shape, BUBBLE_LIMITS)}px, 62vw)`, aspectRatio: String(mediaRatio(shape)) }
   return (
     <span className="grid gap-2">
-      {image && !error ? (
-        <button
-          type="button"
-          onClick={() => src && setOpen(true)}
+      {/* Decrypting first, then the picture: one loading box throughout; a picture that will not draw says so in its own place. */}
+      {!image || (error && !src) ? null : src ? (
+        <PictureThumb
+          src={src}
+          label={t('chat.file.open', { name: file.name })}
+          onOpen={() => setOpen(true)}
+          retry={false}
+          fallback={<span>{t('chat.file.didNotLoad')}</span>}
+          style={room}
           className="kryo-media-cell"
-          // A bubble sizes itself to its content, so a percentage cannot hold this in on a phone.
-          style={{ width: `min(${singleMediaWidth(shape, BUBBLE_LIMITS)}px, 62vw)`, aspectRatio: String(mediaRatio(shape)) }}
-          aria-label={t('chat.file.open', { name: file.name })}
-        >
-          {/* Decrypting first, then the picture: one loading box throughout; a picture that will not draw says so in its own place. */}
-          {src ? (
-            <Picture src={src} alt={file.name} className="size-full bg-transparent" imgClassName="object-contain" fallback={<span>{t('chat.file.didNotLoad')}</span>} />
-          ) : (
-            <ArtLoading className="size-full" />
-          )}
-        </button>
-      ) : null}
+          imgClassName="object-contain"
+        />
+      ) : (
+        <span className="kryo-media-cell" style={room}>
+          <ArtLoading className="size-full" />
+        </span>
+      )}
       {src && open ? (
-        <Modal onClose={() => setOpen(false)} title={file.name} wide>
-          <Picture
-            src={src}
-            alt={file.name}
-            retry
-            fallback={<span>{t('chat.file.didNotLoad')}</span>}
-            style={{ aspectRatio: String(mediaRatio(shape)) }}
-            className="mx-auto grid max-h-[75svh] w-full place-items-center bg-transparent"
-            imgClassName="size-auto max-h-full max-w-full object-contain"
-          />
-        </Modal>
+        <PictureViewer
+          pictures={[{ src, alt: file.name, width: shape.width, height: shape.height }]}
+          index={0}
+          onClose={() => setOpen(false)}
+          footer={
+            <>
+              <span className="mr-auto min-w-0 truncate text-[11px] text-muted-foreground">{error ?? (saved ? t('chat.file.sizeSaved', { size: size(file.size) }) : size(file.size))}</span>
+              {save}
+            </>
+          }
+        />
       ) : null}
       <span className="flex items-center gap-3">
         <span className="grid min-w-0">
           <b className="truncate text-xs">{file.name}</b>
           <span className="text-[10px] text-muted-foreground">{saved ? t('chat.file.sizeSaved', { size: size(file.size) }) : size(file.size)}</span>
         </span>
-        <Button
-          size="sm"
-          onClick={() =>
-            void chatFileSave(msgId)
-              .then((w) => w && setSaved(true))
-              .catch((e) => setError(errorText(e)))
-          }
-        >
-          <Download className="size-3" aria-hidden /> {t('chat.file.save')}
-        </Button>
+        {save}
       </span>
       {error ? <span className="text-[11px] text-destructive">{error}</span> : null}
     </span>

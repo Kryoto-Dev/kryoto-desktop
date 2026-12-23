@@ -672,7 +672,7 @@ const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
   store_refresh_account: () => null,
   // Community updates (src-tauri community_offer.rs): the first game has a newer build, half played.
   community_offer_state: (a) => (a.id === games[0]?.id
-    ? { shown: true, toVersion: '1.4.2', kryotoVersion: '1.4.0', playedSeconds: 420, needSeconds: 600, exitCode: 0, shots: [], autoShots: true, offerId: null, offerState: null, reasons: [] }
+    ? { shown: true, toVersion: '1.4.2', kryotoVersion: '1.4.0', playedSeconds: 420, needSeconds: 600, exitCode: 0, shots: ['C:\\shots\\one-180.png', 'C:\\shots\\one-540.png'], autoShots: true, offerId: null, offerState: null, reasons: [] }
     : { shown: false }),
   // The second game: Steam has a newer build to try.
   community_update_check: (a) => (a.id === games[1]?.id ? { available: true, steamBuildId: '24935044', kryotoBuildId: '19870421', reason: null } : { available: false }),
@@ -824,6 +824,11 @@ const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
   online_lobby: () => ({ lobby: '109775241075364289', hostSteamId: '76561198000000000' }),
   steam_join_lobby: () => null,
   chat_report: () => null,
+  chat_send_gif: (a) => {
+    const m: PreviewMsg = { msgId: newId(), conversationId: convOf(String(a.peer)), senderUser: '1', outgoing: true, sentAt: Date.now(), receivedAt: Date.now(), kind: 'gif', body: JSON.stringify(a.gif), replyTo: null, editedAt: null, deleted: false, status: 'sent', reactions: [] }
+    previewMsgs.push(m)
+    return m
+  },
   chat_send_file: (a) => {
     const m: PreviewMsg = { msgId: newId(), conversationId: convOf(String(a.peer)), senderUser: '1', outgoing: true, sentAt: Date.now(), receivedAt: Date.now(), kind: 'file', body: JSON.stringify({ name: 'tall-screenshot.svg', mime: 'image/svg+xml', size: 2048, width: 400, height: 800 }), replyTo: null, editedAt: null, deleted: false, status: 'sent', reactions: [] }
     previewMsgs.push(m)

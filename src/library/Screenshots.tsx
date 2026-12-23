@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Camera, ChevronLeft, ChevronRight, Copy, ExternalLink, FolderOpen, Trash2 } from '@/ui/pixel-icons'
-import { Button, Caption, Card, IconButton, Label, Modal } from '@/ui'
-import { Picture } from '@/ui/Picture'
+import { Camera, Copy, ExternalLink, FolderOpen, Trash2 } from '@/ui/pixel-icons'
+import { Button, Caption, Card, IconButton, Label } from '@/ui'
+import { PictureThumb, PictureViewer } from '@/ui/PictureViewer'
 import { errorText, on } from '@/lib/bridge'
 import { adultBlur, useShowAdult } from '@/lib/adult'
+import { artSrc } from '@/lib/art'
+import { shotAt } from '@/lib/pictures'
 import { isWindowsHost, library, type LibraryGame } from '@/lib/library'
 import { useSettings } from '@/lib/settings'
 import { DEFAULT_SHOT_SETTINGS, keyLabel, screenshots, shotSrc, takenLabel, type Shot, type Taken } from '@/lib/screenshots'
@@ -15,8 +17,8 @@ import { NotesPanel } from '@/notes/NotesPanel'
 
 /**
  * Screenshots of games started from Kryoto (src-tauri screenshots/): a game
- * page's card, the viewer it opens, and the Library's Screenshots page for
- * every game. The pictures are files in the game's own folder on this PC;
+ * page's card, what the viewer (ui/PictureViewer.tsx) can do with one, and the
+ * Library's Screenshots page for every game. The pictures are files in the game's own folder on this PC;
  * nothing here is sent anywhere.
  */
 
@@ -59,58 +61,27 @@ async function copyPicture(token: string): Promise<void> {
   await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
 }
 
-/** One thumbnail: a button that opens the viewer. */
+/** One thumbnail, which opens the viewer. */
 export function Thumb({ shot, blur, onOpen, className }: { shot: Shot; blur: string; onOpen: () => void; className?: string }) {
   return (
-    <button
-      type="button"
-      onClick={onOpen}
+    <PictureThumb
+      src={shotSrc(shot.token, true)}
+      label={`Screenshot from ${takenLabel(shot.taken)}`}
       title={shot.name}
-      aria-label={`Screenshot from ${takenLabel(shot.taken)}`}
-      className={cn('kryo-radius kryo-press group relative block aspect-video overflow-hidden border border-border bg-muted hover:border-foreground', className)}
-    >
-      <Picture
-        src={shotSrc(shot.token, true)}
-        lazy
-        blur={blur}
-        className="size-full bg-transparent"
-        imgClassName="transition-transform duration-150 motion-safe:group-hover:scale-[1.03]"
-      />
-    </button>
+      onOpen={onOpen}
+      blur={blur}
+      className={cn('kryo-radius aspect-video border border-border bg-muted', className)}
+    />
   )
 }
 
-/**
- * The big picture, one at a time: arrows (and the arrow keys) go through the
- * list; Open, Show in folder, Copy and Delete act on the one shown.
- */
+/** The player's own screenshots, big: Open, Show in folder, Copy and Delete act on the one shown. */
 export function ShotViewer({ title, shots, start, nsfw = false, onClose, onChanged }: { title: string; shots: Shot[]; start: number; nsfw?: boolean; onClose: () => void; onChanged: () => void }) {
   const [at, setAt] = useState(start)
   const [note, setNote] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const showAdult = useShowAdult()
-  const [revealed, setRevealed] = useState(false)
-  const index = shots.length ? Math.min(Math.max(0, at), shots.length - 1) : 0
+  const index = Math.min(at, shots.length - 1)
   const shot = shots[index]
-  useEffect(() => {
-    if (shots.length && at >= shots.length) setAt(shots.length - 1)
-  }, [shots.length, at])
-  const step = useCallback((d: number) => {
-    setNote(null)
-    setAt((i) => {
-      if (!shots.length) return 0
-      const cur = Math.min(Math.max(0, i), shots.length - 1)
-      return (cur + d + shots.length) % shots.length
-    })
-  }, [shots.length])
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowLeft') step(-1)
-      else if (e.key === 'ArrowRight') step(1)
-    }
-    window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
-  }, [step])
   useEffect(() => {
     if (!shots.length) onClose()
   }, [shots.length, onClose])
@@ -127,17 +98,19 @@ export function ShotViewer({ title, shots, start, nsfw = false, onClose, onChang
       setBusy(false)
     }
   }
-  const blurred = nsfw && !showAdult && !revealed
   return (
-    <Modal
-      title={`${title}, ${takenLabel(shot.taken)}`}
-      wide
-      fill
+    <PictureViewer
+      pictures={shots.map((s) => ({ src: shotSrc(s.token), preview: shotSrc(s.token, true), alt: `${title}, ${takenLabel(s.taken)}`, adult: nsfw }))}
+      index={index}
+      onIndex={(i) => {
+        setNote(null)
+        setAt(i)
+      }}
       onClose={onClose}
       footer={
         <>
           <span className="mr-auto min-w-0 truncate text-[11px] text-muted-foreground" title={shot.name}>
-            {note ?? `${index + 1} of ${shots.length} · ${formatBytes(shot.bytes)}`}
+            {note ?? formatBytes(shot.bytes)}
           </span>
           <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(() => screenshots.open(shot.token))}>
             <ExternalLink className="size-3" />
@@ -167,34 +140,7 @@ export function ShotViewer({ title, shots, start, nsfw = false, onClose, onChang
           </Button>
         </>
       }
-    >
-      <div className="relative grid min-h-0 place-items-center overflow-hidden bg-black/40">
-        <Picture
-          key={shot.token}
-          src={shotSrc(shot.token)}
-          alt={`${title}, ${takenLabel(shot.taken)}`}
-          retry
-          blur={blurred ? adultBlur(true, false) : undefined}
-          className="absolute inset-0 bg-transparent"
-          imgClassName="object-contain"
-        />
-        {blurred ? (
-          <Button size="sm" className="absolute" onClick={() => setRevealed(true)}>
-            Show adult picture
-          </Button>
-        ) : null}
-        {shots.length > 1 ? (
-          <>
-            <IconButton label="Previous screenshot" onClick={() => step(-1)} className="absolute left-3 top-1/2 -translate-y-1/2 bg-card/80 backdrop-blur">
-              <ChevronLeft className="size-4" />
-            </IconButton>
-            <IconButton label="Next screenshot" onClick={() => step(1)} className="absolute right-3 top-1/2 -translate-y-1/2 bg-card/80 backdrop-blur">
-              <ChevronRight className="size-4" />
-            </IconButton>
-          </>
-        ) : null}
-      </div>
-    </Modal>
+    />
   )
 }
 
@@ -332,23 +278,59 @@ function Pictures({
   )
 }
 
+/** How many of the Store's show on a game's page; the viewer has the rest. */
+const STORE_FIRST = 4
+
 /**
- * Shelf, a game not on this PC: kryo.to's screenshots of it as a strip under
- * the art, the reference's place for them. Pictures only: the Store page has
- * the full gallery.
+ * kryo.to's screenshots of a game, on its page: the first few small, and a
+ * press opens the viewer on all of them. A strip under the art for a game not
+ * on this PC; in a card of its own (`card`) for one that is, where the
+ * player's own come first.
  */
-export function StoreShots({ urls, adult }: { urls: string[]; adult: boolean }) {
+export function StoreShots({ title, urls, adult, card = false }: { title: string; urls: string[]; adult: boolean; card?: boolean }) {
   const showAdult = useShowAdult()
   const blur = adultBlur(adult, showAdult)
-  const shown = urls.slice(0, 4)
-  if (!shown.length) return null
-  return (
-    <ul aria-label="Screenshots" className="k-shotstrip m-0 mx-6 mt-6 grid list-none grid-cols-2 gap-3 p-0 lg:grid-cols-4">
-      {shown.map((u) => (
-        <li key={u} className="kryo-radius aspect-video overflow-hidden border border-border bg-muted">
-          <Picture src={u} lazy blur={blur} className="size-full bg-transparent" />
+  const [open, setOpen] = useState<number | null>(null)
+  if (!urls.length) return null
+  const small = (u: string) => artSrc(shotAt(u, 'thumb'))
+  const more = urls.length - STORE_FIRST
+  const strip = (
+    <ul aria-label="Screenshots from the Store" className={cn('k-shotstrip m-0 grid list-none grid-cols-2 p-0', card ? 'gap-2 sm:grid-cols-4' : 'mx-6 mt-6 gap-3 lg:grid-cols-4')}>
+      {urls.slice(0, STORE_FIRST).map((u, i) => (
+        <li key={u}>
+          <PictureThumb
+            src={small(u)}
+            or={artSrc(u)}
+            label={`Open screenshot ${i + 1} of ${urls.length}`}
+            onOpen={() => setOpen(i)}
+            blur={blur}
+            className="kryo-radius aspect-video border border-border bg-muted"
+          >
+            {i === STORE_FIRST - 1 && more > 0 ? <span aria-hidden className="kryo-radius absolute bottom-2 right-2 bg-black/75 px-2 py-0.5 text-xs font-bold tabular-nums text-white/90">{`+${more}`}</span> : null}
+          </PictureThumb>
         </li>
       ))}
     </ul>
+  )
+  return (
+    <>
+      {card ? (
+        <Card className="grid gap-3">
+          <Label>From the Store</Label>
+          {strip}
+        </Card>
+      ) : (
+        strip
+      )}
+      {open !== null ? (
+        <PictureViewer
+          title={title}
+          pictures={urls.map((u, i) => ({ src: artSrc(shotAt(u, 'full')) ?? u, preview: small(u), alt: `${title}, screenshot ${i + 1}`, adult }))}
+          index={open}
+          onIndex={setOpen}
+          onClose={() => setOpen(null)}
+        />
+      ) : null}
+    </>
   )
 }
