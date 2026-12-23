@@ -1753,12 +1753,9 @@ try {
       const box = page.locator('textarea, [contenteditable=true]').last()
       await box.fill('x'.repeat(300))
       await box.press('Enter')
-      const said = page.getByText('x'.repeat(300), { exact: true }).last()
-      await said.waitFor()
-      assert.ok(await said.evaluate(el => {
-        for (let up = el; up; up = up.parentElement) if (/auto|scroll/.test(getComputedStyle(up).overflowY)) return up.scrollWidth <= up.clientWidth + 1
-        return false
-      }), 'the conversation scrolls sideways')
+      const list = page.locator('[aria-live="polite"]').filter({ hasText: 'x'.repeat(300) }).last()
+      await list.waitFor()
+      assert.ok(await list.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'the conversation scrolls sideways')
     } finally { await page.close() }
   })
   await check('the top search says which games are not on this PC, and names no hidden one', async () => {
