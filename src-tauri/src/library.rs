@@ -1435,14 +1435,31 @@ pub async fn game_disk_size(install_dir: String) -> Result<u64, String> {
         .map_err(|e| e.to_string())
 }
 
+/// What an install, an update or a move that ended while Properties was open
+/// wrote: Save has the game as it was when the window opened. The window can
+/// change the folder itself (a program picked elsewhere), so its folder only
+/// gives way when it is gone and the library's is there.
+fn keep_installed(next: &mut LibraryGame, slot: &LibraryGame) {
+    next.kdn_manifest = slot.kdn_manifest.clone();
+    next.kdn_parts = slot.kdn_parts.clone();
+    next.kdn_inside = slot.kdn_inside.clone();
+    next.version = slot.version.clone();
+    next.build_sha = slot.build_sha.clone();
+    next.unverified = slot.unverified;
+    if next.install_dir != slot.install_dir && !Path::new(&next.install_dir).is_dir() && Path::new(&slot.install_dir).is_dir() {
+        next.install_dir = slot.install_dir.clone();
+    }
+}
+
 /// Save the settings the Properties window edits. Playtime is the app's own
 /// record and is kept from disk, never taken from the window.
 #[tauri::command(async)]
 pub fn library_save(app: AppHandle, game: LibraryGame) -> Result<LibraryGame, String> {
     update(&app, |games| {
         let slot = games.iter_mut().find(|g| g.id == game.id).ok_or("That game is no longer in the library.")?;
-        launch::inside(Path::new(&game.install_dir), &game.executable)?;
         let mut next = game;
+        keep_installed(&mut next, slot);
+        launch::inside(Path::new(&next.install_dir), &next.executable)?;
         next.entries.retain(LaunchEntry::is_windows);
         next.playtime_seconds = slot.playtime_seconds;
         next.last_played = slot.last_played;
@@ -1469,9 +1486,6 @@ pub fn library_save(app: AppHandle, game: LibraryGame) -> Result<LibraryGame, St
         }
         // Only applying and undoing change these, never the Properties window.
         next.addons = slot.addons.clone();
-        // An install that ended while the window was open wrote these.
-        next.kdn_manifest = slot.kdn_manifest.clone();
-        next.kdn_parts = slot.kdn_parts.clone();
         next.asked_pack = slot.asked_pack.clone();
         next.online = slot.online.clone();
         let had_repair = next.repair.is_some() || slot.repair.is_some();
@@ -2468,8 +2482,27 @@ pub fn open_folder(path: String, create: Option<bool>) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{added_place, drop_unstartable_entries, from_folder, hidden_differences, parse, prepare_launch, rename_target, set_hidden, slugify, steam_app_of, title_with_branch, uninstall_idle, LibraryGame, MARKER};
+    use super::{added_place, drop_unstartable_entries, from_folder, hidden_differences, keep_installed, parse, prepare_launch, rename_target, set_hidden, slugify, steam_app_of, title_with_branch, uninstall_idle, LibraryGame, MARKER};
     use crate::launch::LaunchEntry;
+
+    /// Save in a Properties window opened before an update and a move ended.
+    #[test]
+    fn saving_properties_keeps_what_was_installed_meanwhile() {
+        let base = std::env::temp_dir().join(format!("kryoto-properties-{}", std::process::id()));
+        let (old, new, picked) = (base.join("old"), base.join("new"), base.join("picked"));
+        std::fs::create_dir_all(&new).unwrap();
+        std::fs::create_dir_all(&picked).unwrap();
+        let at = |dir: &std::path::Path| dir.to_string_lossy().into_owned();
+        let slot = LibraryGame { install_dir: at(&new), version: Some("2".into()), build_sha: Some("b".into()), kdn_manifest: Some("m2".into()), kdn_inside: "bin".into(), ..Default::default() };
+        let mut draft = LibraryGame { install_dir: at(&old), version: Some("1".into()), kdn_manifest: Some("m1".into()), title: "Mine".into(), ..Default::default() };
+        keep_installed(&mut draft, &slot);
+        assert_eq!((&draft.install_dir, &draft.version, &draft.build_sha), (&slot.install_dir, &slot.version, &slot.build_sha));
+        assert_eq!((&draft.kdn_manifest, &draft.kdn_inside, draft.title.as_str()), (&slot.kdn_manifest, &slot.kdn_inside, "Mine"));
+        draft.install_dir = at(&picked);
+        keep_installed(&mut draft, &slot);
+        assert_eq!(draft.install_dir, at(&picked), "a program picked in another folder stays picked");
+        let _ = std::fs::remove_dir_all(base);
+    }
 
     /// The originals add-ons replaced go only once the game's files did: a
     /// Recycle Bin that refuses them leaves the game with its originals. The
