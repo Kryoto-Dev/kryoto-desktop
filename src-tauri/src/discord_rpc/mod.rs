@@ -542,14 +542,19 @@ mod tests {
     /// The stand-in Discord's pipe; one test at a time has it.
     #[cfg(windows)]
     static PIPE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    /// Points the app at a pipe of this test's own. Windows can take a moment
+    /// to let go of a pipe after both ends are dropped, and a second test that
+    /// made one of the same name was refused with "Access is denied".
     #[cfg(windows)]
-    const PIPE_NAME: &str = r"\\.\pipe\kryoto-unit-ipc-0";
+    fn own_pipe(test: &str) -> String {
+        let name = format!("kryoto-unit-ipc-{}-{test}", std::process::id());
+        std::env::set_var("KRYOTO_DEV_DISCORD_PIPE", &name);
+        format!(r"\\.\pipe\{name}-0")
+    }
 
-    /// Stop the app's side and wait until it has stopped. Its end of the last
-    /// connection keeps the pipe in being after the stand-in's end is gone,
-    /// and while any of it is, the next test's first pipe of that name is
-    /// refused with "Access is denied". An abort only asks: the task ends on
-    /// a worker thread, now and then after the next test has started.
+    /// Stop the app's side and wait until it has stopped. An abort only asks:
+    /// the task ends on a worker thread, now and then after the next test has
+    /// started.
     #[cfg(windows)]
     async fn stop(task: tauri::async_runtime::JoinHandle<()>) {
         task.abort();
@@ -571,9 +576,9 @@ mod tests {
 
     /// A stand-in Discord taking the next connection, up to its hello.
     #[cfg(windows)]
-    async fn accept(first: bool) -> (tokio::net::windows::named_pipe::NamedPipeServer, Frames) {
+    async fn accept(pipe: &str, first: bool) -> (tokio::net::windows::named_pipe::NamedPipeServer, Frames) {
         use tokio::net::windows::named_pipe::ServerOptions;
-        let mut server = ServerOptions::new().first_pipe_instance(first).create(PIPE_NAME).unwrap();
+        let mut server = ServerOptions::new().first_pipe_instance(first).create(pipe).unwrap();
         tokio::time::timeout(Duration::from_secs(10), server.connect()).await.expect("the app never came back").unwrap();
         let mut frames = Frames::default();
         let (op, hello) = next(&mut server, &mut frames).await;
@@ -587,10 +592,10 @@ mod tests {
     fn says_hello_shows_the_game_and_clears_it_over_a_pipe() {
         let _one = PIPE.lock().unwrap_or_else(|e| e.into_inner());
         tauri::async_runtime::block_on(async {
-            std::env::set_var("KRYOTO_DEV_DISCORD_PIPE", "kryoto-unit-ipc");
+            let pipe = own_pipe("hello");
             let (tx, rx) = watch::channel(Some(json!({ "details": "Hades" })));
             let task = tauri::async_runtime::spawn(run(|| {}, rx));
-            let (mut server, mut frames) = accept(true).await;
+            let (mut server, mut frames) = accept(&pipe, true).await;
             server.write_all(&frame(OP_FRAME, &json!({ "evt": "READY" }))).await.unwrap();
             let (_, set) = next(&mut server, &mut frames).await;
             assert_eq!((set["cmd"].as_str(), set["args"]["activity"]["details"].as_str()), (Some("SET_ACTIVITY"), Some("Hades")));
@@ -619,20 +624,20 @@ mod tests {
         let logged_out = json!({ "code": 1000, "message": "User logged out" });
         let shows = |set: &Value| set["args"]["activity"]["details"] == "Hades";
         tauri::async_runtime::block_on(async {
-            std::env::set_var("KRYOTO_DEV_DISCORD_PIPE", "kryoto-unit-ipc");
+            let pipe = own_pipe("back");
             let (_tx, rx) = watch::channel(Some(json!({ "details": "Hades" })));
             let task = tauri::async_runtime::spawn(run_with(|| {}, rx, t));
 
             // Connected and showing the game.
-            let (mut server, mut frames) = accept(true).await;
+            let (mut server, mut frames) = accept(&pipe, true).await;
             server.write_all(&frame(OP_FRAME, &json!({ "evt": "READY" }))).await.unwrap();
             assert!(shows(&next(&mut server, &mut frames).await.1));
 
             // The account switch: closed, then the next hello refused.
             server.write_all(&frame(OP_CLOSE, &logged_out)).await.unwrap();
-            let (mut refused, _) = tokio::join!(accept(false), async move { drop(server) }).0;
+            let (mut refused, _) = tokio::join!(accept(&pipe, false), async move { drop(server) }).0;
             refused.write_all(&frame(OP_CLOSE, &logged_out)).await.unwrap();
-            let (mut server, mut frames) = tokio::join!(accept(false), async move { drop(refused) }).0;
+            let (mut server, mut frames) = tokio::join!(accept(&pipe, false), async move { drop(refused) }).0;
 
             // Discord is back: the game shows again.
             server.write_all(&frame(OP_FRAME, &json!({ "evt": "READY" }))).await.unwrap();
@@ -641,13 +646,13 @@ mod tests {
             // Quiet: asked after the heartbeat, no answer, so it connects again.
             let (op, _) = next(&mut server, &mut frames).await;
             assert_eq!(op, OP_PING);
-            let (mut again, mut frames) = accept(false).await;
+            let (mut again, mut frames) = accept(&pipe, false).await;
             drop(server);
             again.write_all(&frame(OP_FRAME, &json!({ "evt": "READY" }))).await.unwrap();
             assert!(shows(&next(&mut again, &mut frames).await.1));
 
             // Restarted: the pipe just goes, and the app looks again.
-            let (mut server, mut frames) = tokio::join!(accept(false), async move { drop(again) }).0;
+            let (mut server, mut frames) = tokio::join!(accept(&pipe, false), async move { drop(again) }).0;
             server.write_all(&frame(OP_FRAME, &json!({ "evt": "READY" }))).await.unwrap();
             assert!(shows(&next(&mut server, &mut frames).await.1));
             stop(task).await;
