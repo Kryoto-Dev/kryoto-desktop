@@ -55,6 +55,11 @@ impl Mark {
         self.stood
     }
 
+    /// For code that moves the files its own way (community_update.rs).
+    pub fn begin(&self) -> Result<(), String> {
+        (self.set)(true)
+    }
+
     /// The folder is as it was before this put-in: whole, unless an earlier one
     /// had left it half done.
     pub fn back(&self) {
@@ -81,7 +86,7 @@ pub(crate) fn put<R: Runtime>(app: &AppHandle<R>, id: &str, what: Option<String>
 /// files. One that fails before anything went in leaves the game as it was, and
 /// unmarked.
 pub(crate) fn merge(mark: &Mark, from: &Path, to: &Path) -> Result<(), String> {
-    (mark.set)(true)?;
+    mark.begin()?;
     let files = if mark.game { downloads::staged_files(from) } else { Vec::new() };
     let touched = Cell::new(false);
     downloads::move_tree_noting(from, to, &touched).map_err(|e| {

@@ -278,6 +278,8 @@ pub async fn community_update_try(app: AppHandle, id: String) -> Result<offer::O
         return Err("Close the game first.".into());
     }
     let game = offer::find(&app, &id)?;
+    // Half of another update is in it: that one is finished first.
+    crate::put_in::can_launch(&app, &game)?;
     let slug = game.slug.clone().ok_or("Only a kryo.to game can be updated this way.")?;
     let source = cu::eligible_source(game.source.as_deref().unwrap_or_default())
         .ok_or_else(|| cu::ineligible_reason(game.source.as_deref().unwrap_or_default()).to_string())?;
@@ -412,49 +414,71 @@ async fn run<R: Runtime>(
         to_version: Some(build.version.clone()),
     })?;
     journal.before = Some(crate::game_update::Before::of(game, install));
-    put_in(&crate::game_update::data_dir(app), &mut journal, &merge, install, &changed, &|done| {
+    let (data, mark) = (crate::game_update::data_dir(app), crate::put_in::Mark::on(app, Some(game), build.version.clone()));
+    put_in(&data, &mut journal, &mark, &merge, install, &changed, &|done| {
         offer::progress(app, id, "Updating your copy", done, changed.len() as u64);
     })?;
-    journal.state = crate::game_update::State::Applied;
-    journal.save()?;
-    crate::game_update::drop_previous(&journal);
-
     // The updater's record: the offer flow's only way in.
     let written: BTreeMap<String, Role> = changed.iter().map(|r| (r.clone(), Role::Update)).collect();
-    offer::write_update(install, &UpdateRecord { to_version: build.version.clone(), build_id: Some(build.build_id.clone()), written, at: offer::now(), ..Default::default() })?;
+    let record = UpdateRecord { to_version: build.version.clone(), build_id: Some(build.build_id.clone()), written, at: offer::now(), ..Default::default() };
     // Kept at this build: Kryoto's older release is never put over it.
     let version = build.version.clone();
-    crate::library::update(app, |games| {
-        if let Some(g) = games.iter_mut().find(|g| g.id == game.id) {
-            g.version = Some(version.clone());
-            g.pinned_version = Some(version.clone());
-        }
-        Ok(())
-    })?;
+    applied(&data, &mut journal, &mark, install, || {
+        offer::write_update(install, &record)?;
+        crate::library::update(app, |games| {
+            if let Some(g) = games.iter_mut().find(|g| g.id == game.id) {
+                g.version = Some(version.clone());
+                g.pinned_version = Some(version.clone());
+                g.going_in = None;
+            }
+            Ok(())
+        })
+    })
+}
+
+/// Only once the library says so (`record`) is the update done: until then a
+/// crash leaves the journal at "applying" and the next start puts the copy back.
+/// Marked as done first, a crash in between left the new build's files under the
+/// old build's name. When the library cannot be written, the copy goes back now.
+fn applied(data: &Path, journal: &mut crate::game_update::Journal, mark: &crate::put_in::Mark, install: &Path, record: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+    if let Err(e) = record() {
+        offer::update_undone(install, journal.to_version.as_deref());
+        return Err(taken_back(data, journal, mark, "Writing down the update", &e));
+    }
+    journal.state = crate::game_update::State::Applied;
+    let _ = journal.save();
+    crate::game_update::drop_previous(journal);
     Ok(())
+}
+
+fn taken_back(data: &Path, journal: &mut crate::game_update::Journal, mark: &crate::put_in::Mark, what: &str, e: &dyn std::fmt::Display) -> String {
+    match crate::game_update::restore(journal) {
+        Ok(()) => {
+            crate::game_update::step_back(data, journal);
+            mark.back();
+            format!("{what} failed, so your copy was put back as it was: {e}")
+        }
+        Err(r) => format!("{what} failed ({e}), and putting your copy back failed: {r}"),
+    }
 }
 
 /// The changed files into the game, under a journal that is the game's newest
 /// before the first one goes in: closed or crashed halfway, the next start puts
 /// the copy back. It was only listed once every file was in, so a copy cut off
 /// halfway stayed half one build and half the other.
-fn put_in(data: &Path, journal: &mut crate::game_update::Journal, merge: &Path, install: &Path, changed: &[String], step: &dyn Fn(u64)) -> Result<(), String> {
+fn put_in(data: &Path, journal: &mut crate::game_update::Journal, mark: &crate::put_in::Mark, merge: &Path, install: &Path, changed: &[String], step: &dyn Fn(u64)) -> Result<(), String> {
     journal.previous = crate::game_update::remember(data, journal);
     journal.save()?;
+    mark.begin()?;
     for (i, rel) in changed.iter().enumerate() {
         let to = install.join(rel);
         let copied = to.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| std::fs::copy(merge.join(rel), &to).map(|_| ()));
         if let Err(e) = copied {
-            return Err(match crate::game_update::restore(journal) {
-                Ok(()) => {
-                    crate::game_update::step_back(data, journal);
-                    format!("Updating {rel} failed, so your copy was put back as it was: {e}")
-                }
-                Err(r) => format!("Updating {rel} failed ({e}), and putting your copy back failed: {r}"),
-            });
+            return Err(taken_back(data, journal, mark, &format!("Updating {rel}"), &e));
         }
         step(i as u64 + 1);
     }
+    crate::library::flush_all(changed.iter().map(|rel| install.join(rel)).collect()).unwrap_or_else(|e| crate::logging::warn("community", &e));
     Ok(())
 }
 
@@ -477,11 +501,36 @@ mod tests {
         // What a start would find after the first file, and the second not there to copy.
         std::fs::remove_file(merge.join("b.pak")).unwrap();
         let seen = std::cell::Cell::new(None);
-        let res = put_in(&data, &mut journal, &merge, &install, &["a.pak".into(), "b.pak".into()], &|_| seen.set(latest(&data, "game").map(|j| j.state)));
+        let marks = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mark = {
+            let marks = marks.clone();
+            crate::put_in::Mark::told(false, move |on| marks.lock().unwrap().push(on))
+        };
+        let res = put_in(&data, &mut journal, &mark, &merge, &install, &["a.pak".into(), "b.pak".into()], &|_| seen.set(latest(&data, "game").map(|j| j.state)));
         assert!(res.is_err());
+        assert_eq!(*marks.lock().unwrap(), [true, false], "not played halfway, and whole again");
         assert_eq!(seen.take(), Some(State::Applying));
         assert_eq!(std::fs::read(install.join("a.pak")).unwrap(), b"old");
         assert!(latest(&data, "game").is_none(), "nothing went in, so there is nothing to undo");
+
+        // All in, and the library not told yet: still one to put back at a start.
+        put(&merge, "b.pak", b"new");
+        let all = ["a.pak".to_string(), "b.pak".into()];
+        let go = |library: Result<(), String>| {
+            let mut journal = prepare(Prepare { slug: "game", title: "Game", staging: &merge, dest: &install, backup_root: &backup_root, from_version: None, to_version: Some("2".into()) }).unwrap();
+            put_in(&data, &mut journal, &mark, &merge, &install, &all, &|_| {}).unwrap();
+            applied(&data, &mut journal, &mark, &install, || {
+                offer::write_update(&install, &UpdateRecord { to_version: "2".into(), ..Default::default() }).unwrap();
+                assert_eq!(latest(&data, "game").unwrap().state, State::Applying);
+                library
+            })
+        };
+        assert!(go(Err("disk full".into())).unwrap_err().contains("put back as it was"));
+        assert_eq!(std::fs::read(install.join("b.pak")).unwrap(), b"old");
+        assert!(latest(&data, "game").is_none() && offer::read_update(&install).is_none());
+        go(Ok(())).unwrap();
+        assert_eq!(std::fs::read(install.join("b.pak")).unwrap(), b"new");
+        assert_eq!(latest(&data, "game").unwrap().state, State::Applied);
         let _ = std::fs::remove_dir_all(&base);
     }
 
