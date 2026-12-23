@@ -855,7 +855,11 @@ try {
             if (c === 'library_uninstall_plan' && a.id === 'stardew-valley') {
               return Promise.resolve({ kind: 'listOnly', reason: 'You added this game yourself, so its files stay where they are.', folder: null, whole: false, files: 0, bytes: 0, keptFiles: 0, keptBytes: 0, bin: false, binNote: null })
             }
-            if (c === 'library_remove') window.removes.push([a.id, a.deleteFiles, a.together])
+            if (c === 'library_remove') {
+              // Too large for the Recycle Bin, as Windows finds out only while moving it.
+              if (a.id === 'celeste' && !a.permanent) return Promise.reject('Could not move it to the Recycle Bin: it is too large.')
+              window.removes.push([a.id, a.deleteFiles, a.together])
+            }
             return preview.previewCall(c, a)
           },
           on: (e, h) => preview.previewBus.on(e, h),
@@ -870,6 +874,9 @@ try {
       const dialog = storage.getByRole('dialog')
       await dialog.getByText('only leaves the Library').waitFor()
       await dialog.getByRole('button', { name: 'Uninstall', exact: true }).click()
+      // It says which game, and the button is the one the words name.
+      await dialog.getByText('Celeste: Could not move it to the Recycle Bin', { exact: false }).waitFor()
+      await dialog.getByRole('button', { name: 'Delete for good', exact: true }).click()
       await storage.waitForFunction(() => window.removes.length === 2)
       assert.deepEqual(await storage.evaluate(() => window.removes), [['celeste', true, ['celeste']], ['stardew-valley', false, ['celeste']]])
     } finally { await storage.close() }
