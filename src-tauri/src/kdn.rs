@@ -251,6 +251,22 @@ pub async fn way_of_row<R: Runtime>(app: &AppHandle<R>, client: &reqwest::Client
 /// game. No link is needed for it, and none is on kryo.to once its archive is
 /// only on mirrors. Its title; None: not a KDN release.
 pub async fn start<R: Runtime>(app: &AppHandle<R>, slug: &str, release: Option<&str>) -> Result<Option<String>, String> {
+    start_listed(app, slug, release, false).await
+}
+
+/// `start` for a press on kryo.to's own page (its Download and its Update, one
+/// address): an installed game is updated where it is, and one that already has
+/// this very build is left alone. The page may not know yet that it is current.
+pub async fn start_from_page<R: Runtime>(app: &AppHandle<R>, slug: &str, release: Option<&str>) -> Result<Option<String>, String> {
+    start_listed(app, slug, release, true).await
+}
+
+/// Whether the game is on this PC as exactly this build, its folder included.
+fn has_build(game: &LibraryGame, listed: &Listed) -> bool {
+    game.kdn_manifest.as_deref() == Some(listed.manifest_id.as_str()) && Path::new(&game.install_dir).is_dir()
+}
+
+async fn start_listed<R: Runtime>(app: &AppHandle<R>, slug: &str, release: Option<&str>, page: bool) -> Result<Option<String>, String> {
     if trusted_keys().is_empty() || slug.is_empty() || !slug.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') {
         return Ok(None);
     }
@@ -259,7 +275,12 @@ pub async fn start<R: Runtime>(app: &AppHandle<R>, slug: &str, release: Option<&
     let title = listing["title"].as_str().unwrap_or(slug).to_string();
     match startable(&listing, release) {
         Some(Start::Game(version)) => {
-            downloads::enqueue_release(app, slug, Some(title.clone()), version)?;
+            let listed = listed_in(&listing, version.as_deref()).filter(|_| page);
+            if listed.is_some_and(|l| crate::library::load(app).is_ok_and(|games| games.iter().any(|g| g.slug.as_deref() == Some(slug) && has_build(g, &l)))) {
+                let _ = app.emit("notify", downloads::Notice::new("Already up to date", &format!("{title} has this build. To check its files, use Verify files in its Properties."), None));
+                return Ok(Some(title));
+            }
+            downloads::enqueue_release(app, slug, Some(title.clone()), version, false)?;
             Ok(Some(title))
         }
         Some(Start::Addon(id)) => {
@@ -1991,6 +2012,17 @@ mod tests {
     use kryoto_depot::build::{build, Options};
     use kryoto_depot::manifest::{Signer, DEV_SEED};
     use kryoto_depot::store::{FolderStore, Index};
+
+    #[test]
+    fn a_page_press_leaves_the_build_that_is_installed_alone() {
+        let here = std::env::temp_dir().to_string_lossy().into_owned();
+        let game = |dir: &str, id: Option<String>| LibraryGame { install_dir: dir.into(), kdn_manifest: id, ..Default::default() };
+        let listed = Listed { release: "8".into(), manifest_id: "a".repeat(64) };
+        assert!(has_build(&game(&here, Some("a".repeat(64))), &listed));
+        assert!(!has_build(&game(&here, Some("b".repeat(64))), &listed), "an older build is updated");
+        assert!(!has_build(&game(&here, None), &listed), "a copy from an archive moves to KDN");
+        assert!(!has_build(&game("Z:/no/such/folder", Some("a".repeat(64))), &listed), "its folder is gone: installed again");
+    }
 
     #[test]
     fn a_depot_release_is_picked_by_its_format() {

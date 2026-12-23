@@ -1235,16 +1235,48 @@ pub fn enqueue_mirror<R: Runtime>(
 /// Queue a KDN release of a game (kdn.rs `start`): `release` is its version
 /// when it is not the current one. Like a press in the Store it asks where to
 /// install and which DLC, and it goes to the mirrors when KDN is not to be had.
-pub(crate) fn enqueue_release<R: Runtime>(app: &AppHandle<R>, slug: &str, title: Option<String>, release: Option<String>) -> Result<(), String> {
-    let going = |d: &Download| {
-        d.slug.as_deref() == Some(slug) && d.addon.is_none() && d.addon_release.is_none() && d.release == release && matches!(d.status, Status::Queued | Status::Resolving | Status::Downloading | Status::Verifying | Status::Extracting | Status::Paused)
-    };
-    let found = app.state::<Downloads>().list.lock().map_err(|_| "download list lock poisoned")?.iter().find(|d| going(d)).map(|d| (d.id.clone(), d.status));
-    if let Some((id, status)) = found {
-        let _ = app.emit("download-started", id.clone());
-        return if status == Status::Paused { requeue(app, &id) } else { Ok(()) };
+/// A row already there for it is the one that carries on, so the app's Update and
+/// the Store page's Download or Update never put a second beside it. `by_itself`:
+/// nobody pressed anything, so no window may open for it.
+pub(crate) fn enqueue_release<R: Runtime>(app: &AppHandle<R>, slug: &str, title: Option<String>, release: Option<String>, by_itself: bool) -> Result<(), String> {
+    // Looked for and added in one go: a double press on the page arrives as two.
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let installed = library::load(app).is_ok_and(|games| games.iter().any(|g| g.slug.as_deref() == Some(slug)));
+    let found = row_for_release(&app.state::<Downloads>().list.lock().map_err(|_| "download list lock poisoned")?, slug, release.as_deref(), installed);
+    match found {
+        Some((id, status)) => {
+            // Before it runs: whether a window may open is read as it asks for its link.
+            edit(app, &id, |d| d.by_itself = by_itself);
+            let _ = app.emit("download-started", id.clone());
+            if matches!(status, Status::Paused | Status::Failed) {
+                requeue(app, &id)?;
+            }
+        }
+        None => {
+            enqueue_item(app, format!("{RELEASE_URL}{slug}"), Some(slug.to_string()), title, None, release, None)?;
+            if let Ok(mut list) = app.state::<Downloads>().list.lock() {
+                list.iter_mut().filter(|d| is_release_row(d, slug) && !matches!(d.status, Status::Installed | Status::Canceled)).for_each(|d| d.by_itself = by_itself);
+            }
+        }
     }
-    enqueue_item(app, format!("{RELEASE_URL}{slug}"), Some(slug.to_string()), title, None, release, None)
+    persist(app);
+    Ok(())
+}
+
+/// A download of the game itself: no add-on, and no change of its DLC.
+fn is_release_row(d: &Download, slug: &str) -> bool {
+    d.slug.as_deref() == Some(slug) && d.addon.is_none() && d.addon_release.is_none() && !d.url.starts_with("kdn:")
+}
+
+/// The row that already downloads this release of the game: one under way or
+/// paused, else one that stopped part way, which carries on with what it has.
+/// Not a mirror's leftovers for a game that is not installed: KDN was asked for.
+fn row_for_release(list: &[Download], slug: &str, release: Option<&str>, installed: bool) -> Option<(String, Status)> {
+    let ours = |d: &&Download| is_release_row(d, slug) && d.release.as_deref() == release;
+    let going = |d: &&Download| matches!(d.status, Status::Queued | Status::Resolving | Status::Downloading | Status::Verifying | Status::Extracting | Status::Paused);
+    let part_way = |d: &&Download| d.status == Status::Failed && (d.received > 0 || d.kdn.is_some()) && (installed || d.mirror.is_none() || d.url.starts_with(RELEASE_URL));
+    list.iter().filter(ours).find(going).or_else(|| list.iter().filter(ours).find(part_way)).map(|d| (d.id.clone(), d.status))
 }
 
 /// Update on an installed game (its button, or by itself): kryo.to's current
@@ -1254,21 +1286,7 @@ pub(crate) fn enqueue_release<R: Runtime>(app: &AppHandle<R>, slug: &str, title:
 pub fn game_update(app: AppHandle, id: String, by_itself: bool) -> Result<(), String> {
     let game = library::load(&app)?.into_iter().find(|g| g.id == id).ok_or("That game is not in the library.")?;
     let slug = game.slug.ok_or("This game is not linked to kryo.to.")?;
-    let of_this = |d: &Download| d.slug.as_deref() == Some(slug.as_str()) && d.addon.is_none() && d.addon_release.is_none() && !d.url.starts_with("kdn:");
-    // One that stopped part way carries on with what it has.
-    let part_way = app.state::<Downloads>().list.lock().map_err(|_| "download list lock poisoned")?.iter().find(|d| of_this(d) && d.release.is_none() && d.status == Status::Failed && (d.received > 0 || d.kdn.is_some())).map(|d| d.id.clone());
-    // Before it runs: whether a window may open is read as it asks for its link.
-    if let Some(id) = part_way {
-        edit(&app, &id, |d| d.by_itself = by_itself);
-        requeue(&app, &id)?;
-    } else {
-        enqueue_release(&app, &slug, Some(game.title), None)?;
-        if let Ok(mut list) = app.state::<Downloads>().list.lock() {
-            list.iter_mut().filter(|d| of_this(d) && !matches!(d.status, Status::Installed | Status::Canceled)).for_each(|d| d.by_itself = by_itself);
-        }
-    }
-    persist(&app);
-    Ok(())
+    enqueue_release(&app, &slug, Some(game.title), None, by_itself)
 }
 
 /// "Updates" in the install dialog, for the game this row installs.
@@ -8400,6 +8418,34 @@ mod tests {
         ] {
             assert!(crate::required::refuses_before(src, item, then), "{item} must refuse first");
         }
+    }
+
+    #[test]
+    fn a_release_asked_for_again_carries_its_own_row_on() {
+        let row = |id: &str, status, received| Download { id: id.into(), slug: Some("dig".into()), url: format!("{RELEASE_URL}dig"), status, received, ..Default::default() };
+        let found = |list: &[Download], installed| row_for_release(list, "dig", None, installed).map(|(id, _)| id);
+        assert_eq!(found(&[], true), None);
+        // The finished install in the history is no reason not to update.
+        assert_eq!(found(&[row("old", Status::Installed, 9), row("gone", Status::Canceled, 9)], true), None);
+        for status in [Status::Queued, Status::Downloading, Status::Extracting, Status::Paused] {
+            assert_eq!(found(&[row("failed", Status::Failed, 9), row("on", status, 9)], true).as_deref(), Some("on"), "{status:?}");
+        }
+        // Part way, an update and a first install alike; with nothing kept, `enqueue_item` starts it over.
+        assert_eq!(found(&[row("f", Status::Failed, 9)], true).as_deref(), Some("f"));
+        assert_eq!(found(&[row("f", Status::Failed, 9)], false).as_deref(), Some("f"));
+        assert_eq!(found(&[row("f", Status::Failed, 0)], true), None);
+        // Another build, an add-on, a change of DLC and another game are not it.
+        let others = [
+            Download { release: Some("1.0".into()), ..row("v", Status::Queued, 0) },
+            Download { addon_release: Some("9".into()), ..row("a", Status::Queued, 0) },
+            Download { url: "kdn:dig".into(), ..row("d", Status::Queued, 0) },
+            Download { slug: Some("other".into()), ..row("o", Status::Queued, 0) },
+        ];
+        assert_eq!(found(&others, true), None);
+        assert_eq!(row_for_release(&others, "dig", Some("1.0"), true).map(|r| r.0).as_deref(), Some("v"));
+        let mirror = Download { url: "https://pixeldrain.com/u/x".into(), mirror: Some(Mirror { page: "https://pixeldrain.com/u/x".into(), host: "Pixeldrain".into() }), ..row("m", Status::Failed, 9) };
+        assert_eq!(found(std::slice::from_ref(&mirror), false), None);
+        assert_eq!(found(&[mirror], true).as_deref(), Some("m"));
     }
 
     #[test]

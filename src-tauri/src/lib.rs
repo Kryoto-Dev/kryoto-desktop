@@ -412,8 +412,8 @@ fn allowed_browser_url(url: &url::Url) -> bool {
     (url.scheme() == "https" || url.scheme() == "http") && !url.host_str().unwrap_or("").is_empty()
 }
 
-/// `/api/games/<slug>/kdn/install?release=<id>` on kryo.to: Install on a
-/// release that is on KDN, for this app to start (kdn.rs `start`).
+/// `/api/games/<slug>/kdn/install?release=<id>` on kryo.to: Install, or Update
+/// on an installed game, of a release that is on KDN (kdn.rs `start_from_page`).
 fn kdn_page_link<R: Runtime>(url: &url::Url, app: &tauri::AppHandle<R>) -> Option<(String, Option<String>)> {
     is_kryoto(url, app).then(|| kdn_install_of(url))?
 }
@@ -718,6 +718,10 @@ pub(crate) fn store_still<R: Runtime>(app: &tauri::AppHandle<R>, choice: Option<
 const BROWSER_STATE_SCRIPT: &str = r#"
 (() => {
   if (window.__kryoDesktop) return;
+  // A load cut off by the next one (a quick reload, a second link) ends while
+  // the new page has no <html> yet. Running there stopped halfway and left the
+  // page marked as done, without `kryotoDesktop`: its own load runs this again.
+  if (!document.documentElement) return;
   // The shell's wall is behind this page (`store_behind`): kryo.to's pages
   // leave theirs out and their background clear (design-handoff CONTRACT.md,
   // Wall sync). The attribute waits for <html> when the script runs first.
@@ -2656,7 +2660,7 @@ pub fn run() {
                     if let Some((slug, release)) = kdn_page_link(url, webview.app_handle()).filter(|_| from.as_ref().is_some_and(|f| is_kryoto(f, webview.app_handle()))) {
                         let app = webview.app_handle().clone();
                         tauri::async_runtime::spawn(async move {
-                            let said = match kdn::start(&app, &slug, release.as_deref()).await {
+                            let said = match kdn::start_from_page(&app, &slug, release.as_deref()).await {
                                 Ok(Some(_)) => return,
                                 Ok(None) => "kryo.to does not hand out this game's files right now, so nothing was changed. Try again later.".to_string(),
                                 Err(e) => e,
@@ -3441,6 +3445,9 @@ mod tests {
         // when Settings turns Still on while it is open.
         assert!(store_script(false, true).contains("window.__kryoStill(false);"));
         assert!(BROWSER_STATE_SCRIPT.contains("if (on && KRYO)"));
+        // Before the page is marked as done, never after.
+        let unready = BROWSER_STATE_SCRIPT.find("if (!document.documentElement) return;").expect("waits for a document");
+        assert!(unready < BROWSER_STATE_SCRIPT.find("window.__kryoDesktop = true;").unwrap());
         for s in [&on, &off] {
             assert!(s.contains("window.__kryoStill = (on) =>"));
             assert!(!s.contains("__STILL__") && !s.contains("__STILL_WALL__") && !s.contains("__KRYO__") && !s.contains("__BEHIND__"));
