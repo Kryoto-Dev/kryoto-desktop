@@ -80,9 +80,21 @@ pub fn is_update<V: PartialOrd>(current: &V, found: &V, has_newer: bool, older_b
     found > current || (older_build && asks_newer && has_newer && found == current)
 }
 
+/// Only the two apps players install update themselves. For a dev build, or a
+/// release build with a test identity, the installer is still the released app's:
+/// it was put over the one installed on that PC and started it with the dev run's
+/// environment, debug port included (2026-12-23).
+pub fn may_update(debug: bool, identifier: &str) -> bool {
+    !debug && matches!(identifier, "to.kryo.desktop" | "to.kryo.desktop.preview")
+}
+
 /// The updater plugin with this copy's target and comparator (an AppImage's only).
+/// A copy that may not update finds nothing, from GitHub or kryo.to (update_mirror.rs).
 pub fn updater_plugin<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R, tauri_plugin_updater::Config> {
     let mut builder = tauri_plugin_updater::Builder::new();
+    if !may_update(cfg!(debug_assertions), crate::channel::identifier()) {
+        return builder.default_version_comparator(|_, _| false).build();
+    }
     if !is_appimage() {
         return builder.build();
     }
@@ -199,6 +211,46 @@ mod tests {
             assert!(workflow.contains(&format!("\"{NEWER_KEY}\"")), "a workflow does not write {NEWER_KEY}");
             assert!(workflow.contains(&format!("\"{USUAL_KEY}\"")));
         }
+    }
+
+    #[test]
+    fn only_the_released_apps_update_themselves() {
+        for (config, id) in [(include_str!("../tauri.conf.json"), "to.kryo.desktop"), (include_str!("../tauri.preview.conf.json"), "to.kryo.desktop.preview")] {
+            assert!(config.contains(&format!("\"identifier\": \"{id}\"")), "{id} is not what is released any more");
+            assert!(may_update(false, id));
+            assert!(!may_update(true, id));
+        }
+        for id in ["to.kryo.desktop.dev", "to.kryo.desktop.devkdn", "to.kryo.desktop.perf035", ""] {
+            assert!(!may_update(false, id), "{id}");
+        }
+    }
+
+    /// Its installer would go over the released app on this PC.
+    #[cfg(debug_assertions)]
+    #[test]
+    fn a_dev_build_never_finds_an_update() {
+        use std::io::{Read, Write};
+        use tauri_plugin_updater::UpdaterExt;
+        let found = |plugin| {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let url: url::Url = format!("http://{}/latest.json", listener.local_addr().unwrap()).parse().unwrap();
+            let server = std::thread::spawn(move || {
+                let (mut socket, _) = listener.accept().unwrap();
+                let _ = socket.read(&mut [0u8; 8192]).unwrap();
+                let body = r#"{"version":"99.0.0","platforms":{"test":{"url":"https://example.com/f","signature":"s"}}}"#;
+                write!(socket, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+            });
+            let mut context = tauri::test::mock_context(tauri::test::noop_assets());
+            context.config_mut().plugins.0.insert("updater".into(), serde_json::json!({ "pubkey": "unused" }));
+            let app = tauri::test::mock_builder().plugin(plugin).build(context).unwrap();
+            let updater = app.updater_builder().target("test").endpoints(vec![url]).unwrap().build().unwrap();
+            let found = tauri::async_runtime::block_on(updater.check()).unwrap();
+            server.join().unwrap();
+            found.map(|u| u.version)
+        };
+        // The same answer is an update to the plugin as it comes.
+        assert_eq!(found(tauri_plugin_updater::Builder::new().build()).as_deref(), Some("99.0.0"));
+        assert_eq!(found(updater_plugin()), None);
     }
 
     #[test]
