@@ -7603,16 +7603,31 @@ pub fn move_tree(from: &Path, to: &Path) -> std::io::Result<()> {
                 if target.exists() {
                     std::fs::remove_file(&target)?;
                 }
-                std::fs::rename(entry.path(), &target)?;
+                match std::fs::rename(entry.path(), &target) {
+                    Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => move_tree(&entry.path(), &target)?,
+                    done => done?,
+                }
             }
         } else {
-            if target.exists() {
-                std::fs::remove_file(&target)?;
-            }
-            std::fs::rename(entry.path(), &target)?;
+            move_over(&entry.path(), &target)?;
         }
     }
     Ok(())
+}
+
+/// A file over the one that is there, in one step: deleted first, a crash or a
+/// refusal in between left the game without either. Into a folder that is a link
+/// to another drive it is copied, since nothing can be renamed there.
+fn move_over(from: &Path, to: &Path) -> std::io::Result<()> {
+    match std::fs::rename(from, to) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => std::fs::copy(from, to).and_then(|_| std::fs::remove_file(from)),
+        Err(e) if !to.exists() => Err(e),
+        Err(_) => {
+            std::fs::remove_file(to)?;
+            std::fs::rename(from, to)
+        }
+    }
 }
 
 /// Reject archive entries that would land outside the install folder.
