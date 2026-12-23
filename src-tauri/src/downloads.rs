@@ -7630,7 +7630,8 @@ fn unpacked_size(archive: &Path) -> Option<u64> {
 pub(crate) fn single_child_dir(dir: &Path) -> Option<PathBuf> {
     let items: Vec<_> = std::fs::read_dir(dir).ok()?.flatten().collect();
     match items.as_slice() {
-        [only] if only.path().is_dir() => Some(only.path()),
+        // Not a link to one: what is in there is not the archive's.
+        [only] if only.file_type().is_ok_and(|t| t.is_dir()) => Some(only.path()),
         _ => None,
     }
 }
@@ -8540,12 +8541,12 @@ mod tests {
             return if dir { std::os::windows::fs::symlink_dir(to, at) } else { std::os::windows::fs::symlink_file(to, at) }.is_ok();
         };
         // Not every account may make them on Windows; a junction any can.
-        let can = link("lib/real.txt", "inside.txt", false);
+        let can = link(if cfg!(windows) { "lib\\real.txt" } else { "lib/real.txt" }, "inside.txt", false);
         if can {
             assert!(link(&outside.to_string_lossy(), "absolute", true) && link("../../outside", "out", true) && link("../beside", "beside", true) && link("lib/../../../outside", "round", true));
         }
         #[cfg(windows)]
-        assert!(std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(staging.join("Game/junction")).arg(&outside).output().unwrap().status.success());
+        assert!(std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(staging.join("Game").join("junction")).arg(&outside).output().unwrap().status.success());
         drop_links_out(&staging).unwrap();
         for gone in ["absolute", "out", "beside", "round", "junction"] {
             assert!(std::fs::symlink_metadata(staging.join("Game").join(gone)).is_err(), "{gone}");
@@ -8560,6 +8561,18 @@ mod tests {
         }
         move_tree(&staging.join("Game"), &game).unwrap();
         assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
+
+        // Nothing but a link to a folder: that folder is not the build.
+        std::fs::write(outside.join("diary.txt"), "mine").unwrap();
+        let only = tmp.path().join(".Only.installing");
+        std::fs::create_dir_all(&only).unwrap();
+        #[cfg(windows)]
+        assert!(std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(only.join("Game")).arg(&outside).output().unwrap().status.success());
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&outside, only.join("Game")).unwrap();
+        drop_links_out(&only).unwrap();
+        assert!(single_child_dir(&only).is_none() && std::fs::read_dir(&only).unwrap().count() == 0);
+        assert!(outside.join("diary.txt").is_file());
 
         // From an archive, by whatever unpacks it on this PC.
         let archive = tmp.path().join("links.zip");

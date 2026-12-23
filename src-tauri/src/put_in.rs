@@ -131,7 +131,8 @@ impl Note {
         let note: Note = serde_json::from_slice(&std::fs::read(staging.join(NOTE)).ok()?).ok()?;
         let top = note.top_in(staging);
         let whole = |at: PathBuf, size: u64| std::fs::metadata(at).is_ok_and(|m| m.is_file() && m.len() == size);
-        (note.row == row.id && note.dest == dest && note.files.iter().all(|(rel, size)| whole(top.join(rel), *size) || whole(dest.join(rel), *size))).then_some(note)
+        let real = |p: &Path| dunce::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        (note.row == row.id && real(&note.dest) == real(dest) && note.files.iter().all(|(rel, size)| whole(top.join(rel), *size) || whole(dest.join(rel), *size))).then_some(note)
     }
 }
 

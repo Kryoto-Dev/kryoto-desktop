@@ -3245,7 +3245,9 @@ mod tests {
         let mut before = Some(work_for_update(&old, &[], &new, &dest, &[], &|_| false));
         let work = rest_of_half(&half, &new, &new_id, &[], &staging, &dest, &mut before).expect("the rest is still there");
         fetch(new.clone(), new_id.clone(), &work).await;
-        assert!((1..=1 << 20).contains(&received()), "only the lost piece is fetched again");
+        let again = received();
+        // One piece of 1 MB, and the few bytes it is wrapped in.
+        assert!((1..=(1 << 20) + 1024).contains(&again), "only the lost piece is fetched again, not {again}");
         swap(&work.removed, true).run().unwrap();
         assert_eq!(hashes(&dest), hashes(&dir("v2")));
 
