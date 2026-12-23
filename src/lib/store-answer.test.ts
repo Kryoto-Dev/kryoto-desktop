@@ -9,9 +9,9 @@ test("a refusal is said in kryo.to's own words", () => {
 })
 
 test('a refusal with nothing to say gives its status, and no answer at all says so', () => {
-  assert.throws(() => storeAnswer({ ok: false, status: 404, data: {} }), { message: 'kryo.to answered 404.' })
-  assert.throws(() => storeAnswer({ ok: false, status: 502, data: { error: '  ' } }), { message: 'kryo.to answered 502.' })
-  assert.throws(() => storeAnswer({ ok: false, status: 500, data: { error: { code: 1 } } }), { message: 'kryo.to answered 500.' })
+  assert.throws(() => storeAnswer({ ok: false, status: 404, data: {} }), { message: 'kryo.to could not find this. It may have been moved or removed.' })
+  assert.throws(() => storeAnswer({ ok: false, status: 502, data: { error: '  ' } }), { message: 'kryo.to is having trouble right now. Try again in a moment.' })
+  assert.throws(() => storeAnswer({ ok: false, status: 500, data: { error: { code: 1 } } }), { message: 'kryo.to is having trouble right now. Try again in a moment.' })
   assert.throws(() => storeAnswer({ ok: false, status: 0, data: null }), { message: 'Could not reach kryo.to.' })
 })
 

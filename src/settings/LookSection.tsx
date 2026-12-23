@@ -39,7 +39,7 @@ export function LookSection({ signedIn, theme, onTheme }: { signedIn: boolean; t
   const look = useShownLook()
   const [size, pickSize] = useTextSize()
   const pick = (patch: Partial<LookOptions>) => chooseLook(patch, look)
-  // Density, contrast and transparency are drawn by the New design's stylesheet.
+  // Density and contrast are drawn by the New design's stylesheet.
   const newOnly = look.design === 'classic' ? <span className="normal-case tracking-normal text-muted-foreground/70">(New design only)</span> : null
   return (
     <div className="grid gap-8">

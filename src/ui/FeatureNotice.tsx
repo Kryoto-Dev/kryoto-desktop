@@ -47,7 +47,7 @@ type NewSetting = { id: string; intro?: Omit<FeatureNoticeSpec, 'id'> }
 export const NEW_IN_SETTINGS: Partial<Record<SettingsSection, NewSetting>> = {
   // Pixel icons, with a Classic choice: kryo.to's Appearance page tags it New itself.
   appearance: { id: 'icons' },
-  // Design (New or Classic), density, contrast and transparency.
+  // Design (New or Classic), density and contrast.
   display: { id: 'shelf-design' },
 }
 
@@ -65,7 +65,7 @@ export type WhatsNewPlace = (SettingsTarget & { kind: 'settings' }) | { kind: 'l
 export const WHATS_NEW: { title: string; body: string; where: string; icon: ReactNode; place: WhatsNewPlace }[] = [
   {
     title: 'A new look',
-    body: "Kryoto Desktop has the new Kryoto look, as kryo.to does. Settings, Display & sound has Design (New or Classic, how Kryoto looked before), with Density, Contrast and Transparency beside Text size. Signed in, they follow your kryo.to account to every app. Pictures that are loading or did not load now say so, with Try again, and a game you are downloading shows its cover coming into focus as it arrives.",
+    body: "Kryoto Desktop has the new Kryoto look, as kryo.to does. Settings, Display & sound has Design (New or Classic, how Kryoto looked before), with Density and Contrast beside Text size. Signed in, they follow your kryo.to account to every app. Pictures that are loading or did not load now say so, with Try again, and a game you are downloading shows its cover coming into focus as it arrives.",
     where: 'Settings, Display & sound',
     icon: <Monitor />,
     place: { kind: 'settings', section: 'display', anchor: 'design' },
@@ -232,7 +232,6 @@ export function useNewSettings(guest = false): SettingsSection[] {
     .map(([section]) => section)
 }
 
-/** The small dot beside something new. */
 /**
  * The dot beside one new setting inside a section that already has its own
  * (`NEW_IN_SETTINGS`): shown the first time it is on screen, which marks it seen.
@@ -241,9 +240,11 @@ export function NewHere({ id }: { id: string }) {
   const settings = useSettings()
   const shown = useRef<boolean | null>(null)
   if (shown.current === null && settings) shown.current = !settings.seenNotices.includes(id)
+  // Once, not on every settings change: marking it seen is itself one, and went round without end.
+  const isNew = shown.current === true
   useEffect(() => {
-    if (shown.current) markSeen(id)
-  }, [id, settings])
+    if (isNew) markSeen(id)
+  }, [id, isNew])
   return shown.current ? <NewDot /> : null
 }
 
@@ -256,9 +257,11 @@ export function NewTag({ id }: { id: string }) {
   const settings = useSettings()
   const shown = useRef<boolean | null>(null)
   if (shown.current === null && settings) shown.current = !settings.seenNotices.includes(id)
+  // Once, not on every settings change: marking it seen is itself one, and went round without end.
+  const isNew = shown.current === true
   useEffect(() => {
-    if (shown.current) markSeen(id)
-  }, [id, settings])
+    if (isNew) markSeen(id)
+  }, [id, isNew])
   if (!shown.current) return null
   return <span className="kryo-pill inline-flex items-center border border-primary/60 px-1.5 text-[9px] font-bold uppercase tracking-wider text-primary">New</span>
 }

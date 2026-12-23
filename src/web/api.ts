@@ -1,3 +1,5 @@
+import { answerWords } from '@/lib/store-answer'
+
 /**
  * kryo.to calls from the web chat: always with the chat's own Bearer token
  * (from the device sign-in), never cookies - kryo.to allows this origin for
@@ -29,7 +31,7 @@ export async function api<T>(token: string | null, method: string, path: string,
     throw new ApiError('Could not reach kryo.to.', 0)
   }
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
-  if (!res.ok) throw new ApiError(typeof data.error === 'string' ? data.error : `kryo.to answered ${res.status}.`, res.status)
+  if (!res.ok) throw new ApiError(typeof data.error === 'string' ? data.error : answerWords(res.status), res.status)
   return data as T
 }
 

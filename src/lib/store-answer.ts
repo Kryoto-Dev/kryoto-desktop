@@ -10,5 +10,18 @@ export function storeAnswer(r: Omit<StoreDone, 'id'>): Record<string, unknown> {
   const data = r.data ?? {}
   if (r.ok) return data
   if (typeof data.error === 'string' && data.error.trim()) throw new Error(data.error)
-  throw new Error(r.status === 0 ? 'Could not reach kryo.to.' : `kryo.to answered ${r.status}.`)
+  throw new Error(r.status === 0 ? 'Could not reach kryo.to.' : answerWords(r.status))
+}
+
+/**
+ * A refusal that came without words of its own, said plainly: a status number
+ * tells a player nothing they can act on. `host` is who was asked.
+ */
+export function answerWords(status: number, host = 'kryo.to'): string {
+  if (status === 404 || status === 410) return `${host} could not find this. It may have been moved or removed.`
+  if (status === 401) return 'You are signed out. Sign in and try again.'
+  if (status === 403) return `${host} did not allow this.`
+  if (status === 429) return 'That was a lot at once. Wait a moment, then try again.'
+  if (status >= 500) return `${host} is having trouble right now. Try again in a moment.`
+  return `Something went wrong at ${host}. Try again in a moment.`
 }
