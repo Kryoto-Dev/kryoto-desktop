@@ -686,7 +686,7 @@ export function Check({
       <span
         className={cn(
           'k-check__box grid size-4 shrink-0 place-items-center border transition-colors',
-          checked ? 'border-primary bg-primary text-primary-foreground' : 'border-border',
+          checked ? 'border-primary bg-primary text-primary-foreground' : 'border-muted-foreground/60',
         )}
         style={{ borderRadius: 'min(var(--kryo-radius), 5px)' }}
       >

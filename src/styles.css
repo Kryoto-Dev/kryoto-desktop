@@ -362,6 +362,14 @@ html[data-os='linux'] .kryo-shimmer {
     box-shadow: 0 0 0 1px color-mix(in oklch, var(--foreground) 18%, transparent);
   }
 }
+/* Kryoto's own Reduce motion, the same: its 0.01ms animations (below) left nothing lit at all. */
+html[data-motion='reduced'] .kryo-deep-link-target::after {
+  animation: none;
+  mix-blend-mode: normal;
+  opacity: 1;
+  background: color-mix(in oklch, var(--foreground) 10%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in oklch, var(--foreground) 18%, transparent);
+}
 
 html[data-window='tray'],
 html[data-window='tray'] body,
