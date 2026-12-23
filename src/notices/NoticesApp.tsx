@@ -144,7 +144,7 @@ export function NoticesApp() {
 
 /** One notice: a button when a click can open what it is about. */
 function Row({ onOpen, children }: { onOpen: (() => void) | null; children: ReactNode }) {
-  const cls = 'kryo-toast grid w-full grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2.5 gap-y-1.5 bg-card px-3 py-2.5 text-left'
+  const cls = 'kryo-toast kryo-radius grid w-full grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2.5 gap-y-1.5 bg-card px-3 py-2.5 text-left'
   return onOpen ? (
     <button type="button" tabIndex={-1} onClick={onOpen} className={cn(cls, 'cursor-pointer hover:bg-secondary')}>
       {children}
