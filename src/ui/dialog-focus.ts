@@ -7,6 +7,10 @@ const previousInert = new Map<HTMLElement, boolean>()
 const watchers = new Set<() => void>()
 let previousOverflow = ''
 
+/** What the keyboard was on last. A field with `autoFocus` takes the focus before `containDialog` runs, so the active element is that field by then, not what opened the dialog. */
+let left: HTMLElement | null = null
+if (typeof document !== 'undefined') document.addEventListener('focusout', (e) => { left = e.target instanceof HTMLElement ? e.target : null })
+
 /** How many dialogs are open now. */
 export const dialogCount = () => stack.length
 
@@ -33,7 +37,8 @@ function isolate() {
 }
 
 export function containDialog(overlay: HTMLElement, dialog: HTMLElement, close: () => void) {
-  const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  const active = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  const trigger = active && dialog.contains(active) ? left : active
   if (!stack.length) previousOverflow = document.body.style.overflow
   stack.push(overlay)
   watchers.forEach(watcher => watcher())
