@@ -116,10 +116,10 @@
   --shelf-row-min: 56px;
   --shelf-control-pad-x: 18px;
   /* Transparency: glass (solid below) */
-  --shelf-glass-alpha: 78%;
-  --shelf-glass-filter: blur(20px) saturate(1.5);
-  --shelf-blur-glass: 20px;
-  --shelf-blur-scrim: 6px;
+  --shelf-glass-alpha: 100%;
+  --shelf-glass-filter: none;
+  --shelf-blur-glass: 0px;
+  --shelf-blur-scrim: 0px;
   --shelf-blur-preview: 14px;
   --shelf-glass-bg: color-mix(in oklab, var(--card) var(--shelf-glass-alpha), transparent);
   /* Roles a palette other than monochrome does not define, derived from it */

@@ -1023,30 +1023,30 @@
     {
       "name": "glass-alpha",
       "cssVar": "--shelf-glass-alpha",
-      "glass": "78%",
+      "glass": "100%",
       "solid": "100%",
-      "usage": "How much of `card` the dock and sticky bars keep."
+      "usage": "How much of `card` the dock and sticky bars keep. Always opaque."
     },
     {
       "name": "glass-filter",
       "cssVar": "--shelf-glass-filter",
-      "glass": "blur(20px) saturate(1.5)",
+      "glass": "none",
       "solid": "none",
-      "usage": "backdrop-filter for the dock and sticky bars."
+      "usage": "backdrop-filter for the dock and sticky bars. Always none."
     },
     {
       "name": "blur-glass",
       "cssVar": "--shelf-blur-glass",
-      "glass": "20px",
+      "glass": "0px",
       "solid": "0px",
-      "usage": "The blur behind glass, on its own."
+      "usage": "The blur behind glass, on its own. Always none."
     },
     {
       "name": "blur-scrim",
       "cssVar": "--shelf-blur-scrim",
-      "glass": "6px",
+      "glass": "0px",
       "solid": "0px",
-      "usage": "Behind dialogs and the image viewer."
+      "usage": "Behind dialogs and the image viewer. Always none."
     },
     {
       "name": "blur-preview",

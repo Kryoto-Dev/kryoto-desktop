@@ -431,7 +431,7 @@ function App() {
     () =>
       fromSite((m) => {
         if (m.type === 'look') {
-          applyLook({ theme: m.look.theme, palette: m.look.palette as never, radius: m.look.radius as never, font: m.look.font === 'mono' ? 'mono' : 'teletext', season: m.look.season, reducedMotion: m.look.motion === 'reduced', design: m.look.design === 'classic' ? 'classic' : 'shelf', density: m.look.density === 'compact' ? 'compact' : 'comfortable', contrast: m.look.contrast === 'more' ? 'more' : 'standard', transparency: m.look.transparency === 'solid' ? 'solid' : 'glass' })
+          applyLook({ theme: m.look.theme, palette: m.look.palette as never, radius: m.look.radius as never, font: m.look.font === 'mono' ? 'mono' : 'teletext', season: m.look.season, reducedMotion: m.look.motion === 'reduced', classicIcons: m.look.icons ? m.look.icons === 'classic' : undefined, design: m.look.design === 'classic' ? 'classic' : 'shelf', density: m.look.density === 'compact' ? 'compact' : 'comfortable', contrast: m.look.contrast === 'more' ? 'more' : 'standard', transparency: m.look.transparency === 'solid' ? 'solid' : 'glass' })
           // Text size: the frame zooms itself (styles/shelf.css), except where
           // the app around kryo.to zooms everything already (Kryoto Desktop).
           const size = m.look.textSize

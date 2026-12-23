@@ -21,8 +21,8 @@ const BOX_H = 380
 const MARK_IN_BOX = 200
 /** A start screen is waited for, so it runs a little quicker than the website's. */
 const PACE = 1.25
-/** The K// is lit over the wall this long after the start: `onRevealed`. */
-export const LIT_AFTER_MS = 2500
+/** The K// over the wall is all but drawn this long after the start: `onRevealed`. */
+export const LIT_AFTER_MS = Math.round(((ZOOM.sign[1] - 0.2) / PACE) * 1000)
 /** How long the K// stands still for covers that have not been read yet, seconds. */
 const MAX_HOLD = 1
 
@@ -130,7 +130,7 @@ export function SplashScene({
       if (!covers && clock >= ZOOM_HOLD && held < MAX_HOLD) held += dt
       else clock += dt * PACE
       paint()
-      if (clock * 1000 >= LIT_AFTER_MS * PACE) reveal()
+      if (clock >= ZOOM.sign[1] - 0.2) reveal()
       next()
     }
 
