@@ -7084,9 +7084,8 @@ fn safe_join(dest: &Path, name: &str) -> Option<PathBuf> {
 /// Unpack `archive` into `dest`, reporting uncompressed bytes as it goes.
 ///
 /// Real 7-Zip does it when there is one (`seven_zip_tools`), with progress.
-/// Without it, a .7z is read in-process, and when that refuses (Forge packs
-/// with 7-Zip, which can use the BCJ2 filter the Rust decoder does not
-/// implement) the system's libarchive (`tar`) finishes the job without progress.
+/// Without it, a .7z is read in-process, and when that refuses the system's
+/// libarchive (`tar`) finishes the job without progress.
 ///
 /// Returns the files the unpacker reported as damaged (a CRC mismatch inside
 /// the archive). 7-Zip and libarchive still write every file when that
@@ -7127,8 +7126,8 @@ pub fn extract_until(archive: &Path, dest: &Path, progress: &dyn Fn(u64, Option<
         match extract_7z(archive, dest, progress, stop) {
             Ok(()) => return Ok(Vec::new()),
             Err(_) if stop.load(Ordering::SeqCst) != RUN => return Err(STOPPED.into()),
-            // A filter the built-in unpacker predates (7-Zip 23's ARM64 one,
-            // KB-0296), and no 7-Zip to hand it to: tar cannot read a 7z
+            // A method the built-in unpacker does not know (it reads 7-Zip
+            // 23's ARM64 filter, KB-0296), and no 7-Zip: tar cannot read a 7z
             // either, so say what gets it unpacked instead of tar's noise.
             Err(e) if e.contains("UnsupportedCompressionMethod") => return Err(needs_newer_7zip(&errors)),
             Err(e) => errors.push(e),
@@ -7375,46 +7374,52 @@ pub(crate) fn damaged_files(stderr: &str) -> Option<Vec<String>> {
     (!damaged.is_empty()).then_some(damaged)
 }
 
+/// Opens a .7z for the built-in unpacker, with what it unpacks to. One thread:
+/// with more, each keeps its own share of a big dictionary in memory. Its
+/// entries are read through `for_each_entries`, not the crate's `decompress`
+/// helpers, whose own path rules refuse names Kryoto unpacks.
+pub(crate) fn open_7z(archive: &Path) -> Result<(sevenz_rust2::ArchiveReader<std::fs::File>, u64), sevenz_rust2::Error> {
+    let mut reader = sevenz_rust2::ArchiveReader::open(archive, sevenz_rust2::Password::empty())?;
+    reader.set_thread_count(1);
+    let total = reader.archive().files.iter().map(|f| f.size()).sum();
+    Ok((reader, total))
+}
+
 fn extract_7z(archive: &Path, dest: &Path, progress: &dyn Fn(u64, Option<u64>), stop: &AtomicU8) -> Result<(), String> {
-    let total: u64 = sevenz_rust::Archive::open(archive)
-        .map_err(|e| format!("Not a readable 7z ({})", crate::logging::why(&e)))?
-        .files
-        .iter()
-        .map(|f| f.size())
-        .sum();
+    let (mut unpacker, total) = open_7z(archive).map_err(|e| format!("Not a readable 7z ({})", crate::logging::why(&e)))?;
     let mut done = 0u64;
     let mut last = Instant::now();
     progress(0, Some(total));
-    sevenz_rust::decompress_file_with_extract_fn(archive, dest, |entry, reader, _| {
+    unpacker.for_each_entries(|entry, reader| {
         let Some(path) = safe_join(dest, entry.name()) else {
-            return Err(sevenz_rust::Error::other(format!("unsafe path in archive: {}", entry.name())));
+            return Err(sevenz_rust2::Error::Other(format!("unsafe path in archive: {}", entry.name()).into()));
         };
         if entry.is_directory() {
-            std::fs::create_dir_all(&path).map_err(sevenz_rust::Error::io)?;
+            std::fs::create_dir_all(&path)?;
             return Ok(true);
         }
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(sevenz_rust::Error::io)?;
+            std::fs::create_dir_all(parent)?;
         }
-        let file = std::fs::File::create(&path).map_err(sevenz_rust::Error::io)?;
+        let file = std::fs::File::create(&path)?;
         let mut writer = std::io::BufWriter::with_capacity(1 << 20, file);
         let mut buf = vec![0u8; 1 << 20];
         loop {
             if stop.load(Ordering::SeqCst) != RUN {
-                return Err(sevenz_rust::Error::other(STOPPED));
+                return Err(sevenz_rust2::Error::Other(STOPPED.into()));
             }
-            let n = reader.read(&mut buf).map_err(sevenz_rust::Error::io)?;
+            let n = reader.read(&mut buf)?;
             if n == 0 {
                 break;
             }
-            std::io::Write::write_all(&mut writer, &buf[..n]).map_err(sevenz_rust::Error::io)?;
+            std::io::Write::write_all(&mut writer, &buf[..n])?;
             done += n as u64;
             if last.elapsed().as_millis() > 200 {
                 progress(done, Some(total));
                 last = Instant::now();
             }
         }
-        std::io::Write::flush(&mut writer).map_err(sevenz_rust::Error::io)?;
+        std::io::Write::flush(&mut writer)?;
         Ok(true)
     })
     .map_err(|e| format!("Unpacking failed ({})", crate::logging::why(&e)))?;
@@ -9109,6 +9114,67 @@ mod tests {
         });
         assert!(ended.is_none() && started.elapsed().as_secs() < 10);
         assert!(child.try_wait().unwrap().is_some(), "it is gone, not left behind");
+    }
+
+    /// KB-0296: 7-Zip 23 and newer packs ARM64 programs through its ARM64
+    /// filter, which the built-in unpacker refused at that file (Poly Bridge 2
+    /// at 85%). The fixture is packed by 7-Zip 24.09: `Game.exe` with
+    /// "ARM64 LZMA2", `readme.txt` with plain LZMA2.
+    #[test]
+    fn the_built_in_unpacker_reads_the_arm64_filter() {
+        use sha2::Digest;
+        let dir = scratch("7z-arm64");
+        let archive = fixture_7z("arm64-filter.7z");
+        let seen = std::cell::RefCell::new(Vec::new());
+        extract_7z(&archive, &dir, &|done, total| seen.borrow_mut().push((done, total)), &AtomicU8::new(RUN)).unwrap();
+        let exe = std::fs::read(dir.join("Game/Game.exe")).unwrap();
+        assert_eq!(hex::encode(sha2::Sha256::digest(&exe)), "63eea7d519200eff796f18a515865e8c1e11233a905f5e1e6fffbd757d3b8319");
+        assert_eq!(std::fs::read(dir.join("Game/bin/readme.txt")).unwrap(), "Kryoto test game\n".repeat(4).as_bytes());
+        let seen = seen.into_inner();
+        assert_eq!((seen[0], *seen.last().unwrap()), ((0, Some(25_156)), (25_156, Some(25_156))));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_built_in_unpacker_stops_when_asked() {
+        let dir = scratch("7z-stop");
+        let got = extract_7z(&fixture_7z("arm64-filter.7z"), &dir, &|_, _| {}, &AtomicU8::new(RUN + 1));
+        assert!(got.is_err_and(|e| e.contains(STOPPED)));
+        assert_eq!(std::fs::metadata(dir.join("Game/Game.exe")).map(|m| m.len()).unwrap_or(0), 0, "nothing more is written");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Nothing leaves the folder, whichever way a name tries to.
+    #[test]
+    fn the_built_in_unpacker_stays_in_its_folder() {
+        for (i, name) in ["../out.txt", "Game/../../out.txt", "/out.txt"].into_iter().enumerate() {
+            let dir = scratch(&format!("7z-escape-{i}"));
+            let archive = dir.join("bad.7z");
+            let mut w = sevenz_rust::SevenZWriter::create(&archive).unwrap();
+            let mut entry = sevenz_rust::SevenZArchiveEntry::new();
+            entry.name = name.into();
+            w.push_archive_entry(entry, Some(&b"x"[..])).unwrap();
+            w.finish().unwrap();
+            let got = extract_7z(&archive, &dir.join("in"), &|_, _| {}, &AtomicU8::new(RUN));
+            assert!(got.as_ref().is_err_and(|e| e.contains("unsafe path in archive")), "{name}: {got:?}");
+            assert!(!dir.join("out.txt").exists() && !Path::new("/out.txt").exists(), "{name}");
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+
+    /// kryo.to's archives have no password; one that does is refused, never
+    /// unpacked into garbage.
+    #[test]
+    fn the_built_in_unpacker_refuses_a_password() {
+        let dir = scratch("7z-password");
+        let got = extract_7z(&fixture_7z("password.7z"), &dir, &|_, _| {}, &AtomicU8::new(RUN));
+        assert!(got.as_ref().is_err_and(|e| e.contains("UnsupportedCompressionMethod")), "{got:?}");
+        assert_eq!(std::fs::metadata(dir.join("Game/bin/readme.txt")).map(|m| m.len()).unwrap_or(0), 0);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn fixture_7z(name: &str) -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/7z").join(name)
     }
 
     /// KB-0296: a site that answers with a page is not 7-Zip, and says why.

@@ -1078,22 +1078,22 @@ fn archive_entries(archive: &Path) -> Option<Vec<String>> {
 /// `names` out of a .7z without 7-Zip on the PC: the built-in reader, which
 /// goes through the whole archive (one solid block) to reach them.
 fn extract_7z_named(archive: &Path, dest: &Path, names: &BTreeSet<String>, stop: &AtomicU8, progress: &dyn Fn(u64, Option<u64>)) -> Result<(), String> {
-    let total: u64 = sevenz_rust::Archive::open(archive).map_err(|e| e.to_string())?.files.iter().map(|f| f.size()).sum();
+    let (mut unpacker, total) = crate::downloads::open_7z(archive).map_err(|e| e.to_string())?;
     let mut done = 0u64;
-    sevenz_rust::decompress_file_with_extract_fn(archive, dest, |entry, reader, _| {
+    unpacker.for_each_entries(|entry, reader| {
         if stop.load(Ordering::SeqCst) != 0 {
-            return Err(sevenz_rust::Error::other("stopped"));
+            return Err(sevenz_rust2::Error::Other("stopped".into()));
         }
         let name = entry.name().replace('\\', "/");
         let wanted = !entry.is_directory() && names.contains(&name) && cu::safe_path(&name);
         let mut sink: Box<dyn std::io::Write> = if wanted {
             let path = dest.join(&name);
-            std::fs::create_dir_all(path.parent().unwrap_or(dest)).map_err(sevenz_rust::Error::io)?;
-            Box::new(std::fs::File::create(path).map_err(sevenz_rust::Error::io)?)
+            std::fs::create_dir_all(path.parent().unwrap_or(dest))?;
+            Box::new(std::fs::File::create(path)?)
         } else {
             Box::new(std::io::sink())
         };
-        let n = std::io::copy(reader, &mut sink).map_err(sevenz_rust::Error::io)?;
+        let n = std::io::copy(reader, &mut sink)?;
         done += n;
         progress(done, Some(total));
         Ok(true)
@@ -2019,6 +2019,20 @@ mod tests {
         extract_7z_named(&archive, &out, &names.iter().cloned().collect(), &AtomicU8::new(0), &|_, _| {}).unwrap();
         assert_eq!(std::fs::read(out.join("Game/bin/steam_api64.dll")).unwrap(), b"gbe");
         assert!(!out.join("Game/Game.exe").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Repair takes one file out of a kept archive packed with 7-Zip's ARM64
+    /// filter, without a 7-Zip (KB-0296).
+    #[test]
+    fn a_file_behind_the_arm64_filter_comes_out_too() {
+        let dir = scratch("archive-arm64");
+        let archive = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/7z/arm64-filter.7z");
+        let names = BTreeSet::from(["Game/Game.exe".to_string()]);
+        extract_7z_named(&archive, &dir, &names, &AtomicU8::new(0), &|_, _| {}).unwrap();
+        assert_eq!(std::fs::metadata(dir.join("Game/Game.exe")).unwrap().len(), 25_088);
+        assert!(!dir.join("Game/bin/readme.txt").exists());
+        assert!(extract_7z_named(&archive, &dir, &names, &AtomicU8::new(1), &|_, _| {}).is_err_and(|e| e.contains("stopped")));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
