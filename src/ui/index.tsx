@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { containDialog } from './dialog-focus'
+import { containDialog, floatOpened } from './dialog-focus'
 import { Check as CheckIcon, ChevronDown, Copy, X } from '@/ui/pixel-icons'
 import { cn } from '@/lib/utils'
 import { isTauri, isWeb } from '@/lib/bridge'
@@ -503,6 +503,7 @@ export function Floating({
 
 /** Close on a click elsewhere or Escape. A press in a `Floating` panel belongs to whatever opened it. */
 export function useDismiss(open: boolean, ref: React.RefObject<HTMLElement | null>, close: () => void) {
+  useEffect(() => (open ? floatOpened() : undefined), [open])
   useEffect(() => {
     if (!open) return
     const onDown = (e: PointerEvent) => {
