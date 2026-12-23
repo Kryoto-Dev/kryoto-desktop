@@ -153,7 +153,8 @@ svg.kp-scene { display: block; overflow: visible; animation: kp-scene-in .6s cub
 @keyframes kp-scene-look { from { transform: translateX(-15px) } 60% { transform: translateX(12px) } }
 .kp-scene-loose { animation: kp-scene-loose .7s cubic-bezier(.3,0,.2,1) .55s backwards }
 @keyframes kp-scene-loose { from { transform: translateX(6px) } }
-.kp-bar { --c: .6em; --c: round(.6em, 1px); position: relative; display: inline-block; flex: none; max-width: 100%; width: calc(var(--n) * var(--c)); height: .72em; overflow: hidden; vertical-align: -.02em; -webkit-mask: repeating-linear-gradient(90deg, #000 0 calc(var(--c) - 1px), transparent calc(var(--c) - 1px) var(--c)); mask: repeating-linear-gradient(90deg, #000 0 calc(var(--c) - 1px), transparent calc(var(--c) - 1px) var(--c)) }
+.kp-bar { --c: .6em; position: relative; display: inline-block; flex: none; max-width: 100%; width: calc(var(--n) * var(--c)); height: .72em; overflow: hidden; vertical-align: -.02em; -webkit-mask: repeating-linear-gradient(90deg, #000 0 calc(var(--c) - 1px), transparent calc(var(--c) - 1px) var(--c)); mask: repeating-linear-gradient(90deg, #000 0 calc(var(--c) - 1px), transparent calc(var(--c) - 1px) var(--c)) }
+@supports (width: round(1em, 1px)) { .kp-bar { --c: round(.6em, 1px) } }
 .kp-bar::before { content: ""; position: absolute; inset: 0; background: currentColor; opacity: .18 }
 .kp-bar > i { position: absolute; inset: 0; background: currentColor; transform: translateX(calc((var(--p) - 1) * 100%)); transition: transform .6s cubic-bezier(.3,0,.2,1) }
 .kp-bar-quick > i { transition-duration: .09s }
