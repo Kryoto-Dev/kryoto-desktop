@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { Play, Square } from '@/ui/pixel-icons'
 import { Matrix } from '@/ui'
-import { KryoMark } from '@/ui/ascii/KryoMark'
+import { CornerMark } from '@/ui/ascii/KryoMark'
 import { Art } from '@/library/Art'
 import { PadBadge } from '@/controller/PadArtView'
 import { usePadStore } from '@/hooks/usePads'
@@ -198,7 +198,7 @@ export function BigPicture({
     >
       {/* Top: the mark, the rows, the time. */}
       <header className="flex items-center gap-8 px-12 pb-4 pt-8">
-        <KryoMark className="h-7" />
+        <CornerMark className="h-7" />
         <nav aria-label="Big Picture rows" className="flex gap-2">
           {tabs.map((t) => (
             <button

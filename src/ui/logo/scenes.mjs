@@ -1,5 +1,5 @@
 /* What Kryoto draws besides the engine's own animation, on the same pixel grid: the finished logo,
- * the slogan's capitals, the Kryos coin and the donate page's hearts. Cells as in engine.mjs:
+ * the corner's own move, the Kryos coin and the donate page's hearts. Cells as in engine.mjs:
  * 0 empty, 1 ink, 2 key side, 3 standby red. No DOM: the site, the apps and the scripts all read it. */
 import { KRYO } from './engine.mjs'
 
@@ -34,31 +34,33 @@ export const icon = (u = 1, pad = 0) => lay(buf((14 + pad * 2) * u, (14 + pad * 
 export const restWord = (o) => render(280, { ...o, still: true })
 export const restIcon = ({ W, H, S }) => lay(buf(W, H), ICON, Math.round(W / 2) - 7 * S, Math.floor(H / 2) - 7 * S, S)
 
-/** Capitals for the slogan, two cells to a stroke like the logo. At half the wordmark's unit,
- * FREE PC GAMES is exactly as wide as kryo.to. */
-const CAPS = {
-  A: '.XXXX. XXXXXX XX..XX XX..XX XXXXXX XXXXXX XX..XX XX..XX', B: 'XXXXX. XXXXXX XX..XX XXXXX. XXXXX. XX..XX XXXXXX XXXXX.',
-  C: '.XXXXX XXXXXX XX.... XX.... XX.... XX.... XXXXXX .XXXXX', D: 'XXXXX. XXXXXX XX..XX XX..XX XX..XX XX..XX XXXXXX XXXXX.',
-  E: 'XXXXXX XXXXXX XX.... XXXXX. XXXXX. XX.... XXXXXX XXXXXX', F: 'XXXXXX XXXXXX XX.... XXXXX. XXXXX. XX.... XX.... XX....',
-  G: '.XXXXX XXXXXX XX.... XX.XXX XX.XXX XX..XX XXXXXX .XXXXX', H: 'XX..XX XX..XX XX..XX XXXXXX XXXXXX XX..XX XX..XX XX..XX',
-  L: 'XX.... XX.... XX.... XX.... XX.... XX.... XXXXXX XXXXXX', M: 'XX....XX XXX..XXX XXXXXXXX XXXXXXXX XX.XX.XX XX....XX XX....XX XX....XX',
-  N: 'XX...XX XXX..XX XXXX.XX XXXXXXX XX.XXXX XX..XXX XX...XX XX...XX', O: '.XXXX. XXXXXX XX..XX XX..XX XX..XX XX..XX XXXXXX .XXXX.',
-  P: 'XXXXX. XXXXXX XX..XX XX..XX XXXXXX XXXXX. XX.... XX....', R: 'XXXXX. XXXXXX XX..XX XX..XX XXXXX. XXXXX. XX.XXX XX..XX',
-  S: '.XXXXX XXXXXX XX.... XXXXX. .XXXXX ....XX XXXXXX XXXXX.', T: 'XXXXXX XXXXXX ..XX.. ..XX.. ..XX.. ..XX.. ..XX.. ..XX..',
-  U: 'XX..XX XX..XX XX..XX XX..XX XX..XX XX..XX XXXXXX .XXXX.', W: 'XX....XX XX....XX XX....XX XX.XX.XX XXXXXXXX XXXXXXXX XXX..XXX XX....XX',
-  Y: 'XX..XX XX..XX XX..XX XXXXXX .XXXX. ..XX.. ..XX.. ..XX..', '.': '.. .. .. .. .. .. XX XX',
+/* ---------- The corner's own move: the dot wakes, hops onto the button and presses it ---------- */
+/** Its frames follow the engine's own, so a scene can mix the two: draw both with `frame`. */
+export const POKE = 400
+export const POKE_FRAMES = 26
+/** Where the dot is, in units under its place (it touches the button at 4), and how far the button is up (its side shows) or down. */
+const DOT_Y = [0, 0, 0, 0.5, -1, -1.5, -1, 0.5, 2.5, 4, 5, 5, 3, 0.5, -1, -1.5, -1, 0, 0.5, 0, 0, 0, 0, 0, 0, 0]
+const BUTTON = [0, 0, 0, 0, 0, 0, 0, 0, 0, -0.5, -1, -1, 1.5, 1, 0.5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+const REST = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.5, 0.5, 0, -0.5, -0.5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+export function poke(f, o) {
+  const { W, H, S } = o, B = buf(W, H), x = Math.round(W / 2) - 7 * S, y = Math.floor(H / 2) - 7 * S
+  const at = (list) => Math.round(list[f] * S), up = at(BUTTON), nudge = at(REST)
+  stamp(B, GL.K, x, y + nudge, S)
+  stamp(B, GL.p, x, y + 8 * S + nudge, S)
+  for (let q = 0; q < up; q++) stamp(B, GL.o, x + 8 * S, y + 8 * S - q, S, 2)
+  stamp(B, GL.o, x + 8 * S, y + 8 * S - up, S)
+  // Flat as it lands and before it leaves, tall on the way. Red while it is awake, but for one blink.
+  const flat = f === 3 || f === 10 || f === 11 || f === 18, tall = f === 4 || f === 8 || f === 12
+  const w = 2 * S + (flat ? S : tall ? -S / 2 : 0), h = 2 * S + (flat ? -S : tall ? S : 0)
+  const left = Math.round(x + 11 * S - w / 2), foot = y + 4 * S + at(DOT_Y)
+  for (let b = 0; b < h; b++) for (let a = 0; a < w; a++) {
+    const px = left + a, py = foot - 1 - b
+    if (px >= 0 && py >= 0 && px < W && py < H) B.b[py * W + px] = f < 22 && f !== 1 ? 3 : 1
+  }
+  return B
 }
-export function caps(text) {
-  const rows = Array(8).fill('')
-  text.split(' ').forEach((w, wi) => {
-    if (wi) rows.forEach((_, r) => { rows[r] += '......' })
-    ;[...w].forEach((ch, li) => {
-      if (!CAPS[ch]) throw new Error(`No capital for "${ch}"`)
-      CAPS[ch].split(' ').forEach((row, r) => { rows[r] += (li ? '.' : '') + row })
-    })
-  })
-  return stamp(buf(rows[0].length, 8), rows, 0, 0)
-}
+/** Any frame: the engine's, or from POKE on the corner's move. */
+export const frame = (f, o) => (f >= POKE ? poke(f - POKE, o) : render(f, o))
 
 /* ---------- The Kryos coin: a stepped round face, the logo's K, a key side under it ---------- */
 const KIP = ['.XXXXXX.', 'XX.XX.XX', 'XX.XX.XX', '.XXXXXX.', '........', '..XXXX..', '...XX...']

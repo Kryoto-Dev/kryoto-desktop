@@ -7,7 +7,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { Bell, ChevronDown, Copy, Expand, Megaphone, Minus, Shrink, Square, X } from '@/ui/pixel-icons'
 import { Matrix, MenuButton, menuArrows, type MenuEntry } from '@/ui'
 import { InboxList } from '@/popup/InboxList'
-import { KryoMark } from '@/ui/ascii/KryoMark'
+import { CornerMark, KryoMark } from '@/ui/ascii/KryoMark'
 import { DevEndpointNotice } from '@/ui/DevEndpointNotice'
 import { PreviewReportButton } from '@/shell/PreviewReport'
 import { PreviewPill } from '@/shell/PreviewWelcome'
@@ -336,20 +336,22 @@ function WindowButton({
 
 /**
  * The logo as a button (owner, 2026-12-04): a press presses its D-pad and
- * button too, in pixel steps (not with reduced motion), and opens the quick menu in the menu view, like the account menu. Enter or
+ * button too, in pixel steps (not with reduced motion), pointing at it makes
+ * its light hop onto the button, and a press opens the quick menu in the menu view, like the account menu. Enter or
  * Space opens it, arrows move, Esc closes (MenuButton).
  */
 function MarkButton({ items }: { items: MenuEntry[] }) {
   const [presses, setPresses] = useState(0)
+  const [hovers, setHovers] = useState(0)
   const { t } = useI18n()
   return (
-    <div onPointerDown={() => setPresses((n) => n + 1)} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ' ? setPresses((n) => n + 1) : undefined)}>
+    <div onPointerEnter={() => setHovers((n) => n + 1)} onPointerDown={() => setPresses((n) => n + 1)} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ' ? setPresses((n) => n + 1) : undefined)}>
       <MenuButton
         native="mark"
         label={t('shell.kryotoMenu')}
         items={items}
         className="kryo-pill grid h-9 place-items-center px-1.5 text-foreground transition-colors hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary aria-expanded:bg-secondary"
-        trigger={<KryoMark key={presses} mode={presses ? 'press' : 'still'} className="pointer-events-none h-7" label="Kryoto" />}
+        trigger={<CornerMark hovers={hovers} presses={presses} className="pointer-events-none h-7" label="Kryoto" />}
       />
     </div>
   )

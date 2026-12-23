@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { cn } from '@/lib/utils'
 import { reducedMotion } from '@/lib/motion'
-import { KRYO, restIcon, restWord, toPaths, type Grid, type Stage } from '@/ui/logo/scenes.mjs'
+import { KRYO, POKE, POKE_FRAMES, frame, restIcon, restWord, toPaths, type Grid, type Stage } from '@/ui/logo/scenes.mjs'
 
 /**
  * The logo in motion, drawn frame by frame from scenes.mjs as SVG, so it takes
@@ -30,6 +30,8 @@ export const SCENES = {
   all: { frames: span(24, 336), end: 'word', then: 'loop' },
   load: { frames: span(72, 96), end: 'icon', then: 'loop' },
   press: { frames: span(72, 96), end: 'icon' },
+  /** The corner's own move: the light hops onto the button and back. */
+  poke: { frames: span(POKE, POKE + POKE_FRAMES), end: 'icon' },
   unfold: { frames: span(96, 138), end: 'word' },
   icon: { frames: [], end: 'icon' },
   word: { frames: [], end: 'word' },
@@ -82,8 +84,8 @@ export function LogoMotion({
       const n = Math.floor((played * KRYO.FPS) / 1000)
       if (n !== shown) {
         shown = n
-        if (n < count) draw(KRYO.render(scene.frames[n]!, box))
-        else if (scene.then === 'loop') draw(KRYO.render(scene.frames[n % count]!, box))
+        if (n < count) draw(frame(scene.frames[n]!, box))
+        else if (scene.then === 'loop') draw(frame(scene.frames[n % count]!, box))
         else return rest()
       }
       raf = requestAnimationFrame(tick)
@@ -110,7 +112,7 @@ export function LogoMotion({
 
   // The first frame, so nothing finished flashes by before it.
   const [from] = scene.frames
-  const first = toPaths(from !== undefined && !reducedMotion() ? KRYO.render(from, stage) : scene.end === 'word' ? restWord(stage) : restIcon(stage))
+  const first = toPaths(from !== undefined && !reducedMotion() ? frame(from, stage) : scene.end === 'word' ? restWord(stage) : restIcon(stage))
   const [vx, vy, vw, vh] = view ?? [0, 0, W, H]
   return (
     <svg

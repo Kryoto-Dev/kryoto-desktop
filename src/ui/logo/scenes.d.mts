@@ -16,7 +16,10 @@ export function word(u?: number, pad?: number): Grid
 export function icon(u?: number, pad?: number): Grid
 export function restWord(o: Stage): Grid
 export function restIcon(o: Stage): Grid
-export function caps(text: string): Grid
+export const POKE: number
+export const POKE_FRAMES: number
+export function poke(frame: number, o: Stage): Grid
+export function frame(frame: number, o: Stage): Grid
 export function coin(o?: { d?: number; box?: number; width?: number; turn?: number; face?: 'kryo' | 'kip' }): Grid
 export const COIN_TURN: [number, number][]
 export const HEARTS_FRAMES: number
