@@ -1562,11 +1562,20 @@ mod later_tests {
     use std::sync::atomic::AtomicBool;
     use std::sync::Arc;
 
+    /// `EXITING` is the whole process's: while one test has the app quitting,
+    /// `later` drops the work another waits for. So they take turns.
+    static TURN: Mutex<()> = Mutex::new(());
+
+    fn turn() -> std::sync::MutexGuard<'static, ()> {
+        TURN.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     /// KB-0370: window work from an event handler runs after the handler has
     /// returned, never inside it (where it would run Windows' message loop
     /// inside tao's handler). Driven on tauri's mock runtime, no real window.
     #[test]
     fn window_work_from_an_event_runs_after_the_event() {
+        let _turn = turn();
         let app = tauri::test::mock_app();
         let ran = Arc::new(AtomicBool::new(false));
         let r = ran.clone();
@@ -1594,6 +1603,7 @@ mod later_tests {
 
     #[test]
     fn later_runs_in_fifo_order() {
+        let _turn = turn();
         let app = tauri::test::mock_app();
         let order = Arc::new(Mutex::new(Vec::new()));
         let done = Arc::new(AtomicBool::new(false));
@@ -1615,6 +1625,7 @@ mod later_tests {
     /// the event loop (whose answer Tauri unwraps).
     #[test]
     fn no_cookie_read_while_quitting() {
+        let _turn = turn();
         let app = tauri::test::mock_app();
         EXITING.store(true, Ordering::SeqCst);
         assert!(store_cookies(app.handle(), "https://kryo.to".parse().unwrap()).is_none());

@@ -280,7 +280,7 @@ pub fn wait_gone(pid: u32) {
     }
 }
 
-/// Tests that start this test binary as a game, here and in launch.rs, take
+/// Tests that start this test binary, here, in launch.rs and in moving.rs, take
 /// turns. The ones here follow anything new running from its folder, and Stop
 /// ends it: side by side, they took another test's copy for the game, and
 /// launch.rs's argument check was killed before it printed a line.
