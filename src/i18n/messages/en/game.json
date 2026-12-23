@@ -1,4 +1,5 @@
 {
+  "game.card.reviewsCount": "{count, plural, one {# review} other {# reviews}}",
   "game.menu.addToCollection": "Add to collection",
   "game.menu.addToLibrary": "Add to library",
   "game.menu.builds": "Builds",
