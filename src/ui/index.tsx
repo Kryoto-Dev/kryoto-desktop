@@ -354,7 +354,7 @@ export function MenuList({ items, onDone, autoFocus = true }: { items: MenuEntry
               item.onSelect()
             }}
             className={cn(
-              'k-menu__item flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs transition-colors disabled:opacity-40',
+              'k-menu__item flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs transition-colors disabled:opacity-40 focus-visible:-outline-offset-2',
               item.danger && 'k-menu__item--danger',
               item.danger
                 ? 'text-destructive hover:bg-destructive hover:text-destructive-foreground focus:bg-destructive focus:text-destructive-foreground'
