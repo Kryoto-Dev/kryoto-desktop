@@ -1709,6 +1709,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   const onGameContext = useCallback((game: LibraryGame, x: number, y: number) => setCtx({ game, x, y }), [])
   const onSavedContext = useCallback((savedEntry: SavedEntry, x: number, y: number) => setCtx({ saved: savedEntry, x, y }), [])
   const onDownloadContext = useCallback((download: Download, x: number, y: number) => setCtx({ download, x, y }), [])
+  const onSidebarError = useCallback((e: unknown) => lib.setError(errorText(e)), [lib.setError]) // eslint-disable-line react-hooks/exhaustive-deps
   const onRemoveLauncher = useCallback((launcher: string) => setOverlay({ kind: 'unlist', launcher }), [])
   const onInstallSlug = useCallback((slug: string) => openOurs(slug), [openOurs])
   const onOpenSearchSlug = useCallback((slug: string) => openWeb(`/game/${slug}`), [openWeb])
@@ -1909,6 +1910,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
           signedIn={!guest}
           onBulk={onBulkSaved}
           onRemoveLauncher={onRemoveLauncher}
+          onError={onSidebarError}
         />
         <div className={listOnly ? 'contents max-sm:hidden' : 'contents'}>
         {catalogSlug ? (

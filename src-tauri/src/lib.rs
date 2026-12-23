@@ -2269,6 +2269,9 @@ fn friend_route_allowed(method: &str, path: &str) -> bool {
         // Reacting to a game's write-ups from its Library page (library/Writeups.tsx): only comments.
         ("POST", ["", "api", "reactions"]) => true,
         ("GET", ["", "api", rest]) if rest.starts_with("reactions?t=") => reaction_targets_allowed(&rest["reactions?t=".len()..]),
+        // The account's own collections, all of them, and the order they stand
+        // in (Move up and Move down, src/lib/collections.ts).
+        ("GET" | "PATCH", ["", "api", "account", "collections"]) => true,
         // The account's copy of the player's notes (notes.rs, src/lib/notes-sync.ts).
         ("POST", ["", "api", "account", "notes"]) => true,
         ("GET", ["", "api", "account", rest]) if rest.starts_with("notes") => notes_query_allowed(rest),
@@ -3323,7 +3326,7 @@ mod tests {
         assert!(!friend_route_allowed("DELETE", "/api/reactions"));
     }
 
-    /// Filing a game in a collection reaches only that collection's items.
+    /// Filing a game in a collection reaches only that collection's items; ordering them only the list.
     #[test]
     fn collection_items_stay_on_their_route() {
         let long = format!("/api/account/collections/12/items?slug={}", "a".repeat(160));
@@ -3331,6 +3334,8 @@ mod tests {
         for (m, p) in [
             ("POST", "/api/account/collections/12/items"),
             ("DELETE", "/api/account/collections/12/items?slug=hades-ii"),
+            ("GET", "/api/account/collections"),
+            ("PATCH", "/api/account/collections"),
             ("DELETE", long.as_str()),
         ] {
             assert!(friend_route_allowed(m, p), "{m} {p}");
@@ -3347,6 +3352,10 @@ mod tests {
             ("DELETE", "/api/account/collections/12/items?slug=Celeste"),
             ("DELETE", too_long.as_str()),
             ("DELETE", "/api/account/collections/12"),
+            ("PATCH", "/api/account/collections/12"),
+            ("POST", "/api/account/collections"),
+            ("DELETE", "/api/account/collections"),
+            ("GET", "/api/account/collections?contains=celeste"),
             ("POST", "/api/account/collections/12/items/x"),
         ] {
             assert!(!friend_route_allowed(m, p), "{m} {p}");

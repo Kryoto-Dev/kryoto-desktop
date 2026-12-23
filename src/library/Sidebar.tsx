@@ -3,7 +3,7 @@ import { artSrc, reportArt } from '@/lib/art'
 import { coverFor } from '@/lib/game-artwork'
 import { iconsFor } from '@/lib/game-icon'
 import { usePersisted } from '@/hooks/usePersisted'
-import { ChevronDown, ChevronRight, CircleCheck, ArrowDownUp, Check, Download as DownloadIcon, ExternalLink, EyeOff, Home, ListChecks, Plus, Search, Square, Trash2, X } from '@/ui/pixel-icons'
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, CircleCheck, ArrowDownUp, Check, Download as DownloadIcon, ExternalLink, EyeOff, Home, ListChecks, Plus, Search, Square, Trash2, X } from '@/ui/pixel-icons'
 import { ContextMenu, Dropdown, MenuButton, type MenuEntry } from '@/ui'
 import { useI18n } from '@/i18n'
 import { PixelBar } from '@/ui/pixel-scene'
@@ -78,6 +78,7 @@ export const Sidebar = memo(function Sidebar({
   onWeb,
   signedIn = false,
   onRemoveLauncher,
+  onError,
   onBulk,
   className,
 }: {
@@ -109,6 +110,8 @@ export const Sidebar = memo(function Sidebar({
   signedIn?: boolean
   /** Take every game this launcher keeps off the Library; it asks first. */
   onRemoveLauncher: (launcher: string) => void
+  /** Say why something here did not work. */
+  onError: (e: unknown) => void
   /** Move many games on a kryo.to shelf at once, or take them out with `null` (suggestion #70). */
   onBulk?: (slugs: string[], status: SavedStatus | null) => Promise<void>
   /** The narrow window's layout (Shell.tsx): the whole width, or out of the way. */
@@ -264,9 +267,21 @@ export const Sidebar = memo(function Sidebar({
         .filter((l) => !q || l.named || l.games.length > 0),
     [lists, hideAdult, bySlug, q],
   )
+  // Your own lists move up and down; a search shows only some of them, so there is no "up" in it.
+  const ownLists = lists.collections.filter((c) => c.role === 'owner')
+  const moves = (c: Collection): MenuEntry[] => {
+    if (q || c.role !== 'owner' || ownLists.length < 2) return []
+    const at = ownLists.findIndex((o) => o.id === c.id)
+    const move = (by: -1 | 1) => () => void collections.move(c.id, by).catch(onError)
+    return [
+      { label: t('shell.sites.moveUp'), icon: <ArrowUp />, disabled: at <= 0, onSelect: move(-1) },
+      { label: t('shell.sites.moveDown'), icon: <ArrowDown />, disabled: at < 0 || at === ownLists.length - 1, onSelect: move(1) },
+    ]
+  }
   const collectionMenu = (c: Collection, missing: number): MenuEntry[] => [
     { label: 'Open on kryo.to', icon: <ExternalLink />, onSelect: () => onWeb(c.href) },
     ...(missing ? [{ label: `Install ${missing} missing game${missing === 1 ? '' : 's'}`, icon: <DownloadIcon />, onSelect: () => askInstall(c.id) }] : []),
+    ...moves(c),
     ...(lists.installed.includes(c.id) ? [{ label: 'Stop watching for new games', onSelect: () => void collections.forget(c.id).catch(() => {}) }] : []),
   ]
   const catalogRow = (slug: string, title: string, cover: string | null, adult: boolean, indent = false, pickable = false) => {

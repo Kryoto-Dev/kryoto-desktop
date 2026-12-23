@@ -19,6 +19,8 @@ export function storeAnswer(r: Omit<StoreDone, 'id'>): Record<string, unknown> {
  */
 export function answerWords(status: number, host = 'kryo.to'): string {
   if (status === 404 || status === 410) return `${host} could not find this. It may have been moved or removed.`
+  // The page is there but does not know this request: a kryo.to older than the app.
+  if (status === 405) return `${host} cannot do this yet. Try again later.`
   if (status === 401) return 'You are signed out. Sign in and try again.'
   if (status === 403) return `${host} did not allow this.`
   if (status === 429) return 'That was a lot at once. Wait a moment, then try again.'
