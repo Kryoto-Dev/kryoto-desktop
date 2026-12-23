@@ -160,12 +160,17 @@ fn make_view(app: &AppHandle) -> Result<(), String> {
     let builder = WebviewBuilder::new(LABEL, WebviewUrl::default())
         // The shell's own background, for the moment before the menu paints.
         // Opaque everywhere: see-through views drew dark pixels as clear on
-        // WebKitGTK 2.54 (KB-0006). Linux rounds the view with a shape instead.
+        // WebKitGTK 2.54 (KB-0006). Linux cuts the corners as the view is drawn.
         .background_color(Color(10, 10, 10, 255))
         .focused(false);
     let (position, size) = crate::placement::rect(0.0, 0.0, 320.0, 480.0, None);
     let view = window.add_child(builder, position, size).map_err(|e| e.to_string())?;
     crate::display_env::watch_crashes(&view);
+    #[cfg(target_os = "linux")]
+    let _ = view.with_webview(|v| {
+        use gtk::prelude::*;
+        crate::system::linux_shape::cut(v.inner().upcast_ref::<gtk::Widget>());
+    });
     let _ = view.hide();
     Ok(())
 }
@@ -362,14 +367,17 @@ pub async fn menu_ready(app: AppHandle, menu: String, width: f64, height: f64, s
     {
         crate::linux_overlay::place(&view, x, y, width, height, css);
         // Rounded like the panel it draws, at the reader's corner style
-        // (styles.css), cut by a shape so the view itself can stay opaque (KB-0006).
+        // (styles.css), so the view itself can stay opaque (KB-0006).
         let _ = view.with_webview(move |v| {
             use gtk::prelude::*;
-            let (_, _, w, h) = crate::linux_overlay::rect(0.0, 0.0, width, height, css, v.inner().scale_factor());
             // The panel's own corners as the page measured them (the one menu
-            // system's radius), grown with the text size as the page is.
-            let corner = radius.map_or_else(crate::system::corner_drawn, |r| (r * crate::text_size::factor()).round() as i32);
-            crate::system::linux_shape::view(v.inner().upcast_ref::<gtk::Widget>(), w, h, corner);
+            // system's radius), turned into GTK's pixels as its size is.
+            let corner = match radius {
+                Some(r) if r > 0.0 => crate::linux_overlay::rect(0.0, 0.0, r, r, css, v.inner().scale_factor()).2,
+                Some(_) => 0,
+                None => crate::system::corner_drawn(),
+            };
+            crate::system::linux_shape::set_corner(v.inner().upcast_ref::<gtk::Widget>(), corner);
         });
     }
     view.show().map_err(|e| e.to_string())?;
@@ -393,7 +401,7 @@ fn scale_of(menu_scale: Option<f64>) -> f64 {
 }
 
 /// Cut the menu's view to its panel's corners (`radius` in screen pixels),
-/// as Linux does with a shape: the view is opaque, so without the cut its
+/// as Linux does while drawing it (system.rs `linux_shape::cut`): the view is opaque, so without the cut its
 /// square corners showed around every rounded menu. A window region on the
 /// view's own child window follows it wherever it is placed; none when square.
 #[cfg(windows)]

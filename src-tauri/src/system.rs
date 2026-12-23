@@ -1302,6 +1302,7 @@ pub mod linux_shape {
     use gtk::cairo::{RectangleInt, Region};
     use gtk::gdk::WindowState;
     use gtk::prelude::*;
+    use std::cell::Cell;
 
     /// A rounded rectangle as rows of pixels: what X11 shapes are made of.
     pub fn rounded(w: i32, h: i32, radius: i32) -> Region {
@@ -1331,20 +1332,49 @@ pub mod linux_shape {
         }
     }
 
-    /// A child view (the menu): rounded at `radius` at the size it was given.
+    /// The menu view's corners, in GTK's pixels. Main thread only.
+    pub fn set_corner(widget: &gtk::Widget, radius: i32) {
+        CORNER.set(radius);
+        widget.queue_draw();
+    }
+
+    thread_local! {
+        static CORNER: Cell<i32> = const { Cell::new(0) };
+    }
+
+    /// Cut the menu view to its corners as it is drawn; once, when it is made.
     ///
-    /// KB-0273: the view's GDK window is client-side, and WebKit's drawing does
-    /// not honour this shape, so it cuts nothing; the menu page fills its corners
-    /// with the window's background instead (styles.css). Making the window
-    /// native so X cuts it was tried: on WebKitGTK 2.50 and 2.52 nothing redrew
-    /// what it uncovered and the corners came out black. Kept for any system
-    /// that does honour it.
-    pub fn view(widget: &gtk::Widget, w: i32, h: i32, radius: i32) {
-        if radius > 0 && w > 2 * radius && h > 2 * radius {
-            widget.shape_combine_region(Some(&rounded(w, h, radius)));
-        } else {
-            widget.shape_combine_region(None);
-        }
+    /// A shape on the view does nothing: its GDK window is client-side, and
+    /// WebKit draws past it (KB-0273). But GTK draws the page under the menu and
+    /// then the menu into one picture, so what a clip keeps the menu from drawing
+    /// is the page itself, live, on X11 and Wayland. The view stays opaque (KB-0006).
+    pub fn cut(widget: &gtk::Widget) {
+        widget.connect_draw(|widget, cr| {
+            let radius = CORNER.get();
+            if radius > 0 {
+                // In the screen's own pixels: whole ones, so WebKit keeps its fast way of drawing.
+                let s = widget.scale_factor().max(1);
+                let region = rounded(widget.allocated_width() * s, widget.allocated_height() * s, radius * s);
+                let to = 1.0 / f64::from(s);
+                cr.scale(to, to);
+                for i in 0..region.num_rectangles() {
+                    let r = region.rectangle(i);
+                    cr.rectangle(r.x().into(), r.y().into(), r.width().into(), r.height().into());
+                }
+                cr.clip();
+                cr.scale(f64::from(s), f64::from(s));
+            }
+            // GTK takes a clip back after each handler, so WebKit's own drawing is called from this one.
+            // SAFETY: a live widget and its class, inside GTK's draw, on the main thread.
+            unsafe {
+                let widget = widget.as_ptr();
+                let class = (*widget.cast::<gtk::glib::gobject_ffi::GTypeInstance>()).g_class.cast::<gtk::ffi::GtkWidgetClass>();
+                if let Some(draw) = (*class).draw {
+                    draw(widget, cr.to_raw_none());
+                }
+            }
+            gtk::glib::Propagation::Stop
+        });
     }
 }
 
