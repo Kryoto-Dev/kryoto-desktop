@@ -1299,94 +1299,8 @@ const BROWSER_STATE_SCRIPT: &str = r#"
     };
     window.__kryoStill(__STILL__);
   }
-  // The tab and title bar menus, drawn here: the Store is a web view laid over
-  // the shell, so a menu in the shell's page would open underneath it. This
-  // one is part of the page - real rounded corners, no second surface to
-  // flicker - and picks go back through two commands only this page may call.
-  // A plain element under one id, not a shadow root: WebKitGTK did not hit-test
-  // into the closed shadow tree, so the pointer never "entered" the menu. Every
-  // element is reset (`all:unset`) so the page's own styles do not leak in.
-  const menuHost = document.createElement('div');
-  menuHost.id = '__kryo-menu';
-  const closeMenuUi = () => { if (menuHost.isConnected) menuHost.remove(); menuHost.replaceChildren(); };
-  const openMenuUi = (p) => {
-    closeMenuUi();
-    const c = p.colors || {};
-    const r = c.radius || '16px';
-    const ir = c.itemRadius || r;
-    const hover = c.hover || c.primary, hoverFg = c.hoverForeground || c.primaryForeground;
-    const style = document.createElement('style');
-    const rules = [
-      ['', 'position:fixed;left:0;top:0;width:0;height:0;z-index:2147483647'],
-      [' *:not(svg):not(svg *):not(style)', 'all:unset;box-sizing:border-box'],
-      [' .panel', `position:fixed;display:block;min-width:max(208px,${p.minWidth || 0}px);max-width:min(420px,calc(100vw - 12px));max-height:calc(100vh - 12px);padding:${c.pad || '4px 0'};overflow:hidden auto;scrollbar-width:thin;
-        background:${c.popover};color:${c.foreground};border:1px solid ${c.border};border-radius:${r};
-        box-shadow:${c.shadow || '0 25px 50px -12px rgba(0,0,0,.6)'};font:12px/16px ${c.font || 'system-ui,sans-serif'};
-        animation:__kryo-pop .18s cubic-bezier(.2,.8,.2,1) both;user-select:none`],
-      [' .item', `display:flex;align-items:center;gap:8px;width:100%;padding:6px 12px;cursor:pointer;
-        border-radius:${ir};transition:color .12s,background-color .12s`],
-      [' .item:hover, #__kryo-menu .item:focus', `background:${hover};color:${hoverFg}`],
-      [' .item.danger', `color:${c.destructive}`],
-      [' .item.danger:hover, #__kryo-menu .item.danger:focus', `background:${c.destructive};color:${c.destructiveForeground}`],
-      [' .item[disabled]', 'opacity:.4;pointer-events:none'],
-      [' .ico', 'display:grid;place-items:center;width:14px;height:14px;flex:none'],
-      [' .ico svg', 'width:14px;height:14px'],
-      [' .label', 'display:block;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis'],
-      [' .hint', 'display:block;font-size:10px;letter-spacing:.05em;opacity:.6;white-space:nowrap'],
-      [' .sep', `display:block;height:1px;margin:4px 0;background:${c.border}`],
-      [' .head', `display:block;padding:8px 12px 4px;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:${c.muted}`],
-    ];
-    style.textContent = rules.map(([sel, decl]) => `#__kryo-menu${sel}{${decl}}`).join('\n')
-      + '\n@keyframes __kryo-pop{from{opacity:0;transform:scale(.97)}to{opacity:1;transform:none}}';
-    const panel = document.createElement('div');
-    panel.className = 'panel';
-    panel.setAttribute('role', 'menu');
-    panel.tabIndex = -1;
-    const el = (tag, cls, text) => { const n = document.createElement(tag); n.className = cls; if (text !== undefined) n.textContent = text; return n; };
-    for (const item of p.items || []) {
-      if (item.separator) { panel.append(el('div', 'sep')); continue; }
-      if (item.heading !== undefined) { panel.append(el('div', 'head', String(item.heading))); continue; }
-      const row = el('button', 'item' + (item.danger ? ' danger' : ''));
-      row.type = 'button';
-      row.setAttribute('role', 'menuitem');
-      row.disabled = !!item.disabled;
-      const ico = el('span', 'ico');
-      // The shell's own lucide markup, rendered by the main window (a checked
-      // row's check included).
-      if (item.icon) ico.innerHTML = item.icon;
-      row.append(ico, el('span', 'label', String(item.label)));
-      if (item.hint) row.append(el('span', 'hint', String(item.hint)));
-      row.addEventListener('click', () => { closeMenuUi(); invoke('store_menu_pick', { id: item.id }); });
-      panel.append(row);
-    }
-    panel.addEventListener('pointerenter', () => invoke('store_menu_hover', { inside: true }));
-    panel.addEventListener('pointerleave', () => invoke('store_menu_hover', { inside: false }));
-    panel.addEventListener('keydown', (e) => {
-      const rows = Array.from(panel.querySelectorAll('.item:not([disabled])'));
-      const at = rows.indexOf(document.activeElement);
-      if (e.key === 'Escape') { e.preventDefault(); invoke('menu_close'); }
-      else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-        e.preventDefault();
-        const next = e.key === 'ArrowDown' ? (at + 1) % rows.length : (at <= 0 ? rows.length - 1 : at - 1);
-        if (rows[next]) rows[next].focus();
-      }
-    });
-    menuHost.append(style, panel);
-    document.documentElement.append(menuHost);
-    // Under the anchor, kept inside the page; taller than the page, it scrolls.
-    const w = panel.offsetWidth, h = panel.offsetHeight;
-    const left = Math.max(6, Math.min(p.right ? p.anchorRight - w : p.x, innerWidth - w - 6));
-    const top = Math.max(0, Math.min(p.y, innerHeight - h - 6));
-    panel.style.left = left + 'px';
-    panel.style.top = top + 'px';
-    if (p.focus) panel.focus({ preventScroll: true });
-  };
-  window.__kryoMenu = { open: openMenuUi, close: closeMenuUi };
-  // A press anywhere else in the page closes an open menu.
-  addEventListener('pointerdown', (e) => {
-    if (menuHost.contains(e.target)) return;
-    invoke('menu_close');
-  }, true);
+  // A press in the page closes an open menu (menus.rs draws it over the page).
+  addEventListener('pointerdown', () => invoke('menu_close'), true);
   // A plain link that leaves kryo.to (Discord, Reddit, YouTube, a filehost's
   // page) opens in the system browser: window.open goes through the Store's
   // new-window handler, which sends anything not kryo.to out of the app.
@@ -1500,7 +1414,8 @@ async fn store_mount(
 ) -> Result<(), String> {
     let window = app.get_window("main").ok_or("The main window is gone.")?;
     let scale = placement::shell_scale(&window, scale, viewport_width)?;
-    menus::set_store_origin(x, y);
+    #[cfg(target_os = "linux")]
+    system::set_fill_split(y * text_size::css_to_logical());
     if let Some(view) = app.get_webview(STORE) {
         placement::place(&view, x, y, width, height, scale)?;
         #[cfg(target_os = "linux")]
@@ -1737,23 +1652,6 @@ async fn store_mint_release(app: tauri::AppHandle, webview: tauri::Webview, rele
         Err(phone::MintError::Challenge | phone::MintError::SignedOut) => StoreMint { url: None, challenge: true, error: None },
         Err(phone::MintError::Other(e)) => StoreMint { url: None, challenge: false, error: Some(e) },
     })
-}
-
-/// A row picked in the menu the Store's own page draws (`menus.rs`). Only a
-/// kryo.to page in the Store may say, and only for the menu that is open.
-#[tauri::command]
-fn store_menu_pick(app: tauri::AppHandle, webview: tauri::Webview, id: String) -> Result<(), String> {
-    from_kryoto_store(&app, &webview)?;
-    menus::menu_pick(app, id);
-    Ok(())
-}
-
-/// The pointer entered or left that menu.
-#[tauri::command]
-fn store_menu_hover(app: tauri::AppHandle, webview: tauri::Webview, inside: bool) -> Result<(), String> {
-    from_kryoto_store(&app, &webview)?;
-    menus::menu_hover(app, inside);
-    Ok(())
 }
 
 /// This PC's copy of a game, for its kryo.to page: Play instead of Download,
@@ -3282,8 +3180,6 @@ pub fn run() {
             menus::menu_ready,
             menus::menu_pick,
             menus::menu_close,
-            store_menu_pick,
-            store_menu_hover,
             store_installed,
             store_play,
             store_download_link,

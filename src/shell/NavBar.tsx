@@ -3,7 +3,7 @@ import { ArrowLeft, ArrowRight, Library, Store, User, Users, type LucideIcon } f
 import { Floating, IconButton, MENU_PANEL, MenuList, useDismiss, useNativeOpen, type MenuEntry } from '@/ui'
 import { useI18n } from '@/i18n'
 import { isTauri } from '@/lib/bridge'
-import { closeMenu, onPopupHover, openMenu, popupOpen } from '@/lib/popup'
+import { closeMenu, onPopupHover, openMenu, popupOpen, warmMenus } from '@/lib/popup'
 import { cn } from '@/lib/utils'
 import { FOLD } from '@/shell/TitleBar'
 
@@ -195,7 +195,7 @@ function NavTab({
     if (!tab.items.length) return
     if (!native) return setDomOpen(true)
     const r = button.current?.getBoundingClientRect()
-    if (r) void openMenu(menuId, r, tab.items, 'left', undefined, keyboard)
+    if (r) void openMenu(menuId, r, tab.items, 'left', undefined, keyboard, !keyboard)
   }
   const hideSoon = (delay: number) => {
     clear()
@@ -234,6 +234,8 @@ function NavTab({
         onTab.current = true
         clear()
         if (open) return
+        // The menu view is ready by the time this opens.
+        if (native) warmMenus()
         // Moving over from another tab's open menu switches straight away.
         const other = native && popupOpen()?.startsWith('tab:')
         timer.current = window.setTimeout(() => {

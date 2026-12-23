@@ -3,8 +3,9 @@
 //! The Store is a native web view laid over the shell, so nothing the shell
 //! draws can appear on top of it. Menus (the account's, the nav tabs', the
 //! bell's) and tooltips that land over the Store are drawn in one more web view
-//! inside the main window, stacked above the Store, or in the Store's own page
-//! (`draw_in_store`). It is part of the window, not a window of its own, so no
+//! inside the main window, stacked above the Store. Never in the Store's own page:
+//! a page still loading, or one that had stopped, showed no menu at all while the
+//! shell thought it was open (KB-0475). It is part of the window, not a window of its own, so no
 //! window manager decides where it goes, whether it may take focus or when it
 //! is "in front": it moves, hides and closes with the client on every system.
 //!
@@ -40,6 +41,9 @@ fn fit_height(height: f64, room: f64) -> f64 {
 const READY_WAIT: Duration = Duration::from_millis(2500);
 /// The same for a view just made: the page has the whole shell to load.
 const FIRST_WAIT: Duration = Duration::from_secs(8);
+
+/// How long a view made ready for a menu stays awake when none is opened.
+const WARM: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Copy, Default, Deserialize)]
 pub struct Anchor {
@@ -87,66 +91,18 @@ fn open_id<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
 /// the keyboard stays in the search field, and drawn again as the reader types.
 const SEARCH: &str = "search";
 
-/// Whether this view takes the keyboard when it shows. A tooltip and the
-/// search's findings are only looked at: the keys stay where they are.
-fn takes_keyboard(menu: &str) -> bool {
-    menu != "tip" && menu != SEARCH
+/// Whether this view takes the keyboard when it shows. A tooltip, the search's
+/// findings and a menu the pointer opened by resting on its tab (`quiet`) are only
+/// looked at: the keys stay where they are.
+fn takes_keyboard(payload: &serde_json::Value) -> bool {
+    payload["kind"] != "tip" && payload["kind"] != SEARCH && payload["quiet"] != true
 }
 
-/// Where the Store's view sits in the main window (logical pixels), so an
-/// anchor in the shell's page can be turned into one in the Store's.
-static STORE_ORIGIN: Mutex<(f64, f64)> = Mutex::new((0.0, 0.0));
-/// Whether the Store is on screen. A menu drawn in its page while it is hidden
-/// (the Library, a dialog) would open where nobody can see it.
+/// Whether the Store is on screen: where the keyboard goes back to after a menu.
 static STORE_SHOWN: AtomicBool = AtomicBool::new(false);
 
 pub fn set_store_shown(shown: bool) {
     STORE_SHOWN.store(shown, Ordering::Relaxed);
-}
-
-pub fn set_store_origin(x: f64, y: f64) {
-    if let Ok(mut o) = STORE_ORIGIN.lock() {
-        *o = (x, y);
-    }
-    #[cfg(target_os = "linux")]
-    crate::system::set_fill_split(y * crate::text_size::css_to_logical());
-}
-
-/// Draw a plain menu in the Store's own page (BROWSER_STATE_SCRIPT,
-/// `__kryoMenu`), when a kryo.to page is in it. That is a part of the page: a
-/// second web view over the Store could not be see-through on Linux, which is
-/// why its corners were square or grey. False when the page cannot take it
-/// (not loaded, not kryo.to) and the menu view should draw it instead.
-fn draw_in_store<R: Runtime>(app: &AppHandle<R>, payload: &serde_json::Value, anchor: Anchor, right: bool) -> bool {
-    if !STORE_SHOWN.load(Ordering::Relaxed) {
-        return false;
-    }
-    let Some(store) = app.get_webview(crate::STORE) else { return false };
-    if !store.url().map(|u| crate::is_kryoto(&u, app)).unwrap_or(false) {
-        return false;
-    }
-    let (ox, oy) = STORE_ORIGIN.lock().map(|o| *o).unwrap_or((0.0, 0.0));
-    // The page only reaches down from the Store's top edge. A trigger well above
-    // it cannot have its menu drawn next to it from in here: the menu view does that one.
-    if anchor.bottom + GAP * 4.0 < oy {
-        return false;
-    }
-    let message = serde_json::json!({
-        "items": payload["items"],
-        "minWidth": payload["minWidth"],
-        "colors": payload["look"]["colors"],
-        "x": anchor.left - ox,
-        "anchorRight": anchor.right - ox,
-        "y": (anchor.bottom - oy + GAP).max(0.0),
-        "right": right,
-        "focus": payload["focus"],
-    });
-    let drawn = store.eval(format!("window.__kryoMenu&&window.__kryoMenu.open({message})")).is_ok();
-    // Opened from the keyboard: the arrows have to reach the page.
-    if drawn && payload["focus"] == true {
-        let _ = store.set_focus();
-    }
-    drawn
 }
 
 /// Hide the menu, if one is showing, and tell the shell.
@@ -156,15 +112,14 @@ pub fn close<R: Runtime>(app: &AppHandle<R>) {
 
 fn close_from<R: Runtime>(app: &AppHandle<R>, back: bool) {
     let Some(state) = app.try_state::<Menus>() else { return };
-    let Some(menu) = state.payload.lock().ok().and_then(|mut p| menu_id(&p.take())) else { return };
+    let Some(payload) = state.payload.lock().ok().and_then(|mut p| p.take()) else { return };
+    let keyboard = takes_keyboard(&payload);
+    let Some(menu) = menu_id(&Some(payload)) else { return };
     if let Some(view) = app.get_webview(LABEL) {
         // Gone with the window (another app in front): nothing else has the keyboard.
         let away = app.get_window("main").and_then(|w| w.is_focused().ok()).is_some_and(|f| !f);
-        state.left_focus.store(takes_keyboard(&menu) && !back && away, Ordering::SeqCst);
+        state.left_focus.store(keyboard && !back && away, Ordering::SeqCst);
         let _ = view.hide();
-    }
-    if let Some(store) = app.get_webview(crate::STORE) {
-        let _ = store.eval("window.__kryoMenu&&window.__kryoMenu.close()");
     }
     if back {
         if let Some(shell) = app.get_webview("main") {
@@ -219,7 +174,47 @@ fn make_view(app: &AppHandle) -> Result<(), String> {
 /// that menu does not wait for a whole page to load.
 #[tauri::command]
 pub async fn menu_warm(app: AppHandle) -> Result<(), String> {
-    make_view(&app)
+    make_view(&app)?;
+    if open_id(&app).is_some() {
+        return Ok(());
+    }
+    if let Some(view) = app.get_webview(LABEL) {
+        draw_unseen(&view);
+    }
+    // The pointer passed by and opened nothing: the view goes back to rest.
+    let asked = app.state::<Menus>().asked.load(Ordering::SeqCst);
+    std::thread::spawn(move || {
+        std::thread::sleep(WARM);
+        if crate::system::EXITING.load(Ordering::SeqCst) || app.state::<Menus>().asked.load(Ordering::SeqCst) != asked || open_id(&app).is_some() {
+            return;
+        }
+        if let Some(view) = app.get_webview(LABEL) {
+            let _ = view.hide();
+        }
+    });
+    Ok(())
+}
+
+/// Off the screen, and still drawing. A view hidden the usual way tells WebView2 it
+/// is not visible, and its process drops to idle priority on the slow cores: with a
+/// game or a build using the processor, a menu took seconds to draw or never came
+/// (KB-0475). Only its window is hidden here, so it runs like any page on screen.
+#[cfg(windows)]
+fn draw_unseen(view: &tauri::Webview) {
+    let _ = view.with_webview(|w| unsafe {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE};
+        let mut hwnd = windows::Win32::Foundation::HWND::default();
+        if w.controller().ParentWindow(&mut hwnd).is_ok() {
+            // SAFETY: the view's own live window, on the thread that made it.
+            ShowWindow(hwnd.0 as _, SW_HIDE);
+            let _ = w.controller().SetIsVisible(true);
+        }
+    });
+}
+
+#[cfg(not(windows))]
+fn draw_unseen(view: &tauri::Webview) {
+    let _ = view.hide();
 }
 
 /// Whether request `asked` is still the open menu and has not come up.
@@ -265,7 +260,7 @@ fn watch_ready(app: AppHandle, asked: u64) {
 
 /// Open a menu under `anchor` (logical pixels in the main window). With
 /// `right`, its right edge lines up with the anchor's instead of its left.
-/// True when it is on screen already; otherwise `menu-shown` says when it is.
+/// `menu-shown` says when it is on screen.
 #[tauri::command]
 pub async fn menu_open(
     app: AppHandle,
@@ -274,7 +269,7 @@ pub async fn menu_open(
     payload: serde_json::Value,
     scale: Option<f64>,
     viewport_width: Option<f64>,
-) -> Result<bool, String> {
+) -> Result<(), String> {
     let window = app.get_window("main").ok_or("The main window is gone.")?;
     let scale = crate::placement::shell_scale(&window, scale, viewport_width)?;
     let state = app.state::<Menus>();
@@ -292,14 +287,6 @@ pub async fn menu_open(
     if previous.is_some() && !redraw {
         let _ = app.emit_to("main", "menu-closed", Closed { menu: previous, back: false });
     }
-    if payload["kind"] == "menu" && draw_in_store(&app, &payload, anchor, right) {
-        // A menu from the other kind of view may still be up.
-        if let Some(view) = app.get_webview(LABEL) {
-            let _ = view.hide();
-        }
-        state.shown.store(true, Ordering::SeqCst);
-        return Ok(true);
-    }
     make_view(&app)?;
     // A tooltip that never shows is nobody's problem; a menu that never shows is.
     if payload["kind"] != "tip" {
@@ -308,11 +295,10 @@ pub async fn menu_open(
     if let Some(view) = app.get_webview(LABEL) {
         // Drawn again, hidden, then shown by `menu_ready` at its new size.
         if !redraw {
-            let _ = view.hide();
+            draw_unseen(&view);
         }
     }
-    app.emit_to(LABEL, "menu-show", payload).map_err(|e| e.to_string())?;
-    Ok(false)
+    app.emit_to(LABEL, "menu-show", payload).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -327,7 +313,8 @@ pub async fn menu_ready(app: AppHandle, menu: String, width: f64, height: f64, s
     app.state::<Menus>().answered.store(true, Ordering::SeqCst);
     let menu_scale = crate::placement::css_scale(scale);
     // Drawn for a menu that has since closed or been replaced.
-    if open_id(&app).as_deref() != Some(menu.as_str()) {
+    let Some(payload) = app.state::<Menus>().payload.lock().ok().and_then(|p| p.clone()) else { return Ok(()) };
+    if payload["menu"] != menu.as_str() {
         return Ok(());
     }
     let view = app.get_webview(LABEL).ok_or("no menu")?;
@@ -391,8 +378,7 @@ pub async fn menu_ready(app: AppHandle, menu: String, width: f64, height: f64, s
         raise(&view);
         round(&view, radius.unwrap_or(0.0) * scale_of(menu_scale));
     }
-    // A tooltip or the search's findings are only looked at: the keyboard stays where it is.
-    if takes_keyboard(&menu) {
+    if takes_keyboard(&payload) {
         let _ = view.set_focus();
     }
     app.state::<Menus>().shown.store(true, Ordering::SeqCst);
@@ -501,6 +487,16 @@ pub fn menu_point(app: AppHandle, index: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_menu_the_pointer_opened_leaves_the_keyboard_where_it_is() {
+        let p = |v: &str| serde_json::from_str::<serde_json::Value>(v).unwrap();
+        assert!(takes_keyboard(&p(r#"{"kind":"menu","quiet":false}"#)));
+        assert!(takes_keyboard(&p(r#"{"kind":"inbox"}"#)));
+        for quiet in [r#"{"kind":"menu","quiet":true}"#, r#"{"kind":"tip"}"#, r#"{"kind":"search"}"#] {
+            assert!(!takes_keyboard(&p(quiet)), "{quiet}");
+        }
+    }
 
     #[test]
     fn a_menu_taller_than_the_window_is_cut_to_it_and_scrolls() {

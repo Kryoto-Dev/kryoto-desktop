@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { stampLook } from '@/lib/settings'
-import { Check as CheckIcon } from '@/ui/pixel-icons'
+import { MenuList, type MenuEntry } from '@/ui'
 import { call, on } from '@/lib/bridge'
 import type { PopupItem, PopupPayload } from '@/lib/popup'
-import { cn } from '@/lib/utils'
 import { InboxList } from '@/popup/InboxList'
 import { SearchFindings } from '@/shell/SearchFindings'
 
@@ -104,13 +103,15 @@ export function PopupApp() {
         .then(() => {
           // The search's findings scroll their own list, and the keyboard stays in the shell's field.
           if (cancelled || !box.current || payload.kind === 'tip' || payload.kind === 'search') return
+          const quiet = payload.kind === 'menu' && payload.quiet
           // Measured at its full height above; placed, the view may be shorter
           // (menus.rs keeps it inside the window), and the rest scrolls: the
           // wheel, the arrow keys (each row is scrolled to) and a controller.
           box.current.style.maxHeight = '100vh'
           box.current.style.overflowY = 'auto'
           if (document.hasFocus()) focused.current = true
-          box.current.focus({ preventScroll: true })
+          // Opened from the keyboard, its first row is lit already (MenuList).
+          if (!quiet && !box.current.contains(document.activeElement)) box.current.focus({ preventScroll: true })
         })
         .catch(() => {})
     })
@@ -131,7 +132,8 @@ export function PopupApp() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') return void call('menu_close', { menu: showing.current, back: true })
-      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+      // Arrows on a row are the list's own (`menuArrows`).
+      if (e.defaultPrevented || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return
       e.preventDefault()
       const items = [...(box.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)') ?? [])]
       const at = items.indexOf(document.activeElement as HTMLElement)
@@ -164,6 +166,7 @@ export function PopupApp() {
       </div>
     )
   }
+  const quiet = payload.kind === 'menu' && !!payload.quiet
   return (
     <div
       ref={box}
@@ -172,62 +175,36 @@ export function PopupApp() {
       tabIndex={-1}
       onPointerEnter={() => void call('menu_hover', { inside: true })}
       onPointerLeave={() => {
-        box.current?.focus({ preventScroll: true })
+        if (!quiet) box.current?.focus({ preventScroll: true })
         void call('menu_hover', { inside: false })
       }}
       // One item is lit at a time: the pointer moves focus, and focus is the
       // only highlight, so the keyboard and the pointer never light two rows.
       onPointerMove={(e) => {
+        if (quiet) return
         const item = (e.target as HTMLElement).closest<HTMLElement>('[role="menuitem"]:not(:disabled)')
         if (item && document.activeElement !== item) item.focus({ preventScroll: true })
       }}
       // One column that keeps to the panel: left to its content, a long title
       // stretched it past the edge, cut the text and pushed Mark all read out of sight.
-      className="k-menu grid w-max grid-cols-[minmax(0,1fr)] gap-0.5 overflow-hidden border border-border bg-popover outline-none [scrollbar-width:thin]"
-      style={payload.kind === 'menu' ? { minWidth: payload.minWidth ?? 200, maxWidth: 420 } : { width: 320 }}
+      className="k-menu grid w-max grid-cols-[minmax(0,1fr)] overflow-hidden border border-border bg-popover outline-none [scrollbar-width:thin]"
+      style={payload.kind === 'menu' ? { minWidth: payload.minWidth ?? 208, maxWidth: 420 } : { width: 320 }}
     >
-      {payload.kind === 'menu' ? <Items items={payload.items} onSelect={select} /> : <InboxList inbox={payload.inbox} onOpen={(i) => select(`${payload.menu}:open:${i}`)} onRead={() => select(`${payload.menu}:read`)} onAll={() => select(`${payload.menu}:all`)} />}
+      {payload.kind === 'menu' ? <MenuList items={entries(payload.items, select)} onDone={() => {}} autoFocus={!!payload.focus} /> : <InboxList inbox={payload.inbox} onOpen={(i) => select(`${payload.menu}:open:${i}`)} onRead={() => select(`${payload.menu}:read`)} onAll={() => select(`${payload.menu}:all`)} />}
     </div>
   )
 }
 
-function Items({ items, onSelect }: { items: PopupItem[]; onSelect: (id: string) => void }) {
-  return (
-    <>
-      {items.map((item, i) =>
-        'separator' in item ? (
-          <div key={i} className="mx-2 my-1 h-px bg-border" />
-        ) : 'heading' in item ? (
-          <div key={i} className="px-3 pb-0.5 pt-1.5 text-[10px] uppercase tracking-wider text-muted-foreground">
-            {item.heading}
-          </div>
-        ) : (
-          <button
-            key={item.id}
-            type="button"
-            role="menuitem"
-            disabled={item.disabled}
-            onClick={() => onSelect(item.id)}
-            className={cn(
-              'k-menu__item flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs outline-none disabled:opacity-40',
-              item.danger && 'k-menu__item--danger',
-              item.danger
-                ? 'text-destructive focus:bg-destructive focus:text-destructive-foreground'
-                : 'text-foreground focus:bg-primary focus:text-primary-foreground',
-            )}
-          >
-            <span
-              className="grid size-3.5 shrink-0 place-items-center [&>svg]:size-3.5"
-              // Our own lucide markup, rendered by the main window.
-              dangerouslySetInnerHTML={item.icon ? { __html: item.icon } : undefined}
-            >
-              {item.icon ? undefined : item.checked ? <CheckIcon className="size-3.5" /> : null}
-            </span>
-            <span className="min-w-0 grow truncate pr-4">{item.label}</span>
-            {item.hint ? <span className="whitespace-nowrap text-[10px] tracking-wider opacity-60">{item.hint}</span> : null}
-          </button>
-        ),
-      )}
-    </>
+/** What the shell sent, as the library's own menu takes it: the same rows in both places. */
+function entries(items: PopupItem[], onSelect: (id: string) => void): MenuEntry[] {
+  return items.map((item) =>
+    'separator' in item || 'heading' in item
+      ? item
+      : {
+          ...item,
+          // Our own icon, rendered to markup by the main window.
+          icon: item.icon ? <span className="grid size-3.5 place-items-center [&>svg]:size-3.5" dangerouslySetInnerHTML={{ __html: item.icon }} /> : undefined,
+          onSelect: () => onSelect(item.id),
+        },
   )
 }
