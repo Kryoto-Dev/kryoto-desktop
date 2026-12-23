@@ -75,6 +75,7 @@ export const Sidebar = memo(function Sidebar({
   signedIn = false,
   onRemoveLauncher,
   onBulk,
+  className,
 }: {
   games: LibraryGame[]
   downloads: Download[]
@@ -103,6 +104,8 @@ export const Sidebar = memo(function Sidebar({
   onRemoveLauncher: (launcher: string) => void
   /** Move many games on a kryo.to shelf at once, or take them out with `null` (suggestion #70). */
   onBulk?: (slugs: string[], status: SavedStatus | null) => Promise<void>
+  /** The narrow window's layout (Shell.tsx): the whole width, or out of the way. */
+  className?: string
 }) {
   const [query, setQueryState] = useState(lastQuery)
   const setQuery = (q: string) => {
@@ -391,7 +394,7 @@ export const Sidebar = memo(function Sidebar({
     ) : null
 
   return (
-    <aside aria-label="Your games" className="k-sidebar flex min-h-0 w-72 shrink-0 flex-col border-r border-border bg-card/40">
+    <aside aria-label="Your games" className={cn('k-sidebar flex min-h-0 w-72 shrink-0 flex-col border-r border-border bg-card/40', className)}>
       <div className="grid gap-2 p-3">
         <button
           type="button"

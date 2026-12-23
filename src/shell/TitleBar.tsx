@@ -121,7 +121,10 @@ export function TitleBar({
   const initial = (account.displayName || account.username || '?').slice(0, 1).toUpperCase()
 
   return (
-    <header ref={rowRef} className="k-titlebar relative z-50 flex h-13 shrink-0 select-none items-stretch border-b border-border bg-background">
+    // Clipped sideways only: a row that still does not fit when everything has
+    // folded (a window near its narrowest) must never make the whole app scroll
+    // sideways under it; what opens from it still hangs below.
+    <header ref={rowRef} className="k-titlebar relative z-50 flex h-13 shrink-0 select-none items-stretch overflow-x-clip border-b border-border bg-background">
       {markMenu ? (
         <>
           {/* Its own control beside the drag area, never inside it: inside one a control loses its cursor (WebView2). */}
