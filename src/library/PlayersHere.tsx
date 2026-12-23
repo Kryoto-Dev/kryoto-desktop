@@ -37,7 +37,7 @@ export type LookingPost = {
   game: { slug: string; title: string; cover: string | null }
   person: { username: string; displayName: string | null; avatarUrl: string | null }
   note: string | null
-  discord: string | null
+  fluxer: string | null
   createdAt: string
   expiresAt: string
   mine: boolean
@@ -78,7 +78,7 @@ export function PlayersHere({
   const [more, setMore] = useState(false)
   const [composing, setComposing] = useState(false)
   const [note, setNote] = useState('')
-  const [showDiscord, setShowDiscord] = useState(false)
+  const [showFluxer, setShowFluxer] = useState(false)
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState<{ text: string; bad?: boolean } | null>(null)
   const [reporting, setReporting] = useState<string | null>(null)
@@ -142,7 +142,7 @@ export function PlayersHere({
 
   const post = async () => {
     const ok = await act(
-      () => accountFetch({ method: 'POST', path: `/api/games/${encodeURIComponent(slug)}/looking`, body: { note: note.trim() || undefined, showDiscord } }),
+      () => accountFetch({ method: 'POST', path: `/api/games/${encodeURIComponent(slug)}/looking`, body: { note: note.trim() || undefined, showFluxer } }),
       'Your post is up for two hours.',
     )
     if (ok) {
@@ -247,7 +247,7 @@ export function PlayersHere({
                     )}
                   </span>
                   {lp.note ? <RichText text={lp.note} className="block break-words text-foreground" /> : null}
-                  {lp.discord ? <span className="text-[10px] text-muted-foreground">Discord: {lp.discord}</span> : null}
+                  {lp.fluxer ? <span className="text-[10px] text-muted-foreground">Fluxer: {lp.fluxer}</span> : null}
                 </li>
               ))}
             </ul>
@@ -266,7 +266,7 @@ export function PlayersHere({
             <div className="kryo-radius mt-2 grid gap-2 border border-border p-3 text-xs">
               <Caption>Note (optional)</Caption>
               <RichTextarea value={note} onValueChange={setNote} maxLength={LOOKING_NOTE_MAX} rows={1} placeholder="Need two more for a run tonight" aria-label="Note" />
-              <Check checked={showDiscord} onChange={setShowDiscord} label="Show my Discord name, when my Discord is linked to kryo.to" />
+              <Check checked={showFluxer} onChange={setShowFluxer} label="Show my Fluxer name, when my Fluxer is linked to kryo.to" />
               <p className="text-muted-foreground">{LOOKING_CONSENT} It comes down by itself after two hours.</p>
               <span className="flex flex-wrap gap-2">
                 <Button size="sm" variant="primary" busy={busy} onClick={() => void post()}>
