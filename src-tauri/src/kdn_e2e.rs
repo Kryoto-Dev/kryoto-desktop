@@ -258,7 +258,7 @@ async fn update_and_undo(job: &Job, old: &Manifest, old_id: &str, dest: &Path, s
         from_version: Some("1".into()),
         to_version: Some("2".into()),
         from_manifest: Some(old_id.to_string()),
-        from_build_sha: Some(old_id.to_string()),
+        before: None,
         from_parts: None,
     };
     let swap = Swap { staging: staging.to_path_buf(), dest: dest.to_path_buf(), gone: work.removed.clone(), removed: work.removed, backup: Some(backup), addons: None };

@@ -59,18 +59,86 @@ pub struct Journal {
     /// The KDN manifest of the build it replaced (kdn.rs); none for an archive's.
     #[serde(default)]
     pub from_manifest: Option<String>,
-    /// The `build_sha` the game had before (an archive's, when KDN updated
-    /// it): Undo puts it back, so verifying and the next update know the build.
-    #[serde(default)]
-    pub from_build_sha: Option<String>,
     /// The DLC and languages it had before, when this changed which ones are
-    /// installed (kdn.rs `kdn_set_parts`): Undo ticks them again.
+    /// installed (kdn.rs `kdn_set_parts`). Undo ticks them again from `before`.
     #[serde(default)]
     pub from_parts: Option<Vec<String>>,
     /// Files it changed underneath an add-on that has its own version of them
     /// (addons.rs `Under`). What the add-on kept before is in `dir/under`.
     #[serde(default)]
     pub under: Vec<crate::addons::Kept>,
+    /// The library entry's side of the old build, which Undo puts back too.
+    /// None on a journal from before Kryoto kept it: Undo then only puts back
+    /// the version number.
+    #[serde(default)]
+    pub before: Option<Before>,
+}
+
+/// What the library said about the build an update replaces: which file Play
+/// starts and which upload it is. Undo put the old files back and left these on
+/// the new build, so a game whose exe had been renamed no longer started, and
+/// Repair and the update check took the old files for the new build's.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Before {
+    /// The install folder, relative to the game's folder (`dest`), `/`-separated.
+    pub place: String,
+    pub executable: String,
+    pub default_args: String,
+    pub entries: Vec<crate::launch::LaunchEntry>,
+    pub preferred_entry: Option<usize>,
+    pub source: Option<String>,
+    pub build_sha: Option<String>,
+    pub unverified: bool,
+    pub pinned_version: Option<String>,
+    pub steam_branch: Option<String>,
+    /// Which KDN build it was, with the DLC and languages it had.
+    pub kdn_manifest: Option<String>,
+    pub kdn_inside: String,
+    pub kdn_parts: Vec<String>,
+}
+
+impl Before {
+    pub fn of(game: &crate::library::LibraryGame, dest: &Path) -> Before {
+        let install = dunce::canonicalize(&game.install_dir).unwrap_or_else(|_| PathBuf::from(&game.install_dir));
+        let dest = dunce::canonicalize(dest).unwrap_or_else(|_| dest.to_path_buf());
+        Before {
+            place: install.strip_prefix(&dest).map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_default(),
+            executable: game.executable.clone(),
+            default_args: game.default_args.clone(),
+            entries: game.entries.clone(),
+            preferred_entry: game.preferred_entry,
+            source: game.source.clone(),
+            build_sha: game.build_sha.clone(),
+            unverified: game.unverified,
+            pinned_version: game.pinned_version.clone(),
+            steam_branch: game.steam_branch.clone(),
+            kdn_manifest: game.kdn_manifest.clone(),
+            kdn_inside: game.kdn_inside.clone(),
+            kdn_parts: game.kdn_parts.clone(),
+        }
+    }
+
+    /// The old build's files are back in `dest`: the entry follows them.
+    fn put_back(&self, game: &mut crate::library::LibraryGame, dest: &Path) {
+        game.default_args = self.default_args.clone();
+        game.entries = self.entries.clone();
+        game.preferred_entry = self.preferred_entry;
+        game.source = self.source.clone();
+        game.build_sha = self.build_sha.clone();
+        game.unverified = self.unverified;
+        game.pinned_version = self.pinned_version.clone();
+        game.steam_branch = self.steam_branch.clone();
+        game.kdn_manifest = self.kdn_manifest.clone();
+        game.kdn_inside = self.kdn_inside.clone();
+        game.kdn_parts = self.kdn_parts.clone();
+        game.executable = self.executable.clone();
+        // Only where that exe really is.
+        let install = if self.place.is_empty() { dest.to_path_buf() } else { dest.join(&self.place) };
+        if !self.executable.is_empty() && install.join(&self.executable).is_file() {
+            game.install_dir = dunce::simplified(&install).to_string_lossy().into_owned();
+        }
+    }
 }
 
 impl Journal {
@@ -183,9 +251,9 @@ pub fn prepare_with(p: Prepare, removed: &[String], from_manifest: Option<String
         state: State::Applying,
         previous: None,
         from_manifest,
-        from_build_sha: None,
         from_parts: None,
         under: Vec::new(),
+        before: None,
     };
     journal.save()?;
     Ok(journal)
@@ -275,6 +343,23 @@ pub fn drop_previous(journal: &Journal) {
     std::thread::spawn(move || remove_backup(&dir, &slug));
 }
 
+/// This update did not go in and the game is back on the build it had: Undo is
+/// for the update before it again, and this one's copies are of files the game
+/// has. Its journal stayed the game's newest, so that Undo was gone, and the
+/// backup it pointed at was never used or deleted again.
+pub fn step_back(data_dir: &Path, journal: &Journal) {
+    let mut index = read_index(data_dir);
+    if index.get(&journal.slug) != Some(&journal.dir) {
+        return;
+    }
+    match &journal.previous {
+        Some(dir) => index.insert(journal.slug.clone(), dir.clone()),
+        None => index.remove(&journal.slug),
+    };
+    write_index(data_dir, &index);
+    remove_backup(&journal.dir, &journal.slug);
+}
+
 /// The game was uninstalled: its backup has nothing left to go back to.
 pub fn forget(data_dir: &Path, slug: &str) {
     let mut index = read_index(data_dir);
@@ -322,7 +407,12 @@ pub fn recover_on_start<R: Runtime>(app: &AppHandle<R>) {
         for (j, res) in recover_interrupted(&data) {
             // Its add-ons' copies of the files it wrote over are back too.
             if res.is_ok() {
+                let _ = crate::library::update(&app, |games| {
+                    library_back(games, &j, Path::new(&j.dest));
+                    Ok(())
+                });
                 crate::addons::update_undone(&app, &j);
+                step_back(&data, &j);
             }
             let (title, body) = match &res {
                 Ok(()) => (
@@ -366,6 +456,35 @@ pub fn game_update_backup(app: AppHandle, slug: String) -> Option<BackupInfo> {
     })
 }
 
+/// Where the update's files are now: the folder it wrote them into, while the
+/// game is still in it. Moved since, the game's folder in its new library (`top`),
+/// or the folder the game itself is in (`install`) when that is the one with
+/// the update's files. The files went to the folder a moved game had left; and
+/// a game a folder deeper than its own got them in the wrong one of the two.
+/// The one with more of them, not all: a KDN update also lists files it deleted.
+fn place_now(j: &Journal, install: &Path, top: PathBuf) -> PathBuf {
+    let real = |p: &Path| dunce::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let was = Path::new(&j.dest);
+    if was.is_dir() && real(install).starts_with(real(was)) {
+        return was.to_path_buf();
+    }
+    let holds = |d: &Path| j.replaced.iter().chain(&j.added).filter(|rel| d.join(rel).is_file()).count();
+    if holds(install) > holds(&top) {
+        return install.to_path_buf();
+    }
+    top
+}
+
+/// The library's side of putting a build back: the game is on the version its
+/// files are again, and starts the way that build did.
+fn library_back(games: &mut [crate::library::LibraryGame], j: &Journal, dest: &Path) {
+    let Some(g) = games.iter_mut().find(|g| g.slug.as_deref() == Some(j.slug.as_str())) else { return };
+    g.version = j.from_version.clone();
+    if let Some(before) = &j.before {
+        before.put_back(g, dest);
+    }
+}
+
 /// Undo the last update: the old files back, the added ones gone, and the
 /// library back on the old version (so the update is offered again).
 #[tauri::command(async)]
@@ -380,29 +499,19 @@ pub fn game_update_undo(app: AppHandle, slug: String) -> Result<(), String> {
     if crate::library::is_running(&app, &game.id) {
         return Err("Close the game first.".into());
     }
-    // Moved since the update: the old files go where it is now. They went to
-    // the folder it left, and the game stayed on the new build under the old
-    // version number.
     let folders = crate::settings::all_folders(&crate::settings::load(&app));
-    let dest = crate::storage::game_folder(&folders, game).unwrap_or_else(|| PathBuf::from(&game.install_dir));
+    let install = PathBuf::from(&game.install_dir);
+    let top = crate::storage::game_folder(&folders, game).unwrap_or_else(|| install.clone());
+    let dest = place_now(&j, &install, top);
     if !dest.is_dir() {
         return Err("The game's folder cannot be found.".into());
     }
     j.dest = dunce::simplified(&dest).to_string_lossy().into_owned();
     restore(&mut j)?;
-    let from = j.from_version.clone();
+    // A community update's record is of the build that just left.
+    crate::community_offer::update_undone(&install, j.to_version.as_deref());
     crate::library::update(&app, |games| {
-        if let Some(g) = games.iter_mut().find(|g| g.slug.as_deref() == Some(slug.as_str())) {
-            g.version = from;
-            // Which build that was, for the next update and for verifying.
-            if g.kdn_manifest.is_some() || j.from_manifest.is_some() {
-                g.kdn_manifest = j.from_manifest.clone();
-                g.build_sha = j.from_manifest.clone().or_else(|| j.from_build_sha.clone());
-            }
-            if let Some(parts) = j.from_parts.clone() {
-                g.kdn_parts = parts;
-            }
-        }
+        library_back(games, &j, &dest);
         Ok(())
     })?;
     // The add-ons' copies of the files the update wrote over are back: theirs again.
@@ -526,6 +635,65 @@ mod tests {
     }
 
     #[test]
+    fn an_update_that_did_not_go_in_leaves_the_undo_before_it() {
+        let d = scratch("stepback");
+        let (game, staging, root) = setup(&d);
+        let data = d.join("appdata");
+        // Another title for a folder of its own: two in one second would share.
+        let mut first = prepare(Prepare { title: "The Game", ..prep(&game, &staging, &root) }).unwrap();
+        remember(&data, &first);
+        crate::downloads::move_tree(&staging, &game).unwrap();
+        first.state = State::Applied;
+        first.save().unwrap();
+        // The next one is cut off, and put back at the next start.
+        write(staging.join("Game.exe"), b"v3");
+        let mut second = prepare(prep(&game, &staging, &root)).unwrap();
+        second.previous = remember(&data, &second);
+        second.save().unwrap();
+        let (j, res) = recover_interrupted(&data).remove(0);
+        res.unwrap();
+        step_back(&data, &j);
+        let mut undo = latest(&data, "game").expect("the first update's Undo is still there");
+        assert_eq!((undo.dir.as_str(), undo.state.clone()), (first.dir.as_str(), State::Applied));
+        assert!(!Path::new(&second.dir).exists(), "and the second's copies are gone");
+        restore(&mut undo).unwrap();
+        assert_eq!(std::fs::read(game.join("Game.exe")).unwrap(), b"v1");
+        // With none before it there is nothing to undo.
+        let only = prepare(prep(&game, &staging, &root)).unwrap();
+        write_index(&data, &Default::default());
+        remember(&data, &only);
+        step_back(&data, &only);
+        assert!(latest(&data, "game").is_none() && !Path::new(&only.dir).exists());
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn undo_writes_where_the_update_did() {
+        let d = scratch("place");
+        let (game, staging, root) = setup(&d);
+        // The update went into the game's own folder, a level below the top one.
+        let top = d.join("Top");
+        let inner = top.join("Inner");
+        std::fs::create_dir_all(&top).unwrap();
+        std::fs::rename(&game, &inner).unwrap();
+        let j = prepare(prep(&inner, &staging, &root)).unwrap();
+        crate::downloads::move_tree(&staging, &inner).unwrap();
+        assert_eq!(place_now(&j, &inner, top.clone()), inner);
+        // Moved to another library since: the same folder there.
+        let moved = d.join("Other/Top");
+        std::fs::create_dir_all(d.join("Other")).unwrap();
+        std::fs::rename(&top, &moved).unwrap();
+        assert_eq!(place_now(&j, &moved.join("Inner"), moved.clone()), moved.join("Inner"));
+        // The same when the update also deleted a file (KDN's do).
+        let gone = Journal { replaced: j.replaced.iter().cloned().chain(["Data/dropped.bin".into()]).collect(), ..j.clone() };
+        assert_eq!(place_now(&gone, &moved.join("Inner"), moved.clone()), moved.join("Inner"));
+        // And one that went into the top folder, with the game deeper in it.
+        let j = Journal { dest: d.join("gone").to_string_lossy().into_owned(), replaced: vec!["Inner/Game.exe".into()], added: vec![], ..j };
+        assert_eq!(place_now(&j, &moved.join("Inner"), moved.clone()), moved);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
     fn an_unwritable_backup_folder_stops_the_update_before_anything_changes() {
         let d = scratch("nofolder");
         let (game, staging, _) = setup(&d);
@@ -534,6 +702,54 @@ mod tests {
         std::fs::write(&blocked, b"x").unwrap();
         assert!(prepare(prep(&game, &staging, &blocked)).is_err());
         assert_eq!(std::fs::read(game.join("Game.exe")).unwrap(), b"v1");
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn undo_puts_the_librarys_side_of_the_old_build_back() {
+        let d = scratch("before");
+        let game = d.join("Game");
+        write(game.join("bin/Old.exe"), b"v1");
+        let old = crate::library::LibraryGame {
+            install_dir: game.join("bin").to_string_lossy().into_owned(),
+            executable: "Old.exe".into(),
+            default_args: "-old".into(),
+            build_sha: Some("aa".repeat(32)),
+            source: Some("Steam".into()),
+            kdn_manifest: Some("old-build".into()),
+            kdn_inside: "bin".into(),
+            kdn_parts: vec!["german".into()],
+            ..Default::default()
+        };
+        let before = Before::of(&old, &game);
+        assert_eq!(before.place, "bin");
+        // The update moved the exe, and is another upload.
+        let mut now = crate::library::LibraryGame {
+            install_dir: game.to_string_lossy().into_owned(),
+            executable: "New.exe".into(),
+            build_sha: Some("bb".repeat(32)),
+            pinned_version: Some("2".into()),
+            kdn_manifest: Some("new-build".into()),
+            kdn_parts: vec!["french".into()],
+            ..Default::default()
+        };
+        now.slug = Some("game".into());
+        now.version = Some("1.1".into());
+        // Through the journal's file, as a restart reads it.
+        let staging = d.join("staging");
+        write(staging.join("New.exe"), b"v2");
+        let mut j = prepare(prep(&game, &staging, &d.join("backups"))).unwrap();
+        j.before = Some(before);
+        j.save().unwrap();
+        let j = Journal::load(Path::new(&j.dir)).unwrap();
+        let mut games = [now];
+        library_back(&mut games, &j, &game);
+        let [now] = games;
+        assert_eq!(now.version.as_deref(), Some("1.0"));
+        assert_eq!((now.executable.as_str(), now.default_args.as_str()), ("Old.exe", "-old"));
+        assert_eq!((now.build_sha, now.pinned_version, now.source), (old.build_sha, None, old.source));
+        assert_eq!((now.kdn_manifest, now.kdn_inside, now.kdn_parts), (old.kdn_manifest, old.kdn_inside, old.kdn_parts));
+        assert!(Path::new(&now.install_dir).join(&now.executable).is_file());
         let _ = std::fs::remove_dir_all(d);
     }
 }

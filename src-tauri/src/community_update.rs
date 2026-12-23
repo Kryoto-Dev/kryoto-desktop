@@ -408,18 +408,12 @@ async fn run<R: Runtime>(
         from_version: game.version.clone(),
         to_version: Some(build.version.clone()),
     })?;
-    for (i, rel) in changed.iter().enumerate() {
-        let to = install.join(rel);
-        let copied = to.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| std::fs::copy(merge.join(rel), &to).map(|_| ()));
-        if let Err(e) = copied {
-            let _ = crate::game_update::restore(&mut journal);
-            return Err(format!("Updating {rel} failed, so your copy was put back as it was: {e}"));
-        }
-        offer::progress(app, id, "Updating your copy", i as u64 + 1, changed.len() as u64);
-    }
+    journal.before = Some(crate::game_update::Before::of(game, install));
+    put_in(&crate::game_update::data_dir(app), &mut journal, &merge, install, &changed, &|done| {
+        offer::progress(app, id, "Updating your copy", done, changed.len() as u64);
+    })?;
     journal.state = crate::game_update::State::Applied;
     journal.save()?;
-    journal.previous = crate::game_update::remember(&crate::game_update::data_dir(app), &journal);
     crate::game_update::drop_previous(&journal);
 
     // The updater's record: the offer flow's only way in.
@@ -437,9 +431,56 @@ async fn run<R: Runtime>(
     Ok(())
 }
 
+/// The changed files into the game, under a journal that is the game's newest
+/// before the first one goes in: closed or crashed halfway, the next start puts
+/// the copy back. It was only listed once every file was in, so a copy cut off
+/// halfway stayed half one build and half the other.
+fn put_in(data: &Path, journal: &mut crate::game_update::Journal, merge: &Path, install: &Path, changed: &[String], step: &dyn Fn(u64)) -> Result<(), String> {
+    journal.previous = crate::game_update::remember(data, journal);
+    journal.save()?;
+    for (i, rel) in changed.iter().enumerate() {
+        let to = install.join(rel);
+        let copied = to.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| std::fs::copy(merge.join(rel), &to).map(|_| ()));
+        if let Err(e) = copied {
+            return Err(match crate::game_update::restore(journal) {
+                Ok(()) => {
+                    crate::game_update::step_back(data, journal);
+                    format!("Updating {rel} failed, so your copy was put back as it was: {e}")
+                }
+                Err(r) => format!("Updating {rel} failed ({e}), and putting your copy back failed: {r}"),
+            });
+        }
+        step(i as u64 + 1);
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_copy_cut_off_halfway_is_known_to_the_next_start() {
+        use crate::game_update::{latest, prepare, Prepare, State};
+        let base = std::env::temp_dir().join(format!("kry-update-cut-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let (install, merge, data) = (base.join("game"), base.join("merge"), base.join("data"));
+        put(&install, "a.pak", b"old");
+        put(&install, "b.pak", b"old");
+        put(&merge, "a.pak", b"new");
+        put(&merge, "b.pak", b"new");
+        let backup_root = base.join("backups");
+        let mut journal = prepare(Prepare { slug: "game", title: "Game", staging: &merge, dest: &install, backup_root: &backup_root, from_version: None, to_version: None }).unwrap();
+        // What a start would find after the first file, and the second not there to copy.
+        std::fs::remove_file(merge.join("b.pak")).unwrap();
+        let seen = std::cell::Cell::new(None);
+        let res = put_in(&data, &mut journal, &merge, &install, &["a.pak".into(), "b.pak".into()], &|_| seen.set(latest(&data, "game").map(|j| j.state)));
+        assert!(res.is_err());
+        assert_eq!(seen.take(), Some(State::Applying));
+        assert_eq!(std::fs::read(install.join("a.pak")).unwrap(), b"old");
+        assert!(latest(&data, "game").is_none(), "nothing went in, so there is nothing to undo");
+        let _ = std::fs::remove_dir_all(&base);
+    }
 
     fn put(root: &Path, rel: &str, bytes: &[u8]) {
         let p = root.join(rel);

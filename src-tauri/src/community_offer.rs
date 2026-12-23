@@ -107,6 +107,15 @@ pub fn write_update(dir: &Path, record: &UpdateRecord) -> Result<(), String> {
     write_json(&dir.join(UPDATE_RECORD), record)
 }
 
+/// That update was undone (Go back to the previous build): the copy is not at
+/// the build the record is of, so there is nothing left to playtest or offer,
+/// and the update can be tried again.
+pub fn update_undone(dir: &Path, version: Option<&str>) {
+    if read_update(dir).is_some_and(|r| Some(r.to_version.as_str()) == version) {
+        let _ = std::fs::remove_file(dir.join(UPDATE_RECORD));
+    }
+}
+
 fn edit_update(dir: &Path, f: impl FnOnce(&mut UpdateRecord)) {
     if let Some(mut r) = read_update(dir) {
         f(&mut r);
@@ -781,6 +790,12 @@ mod tests {
         after_play(&dir, 30, Some(1));
         let r = read_update(&dir).unwrap();
         assert_eq!(r.playtest.as_ref().map(|p| (p.seconds, p.exit_code)), Some((700, Some(0))));
+        // Undoing another update leaves it; undoing this one takes it away.
+        update_undone(&dir, Some("1.0"));
+        assert!(pending(&game).is_some());
+        update_undone(&dir, Some("1.1"));
+        assert!(pending(&game).is_none());
+        write_update(&dir, &r).unwrap();
         game.source = Some("Steam + RUNE".into());
         assert!(pending(&game).is_none());
         let _ = std::fs::remove_dir_all(&dir);

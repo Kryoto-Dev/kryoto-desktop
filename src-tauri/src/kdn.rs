@@ -1354,7 +1354,7 @@ pub async fn run<R: Runtime>(
             from_version: g.version.clone(),
             to_version: item.meta.version.clone(),
             from_manifest: g.kdn_manifest.clone(),
-            from_build_sha: g.build_sha.clone(),
+            before: Some(crate::game_update::Before::of(g, &dest)),
             from_parts: (g.kdn_manifest.is_some() && g.kdn_parts != parts).then(|| g.kdn_parts.clone()),
         }),
         addons: addons.clone(),
@@ -1719,7 +1719,7 @@ struct Backup {
     from_version: Option<String>,
     to_version: Option<String>,
     from_manifest: Option<String>,
-    from_build_sha: Option<String>,
+    before: Option<crate::game_update::Before>,
     /// The parts it had, when this changes them.
     from_parts: Option<Vec<String>>,
 }
@@ -1748,14 +1748,12 @@ impl Swap {
                     &removed,
                     b.from_manifest,
                 )?;
-                if b.from_build_sha.is_some() || b.from_parts.is_some() {
-                    j.from_build_sha = b.from_build_sha;
-                    j.from_parts = b.from_parts;
-                    j.save()?;
-                }
+                j.before = b.before;
+                j.from_parts = b.from_parts;
                 under.back_up(&list, &root, &mut j)?;
                 j.previous = crate::game_update::remember(&b.data, &j);
-                Some(j)
+                let _ = j.save();
+                Some((j, b.data))
             }
             None => None,
         };
@@ -1763,8 +1761,11 @@ impl Swap {
         if let Err(e) = downloads::move_tree(&staging, &dest) {
             under.discard();
             return Err(match journal {
-                Some(mut j) => match crate::game_update::restore(&mut j) {
-                    Ok(()) => format!("The update could not be applied ({e}), so the previous build was put back."),
+                Some((mut j, data)) => match crate::game_update::restore(&mut j) {
+                    Ok(()) => {
+                        crate::game_update::step_back(&data, &j);
+                        format!("The update could not be applied ({e}), so the previous build was put back.")
+                    }
                     Err(r) => format!("The update could not be applied ({e}), and putting the previous build back failed: {r}"),
                 },
                 None => downloads::explain_os_error(format!("Installing into {} failed: {e}", dest.display())),
@@ -1794,7 +1795,7 @@ impl Swap {
                 }
             }
         }
-        Ok((journal, over_addons, list))
+        Ok((journal.map(|(j, _)| j), over_addons, list))
     }
 }
 
@@ -2768,7 +2769,7 @@ mod tests {
                 from_version: None,
                 to_version: None,
                 from_manifest: None,
-                from_build_sha: None,
+                before: None,
                 from_parts: None,
             };
             let swap = Swap { staging: staging.clone(), dest: dest.clone(), removed: Vec::new(), gone: vec!["gone.pak".into()], backup: Some(backup), addons: Some((dest.clone(), list)) };
@@ -2847,7 +2848,7 @@ mod tests {
             from_version: Some("1".into()),
             to_version: Some("1".into()),
             from_manifest: Some(id.clone()),
-            from_build_sha: Some(id.clone()),
+            before: None,
             from_parts: Some(had.clone()),
         };
         let (journal, ..) = swap(work.removed, Some(backup)).run().unwrap();
@@ -2953,7 +2954,7 @@ mod tests {
             from_version: Some("1".into()),
             to_version: Some("2".into()),
             from_manifest: Some(old_id.clone()),
-            from_build_sha: Some("archive-sha".into()),
+            before: Some(crate::game_update::Before { build_sha: Some("archive-sha".into()), ..Default::default() }),
             from_parts: None,
         };
         let (journal, ..) = swap(work.removed, Some(backup)).run().unwrap();
@@ -2961,9 +2962,10 @@ mod tests {
         want.insert("saves/mine.sav".into(), hex::encode(kryoto_depot::id::sha256(b"mine")));
         assert_eq!(hashes(&dest), want);
         assert!(!staging.exists());
-        let mut journal = journal.unwrap();
+        // As the next start or Undo reads it.
+        let mut journal = crate::game_update::Journal::load(Path::new(&journal.unwrap().dir)).unwrap();
         assert_eq!(journal.from_manifest.as_deref(), Some(old_id.as_str()));
-        assert_eq!(journal.from_build_sha.as_deref(), Some("archive-sha"), "an archive's build is kept for Undo");
+        assert_eq!(journal.before.as_ref().and_then(|b| b.build_sha.as_deref()), Some("archive-sha"), "an archive's build is kept for Undo");
         crate::game_update::restore(&mut journal).unwrap();
         assert_eq!(hashes(&dest), before);
     }
