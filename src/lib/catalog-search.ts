@@ -15,8 +15,8 @@ export type CatalogHit = {
  * kryo.to's catalogue search, as Add a game asks it. The row's search asks the
  * same way, so both find the same games and draw a hit alike.
  */
-export async function searchCatalog(query: string): Promise<CatalogHit[]> {
-  const res = await fetch(await catalogApiUrl(`/api/games/search?q=${encodeURIComponent(query)}&limit=6`))
+export async function searchCatalog(query: string, limit = 6): Promise<CatalogHit[]> {
+  const res = await fetch(await catalogApiUrl(`/api/games/search?q=${encodeURIComponent(query)}&limit=${limit}`))
   if (!res.ok) throw new Error('Search is unavailable right now. Try again.')
   return ((await res.json()) as { results?: CatalogHit[] }).results ?? []
 }

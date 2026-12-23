@@ -1,7 +1,8 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { adultBlur, useHideAdult, useShowAdult, withoutAdult } from '@/lib/adult'
+import { adultBlur, useHideAdult, useShowAdult } from '@/lib/adult'
 import { artSrc } from '@/lib/art'
 import { searchCatalog, type CatalogHit } from '@/lib/catalog-search'
+import { storeHits } from '@/lib/search-hits'
 import { cn } from '@/lib/utils'
 import { isTauri } from '@/lib/bridge'
 import { closeSearch, onPopupChange, onPopupHover, onSearchPoint, showSearch, underStore } from '@/lib/popup'
@@ -48,6 +49,8 @@ const RECENT_MAX = 6
 /** Rows one group may show. Settings hold every setting, so more fit there. */
 const GROUP_MAX = 5
 const SETTINGS_MAX = 8
+/** Games asked of kryo.to: more than are listed, as some are left out (on this PC already, or hidden adult games). */
+const HITS_ASKED = 12
 
 const KINDS = new Set<Recent['kind']>(['game', 'hit', 'action'])
 
@@ -183,12 +186,15 @@ export const RowSearch = memo(function RowSearch({
   games,
   actions,
   onOpenSlug,
+  onSeeAll,
   onOpenChange,
   onSettle,
 }: {
   games: SearchGame[]
   actions: SearchAction[]
   onOpenSlug: (slug: string) => void
+  /** Everything on kryo.to that matches, in the Store. */
+  onSeeAll: (query: string) => void
   /** The shell moves the Store out from under the findings. */
   onOpenChange?: (open: boolean) => void
   /** The bar has finished growing or shrinking: the row can fold or unfold. */
@@ -217,6 +223,8 @@ export const RowSearch = memo(function RowSearch({
   const [grown, setGrown] = useState(false)
   const [query, setQuery] = useState('')
   const [hits, setHits] = useState<CatalogHit[]>([])
+  /** kryo.to did not answer: said so, never as "nothing found" (KB-0614). */
+  const [failed, setFailed] = useState(false)
   const [busy, setBusy] = useState(false)
   const [active, setActive] = useState(0)
   const [recent, setRecent] = useState<Recent[]>(loadRecent)
@@ -269,6 +277,7 @@ export const RowSearch = memo(function RowSearch({
       setOpen(false)
       setQuery('')
       setHits([])
+      setFailed(false)
       setActive(0)
       setRecent(loadRecent())
       onOpenChange?.(false)
@@ -311,25 +320,30 @@ export const RowSearch = memo(function RowSearch({
   useEffect(() => {
     if (!open || q.length < 2) {
       setHits([])
+      setFailed(false)
       setBusy(false)
       return
     }
     const mine = ++asked.current
     setBusy(true)
     const timer = window.setTimeout(() => {
-      void searchCatalog(q)
+      void searchCatalog(q, HITS_ASKED)
         .then((found) => {
-          if (asked.current === mine) setHits(withoutAdult(found, hideAdult))
+          if (asked.current !== mine) return
+          setHits(found)
+          setFailed(false)
         })
         .catch(() => {
-          if (asked.current === mine) setHits([])
+          if (asked.current !== mine) return
+          setHits([])
+          setFailed(true)
         })
         .finally(() => {
           if (asked.current === mine) setBusy(false)
         })
     }, 200)
     return () => window.clearTimeout(timer)
-  }, [open, q, hideAdult])
+  }, [open, q])
 
   // Opening a remembered result re-finds it by id, so a game that has since
   // gone, or a setting that moved, is forgotten rather than opened stale.
@@ -409,20 +423,24 @@ export const RowSearch = memo(function RowSearch({
       }))
 
     const here = new Set(mine.map((r) => r.label.toLowerCase()))
-    const catalog = hits
-      .filter((h) => !here.has(h.title.toLowerCase()))
-      .slice(0, GROUP_MAX)
-      .map<Row>((h) => ({
-        key: `hit:${h.slug}`,
-        label: h.title,
-        group: 'kryo.to',
-        hint: [h.developer, h.year ? String(h.year) : null].filter(Boolean).join(' · ') || t('shell.search.catalogue'),
-        cover: h.cover_vertical || h.cover || null,
-        // An adult game's art is blurred, exactly as Add a game draws it.
-        coverClass: adultBlur(h.nsfw, showAdult),
-        pick: { label: h.title, group: 'kryo.to', kind: 'hit', id: h.slug },
-        run: () => onOpenSlug(h.slug),
-      }))
+    const { shown, more } = storeHits(hits, {
+      asked: HITS_ASKED,
+      max: GROUP_MAX,
+      leaveOut: (h) => here.has(h.title.toLowerCase()) || (hideAdult && h.nsfw),
+    })
+    const catalog = shown.map<Row>((h) => ({
+      key: `hit:${h.slug}`,
+      label: h.title,
+      group: 'kryo.to',
+      hint: [h.developer, h.year ? String(h.year) : null].filter(Boolean).join(' · ') || t('shell.search.catalogue'),
+      cover: h.cover_vertical || h.cover || null,
+      // An adult game's art is blurred, exactly as Add a game draws it.
+      coverClass: adultBlur(h.nsfw, showAdult),
+      pick: { label: h.title, group: 'kryo.to', kind: 'hit', id: h.slug },
+      run: () => onOpenSlug(h.slug),
+    }))
+    // Only a few fit here; the Store lists the rest, as its own search does.
+    if (more) catalog.push({ key: 'hits:all', label: t('shell.seeAll'), group: 'kryo.to', run: () => onSeeAll(q) })
 
     const scored = actions
       .map((a) => ({ a, at: score(a.label, a.keywords, q) }))
@@ -447,7 +465,7 @@ export const RowSearch = memo(function RowSearch({
     // Settings before the catalogue: it answers late, so it cannot move rows
     // under the pointer.
     return [...mine, ...group('Settings'), ...group('Pages'), ...catalog]
-  }, [open, q, recent, games, hits, actions, onOpenSlug, showAdult, openRecent, t, groupName])
+  }, [open, q, recent, games, hits, actions, onOpenSlug, onSeeAll, showAdult, hideAdult, openRecent, t, groupName])
 
   // `Floating` caps the panel at the height it last measured, and the rows
   // change under it as you type. Give it the room under the trigger again, so
@@ -488,11 +506,11 @@ export const RowSearch = memo(function RowSearch({
       })),
       active,
       q,
-      empty: q === '' ? t('shell.search.empty') : busy ? t('shell.search.looking') : t('shell.search.nothing', { query: q }),
+      empty: q === '' ? t('shell.search.empty') : busy ? t('shell.search.looking') : failed ? 'Search is unavailable right now. Try again.' : t('shell.search.nothing', { query: q }),
       label: t('shell.search.results'),
       keys: { move: t('shell.search.move'), open: t('shell.search.open'), close: t('shell.search.closeKey') },
     }),
-    [rows, active, q, busy, groupName, t],
+    [rows, active, q, busy, failed, groupName, t],
   )
 
   const take = (row: Row) => {

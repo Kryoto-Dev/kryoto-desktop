@@ -1713,6 +1713,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   const onRemoveLauncher = useCallback((launcher: string) => setOverlay({ kind: 'unlist', launcher }), [])
   const onInstallSlug = useCallback((slug: string) => openOurs(slug), [openOurs])
   const onOpenSearchSlug = useCallback((slug: string) => openWeb(`/game/${slug}`), [openWeb])
+  const onSeeAllFound = useCallback((query: string) => openWeb(`/catalog?q=${encodeURIComponent(query)}`), [openWeb])
   const onBulkSaved = useMemo(
     () => (guest ? undefined : (slugs: string[], status: SavedStatus | null) => setSavedStatusMany(slugs, status).catch((e) => lib.setError(errorText(e)))),
     [guest, lib],
@@ -2130,6 +2131,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
                 games={searchGames}
                 actions={searchActions}
                 onOpenSlug={onOpenSearchSlug}
+                onSeeAll={onSeeAllFound}
                 onOpenChange={setSearchOpen}
                 onSettle={settleRowFold}
               />
