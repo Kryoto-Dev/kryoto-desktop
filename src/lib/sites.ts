@@ -95,21 +95,47 @@ export async function saveSites(change: Partial<SitesFile>, account = true): Pro
   if (account && signedIn) {
     if ('pinned' in change) unsent.pinnedSites = saved.pinned
     if ('chatProvider' in change) unsent.chatProvider = saved.chatProvider
+    keepUnsent()
     void sendChanges().catch(() => {})
   }
   return saved
 }
 
-/** Changes the account does not have yet: sent again with the next sync when a send failed. */
+/**
+ * Changes the account does not have yet: sent again with the next sync when a
+ * send failed. Kept on this PC too, per account: Kryoto closed before they
+ * went would otherwise take the account's older list for the newer one.
+ */
 let unsent: Record<string, unknown> = {}
+let unsentKey: string | null = null
+function keepUnsent() {
+  if (!unsentKey) return
+  try {
+    if (Object.keys(unsent).length) localStorage.setItem(unsentKey, JSON.stringify(unsent))
+    else localStorage.removeItem(unsentKey)
+  } catch {
+    // No storage: they last until Kryoto closes.
+  }
+}
+function keptUnsent(key: string): Record<string, unknown> {
+  try {
+    const kept: unknown = JSON.parse(localStorage.getItem(key) ?? 'null')
+    return kept && typeof kept === 'object' && !Array.isArray(kept) ? (kept as Record<string, unknown>) : {}
+  } catch {
+    return {}
+  }
+}
 async function sendChanges() {
   if (!Object.keys(unsent).length) return
   const body = unsent
+  const key = unsentKey
   unsent = {}
   try {
     await accountFetch({ method: 'PATCH', path: '/api/account/ui-preferences', body })
+    if (key === unsentKey) keepUnsent()
   } catch (e) {
-    unsent = { ...body, ...unsent }
+    // Never into another account's changes.
+    if (key === unsentKey) unsent = { ...body, ...unsent }
     throw e
   }
 }
@@ -153,7 +179,8 @@ const SYNC_EVERY = 60_000
 export function useSitesAccountSync(username: string | null) {
   useEffect(() => {
     signedIn = !!username
-    unsent = {}
+    unsentKey = username ? `kryoto:sites-unsent:${username.toLowerCase()}` : null
+    unsent = unsentKey ? keptUnsent(unsentKey) : {}
     if (!username || !isTauri()) return
     let cancelled = false
     let last = 0

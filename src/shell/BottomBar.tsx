@@ -75,17 +75,18 @@ export function BottomBar({
   return (
     <footer className="grid h-10 shrink-0 grid-cols-[1fr_auto_1fr] items-center border-t border-border bg-background px-2">
       <div className="flex">
-        <button type="button" className={chip} onClick={onAddGame}>
+        <button type="button" className={chip} onClick={onAddGame} title={t('shell.footer.addGame')}>
           <Plus className="size-3" />
-          {t('shell.footer.addGame')}
+          {/* A narrow window keeps the icon; the name stays for screen readers. */}
+          <span className="whitespace-nowrap max-md:sr-only">{t('shell.footer.addGame')}</span>
         </button>
         <button type="button" className={chip} onClick={onInstallFile} title={t('shell.footer.installFileHint')}>
           <FileArchive className="size-3" />
-          {t('shell.footer.installFile')}
+          <span className="whitespace-nowrap max-md:sr-only">{t('shell.footer.installFile')}</span>
         </button>
       </div>
 
-      <button type="button" onClick={onDownloads} className={`${chip} min-w-72 justify-center`} aria-label={t('shell.footer.downloads')}>
+      <button type="button" onClick={onDownloads} className={`${chip} justify-center md:min-w-72`} aria-label={t('shell.footer.downloads')}>
         {active ? (
           <>
             {design === 'shelf' ? (
@@ -123,7 +124,7 @@ export function BottomBar({
         {onSites ? (
           <nav aria-label={t('shell.sites.title')} className="flex items-center gap-0.5">
             {sites.slice(0, 6).map((s) => (
-              <SiteButton key={s.id} site={s} active={siteActive === s.id} onOpen={() => onSite?.(s.id)} className={`${chip} px-2`} />
+              <SiteButton key={s.id} site={s} active={siteActive === s.id} onOpen={() => onSite?.(s.id)} className={`${chip} px-2 max-lg:hidden`} />
             ))}
             <button type="button" className={`${chip} px-2 ${siteActive === '' ? 'bg-secondary text-foreground' : ''}`} aria-label={t('shell.sites.title')} title={t('shell.sites.title')} onClick={onSites}>
               <Pin className="size-3" aria-hidden />
@@ -147,7 +148,15 @@ export function BottomBar({
           type="button"
           className={`${chip} ${friendsActive ? 'bg-secondary text-foreground' : ''}`}
           aria-current={friendsActive ? 'page' : undefined}
-          aria-label={waitingSocial ? t('shell.footer.friendsNew', { count: waitingSocial }) : t('shell.footer.friends')}
+          aria-label={
+            fluxerChat
+              ? waitingSocial
+                ? `Fluxer (${waitingSocial})`
+                : 'Fluxer'
+              : waitingSocial
+                ? t('shell.footer.friendsNew', { count: waitingSocial })
+                : t('shell.footer.friends')
+          }
           onClick={onFriends}
         >
           {fluxerChat ? 'Fluxer' : t('shell.footer.friends')}
