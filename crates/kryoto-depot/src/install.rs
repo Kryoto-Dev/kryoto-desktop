@@ -528,9 +528,21 @@ impl Install {
     }
 }
 
-/// The files are in place: the progress file has done its work.
-pub fn forget_progress(root: &Path) {
-    let _ = std::fs::remove_file(root.join(PROGRESS_FILE));
+/// The files are in place: the progress file has done its work. What it held is
+/// for [`put_progress_back`], when they could not go where they belong after all.
+pub fn forget_progress(root: &Path) -> Option<Vec<u8>> {
+    let file = root.join(PROGRESS_FILE);
+    let held = std::fs::read(&file).ok();
+    let _ = std::fs::remove_file(file);
+    held
+}
+
+/// The files stay in `root` for another try, so what is written there counts
+/// again. One gone from there meanwhile is fetched again ([`Install::begin`]).
+pub fn put_progress_back(root: &Path, held: Option<&[u8]>) {
+    if let Some(held) = held {
+        let _ = std::fs::write(root.join(PROGRESS_FILE), held);
+    }
 }
 
 /// The chunks a progress file in `root` says are written, and whether the PC
