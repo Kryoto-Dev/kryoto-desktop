@@ -1,12 +1,9 @@
 /**
- * Kryoto's block-and-double-line lettering, drawn as vector shapes.
+ * Kryoto's block-and-line art (ascii/scenes.ts), drawn as vector shapes.
  *
- * kryo.to sets its wordmark as text: block and box-drawing characters in a
- * monospace font. At small sizes, and on some fonts, the rows gap, the double
- * lines drift off the blocks and the whole thing blurs. Here every character
- * is a cell drawn from rectangles instead, so the art is exact at any size -
- * in the app (an SVG), and in the brand files `scripts/brand.mjs` renders from
- * this same module.
+ * Block and box-drawing characters set as text gap, drift and blur at small
+ * sizes and on some fonts. Here every character is a cell drawn from
+ * rectangles instead, so the art is exact at any size.
  *
  * Kept free of imports so Node can load it directly.
  */
@@ -120,45 +117,3 @@ export function gridSize(lines: readonly string[]) {
   const cols = Math.max(0, ...lines.map((l) => Array.from(l).length))
   return { cols, rows: lines.length, width: cols * W, height: lines.length * H }
 }
-
-/** A complete SVG document, for the brand renders. */
-export function asciiSvg(
-  lines: readonly string[],
-  { color = '#ededed', pad = 0, background = null as string | null, radius = 0 } = {},
-): string {
-  const { width, height } = gridSize(lines)
-  const vw = width + pad * 2
-  const vh = height + pad * 2
-  const bg = background ? `<rect width="${vw}" height="${vh}" rx="${radius}" fill="${background}"/>` : ''
-  const paths = asciiPaths(lines)
-    .map((p) => `<path d="${p.d}" fill="${color}"${p.alpha < 1 ? ` fill-opacity="${p.alpha}"` : ''}/>`)
-    .join('')
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${vw} ${vh}" width="${vw}" height="${vh}">${bg}<g transform="translate(${pad} ${pad})">${paths}</g></svg>`
-}
-
-/* ── Lettering ───────────────────────────────────────────── */
-
-/** kryo.to's own letterforms (six rows), as the site's footer logo draws them. */
-export const GLYPHS: Record<string, string[]> = {
-  K: ['██╗  ██╗', '██║ ██╔╝', '█████╔╝ ', '██╔═██╗ ', '██║  ██╗', '╚═╝  ╚═╝'],
-  r: ['██████╗ ', '██╔══██╗', '██║  ╚═╝', '██║     ', '██║     ', '╚═╝     '],
-  y: ['██╗  ██╗', '╚██╗██╔╝', ' ╚███╔╝ ', '  ██║   ', '  ██║   ', '  ╚═╝   '],
-  o: [' ██████╗', '██╔══██║', '██║  ██║', '██║  ██║', '╚█████╔╝', ' ╚════╝ '],
-  '.': ['   ', '   ', '   ', '   ', '██╗', '╚═╝'],
-  t: ['  ██╗   ', '██████╗ ', '╚═██╔═╝ ', '  ██║   ', '  ██║   ', '  ╚═╝   '],
-  '/': ['     ██ ', '    ██  ', '   ██   ', '  ██    ', ' ██     ', '██      '],
-  ' ': ['  ', '  ', '  ', '  ', '  ', '  '],
-}
-
-/** Set a word in the lettering: six lines. */
-export function word(text: string): string[] {
-  const rows = ['', '', '', '', '', '']
-  for (const ch of text) {
-    const g = GLYPHS[ch] ?? GLYPHS[' ']!
-    g.forEach((line, i) => (rows[i] += line))
-  }
-  return rows.map((l) => l.replace(/\s+$/, ''))
-}
-
-/** The full wordmark. (The K// mark is the site's own image, traced: see mark.ts.) */
-export const WORDMARK = word('Kryo.to')

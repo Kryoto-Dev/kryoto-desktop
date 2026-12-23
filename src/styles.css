@@ -113,6 +113,7 @@
   --color-muted-foreground: var(--muted-foreground);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
+  --color-standby: var(--standby);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
   --color-warning: var(--warning);
@@ -138,6 +139,8 @@
 :root.dark,
 :root:not(.dark) .kryo-night {
   color-scheme: dark;
+  /* The logo's standby light, only ever while it moves (ui/logo). */
+  --standby: #ff4632;
   --background: oklch(0.15 0 0);
   --foreground: oklch(0.96 0 0);
   --card: oklch(0.19 0 0);
@@ -387,7 +390,6 @@ html[data-window='tray'] #root {
   background: var(--primary);
   border-radius: min(var(--kryo-radius), 9px);
 }
-.tray-mark svg { width: 17px; height: 17px; }
 .tray-close {
   display: grid;
   width: 30px;
@@ -888,6 +890,7 @@ html.kryo-pad .kryo-bp-tile:focus {
   --secondary: oklch(0.92 0 0);
   --secondary-foreground: oklch(0.12 0 0);
   --muted: oklch(0.93 0 0);
+  --standby: #d6281c;
   --muted-foreground: oklch(0.48 0 0);
   --accent: oklch(0.92 0 0);
   --accent-foreground: oklch(0.12 0 0);

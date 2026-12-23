@@ -198,7 +198,7 @@ export function BigPicture({
     >
       {/* Top: the mark, the rows, the time. */}
       <header className="flex items-center gap-8 px-12 pb-4 pt-8">
-        <KryoMark className="h-6" />
+        <KryoMark className="h-7" />
         <nav aria-label="Big Picture rows" className="flex gap-2">
           {tabs.map((t) => (
             <button

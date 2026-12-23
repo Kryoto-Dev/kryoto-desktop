@@ -15,10 +15,10 @@ export const DEFAULT_SAVER: SaverId = 'mark'
 
 /** What each one is, in a line, for Settings. */
 export const SAVER_HINTS: Record<SaverId, string> = {
-  mark: 'The K// in matrix dots, with light passing through.',
+  mark: 'The logo in matrix dots, with light passing through.',
   clock: 'The time in matrix dots, and the game you played last.',
   field: 'The start screen, with the names of your games coming and going.',
-  snake: 'A wall of matrices, waves passing, now and then the K//.',
+  snake: 'A wall of matrices, waves passing, now and then the logo.',
   shuffle: 'Each of the others in turn, a few minutes each.',
 }
 

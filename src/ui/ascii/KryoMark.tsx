@@ -1,94 +1,23 @@
-import { useEffect, useId, useState } from 'react'
 import { cn } from '@/lib/utils'
-import { MARK_H, MARK_PATH, MARK_W } from '@/ui/ascii/mark'
+import { LogoMotion, SCENES } from '@/ui/logo/LogoMotion'
 
 /**
- * kryo.to's K// mark - the site's own, traced from its image (see
- * scripts/trace-mark.mjs), so it is the same mark to the pixel and sharp at
- * any size.
+ * The logo's icon, in the text's colour.
  *
- * - `reveal`: wiped in from the left in pixel steps, once.
- * - `shimmer`: a light band sweeps across it on a loop - the loading state.
- * - `reveal-shimmer`: both.
+ * - `press`: its D-pad and button pressed once (the quick menu opening).
+ * - `load`: the same, round and round, while something loads.
  *
- * Size it by height; the width follows.
+ * 14 units square: size it in steps of 14 px (`h-3.5`, `h-7`) so its pixels
+ * stay whole. The width follows.
  */
-export function KryoMark({
-  mode = 'still',
-  className,
-  label = 'Kryoto',
-  onRevealed,
-  stepMs = 48,
-}: {
-  mode?: 'still' | 'reveal' | 'shimmer' | 'reveal-shimmer'
-  className?: string
-  label?: string
-  onRevealed?: () => void
-  /** One pixel step of the reveal: 48 ms for the splash, quicker for a press. */
-  stepMs?: number
-}) {
-  const id = useId().replace(/:/g, '')
-  const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-  const reveals = !reduced && (mode === 'reveal' || mode === 'reveal-shimmer')
-  const shimmers = !reduced && (mode === 'shimmer' || mode === 'reveal-shimmer')
-  const STEPS = 14
-  const [step, setStep] = useState(reveals ? 0 : STEPS)
-
-  useEffect(() => {
-    if (!reveals) {
-      onRevealed?.()
-      return
-    }
-    setStep(0)
-    let n = 0
-    const t = window.setInterval(() => {
-      n++
-      setStep(n)
-      if (n >= STEPS) {
-        window.clearInterval(t)
-        onRevealed?.()
-      }
-    }, stepMs)
-    return () => window.clearInterval(t)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reveals])
-
-  const pad = 8
-  const vw = MARK_W + pad * 2
-  const vh = MARK_H + pad * 2
-  const revealed = step >= STEPS
+export function KryoMark({ mode = 'still', className, label = 'Kryoto' }: { mode?: 'still' | 'press' | 'load'; className?: string; label?: string }) {
   return (
-    <svg
-      role="img"
-      aria-label={label}
-      viewBox={`${-pad} ${-pad} ${vw} ${vh}`}
-      className={cn('block w-auto shrink-0 text-foreground', className)}
-      style={{ aspectRatio: `${vw} / ${vh}` }}
-    >
-      <defs>
-        <clipPath id={`${id}-wipe`}>
-          <rect x={-pad} y={-pad} width={(vw * step) / STEPS} height={vh} />
-        </clipPath>
-        {shimmers ? (
-          <linearGradient id={`${id}-band`} gradientUnits="userSpaceOnUse" x1={0} y1={0} x2={MARK_W * 0.35} y2={MARK_H * 0.35}>
-            <stop offset="0" stopColor="var(--background)" stopOpacity="0" />
-            <stop offset="0.5" stopColor="var(--background)" stopOpacity="0.55" />
-            <stop offset="1" stopColor="var(--background)" stopOpacity="0" />
-            <animateTransform
-              attributeName="gradientTransform"
-              type="translate"
-              from={`${-MARK_W * 0.6} 0`}
-              to={`${MARK_W * 1.2} 0`}
-              dur="1.7s"
-              repeatCount="indefinite"
-            />
-          </linearGradient>
-        ) : null}
-      </defs>
-      <g clipPath={revealed ? undefined : `url(#${id}-wipe)`}>
-        <path d={MARK_PATH} fill="currentColor" />
-        {shimmers && revealed ? <path d={MARK_PATH} fill={`url(#${id}-band)`} /> : null}
-      </g>
-    </svg>
+    <LogoMotion
+      scene={mode === 'still' ? SCENES.icon : SCENES[mode]}
+      stage={{ W: 44, H: 44, S: 2, s: 1 }}
+      view={[8, 8, 28, 28]}
+      title={label}
+      className={cn('block w-auto', className)}
+    />
   )
 }

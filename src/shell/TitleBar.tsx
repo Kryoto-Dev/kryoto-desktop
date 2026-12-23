@@ -133,7 +133,7 @@ export function TitleBar({
         </>
       ) : (
         <div data-maximize className="drag flex shrink-0 items-center pl-3.5 pr-2">
-          <KryoMark className="pointer-events-none h-3.5" />
+          <KryoMark className="pointer-events-none h-7" />
         </div>
       )}
       {nav}
@@ -335,9 +335,8 @@ function WindowButton({
 }
 
 /**
- * The K// mark as a button (owner, 2026-12-04): a press wipes the real mark
- * in again in pixel steps, a third of a second (none with reduced motion),
- * and opens the quick menu in the menu view, like the account menu. Enter or
+ * The logo as a button (owner, 2026-12-04): a press presses its D-pad and
+ * button too, in pixel steps (not with reduced motion), and opens the quick menu in the menu view, like the account menu. Enter or
  * Space opens it, arrows move, Esc closes (MenuButton).
  */
 function MarkButton({ items }: { items: MenuEntry[] }) {
@@ -349,8 +348,8 @@ function MarkButton({ items }: { items: MenuEntry[] }) {
         native="mark"
         label={t('shell.kryotoMenu')}
         items={items}
-        className="kryo-pill grid h-8 place-items-center px-2 text-foreground transition-colors hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary aria-expanded:bg-secondary"
-        trigger={<KryoMark key={presses} mode={presses ? 'reveal' : 'still'} stepMs={22} className="pointer-events-none h-3.5" label="Kryoto" />}
+        className="kryo-pill grid h-9 place-items-center px-1.5 text-foreground transition-colors hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary aria-expanded:bg-secondary"
+        trigger={<KryoMark key={presses} mode={presses ? 'press' : 'still'} className="pointer-events-none h-7" label="Kryoto" />}
       />
     </div>
   )
