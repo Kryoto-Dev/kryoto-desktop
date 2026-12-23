@@ -1,8 +1,11 @@
 {
   "common.cancel": "Cancel",
-  "common.undo": "Undo",
-  "common.sortBy": "Sort",
+  "common.errorBody": "This page failed to load. It is not something you did, and trying again usually works.",
+  "common.errorTitle": "Something went wrong",
   "common.sortAZ": "A to Z",
+  "common.sortBy": "Sort",
   "common.sortLastPlayed": "Last played",
-  "common.sortRecentlyAdded": "Recently added"
+  "common.sortRecentlyAdded": "Recently added",
+  "common.tryAgain": "Try again",
+  "common.undo": "Undo"
 }
