@@ -199,7 +199,8 @@ export function SaverInfo({ games, info, clock }: { games: readonly LibraryGame[
       ) : null}
       {cards.length ? (
         <div className="absolute inset-x-0 bottom-0 flex items-center justify-center px-[4vmin]" style={{ height: `${INFO_BAND * 100}%` }}>
-          <div className="flex min-w-0 max-w-full items-stretch justify-center portrait:flex-wrap" style={{ gap: SIZE.gap }}>
+          {/* Upright (a phone-shaped window, a portrait monitor): two cards side by side, the first two that matter; a second row would run off the screen. */}
+          <div className="flex min-w-0 max-w-full items-stretch justify-center portrait:[&>*:nth-child(n+3)]:hidden" style={{ gap: SIZE.gap }}>
             {cards}
           </div>
         </div>
