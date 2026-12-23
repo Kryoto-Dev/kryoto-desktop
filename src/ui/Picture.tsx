@@ -5,6 +5,7 @@ import { useDesign } from '@/lib/design'
 import { mayResolve } from '@/lib/picture-reveal'
 import { cn } from '@/lib/utils'
 import { fitTitle, TITLE_LINE, type TitleFit } from '@/ui/fit-title'
+import { useT } from '@/i18n'
 
 /**
  * One picture that is not a game's art (game art is library/Art.tsx, which
@@ -66,6 +67,7 @@ export function Picture({
   /** Told its real size once it is in. */
   onSize?: (width: number, height: number) => void
 }) {
+  const t = useT()
   const design = useDesign()
   const [attempt, setAttempt] = useState(0)
   const [gaveUp, setGaveUp] = useState<string | null>(null)
@@ -123,7 +125,7 @@ export function Picture({
       ) : null}
       {failed ? (
         <span className="k-pic__failed absolute inset-0 flex flex-col items-center justify-center gap-2 p-1 text-center text-xs text-muted-foreground">
-          {fallback ?? (src ? <span>Did not load</span> : null)}
+          {fallback ?? (src ? <span>{t('viewer.notLoaded')}</span> : null)}
           {retry && src ? (
             <button
               type="button"
@@ -135,7 +137,7 @@ export function Picture({
               className="k-btn k-btn--ghost k-btn--sm kryo-pill inline-flex items-center gap-1.5 px-3 text-xs text-foreground"
             >
               <RotateCcw className="size-3.5" aria-hidden />
-              Try again
+              {t('viewer.tryAgain')}
             </button>
           ) : null}
         </span>

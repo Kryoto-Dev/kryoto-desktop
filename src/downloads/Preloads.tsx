@@ -3,6 +3,8 @@ import { Pause, Play, X } from '@/ui/pixel-icons'
 import { AsciiBar, Button, Caption, Label } from '@/ui'
 import { call, errorText, isTauri, on } from '@/lib/bridge'
 import { formatBytes } from '@/lib/downloads'
+import { useT } from '@/i18n'
+import type { Translator } from '@/i18n/core'
 
 /** A preload as preload.rs keeps it: a coming-soon game fetched from Steam before Kryoto's release is out. */
 export type Preload = {
@@ -36,16 +38,18 @@ export function usePreloads(): Preload[] {
   return list
 }
 
-const SAID: Record<Preload['state'], string> = {
-  downloading: 'Downloading from Steam',
-  paused: 'Paused',
-  ready: "Preloaded: it installs by itself when Kryoto's release is out",
-  installing: "Kryoto's release is out: installing what differs",
-  failed: 'Stopped',
-}
+const said = (t: Translator['t'], state: Preload['state']): string =>
+  ({
+    downloading: t('downloads.preloads.downloading'),
+    paused: t('downloads.preloads.paused'),
+    ready: t('downloads.preloads.ready'),
+    installing: t('downloads.preloads.installing'),
+    failed: t('downloads.preloads.stopped'),
+  })[state]
 
 /** Downloads > Preloads: each with Pause or Resume, and Cancel. */
 export function Preloads({ list, onOpenCatalog }: { list: Preload[]; onOpenCatalog: (slug: string) => void }) {
+  const t = useT()
   const [error, setError] = useState<string | null>(null)
   if (!list.length) return null
   const act = (command: string, slug: string) => {
@@ -53,8 +57,8 @@ export function Preloads({ list, onOpenCatalog }: { list: Preload[]; onOpenCatal
     void call(command, { slug }).catch((e: unknown) => setError(errorText(e)))
   }
   return (
-    <section className="grid gap-3" aria-label="Preloads">
-      <Label>Preloads · {list.length}</Label>
+    <section className="grid gap-3" aria-label={t('downloads.preloads.title')}>
+      <Label>{t('downloads.preloads.title')} · {list.length}</Label>
       {error ? <p role="alert" className="text-xs text-destructive">{error}</p> : null}
       {list.map((p) => {
         const share = p.depots ? p.depotsDone / p.depots : 0
@@ -67,25 +71,25 @@ export function Preloads({ list, onOpenCatalog }: { list: Preload[]; onOpenCatal
               {p.state === 'downloading' ? (
                 <Button size="sm" onClick={() => act('preload_pause', p.slug)}>
                   <Pause className="size-3" />
-                  Pause
+                  {t('downloads.preloads.pause')}
                 </Button>
               ) : p.state === 'paused' || p.state === 'failed' ? (
                 <Button size="sm" onClick={() => act('preload_start', p.slug)}>
                   <Play className="size-3" />
-                  {p.state === 'failed' ? 'Try again' : 'Resume'}
+                  {p.state === 'failed' ? t('downloads.preloads.tryAgain') : t('downloads.preloads.resume')}
                 </Button>
               ) : null}
               {p.state !== 'installing' ? (
-                <Button size="sm" variant="ghost" onClick={() => act('preload_cancel', p.slug)} title="Stop preloading. The files go too.">
+                <Button size="sm" variant="ghost" onClick={() => act('preload_cancel', p.slug)} title={t('downloads.preloads.cancelHint')}>
                   <X className="size-3" />
-                  Cancel
+                  {t('common.cancel')}
                 </Button>
               ) : null}
             </div>
             {p.state === 'downloading' || p.state === 'paused' ? <AsciiBar fraction={share} /> : null}
             <Caption>
-              {SAID[p.state]}
-              {p.state === 'downloading' || p.state === 'paused' ? ` · depot ${Math.min(p.depotsDone + 1, p.depots)} of ${p.depots}` : ''}
+              {said(t, p.state)}
+              {p.state === 'downloading' || p.state === 'paused' ? ` · ${t('downloads.preloads.depot', { number: Math.min(p.depotsDone + 1, p.depots), count: p.depots })}` : ''}
               {p.size ? ` · ${formatBytes(p.size)}` : ''}
             </Caption>
             {p.state === 'failed' && p.error ? <p className="text-xs text-destructive">{p.error}</p> : null}

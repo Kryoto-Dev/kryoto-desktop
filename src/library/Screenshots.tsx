@@ -22,7 +22,6 @@ import { NotesPanel } from '@/notes/NotesPanel'
  * nothing here is sent anywhere.
  */
 
-const BIN = isWindowsHost() ? 'Recycle Bin' : 'Trash'
 /** How many a game's card shows before Show all. */
 const FIRST = 6
 
@@ -63,10 +62,11 @@ async function copyPicture(token: string): Promise<void> {
 
 /** One thumbnail, which opens the viewer. */
 export function Thumb({ shot, blur, onOpen, className }: { shot: Shot; blur: string; onOpen: () => void; className?: string }) {
+  const t = useT()
   return (
     <PictureThumb
       src={shotSrc(shot.token, true)}
-      label={`Screenshot from ${takenLabel(shot.taken)}`}
+      label={t('shots.takenAt', { when: takenLabel(shot.taken) })}
       title={shot.name}
       onOpen={onOpen}
       blur={blur}
@@ -77,6 +77,7 @@ export function Thumb({ shot, blur, onOpen, className }: { shot: Shot; blur: str
 
 /** The player's own screenshots, big: Open, Show in folder, Copy and Delete act on the one shown. */
 export function ShotViewer({ title, shots, start, nsfw = false, onClose, onChanged }: { title: string; shots: Shot[]; start: number; nsfw?: boolean; onClose: () => void; onChanged: () => void }) {
+  const t = useT()
   const [at, setAt] = useState(start)
   const [note, setNote] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -114,15 +115,15 @@ export function ShotViewer({ title, shots, start, nsfw = false, onClose, onChang
           </span>
           <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(() => screenshots.open(shot.token))}>
             <ExternalLink className="size-3" />
-            Open
+            {t('shots.cloud.open')}
           </Button>
           <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(() => screenshots.reveal(shot.token))}>
             <FolderOpen className="size-3" />
-            Show in folder
+            {t('shots.viewer.showInFolder')}
           </Button>
-          <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(() => copyPicture(shot.token), 'Copied. Paste it anywhere.')}>
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(() => copyPicture(shot.token), t('shots.viewer.copied'))}>
             <Copy className="size-3" />
-            Copy
+            {t('shots.viewer.copy')}
           </Button>
           <Button
             size="sm"
@@ -132,11 +133,11 @@ export function ShotViewer({ title, shots, start, nsfw = false, onClose, onChang
               void run(async () => {
                 await screenshots.remove(shot.token)
                 onChanged()
-              }, `Moved to the ${BIN}.`)
+              }, isWindowsHost() ? t('shots.viewer.movedRecycleBin') : t('shots.viewer.movedTrash'))
             }
           >
             <Trash2 className="size-3" />
-            Delete
+            {t('shots.cloud.delete')}
           </Button>
         </>
       }
@@ -228,6 +229,7 @@ function Pictures({
   canTake: boolean
   showAdult: boolean
 }) {
+  const t = useT()
   const setError = onError
   const load = onChanged
   const shown = all ? shots : shots.slice(0, FIRST)
@@ -236,11 +238,11 @@ function Pictures({
     <>
       <div className="flex items-center justify-between gap-3">
         <span className="flex items-baseline gap-2">
-          <Label>Screenshots</Label>
+          <Label>{t('shell.menu.screenshots')}</Label>
           {shots.length ? <Caption>{shots.length}</Caption> : null}
         </span>
         {shots.length ? (
-          <IconButton label="Open the screenshots folder" onClick={() => void library.openFolder(folder).catch((e: unknown) => setError(errorText(e)))} className="size-7">
+          <IconButton label={t('shots.card.openFolder')} onClick={() => void library.openFolder(folder).catch((e: unknown) => setError(errorText(e)))} className="size-7">
             <FolderOpen className="size-3.5" />
           </IconButton>
         ) : null}
@@ -256,7 +258,7 @@ function Pictures({
           </ul>
           {shots.length > FIRST ? (
             <Button size="sm" variant="ghost" className="w-fit" onClick={() => setAll((a) => !a)}>
-              {all ? 'Show fewer' : `Show all ${shots.length}`}
+              {all ? t('shots.card.showFewer') : t('shots.cloud.showAll', { count: shots.length })}
             </Button>
           ) : null}
         </>
@@ -265,10 +267,10 @@ function Pictures({
         <p className="flex items-center gap-2 text-[11px] leading-relaxed text-muted-foreground">
           <Camera className="size-3 shrink-0" aria-hidden />
           <span>
-            {running ? `Press ${key} now to take one.` : `Press ${key} while you play to take one.`}{' '}
-            {shots.length ? null : 'They stay on this PC, in a folder for this game. '}
+            {running ? t('shots.card.pressNow', { key }) : t('shots.card.pressPlaying', { key })}{' '}
+            {shots.length ? null : `${t('shots.card.stay')} `}
             <button type="button" className="underline decoration-dotted underline-offset-2 hover:text-foreground" onClick={() => openSettingsSection('runtimes', 'screenshots')}>
-              Change the key
+              {t('shots.card.changeKey')}
             </button>
           </span>
         </p>
@@ -288,6 +290,7 @@ const STORE_FIRST = 4
  * player's own come first.
  */
 export function StoreShots({ title, urls, adult, card = false }: { title: string; urls: string[]; adult: boolean; card?: boolean }) {
+  const t = useT()
   const showAdult = useShowAdult()
   const blur = adultBlur(adult, showAdult)
   const [open, setOpen] = useState<number | null>(null)
@@ -295,13 +298,13 @@ export function StoreShots({ title, urls, adult, card = false }: { title: string
   const small = (u: string) => artSrc(shotAt(u, 'thumb'))
   const more = urls.length - STORE_FIRST
   const strip = (
-    <ul aria-label="Screenshots from the Store" className={cn('k-shotstrip m-0 grid list-none grid-cols-2 p-0', card ? 'gap-2 sm:grid-cols-4' : 'mx-6 mt-6 gap-3 lg:grid-cols-4')}>
+    <ul aria-label={t('shots.store.label')} className={cn('k-shotstrip m-0 grid list-none grid-cols-2 p-0', card ? 'gap-2 sm:grid-cols-4' : 'mx-6 mt-6 gap-3 lg:grid-cols-4')}>
       {urls.slice(0, STORE_FIRST).map((u, i) => (
         <li key={u}>
           <PictureThumb
             src={small(u)}
             or={artSrc(u)}
-            label={`Open screenshot ${i + 1} of ${urls.length}`}
+            label={t('shots.open', { number: i + 1, count: urls.length })}
             onOpen={() => setOpen(i)}
             blur={blur}
             className="kryo-radius aspect-video border border-border bg-muted"
@@ -316,7 +319,7 @@ export function StoreShots({ title, urls, adult, card = false }: { title: string
     <>
       {card ? (
         <Card className="grid gap-3">
-          <Label>From the Store</Label>
+          <Label>{t('shots.store.title')}</Label>
           {strip}
         </Card>
       ) : (
@@ -325,7 +328,7 @@ export function StoreShots({ title, urls, adult, card = false }: { title: string
       {open !== null ? (
         <PictureViewer
           title={title}
-          pictures={urls.map((u, i) => ({ src: artSrc(shotAt(u, 'full')) ?? u, preview: small(u), alt: `${title}, screenshot ${i + 1}`, adult }))}
+          pictures={urls.map((u, i) => ({ src: artSrc(shotAt(u, 'full')) ?? u, preview: small(u), alt: t('shots.alt', { title, number: i + 1 }), adult }))}
           index={open}
           onIndex={setOpen}
           onClose={() => setOpen(null)}

@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState } from 'react'
-import { useT } from '@/i18n'
+import { T, useT } from '@/i18n'
 import { useDesign } from '@/lib/design'
 import { gameContext } from './context'
 import { ChevronDown, CircleHelp, Download, FolderOpen, Glasses, Globe, History, NotebookPen, Pause, Play, Settings2, Square, X } from '@/ui/pixel-icons'
@@ -435,7 +435,7 @@ export const GamePage = memo(function GamePage({
               ) : (
                 <>
                   {vr === 'vr_only' ? <Glasses className="size-4" /> : <Play className="size-4 fill-current" />}
-                  {vr === 'vr_only' ? 'Play in VR' : 'Play'}
+                  {vr === 'vr_only' ? t('game.vr.play') : t('game.menu.play')}
                 </>
               )}
             </Button>
@@ -470,14 +470,14 @@ export const GamePage = memo(function GamePage({
                             ]
                           : []),
                         ...(ownCopy && !update ? [{ label: t('updates.getOurs'), icon: <Download />, onSelect: () => void onUpdate?.() }] : []),
-                        ...(choice ? [{ heading: 'Play as' }] : []),
+                        ...(choice ? [{ heading: t('game.menu.playAs') }] : []),
                         ...(choice ? ways : []).map((w) => ({
                           label: w.label,
                           icon: w.vr ? <Glasses /> : <Play />,
                           hint: target === w.entry ? 'default' : w.args || undefined,
                           onSelect: () => onPlayEntry(w.entry),
                         })),
-                        ...(offerVr ? [{ label: 'Play in VR', icon: <Glasses />, hint: 'starts SteamVR first', onSelect: () => onPlayVr?.() }] : []),
+                        ...(offerVr ? [{ label: t('game.vr.play'), icon: <Glasses />, hint: t('game.vr.hint'), onSelect: () => onPlayVr?.() }] : []),
                       ]}
                     />
                   </Floating>
@@ -674,14 +674,12 @@ function UndoUpdate({ slug, version, running, onDone }: { slug: string; version:
         {backup.parts ? (
           t('kdn.parts.undone')
         ) : (
-          <>
-            Updated to <b className="text-foreground">{backup.to_version}</b>. If it does not run right, the files it replaced are backed up.
-          </>
+          <T k="updates.undo.body" vars={{ version: backup.to_version }} tags={{ b: (c) => <b className="text-foreground">{c}</b> }} />
         )}
         {error ? <span className="block text-destructive">{error}</span> : null}
       </span>
       <Button size="sm" variant="outline" disabled={busy || running} onClick={() => undo()}>
-        {busy ? 'Putting it back' : backup.parts ? t('common.undo') : `Undo update${backup.from_version ? ` (back to ${backup.from_version})` : ''}`}
+        {busy ? t('updates.undo.busy') : backup.parts ? t('common.undo') : backup.from_version ? t('updates.undo.backTo', { version: backup.from_version }) : t('updates.undo.button')}
       </Button>
     </Banner>
   )

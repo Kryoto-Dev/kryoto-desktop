@@ -64,7 +64,7 @@ export function GameParts({ game, choices, draft }: { game: LibraryGame; choices
           </Caption>
           {going.status === 'paused' ? (
             <Button size="sm" disabled={busy} onClick={() => act(() => downloads.resume(going.id))}>
-              Resume
+              {t('kdn.parts.resume')}
             </Button>
           ) : (
             <AsciiBar fraction={going.status === 'queued' || going.status === 'resolving' ? null : progressOf(going)} cells={16} className="text-muted-foreground" />
