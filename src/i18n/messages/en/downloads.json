@@ -25,5 +25,16 @@
   "downloads.folder.whereTitle": "Where should it go?",
   "downloads.installFromFile": "Install from a file",
   "downloads.meta.build": "build {version}",
-  "downloads.openGame": "Open {title}"
+  "downloads.openGame": "Open {title}",
+  "downloads.preloads.cancelHint": "Stop preloading. The files go too.",
+  "downloads.preloads.depot": "depot {number} of {count}",
+  "downloads.preloads.downloading": "Downloading from Steam",
+  "downloads.preloads.installing": "Kryoto's release is out: installing what differs",
+  "downloads.preloads.pause": "Pause",
+  "downloads.preloads.paused": "Paused",
+  "downloads.preloads.ready": "Preloaded: it installs by itself when Kryoto's release is out",
+  "downloads.preloads.resume": "Resume",
+  "downloads.preloads.stopped": "Stopped",
+  "downloads.preloads.title": "Preloads",
+  "downloads.preloads.tryAgain": "Try again"
 }

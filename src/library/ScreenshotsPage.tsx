@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { FolderOpen } from '@/ui/pixel-icons'
 import { Button, Caption } from '@/ui'
 import { EmptyState } from '@/ui/EmptyState'
+import { useT } from '@/i18n'
 import { errorText } from '@/lib/bridge'
 import { adultBlur, useShowAdult } from '@/lib/adult'
 import { isWindowsHost, library, type LibraryGame } from '@/lib/library'
@@ -12,6 +13,7 @@ import { CloudShots } from '@/library/CloudShots'
 
 /** The Library's Screenshots page: every game's, newest game first. */
 export function ScreenshotsPage({ games, onOpenGame }: { games: LibraryGame[]; onOpenGame: (id: string) => void }) {
+  const t = useT()
   const [data, setData] = useState<AllShots | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [open, setOpen] = useState<{ folder: string; at: number } | null>(null)
@@ -37,23 +39,23 @@ export function ScreenshotsPage({ games, onOpenGame }: { games: LibraryGame[]; o
     if (open && data && !group) setOpen(null)
   }, [open, data, group])
   return (
-    <section aria-label="Screenshots" className="min-h-0 grow overflow-auto">
+    <section aria-label={t('shell.menu.screenshots')} className="min-h-0 grow overflow-auto">
       <div className="mx-auto grid max-w-5xl gap-6 px-8 py-8">
         <header className="flex flex-wrap items-center justify-between gap-3">
           <span className="grid gap-1">
-            <h1 className="text-xl font-bold text-foreground">Screenshots</h1>
+            <h1 className="text-xl font-bold text-foreground">{t('shell.menu.screenshots')}</h1>
             <Caption>
-              {data ? `${total} in ${data.games.length} game${data.games.length === 1 ? '' : 's'}${onAccount ? '' : ' · on this PC only'}` : 'Looking for your screenshots'}
+              <span dir="auto">{data ? `${t('shots.page.total', { total, games: data.games.length })}${onAccount ? '' : ` · ${t('shots.page.thisPc')}`}` : t('shots.page.looking')}</span>
             </Caption>
           </span>
           {data ? (
             <span className="flex flex-wrap gap-2">
               <Button size="sm" onClick={() => void library.openFolder(data.root, true).catch((e: unknown) => setError(errorText(e)))}>
                 <FolderOpen className="size-3" />
-                Open folder
+                {t('game.menu.openFolder')}
               </Button>
               <Button size="sm" variant="ghost" onClick={() => openSettingsSection(isWindowsHost() ? 'runtimes' : 'compat', 'screenshots')}>
-                Settings
+                {t('shell.menu.settings')}
               </Button>
             </span>
           ) : null}
@@ -63,8 +65,8 @@ export function ScreenshotsPage({ games, onOpenGame }: { games: LibraryGame[]; o
         {data && !data.games.length ? (
           <EmptyState
             scene="camera"
-            title="No screenshots yet"
-            body={data.supported ? `Press ${keyLabel(data.key)} while a game you started from Kryoto is in front. Each game gets a folder of its own, here on this PC.` : 'Taking screenshots with a key is not on Linux yet. Pictures you put in a game\'s folder here show up too.'}
+            title={t('shots.page.empty')}
+            body={data.supported ? t('shots.page.emptyBody', { key: keyLabel(data.key) }) : t('shots.page.emptyLinux')}
           />
         ) : null}
         {data?.games.map((g) => (
@@ -75,7 +77,7 @@ export function ScreenshotsPage({ games, onOpenGame }: { games: LibraryGame[]; o
                   {g.title}
                 </button>
               ) : (
-                <span className="min-w-0 truncate text-sm font-bold text-foreground" title="Not in your Library any more">{g.title}</span>
+                <span className="min-w-0 truncate text-sm font-bold text-foreground" title={t('shots.page.notInLibrary')}>{g.title}</span>
               )}
               <Caption className="shrink-0">{`${g.shots.length} · ${takenLabel(g.shots[0]!.taken)}`}</Caption>
             </header>
@@ -88,7 +90,7 @@ export function ScreenshotsPage({ games, onOpenGame }: { games: LibraryGame[]; o
             </ul>
             {g.shots.length > 8 ? (
               <Button size="sm" variant="ghost" className="w-fit" onClick={() => (g.id ? onOpenGame(g.id) : void library.openFolder(g.folder))}>
-                {g.id ? `All ${g.shots.length} on its page` : `All ${g.shots.length} in its folder`}
+                {g.id ? t('shots.page.allOnPage', { count: g.shots.length }) : t('shots.page.allInFolder', { count: g.shots.length })}
               </Button>
             ) : null}
           </section>

@@ -20,6 +20,10 @@
   "updates.setting": "Updates",
   "updates.settingsHint": "What a new game starts with. Each game has its own in Properties, and a game from before this choice follows it too. A new build can stop working with a fix or a mod made for the old one.",
   "updates.showDownloads": "Show in Downloads",
+  "updates.undo.backTo": "Undo update (back to {version})",
+  "updates.undo.body": "Updated to <b>{version}</b>. If it does not run right, the files it replaced are backed up.",
+  "updates.undo.busy": "Putting it back",
+  "updates.undo.button": "Undo update",
   "updates.update": "Update",
   "updates.updateAll": "Update all",
   "updates.updating": "Updating {percent}%"

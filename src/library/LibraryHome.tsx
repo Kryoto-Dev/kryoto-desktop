@@ -217,7 +217,7 @@ export const LibraryHome = memo(function LibraryHome({
                 <Button variant="primary" size="lg" busy={handingOff.has(last.id)} onClick={() => onPlay(last)} className="relative overflow-hidden tabular-nums">
                   {lastUpdate ? <UpdateFill update={lastUpdate} /> : null}
                   {lastUpdate ? <DownloadIcon className="size-4" /> : <Play className="size-4 fill-current" />}
-                  {lastUpdate ? updateButton(t, lastUpdate) : 'Play'}
+                  {lastUpdate ? updateButton(t, lastUpdate) : t('game.menu.play')}
                 </Button>
               )}
               <span className="text-[10px] uppercase tracking-wider text-foreground">

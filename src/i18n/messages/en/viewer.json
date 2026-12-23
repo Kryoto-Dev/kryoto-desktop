@@ -1,0 +1,16 @@
+{
+  "viewer.close": "Close",
+  "viewer.count": "{at} of {count}",
+  "viewer.failed": "This picture did not load.",
+  "viewer.fit": "Fit to the screen",
+  "viewer.fitPicture": "Fit the picture to the screen",
+  "viewer.next": "Next",
+  "viewer.nextPicture": "Next picture",
+  "viewer.notLoaded": "Did not load",
+  "viewer.previous": "Previous",
+  "viewer.previousPicture": "Previous picture",
+  "viewer.realSize": "Real size",
+  "viewer.showAdult": "Show adult picture",
+  "viewer.showRealSize": "Show the picture at its real size",
+  "viewer.tryAgain": "Try again"
+}
