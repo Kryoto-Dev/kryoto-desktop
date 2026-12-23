@@ -606,6 +606,25 @@ try {
       assert.equal(frames, 1)
     } finally { await saver.close() }
   })
+  await check("the screensaver's cards hold their words and the download's percent", async () => {
+    const saver = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+    saver.on('pageerror', e => failures.push(e.message))
+    await saver.addInitScript(() => localStorage.setItem('kryo:runtimes-ask', 'never'))
+    try {
+      await saver.goto(base)
+      await saver.getByRole('button', { name: 'Account menu' }).click()
+      await saver.getByRole('menuitem', { name: /Settings/ }).click()
+      await saver.getByRole('button', { name: /^Display & sound/ }).click()
+      await saver.getByRole('button', { name: 'Show it now', exact: true }).click()
+      const cards = saver.locator('[aria-hidden] section.k-card')
+      await cards.filter({ hasText: /\d+%/ }).waitFor()
+      const out = await cards.evaluateAll(all => all.flatMap(card => {
+        const edge = card.getBoundingClientRect().right
+        return [...card.querySelectorAll('*')].filter(e => e.getBoundingClientRect().right > edge || (e.classList.contains('truncate') && e.scrollWidth > e.clientWidth)).map(e => e.textContent)
+      }))
+      assert.deepEqual(out, [])
+    } finally { await saver.close() }
+  })
   await check("Field's start-screen scene moves only with the still frame when Kryoto's Reduce motion is on", async () => {
     const saver = await browser.newPage({ viewport: { width: 800, height: 450 } })
     saver.on('pageerror', e => failures.push(e.message))
