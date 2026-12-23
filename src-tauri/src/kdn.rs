@@ -491,6 +491,8 @@ pub struct Counters {
     pub received: AtomicU64,
     /// Every byte that came over the line, for the speed.
     pub line: AtomicU64,
+    /// Requests sent to the store, those that failed too.
+    pub requests: AtomicU64,
     /// What it is waiting on right now, for the row ("Connection lost...").
     pub notice: Mutex<Option<String>>,
     /// Stored pieces that kept arriving damaged, or are not there: told to
@@ -542,6 +544,8 @@ pub struct Links {
     have: Mutex<HashMap<String, Link>>,
     /// The objects still to fetch, in order: asked for ahead of their turn.
     wanted: Mutex<Vec<String>>,
+    /// Asks sent to kryo.to.
+    asks: AtomicU64,
 }
 
 /// Asks kryo.to to sign links to these objects.
@@ -562,7 +566,7 @@ const MOST_LINKS: usize = 200;
 impl Links {
     pub fn new(batch: usize, ask: Ask) -> Arc<Self> {
         let batch = if batch == 0 { MOST_LINKS } else { batch.min(MOST_LINKS) };
-        Arc::new(Links { ask, batch, asking: Default::default(), have: Default::default(), wanted: Default::default() })
+        Arc::new(Links { ask, batch, asking: Default::default(), have: Default::default(), wanted: Default::default(), asks: AtomicU64::new(0) })
     }
 
     fn held(&self, key: &str) -> Option<Link> {
@@ -591,6 +595,7 @@ impl Links {
             let after = wanted.iter().position(|k| k == key).map_or(wanted.len(), |i| i + 1);
             keys.extend(wanted[after..].iter().filter(|k| self.held(k).is_none()).take(self.batch - 1).cloned());
         }
+        self.asks.fetch_add(1, Ordering::SeqCst);
         let urls = (self.ask)(keys).await?;
         let asked = Instant::now();
         let mut have = self.have.lock().unwrap_or_else(|p| p.into_inner());
@@ -703,8 +708,24 @@ pub async fn fetch_missing(install: Arc<Install>, line: &Line) -> Result<(), Tro
             }
         })
     };
+    let started = Instant::now();
+    let asks = || line.links.as_ref().map_or(0, |l| l.asks.load(Ordering::SeqCst));
+    let before = (line.counters.line.load(Ordering::SeqCst), line.counters.requests.load(Ordering::SeqCst), asks());
     let result = fetch_rounds(&install, line).await;
     checkpointer.abort();
+    // How the storage did, for a slow download someone reports.
+    crate::logging::info(
+        "kdn",
+        &format!(
+            "{} bytes in {:.1} s: {} requests on {} connections, {} asks for links{}",
+            line.counters.line.load(Ordering::SeqCst) - before.0,
+            started.elapsed().as_secs_f64(),
+            line.counters.requests.load(Ordering::SeqCst) - before.1,
+            line.connections,
+            asks() - before.2,
+            if result.is_ok() { "" } else { " (not finished)" },
+        ),
+    );
     let synced = blocking(move || install.checkpoint()).await.map_err(Trouble::Disk)?;
     result?;
     synced.map_err(|e| Trouble::Disk(format!("Could not save the progress: {e}")))
@@ -842,6 +863,7 @@ async fn fetch_one(install: &Arc<Install>, line: &Line, link: Option<&Link>, fet
     if let Some(t) = line.token.as_ref().filter(|_| link.is_none()) {
         req = req.bearer_auth(t);
     }
+    line.counters.requests.fetch_add(1, Ordering::SeqCst);
     let res = answered(req).await?;
     let code = res.status().as_u16();
     // 200 is the whole object: right only when that is what was asked for.
@@ -903,6 +925,11 @@ async fn fetch_one(install: &Arc<Install>, line: &Line, link: Option<&Link>, fet
 /// up to 16, and at most 4 on a hard disk, where many writes at once in
 /// different places are slow (D: on the owner's PC).
 pub fn connections_for(setting: u32, hard_disk: bool) -> usize {
+    // Debug builds only: another number, to time them against each other.
+    #[cfg(debug_assertions)]
+    if let Some(n) = std::env::var("KRYOTO_DEV_KDN_CONNECTIONS").ok().and_then(|n| n.parse().ok()) {
+        return n;
+    }
     let most = if hard_disk { 4 } else { 16 };
     setting.clamp(1, most) as usize
 }
