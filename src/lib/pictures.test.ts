@@ -11,6 +11,16 @@ test('a Steam screenshot is asked for at the size it is drawn', () => {
   assert.equal(shotAt('https://dl.kryo.to/p/abc.jpg', 'thumb'), 'https://dl.kryo.to/p/abc.jpg')
 })
 
+test('a picture on our own filehost is drawn small from its small copy, and opens as uploaded', () => {
+  const address = (says: object) => `https://dl.kryo.to/d/${Buffer.from(JSON.stringify(says)).toString('base64url')}.c2ln`
+  const shot = address({ k: 'ab/AbCdEfGh12345678.png', d: 'inline', n: 'Écran.png' })
+  assert.equal(shotAt(`${shot}?x=1`, 'thumb'), `https://kryo.to/api/media/small/640/${shot.slice('https://dl.kryo.to/d/'.length)}.webp`)
+  assert.equal(shotAt(shot, 'full'), shot)
+  const kept = [{ k: 'ab/AbCdEfGh12345678.gif', d: 'inline' }, { k: 'ab/AbCdEfGh12345678.png', d: 'attachment' }, { k: 'ab/AbCdEfGh12345678.png', d: 'inline', p: 1 }, {}]
+  for (const says of kept) assert.equal(shotAt(address(says), 'thumb'), address(says))
+  assert.equal(shotAt('https://dl.kryo.to/d/broken', 'thumb'), 'https://dl.kryo.to/d/broken')
+})
+
 test('the size is read from the address, also through the image cache', () => {
   const full = { width: 1920, height: 1080 }
   assert.deepEqual(namedSize(`${STEAM}.1920x1080.jpg`), full)
