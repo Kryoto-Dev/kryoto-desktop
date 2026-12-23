@@ -2870,6 +2870,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sevenz-rust",
+ "sevenz-rust2",
  "sha2 0.10.9",
  "sysinfo",
  "tauri",
@@ -3063,6 +3064,12 @@ checksum = "5baab2bbbd7d75a144d671e9ff79270e903957d92fb7386fd39034c709bd2661"
 dependencies = [
  "byteorder",
 ]
+
+[[package]]
+name = "lzma-rust2"
+version = "0.26.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4c7861572250348d13073a9035c6a83f3e583ec9a76a65ce92f338fe1107d8f5"
 
 [[package]]
 name = "mac-notification-sys"
@@ -4975,6 +4982,18 @@ dependencies = [
  "lzma-rust",
  "nt-time",
  "sha2 0.10.9",
+ "wasm-bindgen",
+]
+
+[[package]]
+name = "sevenz-rust2"
+version = "0.27.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2e668242e054ba8b7360918104c30c6685bdedf847909a784cf267d002f40a6a"
+dependencies = [
+ "crc32fast",
+ "js-sys",
+ "lzma-rust2",
  "wasm-bindgen",
 ]
 

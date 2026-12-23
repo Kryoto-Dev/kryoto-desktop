@@ -2,3 +2,4 @@
 src-tauri/resources/ublock/** -text
 # Test libraries in other launchers' formats, byte for byte.
 crates/kryoto-import/tests/fixtures/** -text
+src-tauri/tests/fixtures/7z/** -text

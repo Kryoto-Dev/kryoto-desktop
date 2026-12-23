@@ -47,6 +47,10 @@ rustls-native-certs = "0.8"
 tokio = { version = "1", features = ["sync", "fs", "io-util", "time", "net", "macros"] }
 futures-util = "0.3"
 sevenz-rust = "0.6"
+# The same reader, maintained: unpacks what 7-Zip 23 and newer packs (the ARM64
+# filter, BCJ2) when no 7-Zip is at hand (KB-0296). sevenz-rust still reads names and sizes.
+# Pinned: it unpacks downloads, so a new version waits about a month before Kryoto takes it.
+sevenz-rust2 = { version = "=0.27.0", default-features = false }
 sha2 = "0.10"
 md-5 = "0.10"
 # Hardware-accelerated SHA-256 (SHA-NI / ARMv8 crypto) for archive and release-file hashing.
