@@ -10,7 +10,7 @@ use crate::settings::{DiscordPresence, PresenceButton};
 use serde_json::{json, Map, Value};
 
 const SITE: &str = "https://kryo.to";
-/// The K// mark. A plain address: nothing has to be uploaded to Discord.
+/// The logo's icon. A plain address: nothing has to be uploaded to Discord.
 pub const LOGO: &str = "https://kryo.to/icon-512x512.png";
 /// How long each button of a `rotate` slot shows. Discord takes five updates in
 /// twenty seconds; this is one in five minutes.

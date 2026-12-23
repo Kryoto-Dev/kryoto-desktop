@@ -2,18 +2,17 @@ import { dot, FULL, HALF, hash, LOW, OFF, PEAK, restSpots, STILL_MS, TRACE, type
 import { MARK_COLS, MARK_DOTS, MARK_ROW_PITCH, MARK_ROWS } from './mark-data.ts'
 
 /**
- * Mark: the Kryoto Discord server icon made big. The K// in matrix dots
- * (traced from kryo.to's own image, mark-data.ts) on its own board of trace
- * dots, about two thirds of the screen's height; slow diagonal light sweeps
+ * Mark: the logo's icon made big, in matrix dots (mark-data.ts) on its own
+ * board of trace dots, about two thirds of the screen's height; slow diagonal light sweeps
  * pass through it in alternating directions, the brightest thing on screen,
  * leaving a wake that steps down the inks. Every minute and a half it goes out
  * dot by dot and resolves at the next of five balanced places (the middle,
  * then four a modest step from it); every other time the matrix's busy snake
- * runs round the board first, and the K// resolves after it, dot by dot.
+ * runs round the board first, and the logo resolves after it, dot by dot.
  */
 
 /** Cell size against the default: the board is about two thirds of the screen's height. */
-const SCALE = 1.1
+const SCALE = 0.9
 /** A new resting place this often (the middle, then four a modest step from it). */
 const MOVE_MS = 90_000
 /** Going out at the end of a stay, dot by dot. */
@@ -25,8 +24,8 @@ const SWEEP_EVERY_MS = 18_000
 const SWEEP_MS = 6_500
 /** How far past the mark the board reaches (and a sweep lights), in dots. */
 const SWEEP_MARGIN = 3
-/** The slant of a sweep: the mark's diagonal strokes (build.py: 0.55 per character row). */
-const SLANT = 0.55 * (2 / 4)
+/** The slant of a sweep: columns to a row. */
+const SLANT = 0.5
 /** Every this many moves, the busy snake runs round before the mark resolves. */
 const SNAKE_EVERY = 2
 /** The snake moves one block this often (a calm version of the matrix's 110 ms orbit); one round. */

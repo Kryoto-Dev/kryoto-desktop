@@ -1,5 +1,5 @@
 import { dot, FULL, HALF, hash, LOW, OFF, TRACE, type Scene, type VariantSpec } from './engine.ts'
-import { MARK_COLS, MARK_DOTS, MARK_ROWS } from './mark-data.ts'
+import { MARK_COLS, MARK_DOTS, MARK_ROW_PITCH, MARK_ROWS } from './mark-data.ts'
 import { cellInk, LOOP_MS, type WallState } from './matrix-ink.ts'
 
 /**
@@ -7,8 +7,8 @@ import { cellInk, LOOP_MS, type WallState } from './matrix-ink.ts'
  * the matrix's own states travel across it, each matrix playing the state for
  * two rounds as the wave passes (orbit, scan, sync, signal, fill; never the
  * checker, which flickers across a wall), slowly enough to follow. Every few
- * waves the dots of many matrices together spell the K// (mark-data.ts, the
- * same traced mark) in the middle of the wall, hold, and let go.
+ * waves the dots of many matrices together draw the logo's icon
+ * (mark-data.ts) in the middle of the wall, hold, and let go.
  */
 
 /** Dots per matrix side, and the gap after each, in dots. */
@@ -21,14 +21,14 @@ const WAVE_SPEED = 1.8
 const WAVE_ROUNDS = 2
 /** The quiet between two waves. */
 const WAVE_GAP_MS = 3_500
-/** Every this many waves, the K//. */
+/** Every this many waves, the logo. */
 const SPELL_EVERY = 3
-/** The K// comes in dot by dot, holds, and goes out dot by dot. */
+/** The logo comes in dot by dot, holds, and goes out dot by dot. */
 const SPELL_RESOLVE_MS = 2_600
 const SPELL_HOLD_MS = 7_000
 const SPELL_LEAVE_MS = 2_000
 const STEP_MS = 110
-/** The directions a wave may travel in: the diagonals, the K//'s own slant, so a wave never lights a whole column at once. */
+/** The directions a wave may travel in: the diagonals, so a wave never lights a whole column at once. */
 const DIRECTIONS: readonly [number, number][] = [
   [0.8, 0.6],
   [-0.8, 0.6],
@@ -46,7 +46,7 @@ function make(scene: Scene) {
   const mr0 = Math.ceil(view.r0 / STRIDE)
   const mc1 = Math.floor((view.c1 + 1) / STRIDE)
   const mr1 = Math.floor((view.r1 + 1) / STRIDE)
-  // The K// is drawn dot for dot on the wall's own grid, lighting the gaps it
+  // The logo is drawn dot for dot on the wall's own grid, lighting the gaps it
   // crosses too, so the matrices join into one board for it and it keeps its
   // shape; always in the middle of the wall.
   const kc = Math.floor((view.c0 + view.c1 - MARK_COLS) / 2)
@@ -95,7 +95,7 @@ function make(scene: Scene) {
         }
         const c = kc + x
         const r = kr + y
-        // A gap stays dark until the K// lights it.
+        // A gap stays dark until the logo lights it.
         if (c < cols && r < rows) grid.cells[r * cols + c] = inGap && level === TRACE ? OFF : dot(level)
       }
     })
@@ -140,5 +140,5 @@ function make(scene: Scene) {
   }
 }
 
-// Rows as close as the mark's dots, so the K// spelled across the wall keeps its true shape.
-export const SNAKE_SAVER: VariantSpec = { id: 'snake', name: 'Snake', make }
+// Rows as far apart as the columns, so the logo drawn across the wall keeps its true shape.
+export const SNAKE_SAVER: VariantSpec = { id: 'snake', name: 'Snake', rowPitch: MARK_ROW_PITCH, make }

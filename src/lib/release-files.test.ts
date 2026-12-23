@@ -46,5 +46,6 @@ test('when the last check ran', () => {
   assert.equal(checkedWhen(1000, 1030), 'just now')
   assert.equal(checkedWhen(1000, 1000 + 300), '5 minutes ago')
   assert.equal(checkedWhen(1000, 1000 + 3600), '1 hour ago')
-  assert.match(checkedWhen(0, 10 * 86400), /^on 1 Jan$/)
+  // Midday in UTC: 1 January wherever the tests run.
+  assert.match(checkedWhen(43200, 10 * 86400), /^on 1 Jan$/)
 })

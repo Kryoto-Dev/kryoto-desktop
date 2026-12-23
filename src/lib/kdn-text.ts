@@ -46,6 +46,8 @@ const SAID: Said[] = [
   { is: /^Looking at the files you already have\.$/, key: 'kdn.said.looking' },
   { is: /^Kryoto's storage no longer accepts this download\. Press Retry to ask kryo\.to for it again: what arrived is kept\.$/, key: 'kdn.said.passExpired' },
   { is: /^Updated: only what changed was downloaded\.$/, key: 'kdn.said.updated' },
+  { is: /^Already up to date$/, key: 'kdn.said.upToDate' },
+  { is: /^(.*) has this build\. To check its files, use Verify files in its Properties\.$/s, key: 'kdn.said.hasBuild', vars: ['title'] },
   { is: /^Installed and added to your library\.$/, key: 'kdn.said.installed' },
   { is: /^(.*) is ready to play$/s, key: 'kdn.said.ready', vars: ['title'] },
   { is: /^Installing into (.*?) failed: (.*)$/s, key: 'kdn.said.installing', vars: ['folder', 'reason'] },

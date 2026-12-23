@@ -4,8 +4,9 @@ import { ProfileLink, TeamName } from '@/ui/TeamName'
 import { ArrowLeft, Minus, RotateCw, X } from '@/ui/pixel-icons'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { AsciiBar, Button, Matrix } from '@/ui'
+import { KryoMark } from '@/ui/ascii/KryoMark'
+import { LogoMotion, SCENES } from '@/ui/logo/LogoMotion'
 import { CoverWall, onWallShown, WALL_SHAPE, WALL_START, wallShown } from '@/ui/CoverWall'
-import { KryoMark, KryoMarkReveal } from '@/ui/kryo-motion/KryoMark'
 import { SplashScene } from '@/boot/SplashScene'
 import { RuntimesPrompt, useStartupRuntimes } from '@/boot/RuntimesPrompt'
 import { settledOn, signInShows, SIGN_IN_PATIENCE_MS } from '@/boot/sign-in-page'
@@ -77,7 +78,7 @@ export function Splash({ onRevealed }: { onRevealed: () => void }) {
   }, [lit, missing, prompting, onRevealed])
   return (
     <Box className="bg-black">
-      <SplashScene onRevealed={() => setLit(true)} />
+      <SplashScene onRevealed={() => setLit(true)} raised={prompting} />
       {prompting ? (
         <div className="no-drag kryo-in absolute inset-x-0 bottom-6 grid place-items-center px-6">
           <RuntimesPrompt missing={missing} onDone={() => setAnswered(true)} />
@@ -90,11 +91,11 @@ export function Splash({ onRevealed }: { onRevealed: () => void }) {
           {/* The maker's mark on the line where the app names itself, as the
               site's footer does: which build of Kryoto this is. */}
           <p
-            className="kryo-in pointer-events-none absolute inset-x-0 bottom-5 flex items-baseline justify-center gap-2 text-center text-[10px] uppercase tracking-[0.3em] text-muted-foreground"
+            className="kryo-in pointer-events-none absolute inset-x-0 bottom-5 flex items-center justify-center gap-2 text-center text-[10px] uppercase tracking-[0.3em] text-muted-foreground"
             style={{ animationDelay: '120ms' }}
           >
-            <span aria-hidden className="kryo-ascii-art font-bold tracking-tight opacity-60">
-              K//
+            <span aria-hidden>
+              <KryoMark className="h-3.5 text-muted-foreground" />
             </span>
             Kryoto Desktop {__APP_VERSION__}
           </p>
@@ -105,6 +106,10 @@ export function Splash({ onRevealed }: { onRevealed: () => void }) {
 }
 
 /* ── Welcome and sign-in ────────────────────────────────── */
+
+/** The welcome screen's logo: the word's own box, which the icon it unfolds from stands a little out of. */
+const LOGO_STAGE = { W: 150, H: 50, S: 2, s: 2 }
+const LOGO_VIEW: [number, number, number, number] = [31, 14, 88, 22]
 
 /** How long Try again waits for kryo.to before saying it heard nothing. */
 const RETRY_WAIT_MS = 12_000
@@ -204,13 +209,15 @@ export function Welcome({
           signingIn ? 'grid-rows-[auto_1fr] gap-4 px-8 pb-5 pt-7' : 'place-content-center gap-10',
         )}
       >
-        <div className="grid justify-items-center gap-3">
-          {/* The opening's K//, which the splash has just left over this same wall. */}
-          {signingIn ? (
-            <KryoMark className="h-9 text-foreground drop-shadow-[0_4px_24px_rgba(0,0,0,0.8)]" />
-          ) : (
-            <KryoMarkReveal className="h-20 text-foreground drop-shadow-[0_4px_24px_rgba(0,0,0,0.8)]" />
-          )}
+        <div className="grid justify-items-center gap-6">
+          {/* Out of the icon the splash left, into the word; smaller over the sign-in box. */}
+          <LogoMotion
+            scene={signingIn ? SCENES.word : SCENES.unfold}
+            stage={LOGO_STAGE}
+            view={LOGO_VIEW}
+            unit={signingIn ? 1 : 3}
+            title="kryo.to"
+          />
           {!signingIn ? <p className="text-[11px] uppercase tracking-[0.5em] text-foreground/70">Desktop</p> : null}
         </div>
 

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check, FolderOpen, LifeBuoy, RotateCcw, X } from '@/ui/pixel-icons'
 import { Button, Busy, Dropdown, Segmented } from '@/ui'
-import { MARK_H, MARK_PATH, MARK_W } from '@/ui/ascii/mark'
+import { KryoMark } from '@/ui/ascii/KryoMark'
 import { errorText } from '@/lib/bridge'
 import { stuckCacheFolder } from '@/lib/repair-errors'
 
@@ -108,7 +108,7 @@ export function RepairPanel({ backend, portable = false, initialOnline = false, 
       <p className="max-w-sm text-[11px] leading-relaxed text-muted-foreground">Close the game first. Changing its source can break a working game. Kryoto backs up the emulator files; use Undo if the game stops working.</p>
       {forAchievements ? <p className="max-w-sm text-[11px] leading-relaxed text-muted-foreground">gbe_fork and RUNE support achievement tracking, but they cannot provide Kryoto Online multiplayer. If one does not work, Undo and try another. Switching does not recover achievements the previous emulator never recorded.</p> : mode === 'online' ? <p className="text-[11px] text-muted-foreground">Kryoto Online needs Steam running and does not work with every game.</p> : null}
       {forAchievements ? <Button onClick={() => run()} disabled={busy || undo || !selected}>{busy ? <Busy className="size-4" /> : null} Switch to {selected?.label ?? 'emulator'}</Button> : <button type="button" onClick={() => void run()} disabled={busy || undo || !sources.length} aria-label="Start game repair" className="grid h-24 w-44 place-items-center text-primary transition-opacity hover:opacity-75 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary disabled:cursor-default disabled:opacity-50">
-        {busy ? <Busy className="size-9" /> : <svg viewBox={`0 0 ${MARK_W} ${MARK_H}`} className="w-36" aria-hidden="true"><path d={MARK_PATH} fill="currentColor" /></svg>}
+        {busy ? <Busy className="size-9" /> : <KryoMark className="h-14 text-primary" />}
       </button>}
       <p className="min-h-9 max-w-sm text-xs leading-relaxed" role="status" aria-live="polite" aria-atomic="true">{status}</p>
       {result && !answer ? <div className="flex gap-2">

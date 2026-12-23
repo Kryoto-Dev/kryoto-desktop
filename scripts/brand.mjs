@@ -2,14 +2,14 @@
 //
 //   pnpm brand
 //
-// Everything comes from src/ui/ascii/cells.ts - the same vector lettering the
-// app draws its logo with - so the icon, the installer and the window agree
-// to the pixel. Writes:
+// Everything comes from src/ui/logo, the same grid the app draws its logo
+// from, a whole number of pixels to the unit at every size. Writes:
 //
 //   src-tauri/icons/   icon.png, 32x32.png, 128x128.png, 128x128@2x.png,
-//                      icon.ico (16-256, a simpler mark below 64px)
+//                      icon.ico (16-256)
 //   src-tauri/installer/   header.bmp (150x57), sidebar.bmp (164x314)
-//   docs/logo.png          the mark for the README
+//   docs/logo.png          the icon for the README
+//   crates/kryoto-repair/assets/account_avatar.png
 //
 // Deterministic: same code in, same pixels out.
 
@@ -17,8 +17,7 @@ import sharp from 'sharp'
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { asciiSvg, gridSize, WORDMARK } from '../src/ui/ascii/cells.ts'
-import { MARK_H, MARK_PATH, MARK_W } from '../src/ui/ascii/mark.ts'
+import { icon as iconGrid, word } from '../src/ui/logo/scenes.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const icons = path.join(root, 'src-tauri', 'icons')
@@ -26,74 +25,51 @@ const installer = path.join(root, 'src-tauri', 'installer')
 const docs = path.join(root, 'docs')
 for (const d of [icons, installer, docs]) mkdirSync(d, { recursive: true })
 
-const INK = '#ededed'
-const TILE = '#0a0a0a'
+const TILE = '#0b0b0b'
+const TILE_RGB = [11, 11, 11]
+const INK_RGB = [245, 245, 245]
+const ICON = iconGrid()
+const WORD = word()
 
-/**
- * The app icon, drawn at `size` as one SVG so every edge is exact.
- *
- * kryo.to's K// - the real one, traced from the site - on a screen: a dark
- * rounded tile, the mark inside a bezel drawn as the same double line the
- * mark's shadow uses, and a small stand under it. "kryo.to, on your
- * computer". Below 48px the bezel would be a smudge, so the mark goes alone
- * and larger.
- */
-function iconSvg(size) {
-  const S = 1024
-  const small = size < 48
-  const r = S * 0.22
-  const markW = small ? S * 0.8 : S * 0.56
-  const k = markW / MARK_W
-  const markH = MARK_H * k
-  const mx = (S - markW) / 2
-  const my = small ? (S - markH) / 2 : S * 0.335
-  // The screen: two thin strokes, a gap between, like the mark's shadow.
-  const bx = S * 0.13
-  const by = S * 0.2
-  const bw = S - bx * 2
-  const bh = S * 0.5
-  const t = S * 0.012
-  const gap = S * 0.014
-  const br = S * 0.07
-  const bezel = small
-    ? ''
-    : [0, 1]
-        .map((i) => {
-          const o = i * (t + gap)
-          return `<rect x="${bx + o}" y="${by + o}" width="${bw - o * 2}" height="${bh - o * 2}" rx="${br - o}" fill="none" stroke="${INK}" stroke-width="${t}"/>`
-        })
-        .join('') +
-      // The stand: a neck and a foot, in solid blocks like the mark.
-      `<rect x="${S / 2 - S * 0.045}" y="${by + bh + t}" width="${S * 0.09}" height="${S * 0.07}" fill="${INK}"/>` +
-      `<rect x="${S / 2 - S * 0.17}" y="${by + bh + t + S * 0.07}" width="${S * 0.34}" height="${S * 0.045}" rx="${S * 0.012}" fill="${INK}"/>`
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${S} ${S}">
-  <defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1a1a1a"/><stop offset="1" stop-color="#060606"/></linearGradient></defs>
-  <rect width="${S}" height="${S}" rx="${r}" fill="url(#bg)"/>
-  <rect x="3" y="3" width="${S - 6}" height="${S - 6}" rx="${r - 3}" fill="none" stroke="#ffffff" stroke-opacity="0.09" stroke-width="6"/>
-  ${bezel}
-  <path transform="translate(${mx} ${my}) scale(${k})" d="${MARK_PATH}" fill="${INK}"/>
-</svg>`
+const png = (px, width, height) => sharp(px, { raw: { width, height, channels: 4 } }).png({ compressionLevel: 9 }).toBuffer()
+
+/** Paint a grid's lit cells onto raw RGBA pixels, `u` whole pixels to the cell. */
+function put(px, width, grid, x, y, u) {
+  for (let j = 0; j < grid.H * u; j++) {
+    for (let i = 0; i < grid.W * u; i++) {
+      if (grid.b[Math.floor(j / u) * grid.W + Math.floor(i / u)]) px.set([...INK_RGB, 255], ((y + j) * width + x + i) * 4)
+    }
+  }
 }
 
-/**
- * Taskbar and tray sizes (up to 48px) are drawn the way Forge's are: a black
- * square edge to edge with the mark as big as it will go, rendered at 8x and
- * brought down with a sharpening filter - small icons read on contrast, and a
- * tile, a border or a screen outline only takes pixels away from the mark.
- */
-async function smallIcon(size) {
-  const S = size * 8
-  const markW = S * 0.86
-  const k = markW / MARK_W
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${S}" height="${S}" viewBox="0 0 ${S} ${S}"><rect width="${S}" height="${S}" rx="${S * 0.12}" fill="#000"/><path transform="translate(${(S - markW) / 2} ${(S - MARK_H * k) / 2}) scale(${k})" d="${MARK_PATH}" fill="#fff"/></svg>`
-  return sharp(Buffer.from(svg)).resize(size, size, { kernel: 'lanczos3' }).sharpen({ sigma: 0.6 }).png({ compressionLevel: 9 }).toBuffer()
+/** A grid alone on a clear picture just big enough for it. */
+function alone(grid, u) {
+  const px = Buffer.alloc(grid.W * u * grid.H * u * 4)
+  put(px, grid.W * u, grid, 0, 0, u)
+  return png(px, grid.W * u, grid.H * u)
 }
 
-const icon = (size) => (size <= 48 ? smallIcon(size) : sharp(Buffer.from(iconSvg(size))).png({ compressionLevel: 9 }).toBuffer())
-const markArt = (width) =>
-  sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${MARK_W} ${MARK_H}" width="${width}" height="${Math.round((MARK_H * width) / MARK_W)}"><path d="${MARK_PATH}" fill="${INK}"/></svg>`))
-    .png()
-    .toBuffer()
+/** Pixels to the logo's unit: as big as fits up to 48 px (small icons need the size), with room round it above. */
+const UNIT = { 16: 1, 20: 1, 24: 1, 32: 2, 40: 2, 48: 3, 64: 3, 128: 5, 256: 10, 1024: 40 }
+
+/**
+ * The app icon: the logo's icon on a dark tile with stepped corners, three
+ * units of steps on the big ones and one on the small ones, where the K comes
+ * close to the corner. kryo.to's public/desktop/icon.png is the 256.
+ */
+function icon(size) {
+  const u = UNIT[size]
+  const steps = size <= 48 ? 1 : 3
+  const px = Buffer.alloc(size * size * 4)
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const edge = (v) => Math.floor(Math.min(v, size - 1 - v) / u)
+      if (edge(x) + edge(y) >= steps) px.set([...TILE_RGB, 255], (y * size + x) * 4)
+    }
+  }
+  put(px, size, ICON, (size - 14 * u) / 2, (size - 14 * u) / 2, u)
+  return png(px, size, size)
+}
 
 /** A .ico of PNG layers (Vista and later read PNG-in-ICO). */
 function ico(layers) {
@@ -149,14 +125,6 @@ async function bmp(pngBuffer) {
   return Buffer.concat([header, pixels])
 }
 
-async function art(lines, width, color = INK) {
-  const g = gridSize(lines)
-  return sharp(Buffer.from(asciiSvg(lines, { color })))
-    .resize({ width, height: Math.round((g.height * width) / g.width), fit: 'fill' })
-    .png()
-    .toBuffer()
-}
-
 /* ── App icons ── */
 const write = (file, buf) => {
   writeFileSync(file, buf)
@@ -171,39 +139,60 @@ for (const size of [16, 20, 24, 32, 40, 48, 64, 128, 256]) layers.push({ size, p
 write(path.join(icons, 'icon.ico'), ico(layers))
 write(path.join(docs, 'logo.png'), await icon(256))
 
+/* ── The picture a repaired game shows beside the player's name ── */
+{
+  const px = Buffer.alloc(512 * 512 * 4)
+  for (let i = 0; i < px.length; i += 4) px.set([...TILE_RGB, 255], i)
+  put(px, 512, ICON, 88, 88, 24)
+  write(path.join(root, 'crates', 'kryoto-repair', 'assets', 'account_avatar.png'), await png(px, 512, 512))
+}
+
 /* ── Installer pictures ── */
-// The sidebar: the kryo.to link-preview backdrop (the wall of covers), dimmed,
-// with the screen mark and the wordmark over it.
+// The sidebar: the app's own wall of covers, dimmed, breaking up into the
+// logo's cells round the icon and the word.
 {
   const W = 164
   const H = 314
-  const backdrop = readFileSync(path.join(root, 'public', 'brand', 'og-backdrop.jpg'))
-  const wall = await sharp(backdrop)
-    .resize({ width: W * 2, height: H, fit: 'cover' })
-    .extract({ left: Math.round(W / 2), top: 0, width: W, height: H })
-    .modulate({ brightness: 0.55, saturation: 0.7 })
+  const CW = 80
+  const CH = 37
+  const covers = await Promise.all(
+    Array.from({ length: 20 }, (_, i) =>
+      sharp(readFileSync(path.join(root, 'public', 'brand', 'wall', `${String(i + 1).padStart(2, '0')}.webp`)))
+        .resize(CW, CH, { fit: 'cover' })
+        .toBuffer(),
+    ),
+  )
+  const wall = await sharp({ create: { width: 3 * (CW + 4), height: 9 * (CH + 4), channels: 3, background: TILE } })
+    .composite(Array.from({ length: 27 }, (_, i) => ({ input: covers[(i * 7) % 20], left: (i % 3) * (CW + 4), top: Math.floor(i / 3) * (CH + 4) })))
     .png()
     .toBuffer()
-  const shade = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${TILE}" stop-opacity="0.1"/><stop offset="0.55" stop-color="${TILE}" stop-opacity="0.45"/><stop offset="1" stop-color="${TILE}" stop-opacity="0.95"/></linearGradient></defs><rect width="${W}" height="${H}" fill="url(#g)"/></svg>`
-  const mark = await sharp(await icon(120)).png().toBuffer()
-  const words = await art(WORDMARK, 118)
-  const sidebar = await sharp(wall)
-    .composite([
-      { input: Buffer.from(shade), top: 0, left: 0 },
-      { input: mark, top: 44, left: 22 },
-      { input: words, top: H - 58, left: 23 },
-    ])
-    .png()
-    .toBuffer()
-  write(path.join(installer, 'sidebar.bmp'), await bmp(sidebar))
+  const px = await sharp(wall).extract({ left: 44, top: 20, width: W, height: H }).ensureAlpha().raw().toBuffer()
+  const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
+  const CELL = 3
+  const boxes = [
+    { x: 40, y: 88, w: 84, h: 84 },
+    { x: 16, y: H - 61, w: 132, h: 33 },
+  ]
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const cx = Math.floor(x / CELL)
+      const cy = Math.floor(y / CELL)
+      const far = Math.min(...boxes.map((b) => Math.hypot(Math.max(b.x / CELL - cx - 1, cx - (b.x + b.w) / CELL, 0), Math.max(b.y / CELL - cy - 1, cy - (b.y + b.h) / CELL, 0))))
+      const at = (y * W + x) * 4
+      if (1 - (far - 2) / 12 > BAYER[(cy % 4) * 4 + (cx % 4)] / 16) px.set(TILE_RGB, at)
+      else for (let k = 0; k < 3; k++) px[at + k] = Math.round(px[at + k] * 0.5)
+    }
+  }
+  put(px, W, ICON, boxes[0].x, boxes[0].y, 6)
+  put(px, W, WORD, boxes[1].x, boxes[1].y, 3)
+  write(path.join(installer, 'sidebar.bmp'), await bmp(await png(px, W, H)))
 }
 // The header strip's picture, on the right of every page after the first.
 {
   const W = 150
   const H = 57
-  const mark = await markArt(80)
   const header = await sharp({ create: { width: W, height: H, channels: 3, background: TILE } })
-    .composite([{ input: mark, gravity: 'centre' }])
+    .composite([{ input: await alone(WORD, 2), top: 17, left: 31 }])
     .png()
     .toBuffer()
   write(path.join(installer, 'header.bmp'), await bmp(header))

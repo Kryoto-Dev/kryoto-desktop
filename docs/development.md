@@ -129,5 +129,6 @@ Changes are listed in kryo.to's changelog; this app has none of its own.
 | `src-tauri/src/logging.rs` | the log file, crash capture, reports to kryo.to |
 | `src/boot` | the start box and sign-in |
 | `src/shell`, `src/library`, `src/downloads`, `src/settings`, `src/friends` | the app |
-| `src/ui/ascii` | the K// mark (traced from kryo.to's) and the block lettering, as vectors |
+| `src/ui/ascii` | the logo's icon and the block-and-line art, as vectors |
+| `src/ui/logo` | the kryo.to logo and its animation, copied from kryo.to's `lib/logo` |
 | `scripts/brand.mjs` | icons and installer art, generated from the same code |
