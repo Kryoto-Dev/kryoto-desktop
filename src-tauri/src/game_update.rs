@@ -375,19 +375,22 @@ pub fn latest(data_dir: &Path, slug: &str) -> Option<Journal> {
     Journal::load(Path::new(&dir))
 }
 
-/// Updates that never finished (closed or crashed mid-merge): roll each back.
-/// Returns what was put back, for a notice.
-pub fn recover_interrupted(data_dir: &Path) -> Vec<(Journal, Result<(), String>)> {
-    let mut out = Vec::new();
-    for dir in read_index(data_dir).into_values() {
-        if let Some(mut j) = Journal::load(Path::new(&dir)) {
-            if j.state == State::Applying {
-                let res = restore(&mut j);
-                out.push((j, res));
-            }
-        }
-    }
-    out
+/// Updates that never finished (closed or crashed mid-merge).
+pub fn interrupted(data_dir: &Path) -> Vec<Journal> {
+    read_index(data_dir).into_values().filter_map(|dir| Journal::load(Path::new(&dir))).filter(|j| j.state == State::Applying).collect()
+}
+
+/// Roll one of those back, with the game held: read again first, since whatever
+/// had the game until now may have put it back or updated it. None when so.
+fn recover(data_dir: &Path, found: &Journal) -> Option<(Journal, Result<(), String>)> {
+    let mut j = latest(data_dir, &found.slug).filter(|j| j.dir == found.dir && j.state == State::Applying)?;
+    let res = restore(&mut j);
+    Some((j, res))
+}
+
+#[cfg(test)]
+fn recover_interrupted(data_dir: &Path) -> Vec<(Journal, Result<(), String>)> {
+    interrupted(data_dir).iter().filter_map(|j| recover(data_dir, j)).collect()
 }
 
 // ---- The app's side ---------------------------------------------------------
@@ -404,27 +407,36 @@ pub fn recover_on_start<R: Runtime>(app: &AppHandle<R>) {
     let data = data_dir(app);
     let app = app.clone();
     std::thread::spawn(move || {
-        for (j, res) in recover_interrupted(&data) {
-            // Its add-ons' copies of the files it wrote over are back too.
-            if res.is_ok() {
-                let _ = crate::library::update(&app, |games| {
-                    library_back(games, &j, Path::new(&j.dest));
-                    Ok(())
-                });
-                crate::addons::update_undone(&app, &j);
-                step_back(&data, &j);
-            }
-            let (title, body) = match &res {
-                Ok(()) => (
-                    format!("{} was put back", j.title),
-                    "Its update was interrupted, so the previous build was restored from your backup.".to_string(),
-                ),
-                Err(e) => (format!("{} needs a repair", j.title), format!("Its update was interrupted. {e}")),
-            };
-            crate::logging::error("game-update", &format!("{}: interrupted update, {}", j.title, res.as_ref().err().map(String::as_str).unwrap_or("rolled back")));
-            let _ = app.emit("notify", crate::downloads::Notice::new(&title, &body, None));
+        let games = crate::library::load(&app).unwrap_or_default();
+        for found in interrupted(&data) {
+            let id = games.iter().find(|g| g.slug.as_deref() == Some(found.slug.as_str())).map_or_else(|| found.slug.clone(), |g| g.id.clone());
+            let (app, data) = (app.clone(), data.clone());
+            crate::busy::when_free(id, PathBuf::from(&found.dest), "being put back as it was", move || put_back_on_start(&app, &data, &found));
         }
+        crate::addons::recover_on_start(&app, &games);
     });
+}
+
+fn put_back_on_start<R: Runtime>(app: &AppHandle<R>, data: &Path, found: &Journal) {
+    let Some((j, res)) = recover(data, found) else { return };
+    if res.is_ok() {
+        let _ = crate::library::update(app, |games| {
+            library_back(games, &j, Path::new(&j.dest));
+            Ok(())
+        });
+        // Its add-ons' copies of the files it wrote over are back too.
+        crate::addons::update_undone(app, &j);
+        step_back(data, &j);
+    }
+    let (title, body) = match &res {
+        Ok(()) => (
+            format!("{} was put back", j.title),
+            "Its update was interrupted, so the previous build was restored from your backup.".to_string(),
+        ),
+        Err(e) => (format!("{} needs a repair", j.title), format!("Its update was interrupted. {e}")),
+    };
+    crate::logging::error("game-update", &format!("{}: interrupted update, {}", j.title, res.as_ref().err().map(String::as_str).unwrap_or("rolled back")));
+    let _ = app.emit("notify", crate::downloads::Notice::new(&title, &body, None));
 }
 
 /// The undo on offer for a game: its last update's journal, while the copies exist.
@@ -607,6 +619,14 @@ mod tests {
         assert!(done[0].1.is_ok());
         assert_eq!(std::fs::read(game.join("Game.exe")).unwrap(), b"v1");
         assert!(recover_interrupted(&data).is_empty(), "nothing left to recover");
+        // Found at the start, and updated by the time it is its turn: left alone.
+        let mut newer = prepare(Prepare { title: "The Game", ..prep(&game, &staging, &root) }).unwrap();
+        remember(&data, &newer);
+        assert!(recover(&data, &j).is_none(), "that journal is not the game's newest any more");
+        newer.state = State::Applied;
+        newer.save().unwrap();
+        assert!(recover(&data, &newer).is_none(), "and this one finished");
+        remember(&data, &j);
         assert_eq!(latest(&data, "game").unwrap().state, State::RolledBack);
         let _ = std::fs::remove_dir_all(d);
     }

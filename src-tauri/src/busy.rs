@@ -64,9 +64,58 @@ pub fn lock(root: &std::path::Path) -> Result<Option<kryoto_repair::journal::Loc
     root.is_dir().then(|| kryoto_repair::journal::lock(root)).transpose()
 }
 
+/// `f` with the game held, on a thread of its own, once nothing else has it: for
+/// what a start puts back. Something else at work on the game is waited for, not
+/// skipped, or the game would stay half changed until the next start. `root` is
+/// locked too, so Play and a second Kryoto wait. `f` looks again at what there
+/// is to do: whatever had the game may have done it.
+pub fn when_free(id: String, root: std::path::PathBuf, doing: &'static str, f: impl FnOnce() + Send + 'static) {
+    std::thread::spawn(move || {
+        let mut held = None;
+        loop {
+            held = held.or_else(|| enter(&id, doing).ok());
+            if held.is_some() && idle(&[&root]).is_ok() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
+        // A folder that cannot be locked (read-only) is still put back, or says why not.
+        let _lock = lock(&root).ok().flatten();
+        f();
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_a_start_puts_back_waits_for_its_turn_and_holds_the_game() {
+        let dir = std::env::temp_dir().join(format!("kryoto-busy-turn-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let moving = enter("busy-test-turn", "being moved").unwrap();
+        let (say, said) = std::sync::mpsc::channel();
+        let (go_on, wait) = std::sync::mpsc::channel::<()>();
+        when_free("busy-test-turn".into(), dir.clone(), "being put back as it was", move || {
+            say.send(()).unwrap();
+            wait.recv().unwrap();
+        });
+        assert!(said.recv_timeout(std::time::Duration::from_millis(700)).is_err(), "not beside the move");
+        drop(moving);
+        said.recv_timeout(std::time::Duration::from_secs(10)).expect("its turn came");
+        assert!(enter("busy-test-turn", "being updated").err().unwrap().contains("being put back as it was"));
+        assert!(idle(&[&dir]).is_err(), "Play waits");
+        go_on.send(()).unwrap();
+        for _ in 0..100 {
+            if enter("busy-test-turn", "being updated").is_ok() {
+                let _ = std::fs::remove_dir_all(&dir);
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        panic!("the game was never let go");
+    }
 
     #[test]
     fn a_second_change_is_refused_with_what_the_first_is_doing() {

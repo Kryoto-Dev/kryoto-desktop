@@ -427,17 +427,133 @@ fn move_recording(from: &Path, to: &Path, root: &Path, backup: &Path, own: &[Str
 /// `move_recording` from the top of the game's folder. One that stops halfway (a
 /// file in use, a full disk) is taken out again: nothing has written down what it
 /// did, and applied again over itself it kept its own files as the game's.
-fn move_in(from: &Path, root: &Path, backup: &Path, own: &[String], under: &[(String, PathBuf)]) -> std::io::Result<Applied> {
+/// `note` is where it was written down (`GoingIn`), which goes with it.
+fn move_in(from: &Path, root: &Path, backup: &Path, own: &[String], under: &[(String, PathBuf)], note: Option<&Path>) -> std::io::Result<Applied> {
     let mut done = Applied::default();
     match move_recording(from, root, root, backup, own, under, &mut done) {
         Ok(()) => Ok(done),
         Err(e) => {
             let left = back_out(root, backup, own, under, &done);
-            if !left.is_empty() {
+            if left.is_empty() {
+                let _ = note.map(std::fs::remove_file);
+            } else {
                 crate::logging::warn("addons", &format!("an add-on stopped halfway and {} of its files could not be taken out: {}", left.len(), left.join(", ")));
             }
             Err(e)
         }
+    }
+}
+
+/// An add-on on its way into a game, written down before its first file moves.
+/// Kryoto or the PC stopping halfway left part of it in the game, on no record:
+/// nothing could take it out, and it kept its own files as the game's when it was
+/// applied again. The next start takes it out (`recover_on_start`).
+#[derive(Debug, Serialize, Deserialize)]
+struct GoingIn {
+    game_id: String,
+    game: String,
+    label: String,
+    file: String,
+    root: PathBuf,
+    /// What it puts in the game, but for its own files of an earlier time (those
+    /// are on its record), and which of them the game has a file of its own for.
+    files: Vec<String>,
+    replaced: Vec<String>,
+    /// The folders it makes, the outer one first.
+    made: Vec<PathBuf>,
+}
+
+/// Where it is written: one a game, which has one change at a time (busy.rs).
+fn going_in_path(data: &Path, game_id: &str) -> PathBuf {
+    data.join("addon-installs").join(format!("{}.json", downloads::safe_name(game_id)))
+}
+
+impl GoingIn {
+    /// What `from` will do in the game, as `move_recording` does it.
+    fn plan(&mut self, from: &Path, own: &[String], under: &[(String, PathBuf)]) -> std::io::Result<()> {
+        let mut dirs = vec![(from.to_path_buf(), self.root.clone())];
+        while let Some((dir, to)) = dirs.pop() {
+            if !to.exists() {
+                self.made.push(to.clone());
+            }
+            for entry in std::fs::read_dir(dir)? {
+                let entry = entry?;
+                let target = to.join(entry.file_name());
+                if entry.file_type()?.is_dir() {
+                    dirs.push((entry.path(), target));
+                    continue;
+                }
+                let Ok(rel) = target.strip_prefix(&self.root).map(|r| r.to_string_lossy().replace('\\', "/")) else { continue };
+                if own.contains(&rel) || under.iter().any(|(u, _)| *u == rel) {
+                    continue;
+                }
+                if target.exists() {
+                    self.replaced.push(rel.clone());
+                }
+                self.files.push(rel);
+            }
+        }
+        Ok(())
+    }
+
+    fn write(&self, path: &Path) -> Result<(), String> {
+        let write = || {
+            std::fs::create_dir_all(path.parent().unwrap_or(path))?;
+            let tmp = path.with_extension("tmp");
+            std::fs::write(&tmp, serde_json::to_vec(self)?)?;
+            std::fs::rename(&tmp, path)
+        };
+        write().map_err(|e: std::io::Error| format!("Applying the add-on failed: {}", crate::logging::why(&e)))
+    }
+
+    /// Whether the game's record has it: it was in, and only this was not gone yet.
+    fn recorded(&self, addons: &[InstalledAddon]) -> bool {
+        addons.iter().any(|a| a.file == self.file && self.files.iter().all(|f| a.files.contains(f)))
+    }
+
+    /// Take out as much of it as went in. A file of the game's is moved aside
+    /// before the add-on's goes in its place, so a kept one says how far it got.
+    fn take_out(&self) -> Vec<String> {
+        let backup = backup_dir(&self.root, &self.file);
+        let replaced: Vec<String> = self.replaced.iter().filter(|r| backup.join(r).is_file()).cloned().collect();
+        let files = self.files.iter().filter(|r| self.root.join(r).is_file() && (replaced.contains(r) || !self.replaced.contains(r))).cloned().collect();
+        back_out(&self.root, &backup, &[], &[], &Applied { files, replaced, made: self.made.clone() })
+    }
+}
+
+/// The add-ons that were going in when Kryoto or the PC stopped: out again.
+pub(crate) fn recover_on_start<R: Runtime>(app: &AppHandle<R>, games: &[LibraryGame]) {
+    let data = crate::game_update::data_dir(app);
+    let Ok(dir) = std::fs::read_dir(data.join("addon-installs")) else { return };
+    let read = |path: &Path| std::fs::read(path).ok().and_then(|b| serde_json::from_slice::<GoingIn>(&b).ok());
+    for path in dir.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "json")) {
+        let Some(found) = read(&path) else {
+            crate::logging::warn("addons", &format!("{} cannot be read", path.display()));
+            continue;
+        };
+        if !games.iter().any(|g| g.id == found.game_id) {
+            let _ = std::fs::remove_file(&path);
+            continue;
+        }
+        let app = app.clone();
+        crate::busy::when_free(found.game_id, found.root, "being put back as it was", move || {
+            // Another change may have had the game first; on a drive that is not there, next time.
+            let Some(now) = read(&path).filter(|n| n.root.is_dir()) else { return };
+            let recorded = library::load(&app).is_ok_and(|games| games.iter().any(|g| g.id == now.game_id && now.recorded(&g.addons)));
+            if recorded {
+                let _ = std::fs::remove_file(&path);
+                return;
+            }
+            let left = now.take_out();
+            let (title, body) = if left.is_empty() {
+                let _ = std::fs::remove_file(&path);
+                (format!("{} was put back", now.game), format!("Adding {} was interrupted, so its files were taken out again. You can add it again from the game's page.", now.label))
+            } else {
+                (format!("{} still has part of an add-on", now.game), format!("Adding {} was interrupted, and {} of its files could not be taken out. Kryoto tries again the next time it starts.", now.label, left.len()))
+            };
+            crate::logging::error("addons", &format!("{}: {} was cut off, {} files left: {}", now.game, now.label, left.len(), left.join(", ")));
+            let _ = app.emit("notify", downloads::Notice::new(&title, &body, Some(now.game_id)));
+        });
     }
 }
 
@@ -600,9 +716,12 @@ pub(crate) async fn apply<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &c
     let applied_before = at.map(|i| game.addons[i].clone());
     let before = applied_before.clone().unwrap_or_default();
     let (from_c, list, file_c) = (from.clone(), game.addons.clone(), file.clone());
+    let note = going_in_path(&crate::game_update::data_dir(app), &game.id);
+    let going = GoingIn { game_id: game.id.clone(), game: game.title.clone(), label: label.clone(), file: file.clone(), root: root.clone(), files: vec![], replaced: vec![], made: vec![] };
+    let note_c = note.clone();
     let PutIn { landed: landed_files, files, replaced, later } = tauri::async_runtime::spawn_blocking(move || -> Result<_, String> {
         from_c.ready(&archive, &staging_c, &|done, total| downloads::extract_progress(&progress_app, &pid, done, total))?;
-        put_in(&staging_c, &root_c, &file_c, &list, from_c.manifest_id().is_some())
+        put_in(&staging_c, &root_c, &file_c, &list, from_c.manifest_id().is_some(), Some((&note_c, going)))
     })
     .await
     .map_err(|e| e.to_string())??;
@@ -631,6 +750,7 @@ pub(crate) async fn apply<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &c
         }
         Ok(())
     })?;
+    let _ = std::fs::remove_file(&note);
     if let Some(path) = downloads::unshared_archive(app, &item).filter(|_| settings.delete_archives && matches!(from, Files::Archive)) {
         let _ = std::fs::remove_file(path);
     }
@@ -661,7 +781,9 @@ struct PutIn {
 /// own kept (`list` is the add-ons already there, `file` this one's name).
 /// `whole`: the staging has every file of it (a KDN build), so what the last
 /// build had and this one does not goes, as if it had been taken out.
-fn put_in(staging: &Path, root: &Path, file: &str, list: &[InstalledAddon], whole: bool) -> Result<PutIn, String> {
+/// `note` is written before the first file moves; the caller deletes it once the
+/// library has the add-on.
+fn put_in(staging: &Path, root: &Path, file: &str, list: &[InstalledAddon], whole: bool, note: Option<(&Path, GoingIn)>) -> Result<PutIn, String> {
     let at = list.iter().position(|a| a.file == file);
     let before = at.map(|i| list[i].clone()).unwrap_or_default();
     let mut later = at.map(|i| list[i + 1..].to_vec()).unwrap_or_default();
@@ -672,7 +794,15 @@ fn put_in(staging: &Path, root: &Path, file: &str, list: &[InstalledAddon], whol
     let top = downloads::single_child_dir(staging)
         .filter(|d| d.file_name().is_some_and(|n| n.to_string_lossy().to_lowercase() == game_name))
         .unwrap_or_else(|| staging.to_path_buf());
-    let done = move_in(&top, root, &backup_dir(root, file), &before.files, &under).map_err(|e| format!("Applying the add-on failed: {}", crate::logging::why(&e)))?;
+    let note = match note {
+        Some((path, mut going)) => {
+            going.plan(&top, &before.files, &under).map_err(|e| format!("Applying the add-on failed: {}", crate::logging::why(&e)))?;
+            going.write(path)?;
+            Some(path)
+        }
+        None => None,
+    };
+    let done = move_in(&top, root, &backup_dir(root, file), &before.files, &under, note).map_err(|e| format!("Applying the add-on failed: {}", crate::logging::why(&e)))?;
     let _ = std::fs::remove_dir_all(staging);
 
     let gone: Vec<String> = before.files.iter().filter(|r| whole && !done.files.contains(r)).cloned().collect();
@@ -1139,7 +1269,7 @@ fn hand_over(root: &Path, backup: &Path, replaced: bool, above: &mut InstalledAd
 /// For kdn.rs's tests: an add-on's staging into a game that has `list`, and out again.
 #[cfg(test)]
 pub(crate) fn put_in_for_test(staging: &Path, root: &Path, label: &str, list: &[InstalledAddon]) -> InstalledAddon {
-    let done = put_in(staging, root, label, list, true).unwrap();
+    let done = put_in(staging, root, label, list, true, None).unwrap();
     InstalledAddon { label: label.into(), file: label.into(), files: done.files, replaced: done.replaced, kdn_manifest: Some("test".into()), ..Default::default() }
 }
 
@@ -1226,7 +1356,7 @@ mod tests {
         let mut list: Vec<InstalledAddon> = Vec::new();
         let put = |list: &mut Vec<InstalledAddon>, label: &str, files: &[(&str, &str)], whole| {
             write(&staging, files);
-            let done = put_in(&staging, &game, label, list, whole).unwrap();
+            let done = put_in(&staging, &game, label, list, whole, None).unwrap();
             assert!(!staging.exists());
             for l in &done.later {
                 list.iter_mut().find(|a| a.file == l.file).unwrap().replaced = l.replaced.clone();
@@ -1392,7 +1522,7 @@ mod tests {
         for f in ["a.pak", "lang/new.pak", "mods/deep/m.pak"] {
             std::fs::write(src.join(f), "add-on").unwrap();
         }
-        assert!(move_in(&src, &game, &backup_dir(&game, "a.7z"), &[], &[]).is_err());
+        assert!(move_in(&src, &game, &backup_dir(&game, "a.7z"), &[], &[], None).is_err());
         assert_eq!(tree(&game), before, "half an add-on is taken out again");
         assert!(!game.join("lang").exists() && !backups_of(&game).exists());
         // Retry, with nothing in the way, and Undo: the game's own file is back.
@@ -1401,6 +1531,54 @@ mod tests {
         let mut list = vec![apply(&game, "DLC: A", "a.7z", &[("a.pak", "add-on"), ("mods/deep/m.pak", "add-on")])];
         undo(&game, &mut list, "a.7z");
         assert_eq!(tree(&game), vanilla);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn an_addon_cut_off_anywhere_is_taken_out_at_the_next_start() {
+        let base = std::env::temp_dir().join("kryoto-addon-crash-test");
+        let game = base.join("Game");
+        let src = base.join("src");
+        let note = going_in_path(&base.join("data"), "id-1");
+        let names = ["a.pak", "lang/new.pak", "mods/deep/m.pak"];
+        // Stopped after each step: a file of the game's moved aside, a new one in.
+        for stop in (0..=4).rev() {
+            let _ = std::fs::remove_dir_all(&base);
+            std::fs::create_dir_all(&game).unwrap();
+            std::fs::write(game.join("a.pak"), "game").unwrap();
+            std::fs::write(game.join("save.dat"), "mine").unwrap();
+            for f in names {
+                std::fs::create_dir_all(src.join(f).parent().unwrap()).unwrap();
+                std::fs::write(src.join(f), "add-on").unwrap();
+            }
+            let before = tree(&game);
+            let mut going = GoingIn { game_id: "id-1".into(), game: "Game".into(), label: "DLC: A".into(), file: "a.7z".into(), root: game.clone(), files: vec![], replaced: vec![], made: vec![] };
+            going.plan(&src, &[], &[]).unwrap();
+            going.write(&note).unwrap();
+            let kept = backup_dir(&game, "a.7z");
+            let step = |from: PathBuf, to: PathBuf| {
+                std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+                std::fs::rename(from, to).unwrap();
+            };
+            let steps = [(game.join("a.pak"), kept.join("a.pak")), (src.join("a.pak"), game.join("a.pak")), (src.join(names[1]), game.join(names[1])), (src.join(names[2]), game.join(names[2]))];
+            for (from, to) in steps.into_iter().take(stop) {
+                step(from, to);
+            }
+            // As the next start reads it.
+            let going: GoingIn = serde_json::from_slice(&std::fs::read(&note).unwrap()).unwrap();
+            assert!(!going.recorded(&[]));
+            assert!(going.take_out().is_empty());
+            assert_eq!(tree(&game), before, "stopped after step {stop}");
+            assert!(!game.join("lang").exists() && !game.join("mods").exists() && !backups_of(&game).exists());
+            assert!(going.take_out().is_empty() && tree(&game) == before, "twice is harmless");
+        }
+        // One that is in, and on the game's record, stays.
+        let going = GoingIn { game_id: "id-1".into(), game: "Game".into(), label: "DLC: A".into(), file: "a.7z".into(), root: game.clone(), files: vec![], replaced: vec![], made: vec![] };
+        let done = put_in(&src, &game, "a.7z", &[], false, Some((&note, going))).unwrap();
+        let on_record = InstalledAddon { file: "a.7z".into(), files: done.files, replaced: done.replaced, ..Default::default() };
+        let going: GoingIn = serde_json::from_slice(&std::fs::read(&note).unwrap()).unwrap();
+        assert!(going.recorded(std::slice::from_ref(&on_record)));
+        assert!(!going.recorded(&[InstalledAddon { files: vec!["a.pak".into()], ..on_record }]));
         let _ = std::fs::remove_dir_all(&base);
     }
 
