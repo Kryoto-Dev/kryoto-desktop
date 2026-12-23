@@ -102,13 +102,13 @@
 /* No frost anywhere (owner, 2026-12-22): what used to blur what is under it is
    drawn opaque instead. A sheet over the whole screen (inset-0) stays
    see-through, without the blur. */
-:root[data-design='shelf'] :is(.backdrop-blur, .backdrop-blur-xs, .backdrop-blur-sm, .backdrop-blur-md, .backdrop-blur-lg, .backdrop-blur-xl)[class*='bg-background/']:not(.inset-0, [class*='hover:bg-']:hover) {
+:is(.backdrop-blur, .backdrop-blur-xs, .backdrop-blur-sm, .backdrop-blur-md, .backdrop-blur-lg, .backdrop-blur-xl)[class*='bg-background/']:not(.inset-0, [class*='hover:bg-']:hover) {
   background-color: var(--background);
 }
-:root[data-design='shelf'] :is(.backdrop-blur, .backdrop-blur-xs, .backdrop-blur-sm, .backdrop-blur-md, .backdrop-blur-lg, .backdrop-blur-xl)[class*='bg-card/']:not(.inset-0, [class*='hover:bg-']:hover) {
+:is(.backdrop-blur, .backdrop-blur-xs, .backdrop-blur-sm, .backdrop-blur-md, .backdrop-blur-lg, .backdrop-blur-xl)[class*='bg-card/']:not(.inset-0, [class*='hover:bg-']:hover) {
   background-color: var(--card);
 }
-:root[data-design='shelf'] :is(.backdrop-blur, .backdrop-blur-xs, .backdrop-blur-sm, .backdrop-blur-md, .backdrop-blur-lg, .backdrop-blur-xl)[class*='bg-popover/']:not(.inset-0) {
+:is(.backdrop-blur, .backdrop-blur-xs, .backdrop-blur-sm, .backdrop-blur-md, .backdrop-blur-lg, .backdrop-blur-xl)[class*='bg-popover/']:not(.inset-0) {
   background-color: var(--popover);
 }
 
