@@ -29,13 +29,16 @@ const EMPTY_SCHEMA_FRESH: Duration = Duration::from_secs(3600);
 /// the Preview's gate) know the app by `KryotoDesktop/`.
 const USER_AGENT: &str = concat!("KryotoDesktop/", env!("CARGO_PKG_VERSION"));
 
-fn client() -> reqwest::Client {
-    crate::net::builder().user_agent(USER_AGENT).build().unwrap_or_default()
-}
-
-/// `client` for kryo.to itself, with its name encrypted where that works (net.rs `kryoto_tls`, KB-0347).
+/// A client for kryo.to itself, with its name encrypted where that works (net.rs `kryoto_tls`, KB-0347).
 fn kryoto_client(endpoint: &str) -> reqwest::Client {
     crate::net::kryoto_tls(endpoint, crate::net::builder().user_agent(USER_AGENT)).build().unwrap_or_default()
+}
+
+/// For the achievement list and its icons. kryo.to hands both on from Steam, so
+/// a network that blocks kryo.to by name blocked them while the rest of the app
+/// got through (KB-0612).
+fn list_client() -> reqwest::Client {
+    kryoto_client(ach::STEAM_API)
 }
 
 /// When this game's emulator last unlocked an achievement on this PC: a sign
@@ -63,13 +66,22 @@ pub fn roots_of<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame) -> Roots {
 /// Forge recorded on the release. RUNE, CODEX and OnlineFix builds have no
 /// `steam_appid.txt`; they keep it in their own ini, and without it such a game
 /// showed no achievements at all.
+///
+/// Near the top first, then further down: an Unreal game keeps its emulator in
+/// `Engine/Binaries/ThirdParty/Steamworks/Steamv153/Win64`, whose
+/// `steam_settings/steam_appid.txt` is eight down. Looked for only six down,
+/// such a game had an emulator that works and no achievements at all.
 pub fn appid_of(install_dir: &Path) -> Option<String> {
+    appid_within(install_dir, 0, 6).or_else(|| appid_within(install_dir, 7, 12))
+}
+
+fn appid_within(install_dir: &Path, from: usize, to: usize) -> Option<String> {
     let digits = |s: String| {
         let s = s.trim().trim_start_matches('\u{feff}').to_string();
         (!s.is_empty() && s.chars().all(|c| c.is_ascii_digit()) && s != "480").then_some(s)
     };
     let mut from_ini = None;
-    for entry in walkdir::WalkDir::new(install_dir).max_depth(6).into_iter().filter_map(|e| e.ok()) {
+    for entry in walkdir::WalkDir::new(install_dir).min_depth(from).max_depth(to).into_iter().filter_map(|e| e.ok()) {
         let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
         if name == "steam_appid.txt" {
             if let Some(id) = std::fs::read_to_string(entry.path()).ok().and_then(digits) {
@@ -137,7 +149,7 @@ pub fn before_launch(game: &LibraryGame) {
     let dir = PathBuf::from(&game.install_dir);
     let Some(appid) = appid_of(&dir) else { return };
     let result = tauri::async_runtime::block_on(async {
-        tokio::time::timeout(Duration::from_secs(8), ach::ensure_gbe_schema(&client(), &dir, &appid)).await
+        tokio::time::timeout(Duration::from_secs(8), ach::ensure_gbe_schema(&list_client(), &dir, &appid)).await
     });
     match result {
         Ok(Ok(fix)) => {
@@ -147,7 +159,7 @@ pub fn before_launch(game: &LibraryGame) {
             if !fix.icons.is_empty() {
                 let title = game.title.clone();
                 tauri::async_runtime::spawn(async move {
-                    let n = ach::fetch_icons(&client(), fix.icons).await.len();
+                    let n = ach::fetch_icons(&list_client(), fix.icons).await.len();
                     crate::logging::info("achievements", &format!("{title}: {n} achievement icons fetched"));
                 });
             }
@@ -162,8 +174,8 @@ fn cache_file<R: Runtime>(app: &AppHandle<R>, appid: &str) -> Option<PathBuf> {
 }
 
 /// The game's list, from the app's cache while it is fresh, else Steam (and
-/// the stale cache if Steam does not answer).
-async fn schema<R: Runtime>(app: &AppHandle<R>, appid: &str) -> Vec<Achievement> {
+/// the stale cache if Steam does not answer). An error when there is neither.
+async fn schema<R: Runtime>(app: &AppHandle<R>, appid: &str) -> Result<Vec<Achievement>, String> {
     let file = cache_file(app, appid);
     let cached: Option<(Vec<Achievement>, bool)> = file.as_ref().and_then(|f| {
         let age = std::fs::metadata(f).and_then(|m| m.modified()).ok().and_then(|t| SystemTime::now().duration_since(t).ok());
@@ -172,19 +184,29 @@ async fn schema<R: Runtime>(app: &AppHandle<R>, appid: &str) -> Vec<Achievement>
         Some((list, age.is_some_and(|age| age < limit)))
     });
     if let Some((list, true)) = &cached {
-        return list.clone();
+        return Ok(list.clone());
     }
-    match ach::fetch_schema(&client(), appid, "english").await {
-        // An empty answer never replaces a list that had something in it.
-        Ok(list) if list.is_empty() && cached.as_ref().is_some_and(|(old, _)| !old.is_empty()) => cached.map(|(old, _)| old).unwrap_or_default(),
-        Ok(list) => {
-            if let Some(f) = &file {
-                let _ = std::fs::create_dir_all(f.parent().unwrap_or(Path::new(".")));
-                let _ = std::fs::write(f, serde_json::to_vec(&list).unwrap_or_default());
-            }
-            list
+    list_or_kept(ach::fetch_schema(&list_client(), appid, "english").await.map_err(|e| e.to_string()), cached.map(|(list, _)| list), |list| {
+        if let Some(f) = &file {
+            let _ = std::fs::create_dir_all(f.parent().unwrap_or(Path::new(".")));
+            let _ = std::fs::write(f, serde_json::to_vec(list).unwrap_or_default());
         }
-        Err(_) => cached.map(|(l, _)| l).unwrap_or_default(),
+    })
+}
+
+/// What was just fetched, or the list kept from before when that failed. With
+/// neither, the reason: read as "no achievements", it left the game page with
+/// nothing on it and nobody told why (KB-0612).
+fn list_or_kept(fetched: Result<Vec<Achievement>, String>, kept: Option<Vec<Achievement>>, keep: impl FnOnce(&[Achievement])) -> Result<Vec<Achievement>, String> {
+    match (fetched, kept) {
+        // An empty answer never replaces a list that had something in it.
+        (Ok(list), Some(old)) if list.is_empty() && !old.is_empty() => Ok(old),
+        (Ok(list), _) => {
+            keep(&list);
+            Ok(list)
+        }
+        (Err(_), Some(old)) => Ok(old),
+        (Err(e), None) => Err(e),
     }
 }
 
@@ -416,7 +438,7 @@ pub async fn game_achievements(app: AppHandle, id: String) -> Result<GameAchieve
         // Only worth a word when Steam lists some.
         let appid = appid_for(&app, &game).await;
         let available = match &appid {
-            Some(id) => schema(&app, id).await.len(),
+            Some(id) => schema(&app, id).await.map_or(0, |list| list.len()),
             None => 0,
         };
         return Ok(GameAchievements::none(appid, tracking, emulator, available));
@@ -426,7 +448,7 @@ pub async fn game_achievements(app: AppHandle, id: String) -> Result<GameAchieve
         return Ok(GameAchievements::none(appid, tracking, emulator, 0));
     }
     let appid = appid.unwrap();
-    let list = schema(&app, &appid).await;
+    let list = schema(&app, &appid).await?;
     // Where the game saves: its Wine/Proton prefix on Linux, the PC's own
     // folders on Windows - the same place the watcher reads while it runs.
     let unlocks = ach::read_unlocked(&roots_of(&app, &game), &appid);
@@ -464,7 +486,7 @@ pub fn watch<R: Runtime>(app: AppHandle<R>, game: &LibraryGame, roots: Roots) {
                     if !known.insert(u.name.clone()) {
                         continue;
                     }
-                    let list = list.get_or_insert_with(|| tauri::async_runtime::block_on(schema(&app, &appid)));
+                    let list = list.get_or_insert_with(|| tauri::async_runtime::block_on(schema(&app, &appid)).unwrap_or_default());
                     let a = list.iter().find(|a| a.name.eq_ignore_ascii_case(&u.name));
                     let name = a.map(|a| a.display_name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| u.name.clone());
                     let body = a.map(|a| a.description.clone()).filter(|d| !d.is_empty()).unwrap_or_else(|| title.clone());
@@ -543,6 +565,35 @@ mod tests {
         std::fs::write(dir.join("steam_appid.txt"), "400").unwrap();
         assert_eq!(appid_of(&dir).as_deref(), Some("400"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// KB-0612: an Unreal release from before Forge left its own record.
+    #[test]
+    fn the_appid_is_found_as_deep_as_unreal_keeps_it() {
+        let dir = std::env::temp_dir().join(format!("kryo-appid-ue-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let settings = dir.join("Engine/Binaries/ThirdParty/Steamworks/Steamv153/Win64/steam_settings");
+        std::fs::create_dir_all(&settings).unwrap();
+        std::fs::write(settings.join("steam_appid.txt"), "1643320").unwrap();
+        assert_eq!(appid_of(&dir).as_deref(), Some("1643320"));
+        // One nearer the top still counts first.
+        std::fs::create_dir_all(dir.join("Game/Binaries/Win64")).unwrap();
+        std::fs::write(dir.join("Game/Binaries/Win64/steam_appid.txt"), "620").unwrap();
+        assert_eq!(appid_of(&dir).as_deref(), Some("620"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_list_that_could_not_be_fetched_says_so_unless_one_was_kept() {
+        let kept = || vec![a("ONE", 1.0)];
+        let got = |fetched, old| list_or_kept(fetched, old, |_| {}).map(|l| l.len());
+        assert_eq!(got(Err("no answer".into()), None), Err("no answer".into()));
+        assert_eq!(got(Err("no answer".into()), Some(kept())), Ok(1));
+        assert_eq!(got(Ok(Vec::new()), Some(kept())), Ok(1), "an empty answer does not replace a list");
+        assert_eq!(got(Ok(Vec::new()), None), Ok(0), "a game with none is not an error");
+        let mut saved = 0;
+        list_or_kept(Ok(kept()), None, |l| saved = l.len()).unwrap();
+        assert_eq!(saved, 1);
     }
 
     #[test]
@@ -699,7 +750,7 @@ mod tests {
         let appid = std::env::var("KRYOTO_ACH_APPID").unwrap_or_else(|_| "620".into());
         assert_eq!(appid_of(&game).as_deref(), Some(appid.as_str()));
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-        let fix = rt.block_on(ach::ensure_gbe_schema(&client(), &game, &appid)).unwrap();
+        let fix = rt.block_on(ach::ensure_gbe_schema(&list_client(), &game, &appid)).unwrap();
         println!("list written into {} steam_settings folder(s), {} icons to fetch", fix.folders, fix.icons.len());
         let roots = Roots::from_env();
         let before = ach::read_unlocked(&roots, &appid);
