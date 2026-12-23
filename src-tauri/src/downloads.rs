@@ -7084,6 +7084,9 @@ async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate::set
             return Err(STOPPED.into());
         }
         let damaged = unpacked?;
+        if half.is_none() {
+            drop_links_out(&staging_clone)?;
+        }
         // Cancelled as the last file came out: nothing has reached the game's
         // folder yet, so it stops here too.
         if stop.load(Ordering::SeqCst) == CANCEL {
@@ -7632,6 +7635,41 @@ pub(crate) fn single_child_dir(dir: &Path) -> Option<PathBuf> {
     }
 }
 
+/// Links (symbolic links, junctions) an archive brought that lead out of the
+/// folder that goes into the game. No unpacker here writes through one, but
+/// Windows' own tar.exe leaves it standing; in the game's folder, the next
+/// update would write to wherever it leads. One inside the game stays: Linux
+/// builds have them (`libfoo.so -> libfoo.so.1`).
+pub(crate) fn drop_links_out(staging: &Path) -> Result<(), String> {
+    let top = single_child_dir(staging).unwrap_or_else(|| staging.to_path_buf());
+    let links: Vec<PathBuf> = walkdir::WalkDir::new(&top).min_depth(1).follow_links(false).into_iter().filter_map(Result::ok).filter(|e| e.path_is_symlink()).map(|e| e.into_path()).collect();
+    for link in links.iter().filter(|l| !leads_inside(&top, l)) {
+        crate::logging::warn("install", &format!("{} leads out of the game's folder and was left out", link.display()));
+        // A link to a folder is a folder to Windows.
+        std::fs::remove_file(link).or_else(|_| std::fs::remove_dir(link)).map_err(|e| format!("{} leads out of the game's folder and could not be removed: {e}", link.display()))?;
+    }
+    Ok(())
+}
+
+fn leads_inside(top: &Path, link: &Path) -> bool {
+    let (Ok(to), Some(at)) = (std::fs::read_link(link), link.parent().and_then(|p| p.strip_prefix(top).ok())) else { return false };
+    let (mut depth, mut went_down) = (at.components().count(), false);
+    for c in to.components() {
+        match c {
+            Component::CurDir => {}
+            Component::Normal(_) => (depth, went_down) = (depth + 1, true),
+            // Back up from a folder that may be a link itself is anywhere.
+            Component::ParentDir if depth > 0 && !went_down => depth -= 1,
+            _ => return false,
+        }
+    }
+    // As the disk follows it, when what it names is there.
+    match (dunce::canonicalize(link), dunce::canonicalize(top)) {
+        (Ok(to), Ok(top)) => to.starts_with(top),
+        _ => true,
+    }
+}
+
 /// Every file an unpack wrote under `top`, `/`-separated: what is merged into
 /// the game's folder, and all of it the release record may list.
 pub(crate) fn staged_files(top: &Path) -> Vec<String> {
@@ -7706,6 +7744,10 @@ fn move_over(from: &Path, to: &Path, touched: &Cell<bool>) -> std::io::Result<()
         }
         Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => {
             touched.set(true);
+            // The link itself is replaced, as a rename does, never what it leads to.
+            if std::fs::symlink_metadata(to).is_ok_and(|m| m.is_symlink()) {
+                std::fs::remove_file(to)?;
+            }
             std::fs::copy(from, to).and_then(|_| std::fs::remove_file(from))
         }
         Err(e) if !to.exists() => Err(e),
@@ -8475,6 +8517,64 @@ pub fn download_remove(app: AppHandle, state: State<'_, Downloads>, id: String) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A link in an archive never sends a file outside the game: not while it
+    /// unpacks, not when it goes in, and not with the update after it.
+    #[test]
+    fn a_link_in_an_archive_never_leads_a_file_out_of_the_game() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (outside, staging, game) = (tmp.path().join("outside"), tmp.path().join(".Game.installing"), tmp.path().join("Library/Game"));
+        for d in [&outside, &staging.join("Game/lib"), &game] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        std::fs::write(staging.join("Game/game.exe"), "new").unwrap();
+        std::fs::write(staging.join("Game/lib/real.txt"), "new").unwrap();
+        let link = |to: &str, at: &str, dir: bool| {
+            let at = staging.join("Game").join(at);
+            #[cfg(unix)]
+            return {
+                let _ = dir;
+                std::os::unix::fs::symlink(to, at).is_ok()
+            };
+            #[cfg(windows)]
+            return if dir { std::os::windows::fs::symlink_dir(to, at) } else { std::os::windows::fs::symlink_file(to, at) }.is_ok();
+        };
+        // Not every account may make them on Windows; a junction any can.
+        let can = link("lib/real.txt", "inside.txt", false);
+        if can {
+            assert!(link(&outside.to_string_lossy(), "absolute", true) && link("../../outside", "out", true) && link("../beside", "beside", true) && link("lib/../../../outside", "round", true));
+        }
+        #[cfg(windows)]
+        assert!(std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(staging.join("Game/junction")).arg(&outside).output().unwrap().status.success());
+        drop_links_out(&staging).unwrap();
+        for gone in ["absolute", "out", "beside", "round", "junction"] {
+            assert!(std::fs::symlink_metadata(staging.join("Game").join(gone)).is_err(), "{gone}");
+        }
+        assert_eq!(can, staging.join("Game/inside.txt").is_file(), "one inside the game stays");
+        move_tree(&staging.join("Game"), &game).unwrap();
+        assert_eq!(can, std::fs::read_link(game.join("inside.txt")).is_ok());
+        // The next update has a file where each of them led.
+        for d in ["absolute", "out", "round", "junction"] {
+            std::fs::create_dir_all(staging.join("Game").join(d)).unwrap();
+            std::fs::write(staging.join("Game").join(d).join("evil.txt"), "x").unwrap();
+        }
+        move_tree(&staging.join("Game"), &game).unwrap();
+        assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
+
+        // From an archive, by whatever unpacks it on this PC.
+        let archive = tmp.path().join("links.zip");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&archive).unwrap());
+        zip.start_file("Game/game.exe", zip::write::SimpleFileOptions::default()).unwrap();
+        zip.add_symlink("Game/out", "../../outside", zip::write::SimpleFileOptions::default()).unwrap();
+        zip.finish().unwrap();
+        for tar in [false, true] {
+            let out = tmp.path().join(format!(".Out{tar}.installing"));
+            std::fs::create_dir_all(&out).unwrap();
+            let done = if tar { extract_with_tar(&archive, &out, &|_, _| {}, &AtomicU8::new(RUN)) } else { extract(&archive, &out, &|_, _| {}) };
+            drop_links_out(&out).unwrap();
+            assert!(!out.join("Game/out/..").join("outside").exists() && std::fs::symlink_metadata(out.join("Game/out")).map_or(true, |m| !m.is_symlink()), "{tar}: {done:?}");
+        }
+    }
 
     /// An archive's put-in, cut off halfway with no backup folder: the game is
     /// marked, and Retry (what the next start presses) finishes it, from the

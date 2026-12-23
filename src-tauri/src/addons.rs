@@ -660,7 +660,7 @@ impl Files {
         match self {
             Files::Archive => {
                 let _ = std::fs::remove_dir_all(staging);
-                downloads::extract(archive, staging, progress).map(|_| ())
+                downloads::extract(archive, staging, progress).and_then(|_| downloads::drop_links_out(staging))
             }
             Files::Kdn { .. } => {
                 kryoto_depot::install::forget_progress(staging);
