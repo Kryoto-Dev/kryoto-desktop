@@ -498,6 +498,7 @@ impl GoingIn {
 
     fn write(&self, path: &Path) -> Result<(), String> {
         let write = || {
+            self.clear_kept()?;
             std::fs::create_dir_all(path.parent().unwrap_or(path))?;
             let tmp = path.with_extension("tmp");
             std::fs::write(&tmp, serde_json::to_vec(self)?)?;
@@ -511,6 +512,14 @@ impl GoingIn {
         addons.iter().any(|a| a.file == self.file && self.files.iter().all(|f| a.files.contains(f)))
     }
 
+    /// Take away what `backup` still has for a file this is about to replace: kept
+    /// from an older build of the game (`let_go`), it would pass for this one's
+    /// original, and a stop before that file moved put the old build's back.
+    fn clear_kept(&self) -> std::io::Result<()> {
+        let backup = backup_dir(&self.root, &self.file);
+        self.replaced.iter().map(|rel| std::fs::remove_file(backup.join(rel))).find(|r| r.as_ref().is_err_and(|e| e.kind() != std::io::ErrorKind::NotFound)).unwrap_or(Ok(()))
+    }
+
     /// Take out as much of it as went in. A file of the game's is moved aside
     /// before the add-on's goes in its place, so a kept one says how far it got.
     fn take_out(&self) -> Vec<String> {
@@ -519,6 +528,35 @@ impl GoingIn {
         let files = self.files.iter().filter(|r| self.root.join(r).is_file() && (replaced.contains(r) || !self.replaced.contains(r))).cloned().collect();
         back_out(&self.root, &backup, &[], &[], &Applied { files, replaced, made: self.made.clone() })
     }
+}
+
+/// Before anything else goes into a game: an add-on that was cut off and that no
+/// start has taken out yet (a file was in use, its drive was away) goes first.
+/// Left there, its half-put-in files counted as the game's own, and a new add-on
+/// or update wrote over the only copies of the real ones. Call with the game held.
+pub(crate) fn finish_cut_off<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame) -> Result<(), String> {
+    finish_note(&going_in_path(&crate::game_update::data_dir(app), &game.id), &game_root(app, game), &game.addons)
+}
+
+/// `root` is the game's folder now, `addons` its record.
+fn finish_note(note: &Path, root: &Path, addons: &[InstalledAddon]) -> Result<(), String> {
+    let Some(mut found) = std::fs::read(note).ok().and_then(|b| serde_json::from_slice::<GoingIn>(&b).ok()) else { return Ok(()) };
+    if !found.recorded(addons) {
+        // Moved since: everything is where it was inside it.
+        for made in &mut found.made {
+            if let Ok(rel) = made.strip_prefix(&found.root) {
+                *made = root.join(rel);
+            }
+        }
+        found.root = root.to_path_buf();
+        let left = found.take_out();
+        if !left.is_empty() {
+            crate::logging::warn("addons", &format!("{}: {} files of {} are still there: {}", found.game, left.len(), found.label, left.join(", ")));
+            return Err(format!("Adding {} was interrupted earlier, and part of it is still in the game's folder ({}). Close everything that uses the game's files, then press Retry.", found.label, left[0]));
+        }
+    }
+    let _ = std::fs::remove_file(note);
+    Ok(())
 }
 
 /// The add-ons that were going in when Kryoto or the PC stopped: out again.
@@ -687,6 +725,7 @@ pub(crate) async fn apply<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &c
     if library::is_running(app, &game.id) {
         return Err(downloads::close_first(&game.title));
     }
+    finish_cut_off(app, &game)?;
     downloads::set_status_pub(app, id, Status::Extracting, None);
     // 7-Zip on hand, as for a game: faster, and it reads every filter.
     #[cfg(windows)]
@@ -1105,6 +1144,7 @@ pub fn addon_undo(app: AppHandle, game_id: String, file: String) -> Result<Libra
     if library::is_running(&app, &game.id) {
         return Err("Close the game first.".into());
     }
+    finish_cut_off(&app, &game)?;
     let root = game_root(&app, &game);
     let _lock = crate::busy::lock(&root)?;
     let mut left = addon.clone();
@@ -1579,6 +1619,71 @@ mod tests {
         let going: GoingIn = serde_json::from_slice(&std::fs::read(&note).unwrap()).unwrap();
         assert!(going.recorded(std::slice::from_ref(&on_record)));
         assert!(!going.recorded(&[InstalledAddon { files: vec!["a.pak".into()], ..on_record }]));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// `a.7z` cut off in `game` after its first `moved` files, as the note says.
+    fn cut_off(base: &Path, game: &Path, files: &[&str], moved: usize) -> PathBuf {
+        let (src, note) = (base.join("src"), going_in_path(&base.join("data"), "id-1"));
+        for f in files {
+            std::fs::create_dir_all(src.join(f).parent().unwrap()).unwrap();
+            std::fs::write(src.join(f), "add-on").unwrap();
+        }
+        let mut going = GoingIn { game_id: "id-1".into(), game: "Game".into(), label: "DLC: A".into(), file: "a.7z".into(), root: game.to_path_buf(), files: vec![], replaced: vec![], made: vec![] };
+        going.plan(&src, &[], &[]).unwrap();
+        going.write(&note).unwrap();
+        for f in &files[..moved] {
+            let (at, kept) = (game.join(f), backup_dir(game, "a.7z").join(f));
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            if at.exists() {
+                std::fs::create_dir_all(kept.parent().unwrap()).unwrap();
+                std::fs::rename(&at, &kept).unwrap();
+            }
+            std::fs::rename(src.join(f), &at).unwrap();
+        }
+        std::fs::remove_dir_all(&src).unwrap();
+        note
+    }
+
+    #[test]
+    fn a_cut_off_addon_goes_before_the_game_is_changed_again() {
+        let base = std::env::temp_dir().join(format!("kryoto-addon-cut-off-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let (game, src) = (base.join("Game"), base.join("again"));
+        std::fs::create_dir_all(&game).unwrap();
+        std::fs::write(game.join("a.pak"), "game").unwrap();
+        let before = tree(&game);
+        let note = cut_off(&base, &game, &["a.pak", "new/b.pak", "c.pak"], 2);
+        // Moved since, as a game whose drive was away at the start may be.
+        let game = { let to = base.join("Moved"); std::fs::rename(&game, &to).unwrap(); carry_backups(&game, &to).unwrap(); to };
+        finish_note(&note, &game, &[]).unwrap();
+        assert!(!note.exists() && tree(&game) == before && !game.join("new").exists());
+        // The same add-on again keeps the game's own file, not its own half.
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("a.pak"), "add-on").unwrap();
+        put_in(&src, &game, "a.7z", &[], false, None).unwrap();
+        assert_eq!(std::fs::read_to_string(backup_dir(&game, "a.7z").join("a.pak")).unwrap(), "game");
+        // One the game has on its record stays.
+        let note = cut_off(&base, &game, &["d.pak"], 1);
+        finish_note(&note, &game, &[InstalledAddon { file: "a.7z".into(), files: vec!["d.pak".into()], ..Default::default() }]).unwrap();
+        assert!(!note.exists() && game.join("d.pak").is_file());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn what_an_older_build_left_kept_never_goes_over_the_new_one() {
+        let base = std::env::temp_dir().join(format!("kryoto-addon-stale-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let game = base.join("Game");
+        std::fs::create_dir_all(&game).unwrap();
+        std::fs::create_dir_all(backup_dir(&game, "a.7z")).unwrap();
+        // An update shipped a.pak itself: the add-on let it go, its copy stayed.
+        std::fs::write(backup_dir(&game, "a.7z").join("a.pak"), "old build").unwrap();
+        std::fs::write(game.join("a.pak"), "new build").unwrap();
+        // The add-on again, and the PC stopped before its first file moved.
+        let note = cut_off(&base, &game, &["a.pak"], 0);
+        finish_note(&note, &game, &[]).unwrap();
+        assert_eq!(std::fs::read_to_string(game.join("a.pak")).unwrap(), "new build");
         let _ = std::fs::remove_dir_all(&base);
     }
 
