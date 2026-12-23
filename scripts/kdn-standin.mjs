@@ -14,7 +14,7 @@
 //   GET /api/games/<slug>/downloads   the listing, with `format: "depot"` and `kdn.manifestId`
 //   POST /api/games/<slug>/kdn        access to it, as kryo.to answers a signed-in app:
 //                                     the manifest's address, the game key, the store, a token
-//   POST /api/games/<slug>/kdn/objects  links to its objects, {release, manifestId, keys} -> {urls, expiresAt}
+//   POST /api/games/<slug>/kdn/objects  links to its objects, {release, manifestId, grant, keys} -> {urls, expiresAt}
 //   GET /kdn/<key>                    a stored object, Range honoured (206); HEAD for its size
 //   PUT /kdn/<key>                    store a chunk, pack or manifest (what Forge's upload
 //                                     addresses and kryo.to's manifest write point at)
@@ -151,6 +151,8 @@ function access(slug, base) {
     gameKey: rel.gameKey,
     // kryo.to sends a short-lived token the store checks. The stand-in takes any.
     token: LINKS ? null : 'standin',
+    // Must come back with every ask for links.
+    grant: `grant-${rel.manifestId}`,
     expiresAt: new Date(Date.now() + 6 * 3600_000).toISOString(),
   }
 }
@@ -202,9 +204,11 @@ http
     }
     const objects = /^\/api\/games\/([^/]+)\/kdn\/objects$/.exec(url.pathname)
     if (req.method === 'POST' && objects) {
-      const { release, manifestId, keys } = JSON.parse(String(await bodyOf(req)) || '{}')
+      const { release, manifestId, grant, keys } = JSON.parse(String(await bodyOf(req)) || '{}')
       const rel = released(decodeURIComponent(objects[1]))
-      if (!rel || String(rel.release) !== String(release) || rel.manifestId !== manifestId) return json(res, 409, { error: 'not_kdn' })
+      if (!rel || String(rel.release) !== String(release)) return json(res, 409, { error: 'not_kdn' })
+      if (rel.manifestId !== manifestId) return json(res, 409, { error: 'manifest_changed' })
+      if (grant !== `grant-${rel.manifestId}`) return json(res, 403, { error: 'no_grant' })
       if (!Array.isArray(keys) || !keys.length || keys.length > 200) return json(res, 400, { error: 'bad_keys' })
       const strange = keys.filter((k) => !fileFor(k))
       if (strange.length) return json(res, 400, { error: 'not_in_release', keys: strange })

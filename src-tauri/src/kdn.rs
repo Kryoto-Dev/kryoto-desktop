@@ -72,6 +72,10 @@ pub struct KdnRelease {
     /// links. Kept in memory only, as the game's key.
     #[serde(skip_serializing)]
     pub token: Option<String>,
+    /// Stands for the proof of work `/kdn` asked, sent with every ask for
+    /// links; without it a new account proves work for each. In memory only.
+    #[serde(skip_serializing)]
+    pub grant: Option<String>,
     /// The most connections kryo.to allows this account (Faster KDN, a
     /// supporter perk, allows more); none: the app's own choice.
     pub connections: Option<u32>,
@@ -595,7 +599,7 @@ fn links_in(status: u16, body: &serde_json::Value) -> Result<HashMap<String, Str
             if urls.values().all(|u| fine(u)) { Ok(urls) } else { Err(no_link("one is not an https address")) }
         }
         400 => Err(no_link(body["error"].as_str().unwrap_or("refused"))),
-        // Not for this account, or this release, any more: asked for afresh (`access`), which says why.
+        // Not for this account, or this release or build (409 `manifest_changed`), any more: asked for afresh (`access`), which says why.
         401 | 403 | 404 | 409 => Err(Trouble::Expired),
         code => Err(Trouble::Network(format!("kryo.to answered {code}"))),
     }
@@ -603,7 +607,7 @@ fn links_in(status: u16, body: &serde_json::Value) -> Result<HashMap<String, Str
 
 /// What an `objects` route takes, whichever one the release named.
 fn objects_body(kdn: &KdnRelease, keys: &[String]) -> serde_json::Value {
-    serde_json::json!({ "release": kdn.release, "manifestId": kdn.manifest_id, "keys": keys })
+    serde_json::json!({ "release": kdn.release, "manifestId": kdn.manifest_id, "grant": kdn.grant, "keys": keys })
 }
 
 /// How a release's objects are found when it has no `store` of its own.
@@ -2018,12 +2022,14 @@ mod tests {
         assert!(granted(&listed, &mocha).is_none(), "nowhere to fetch from");
         (mocha["objects"], mocha["batch"]) = ("https://evil.example/".into(), 200.into());
         assert!(granted(&listed, &mocha).is_none(), "asked of kryo.to only");
-        mocha["objects"] = "/api/games/g/kdn/objects".into();
+        (mocha["objects"], mocha["grant"]) = ("/api/games/g/kdn/objects".into(), "signed.grant".into());
         let kdn = granted(&listed, &mocha).unwrap();
         assert_eq!((kdn.store.as_str(), kdn.token.as_deref(), kdn.batch), ("", None, 200));
+        let ask = objects_body(&kdn, &["packs/a".to_string()]);
+        assert_eq!(ask, serde_json::json!({ "release": "8", "manifestId": "a".repeat(64), "grant": "signed.grant", "keys": ["packs/a"] }));
         // Neither its key nor a link is written to the queue's file; the next start reads it all the same.
         let kept = serde_json::to_string(&kdn).unwrap();
-        assert!(!kept.contains("http://x/m") && !kept.contains(&"b".repeat(64)), "{kept}");
+        assert!(!kept.contains("http://x/m") && !kept.contains("signed.grant") && !kept.contains(&"b".repeat(64)), "{kept}");
         assert_eq!(serde_json::from_str::<KdnRelease>(&kept).unwrap().objects, kdn.objects);
     }
 
@@ -2336,14 +2342,16 @@ mod tests {
         };
         assert!(objects > 2, "{objects}");
 
-        // One ask names them all, and no token goes with a link.
+        // Each is asked for once, those ahead together (any connection may be
+        // the first to ask), and no token goes with a link.
         let (links, asks) = signing(&base, &faults, 200);
         (l.links, l.token) = (Some(links), Some("never sent".into()));
         let install = begin("linked");
         fetch_missing(install.clone(), &l).await.unwrap();
         install.finish().unwrap();
         assert_eq!(hashes(&tmp.path().join("linked")), hashes(&src));
-        assert_eq!(*asks.lock().unwrap(), [objects]);
+        let first = asks.lock().unwrap().clone();
+        assert!(first.iter().sum::<usize>() == objects && first.len() <= l.connections, "{first:?}");
 
         // The links end: the same go asks for them once more and carries on.
         *faults.signed.lock().unwrap() = "two".into();
@@ -2351,7 +2359,7 @@ mod tests {
         fetch_missing(install.clone(), &l).await.unwrap();
         install.finish().unwrap();
         assert_eq!(hashes(&tmp.path().join("renewed")), hashes(&src));
-        assert!(asks.lock().unwrap().len() <= 1 + l.connections, "{:?}", asks.lock().unwrap());
+        assert!(asks.lock().unwrap().len() <= first.len() + l.connections, "{:?}", asks.lock().unwrap());
 
         // Never more in one ask than kryo.to takes.
         let (links, asks) = signing(&base, &faults, 2);
@@ -2389,6 +2397,7 @@ mod tests {
         assert_eq!(ended.expect("pause waits for nothing"), Err(Trouble::Stopped));
 
         assert!(matches!(links_in(400, &serde_json::json!({ "error": "not_in_release" })), Err(Trouble::Refused(_))));
+        assert_eq!(links_in(409, &serde_json::json!({ "error": "manifest_changed" })), Err(Trouble::Expired));
         assert!(matches!(links_in(429, &serde_json::json!({})), Err(Trouble::Network(_))));
         assert!(matches!(links_in(200, &serde_json::json!({})), Err(Trouble::Network(_))));
         for bad in ["http://store.example/x", "file:///c:/x", "nonsense"] {
