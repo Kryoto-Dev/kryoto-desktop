@@ -998,7 +998,11 @@ fn work_for_update(old: &Manifest, old_parts: &[String], new: &Manifest, dir: &P
         !theirs(&f.path) && !std::fs::metadata(kryoto_depot::local::join(dir, &f.path)).is_ok_and(|m| m.is_file() && m.len() == f.size)
     }));
     files.sort_unstable();
-    Work { files, removed: d.removed, local: LocalChunks::from_manifest(old, dir) }
+    let mut removed = d.removed;
+    let names = |m: &Manifest, parts: &[String]| -> Vec<String> { m.files_of(parts).iter().map(|&f| m.files[f as usize].path.clone()).collect() };
+    let (before, now) = (names(old, old_parts), names(new, parts));
+    removed.extend(kryoto_depot::diff::recased(dir, before.iter().map(String::as_str), now.iter().map(String::as_str)));
+    Work { files, removed, local: LocalChunks::from_manifest(old, dir) }
 }
 
 /// This very build was cut off going in (`half`, the game's mark): the rest of
@@ -1446,8 +1450,11 @@ pub async fn run<R: Runtime>(
         }),
         addons: addons.clone(),
         mark,
+        was: None,
     };
-    let (journal, over_addons, layered) = blocking(move || swap.run()).await??;
+    let was = existing.as_ref().and_then(|g| g.kdn_manifest.clone());
+    let handle = app.clone();
+    let (journal, over_addons, layered) = blocking(move || Swap { was: was.and_then(|id| kept_manifest(&handle, &id)), ..swap }.run()).await??;
 
     let (root, executable) = downloads::locate(&dest, &item.meta.executable);
     let mut entry = downloads::installed_entry(&item, &title, &root, executable);
@@ -1837,6 +1844,21 @@ struct Swap {
     backup: Option<Backup>,
     addons: Option<(PathBuf, Vec<crate::addons::InstalledAddon>)>,
     mark: crate::put_in::Mark,
+    /// The installed build's own list: a file that is not as it says was
+    /// changed by the player.
+    was: Option<Manifest>,
+}
+
+/// The files of `rels` the player changed: not as `was`, the build that put
+/// them there, has them. One over a gigabyte is only looked at by its size.
+fn changed_here(was: &Manifest, dest: &Path, rels: &[String]) -> std::collections::HashSet<String> {
+    let of: HashMap<&str, u32> = was.files.iter().enumerate().map(|(i, f)| (f.path.as_str(), i as u32)).collect();
+    let as_released = |rel: &String, i: u32| {
+        let size = was.files[i as usize].size;
+        let there = std::fs::metadata(kryoto_depot::local::join(dest, rel)).map(|m| m.len());
+        there.is_err() || (there.is_ok_and(|n| n == size) && (size > 1 << 30 || kryoto_depot::local::adopt(was, dest, &[i], None, &|_| {}).is_ok_and(|a| !a.same.is_empty())))
+    };
+    rels.iter().filter(|rel| of.get(rel.as_str()).is_some_and(|&i| !as_released(rel, i))).cloned().collect()
 }
 
 /// A build with its parts, as the mark on a game names what is going in.
@@ -1865,7 +1887,7 @@ type Swapped = (Option<crate::game_update::Journal>, Vec<String>, Vec<crate::add
 
 impl Swap {
     fn run(self) -> Result<Swapped, String> {
-        let Swap { staging, dest, removed, gone, backup, addons, mark } = self;
+        let Swap { staging, dest, removed, gone, backup, addons, mark, was } = self;
         if !dest.exists() {
             // A new game: one rename, all of it there or none of it.
             rename_fresh(&staging, &dest).map_err(|e| downloads::explain_os_error(format!("Installing into {} failed: {e}", dest.display())))?;
@@ -1913,25 +1935,9 @@ impl Swap {
         if let Err(e) = under.apply(&mut list, &root) {
             crate::logging::warn("addons", &e);
         }
-        for rel in &removed {
-            if !kryoto_depot::local::no_links_below(&dest, rel) {
-                crate::logging::warn("kdn", &format!("{rel} is behind a link in the game's folder: left alone"));
-                continue;
-            }
-            let path = kryoto_depot::local::join(&dest, rel);
-            if let Err(e) = std::fs::remove_file(&path) {
-                if e.kind() != std::io::ErrorKind::NotFound {
-                    crate::logging::warn("kdn", &format!("{rel} is not in the new build and could not be removed: {e}"));
-                }
-                continue;
-            }
-            // Folders the release leaves empty go too, never one with something in it.
-            for dir in path.ancestors().skip(1).take_while(|d| *d != dest) {
-                if std::fs::remove_dir(dir).is_err() {
-                    break;
-                }
-            }
-        }
+        // With a backup, what the player changed is in it.
+        let mine = was.filter(|_| journal.is_none()).map(|w| changed_here(&w, &dest, &removed)).unwrap_or_default();
+        crate::put_in::drop_files(&dest, &removed, &|rel| mine.contains(rel), &crate::safe_delete::trash);
         Ok((journal.map(|(j, _)| j), over_addons, list))
     }
 }
@@ -2828,7 +2834,7 @@ mod tests {
             work.removed.retain(|p| !theirs.contains(&crate::release_files::key(p)));
             work
         };
-        let swap = |removed: Vec<String>, list: &[crate::addons::InstalledAddon]| Swap { staging: staging.clone(), dest: dest.clone(), gone: removed.clone(), removed, backup: None, addons: Some((dest.clone(), list.to_vec())), mark: crate::put_in::Mark::none() }.run().unwrap().1;
+        let swap = |removed: Vec<String>, list: &[crate::addons::InstalledAddon]| Swap { staging: staging.clone(), dest: dest.clone(), gone: removed.clone(), removed, backup: None, addons: Some((dest.clone(), list.to_vec())), mark: crate::put_in::Mark::none(), was: None }.run().unwrap().1;
 
         let (dlc, german) = (vec!["dlc:10".to_string()], vec!["lang:german".to_string()]);
         get(m.clone(), id.clone(), staging.clone(), m.files_of(&dlc), LocalChunks::default()).await;
@@ -2914,7 +2920,7 @@ mod tests {
                 before: None,
                 from_parts: None,
             };
-            let swap = Swap { staging: staging.clone(), dest: dest.clone(), removed: Vec::new(), gone: vec!["gone.pak".into()], backup: Some(backup), addons: Some((dest.clone(), list)), mark: crate::put_in::Mark::none() };
+            let swap = Swap { staging: staging.clone(), dest: dest.clone(), removed: Vec::new(), gone: vec!["gone.pak".into()], backup: Some(backup), addons: Some((dest.clone(), list)), mark: crate::put_in::Mark::none(), was: None };
             let (journal, over, mut list) = swap.run().unwrap();
             assert!(over.is_empty() && !staging.with_extension("under").exists());
             std::fs::remove_dir_all(&staging).unwrap();
@@ -2967,7 +2973,7 @@ mod tests {
         fetch_missing(first.clone(), &l).await.unwrap();
         first.finish().unwrap();
         drop(first);
-        let swap = |removed: Vec<String>, backup| Swap { staging: staging.clone(), dest: dest.clone(), gone: removed.clone(), removed, backup, addons: None, mark: crate::put_in::Mark::none() };
+        let swap = |removed: Vec<String>, backup| Swap { staging: staging.clone(), dest: dest.clone(), gone: removed.clone(), removed, backup, addons: None, mark: crate::put_in::Mark::none(), was: None };
         swap(Vec::new(), None).run().unwrap();
         assert!(dest.join("dlc/quest.pak").is_file() && !dest.join("german").exists());
         put(dest.join("dlc/mine.txt"), b"mine");
@@ -3061,7 +3067,7 @@ mod tests {
             before: None,
             from_parts: None,
         };
-        let swap = Swap { staging: staging.clone(), dest: dest.clone(), removed: Vec::new(), gone: Vec::new(), backup: Some(backup), addons: None, mark: crate::put_in::Mark::none() };
+        let swap = Swap { staging: staging.clone(), dest: dest.clone(), removed: Vec::new(), gone: Vec::new(), backup: Some(backup), addons: None, mark: crate::put_in::Mark::none(), was: None };
         assert!(swap.run().is_err());
         assert_eq!(std::fs::read(dest.join("Game.exe")).unwrap(), b"the old build");
         assert!(Install::resumes(&m, &id, &staging, &m.files_of(&[])), "the download is kept");
@@ -3120,7 +3126,7 @@ mod tests {
         fetch_missing(first.clone(), &l).await.unwrap();
         first.finish().unwrap();
         drop(first);
-        let swap = |removed: Vec<String>, backup| Swap { staging: staging.clone(), dest: dest.clone(), gone: removed.clone(), removed, backup, addons: None, mark: crate::put_in::Mark::none() };
+        let swap = |removed: Vec<String>, backup| Swap { staging: staging.clone(), dest: dest.clone(), gone: removed.clone(), removed, backup, addons: None, mark: crate::put_in::Mark::none(), was: None };
         swap(Vec::new(), None).run().unwrap();
         assert_eq!(hashes(&dest), hashes(&v1));
         put(dest.join("saves/mine.sav"), b"mine");
@@ -3141,6 +3147,19 @@ mod tests {
         drop(update);
         assert!(l.counters.received.load(Ordering::SeqCst) < 6 << 20, "a changed 100 bytes is not a whole new exe");
         assert_eq!(hashes(&dest), before, "the game is untouched until the swap");
+
+        // The dropped file, as the old build has it, then changed by the player
+        // (its size the same), then deleted by them.
+        let mine = || changed_here(&old, &dest, &work.removed);
+        let released = std::fs::read(dest.join("data/b.pak")).unwrap();
+        assert!(mine().is_empty());
+        let mut edited = released.clone();
+        edited[7] ^= 1;
+        put(dest.join("data/b.pak"), &edited);
+        assert!(mine().contains("data/b.pak"));
+        std::fs::remove_file(dest.join("data/b.pak")).unwrap();
+        assert!(mine().is_empty());
+        put(dest.join("data/b.pak"), &released);
 
         let backup = Backup {
             root: tmp.path().join("backups"),
@@ -3196,7 +3215,7 @@ mod tests {
             let marked = marked.clone();
             crate::put_in::Mark::told(stood, move |on| marked.lock().unwrap().push(on))
         };
-        let swap = |removed: &[String], stood| Swap { staging: staging.clone(), dest: dest.clone(), gone: removed.to_vec(), removed: removed.to_vec(), backup: None, addons: None, mark: mark(stood) };
+        let swap = |removed: &[String], stood| Swap { staging: staging.clone(), dest: dest.clone(), gone: removed.to_vec(), removed: removed.to_vec(), backup: None, addons: None, mark: mark(stood), was: None };
         let fetch = |m: Arc<Manifest>, id: String, work: &Work| {
             let install = Arc::new(start_or_resume(m, &id, &staging, work.files.clone(), |_| Ok(())).unwrap());
             install.fill_from(&work.local, None, &|_| {}).unwrap();

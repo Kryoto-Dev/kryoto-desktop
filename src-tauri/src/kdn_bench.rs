@@ -164,7 +164,7 @@ async fn one_install() {
         blocking(move || install.finish()).await.unwrap().unwrap();
         step("downloadAndInstall", &mut steps);
         most = most.max(peak.take().map(Peak::end).unwrap_or(0));
-        let swap = Swap { staging, dest: dest.clone(), removed: Vec::new(), gone: Vec::new(), backup: None, addons: None, mark: crate::put_in::Mark::none() };
+        let swap = Swap { staging, dest: dest.clone(), removed: Vec::new(), gone: Vec::new(), backup: None, addons: None, mark: crate::put_in::Mark::none(), was: None };
         blocking(move || swap.run()).await.unwrap().unwrap();
         step("intoPlace", &mut steps);
     } else {

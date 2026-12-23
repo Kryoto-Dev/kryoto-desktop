@@ -6897,6 +6897,17 @@ pub(crate) fn set_repair_aside<R: Runtime>(app: &AppHandle<R>, dest: &Path, exis
     Ok((repair_lock, achievements_back))
 }
 
+/// What the installed release's record lists (community_offer.rs), as paths in
+/// `dest` as they were then, without what an add-on or Kryoto itself put there.
+fn old_files(game: &LibraryGame, dest: &Path) -> std::collections::BTreeMap<String, kryoto_repair::community::Stamp> {
+    let root = Path::new(&game.install_dir);
+    let Some(record) = crate::community_offer::read_json::<crate::community_offer::ReleaseRecord>(&root.join(crate::community_offer::RELEASE_RECORD)).filter(|r| r.unpacked) else {
+        return Default::default();
+    };
+    let (ours, _) = crate::release_files::kryoto_changes(game, root);
+    record.files.iter().filter(|(rel, _)| !ours.contains(&crate::release_files::key(rel))).filter_map(|(rel, s)| Some((from_root(root, dest, rel)?, *s))).collect()
+}
+
 /// What an archive put-in that was cut off goes on from (`put_in::Note`).
 fn half_in<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate::settings::Settings) -> Option<crate::put_in::Note> {
     let item = snapshot(app, id)?;
@@ -7021,6 +7032,8 @@ async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate::set
         crate::game_update::forget_unfinished(&crate::game_update::data_dir(app), slug);
     }
     let (listed, row) = (archive_entries.clone(), id.to_string());
+    // The files of the build before, for the ones whose name only changes case.
+    let was = existing.as_ref().map(|g| old_files(g, &dest)).unwrap_or_default();
     let (gone_app, gone_item) = (app.clone(), item.clone());
     let damaged = tauri::async_runtime::spawn_blocking(move || -> Result<Unpacked, String> {
         let (title, parent) = (title_clone, parent_clone);
@@ -7101,9 +7114,14 @@ async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate::set
             Some(n) => n.top_in(&staging_clone),
             None => single_child_dir(&staging_clone).unwrap_or_else(|| staging_clone.clone()),
         };
+        let (staged, over_addons) = match &half {
+            Some(n) => (n.files.iter().map(|(rel, _)| rel.clone()).collect(), n.over_addons.clone()),
+            None => (staged_files(&top), shipped(&top, &dest_clone)),
+        };
+        let recased = kryoto_depot::diff::recased(&dest_clone, was.keys().map(String::as_str), staged.iter().map(String::as_str));
         let journal = match &update_backup {
             Some((root, data)) => {
-                let mut j = crate::game_update::prepare(crate::game_update::Prepare {
+                let p = crate::game_update::Prepare {
                     slug: &journal_slug,
                     title: &title,
                     staging: &top,
@@ -7111,18 +7129,14 @@ async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate::set
                     backup_root: root,
                     from_version: from_version.clone(),
                     to_version: to_version.clone(),
-                })?;
-                j.from_manifest = from_manifest.clone();
+                };
+                let mut j = crate::game_update::prepare_with(p, &recased, from_manifest.clone())?;
                 j.before = before;
                 j.previous = crate::game_update::remember(data, &j);
                 let _ = j.save();
                 Some(j)
             }
             None => None,
-        };
-        let (staged, over_addons) = match &half {
-            Some(n) => (n.files.iter().map(|(rel, _)| rel.clone()).collect(), n.over_addons.clone()),
-            None => (staged_files(&top), shipped(&top, &dest_clone)),
         };
         // Unpacked in place, the archive is used up: these files are the only copy.
         if half.is_none() && !archive.is_file() {
@@ -7153,6 +7167,8 @@ async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate::set
                 None => format!("Installing into {} failed: {e}", dest_clone.display()),
             });
         }
+        let mine = |rel: &str| journal.is_none() && was.get(rel).is_some_and(|then| kryoto_repair::community::stamp(&dest_clone.join(rel)).is_some_and(|now| now != *then));
+        crate::put_in::drop_files(&dest_clone, &recased, &mine, &crate::safe_delete::trash);
         Ok((damaged, journal, staged, over_addons))
     })
     .await
@@ -8661,12 +8677,47 @@ mod tests {
         let files = ["a.pak", "half.exe", "z.pak"].map(|f| (f.to_string(), 3)).to_vec();
         crate::put_in::Note { row: "r".into(), dest: game.clone(), top: String::new(), files, over_addons: vec![], damaged: vec![], listed: None }.write(&staging).unwrap();
         crate::put_in::put(h, "half", Some("3".into())).unwrap();
-        rows_for_test(h, vec![Download { staging: Some(staging.to_string_lossy().into_owned()), meta: CatalogMeta { version: Some("3".into()), ..row.meta.clone() }, ..row }]);
+        rows_for_test(h, vec![Download { staging: Some(staging.to_string_lossy().into_owned()), meta: CatalogMeta { version: Some("3".into()), ..row.meta.clone() }, ..row.clone() }]);
         assert!(half_in(h, "r", &settings).is_some());
         install(h, "r", &settings, &flag).await.unwrap();
         assert_eq!(["a.pak", "half.exe", "z.pak", "mine.sav"].map(read), ["new", "new", "new", "mine"]);
         assert_eq!((entry().going_in, entry().version.as_deref()), (None, Some("3")));
         assert!(!staging.exists() && !game.join(crate::put_in::NOTE).exists());
+
+        // A build that only changes a name's case, where the disk tells the two
+        // apart (Linux; a folder set so on Windows): the old one goes.
+        std::fs::remove_dir_all(&game).unwrap();
+        std::fs::create_dir_all(&game).unwrap();
+        #[cfg(windows)]
+        let apart = std::process::Command::new("fsutil").args(["file", "setCaseSensitiveInfo"]).arg(&game).arg("enable").output().is_ok_and(|o| o.status.success());
+        #[cfg(not(windows))]
+        let apart = cfg!(target_os = "linux");
+        if apart {
+            use std::io::Write;
+            std::fs::create_dir_all(game.join("Data")).unwrap();
+            std::fs::write(game.join("Data/x.pak"), "old").unwrap();
+            std::fs::write(game.join("half.exe"), "old").unwrap();
+            let record = crate::community_offer::ReleaseRecord { files: kryoto_repair::community::stamp_tree(&game), unpacked: true, ..Default::default() };
+            std::fs::write(game.join(crate::community_offer::RELEASE_RECORD), serde_json::to_vec(&record).unwrap()).unwrap();
+            let real = dunce::canonicalize(&game).unwrap().to_string_lossy().into_owned();
+            library::update(h, |games| {
+                games[0].install_dir = real.clone();
+                Ok(())
+            })
+            .unwrap();
+            let mut zip = zip::ZipWriter::new(std::fs::File::create(&archive).unwrap());
+            for f in ["data/x.pak", "half.exe"] {
+                zip.start_file(f, zip::write::SimpleFileOptions::default()).unwrap();
+                zip.write_all(b"new").unwrap();
+            }
+            zip.finish().unwrap();
+            rows_for_test(h, vec![Download { meta: CatalogMeta { version: Some("4".into()), ..row.meta.clone() }, ..row }]);
+            install(h, "r", &settings, &flag).await.unwrap();
+            assert_eq!((read("data/x.pak").as_str(), read("half.exe").as_str()), ("new", "new"));
+            assert!(!game.join("Data").exists(), "the old name is gone");
+        } else {
+            eprintln!("no folder that tells names apart here: the case part did not run");
+        }
         let _ = std::fs::remove_dir_all(data);
     }
 

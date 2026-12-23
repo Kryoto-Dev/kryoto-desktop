@@ -177,7 +177,7 @@ async fn install_and_check(job: Job) {
         let install = begin(&old, &old_id, &staging, old.files_of(&[])).await;
         fetch_missing(install.clone(), &line).await.unwrap();
         blocking(move || install.finish()).await.unwrap().unwrap();
-        let swap = Swap { staging: staging.clone(), dest: dest.clone(), removed: Vec::new(), gone: Vec::new(), backup: None, addons: None, mark: crate::put_in::Mark::none() };
+        let swap = Swap { staging: staging.clone(), dest: dest.clone(), removed: Vec::new(), gone: Vec::new(), backup: None, addons: None, mark: crate::put_in::Mark::none(), was: None };
         blocking(move || swap.run()).await.unwrap().unwrap();
         update_and_undo(&job, &old, &old_id, &dest, &staging).await;
         return;
@@ -197,7 +197,7 @@ async fn install_and_check(job: Job) {
         install.fill_from(&found.chunks, None, &|_| {}).unwrap();
         fetch_missing(install.clone(), &line).await.unwrap();
         blocking(move || install.finish()).await.unwrap().unwrap();
-        let swap = Swap { staging, dest: dest.clone(), removed: Vec::new(), gone: Vec::new(), backup: None, addons: None, mark: crate::put_in::Mark::none() };
+        let swap = Swap { staging, dest: dest.clone(), removed: Vec::new(), gone: Vec::new(), backup: None, addons: None, mark: crate::put_in::Mark::none(), was: None };
         blocking(move || swap.run()).await.unwrap().unwrap();
         let ready = started.elapsed().as_secs_f64();
         let (files, bytes) = check_files(&m, &dest);
@@ -228,7 +228,7 @@ async fn install_and_check(job: Job) {
     }
     fetch_missing(install.clone(), &line).await.unwrap();
     blocking(move || install.finish()).await.unwrap().unwrap();
-    let swap = Swap { staging, dest: dest.clone(), removed: Vec::new(), gone: Vec::new(), backup: None, addons: None, mark: crate::put_in::Mark::none() };
+    let swap = Swap { staging, dest: dest.clone(), removed: Vec::new(), gone: Vec::new(), backup: None, addons: None, mark: crate::put_in::Mark::none(), was: None };
     blocking(move || swap.run()).await.unwrap().unwrap();
     let ready = started.elapsed().as_secs_f64();
     let (files, bytes) = check_files(&m, &dest);
@@ -261,7 +261,7 @@ async fn update_and_undo(job: &Job, old: &Manifest, old_id: &str, dest: &Path, s
         before: None,
         from_parts: None,
     };
-    let swap = Swap { staging: staging.to_path_buf(), dest: dest.to_path_buf(), gone: work.removed.clone(), removed: work.removed, backup: Some(backup), addons: None, mark: crate::put_in::Mark::none() };
+    let swap = Swap { staging: staging.to_path_buf(), dest: dest.to_path_buf(), gone: work.removed.clone(), removed: work.removed, backup: Some(backup), addons: None, mark: crate::put_in::Mark::none(), was: None };
     let (journal, ..) = blocking(move || swap.run()).await.unwrap().unwrap();
     let ready = started.elapsed().as_secs_f64();
     let (files, bytes) = check_files(&new, dest);
@@ -424,7 +424,7 @@ async fn parts_and_a_layered_addon_from_kryo_to() {
     let put = |work: (Vec<String>, Vec<crate::addons::InstalledAddon>)| {
         let theirs = addon_files(&game(&work.1), &dest, &dest);
         let removed = work.0.iter().filter(|p| !theirs.contains(&crate::release_files::key(p))).cloned().collect();
-        let (_, over, list) = Swap { staging: staging.clone(), dest: dest.clone(), removed, gone: work.0, backup: None, addons: Some((dest.clone(), work.1)), mark: crate::put_in::Mark::none() }.run().unwrap();
+        let (_, over, list) = Swap { staging: staging.clone(), dest: dest.clone(), removed, gone: work.0, backup: None, addons: Some((dest.clone(), work.1)), mark: crate::put_in::Mark::none(), was: None }.run().unwrap();
         assert!(over.is_empty(), "written over: {over:?}");
         list
     };

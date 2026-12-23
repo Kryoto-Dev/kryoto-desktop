@@ -460,6 +460,28 @@ pub(crate) fn flush(path: &Path) -> std::io::Result<()> {
     }
 }
 
+/// `flush` for many files, eight at a time: one by one, a game's thousands of
+/// small files take several times as long. One that is gone is no error.
+pub(crate) fn flush_all(paths: Vec<PathBuf>) -> Result<(), String> {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let failed = std::sync::Mutex::new(None);
+    std::thread::scope(|s| {
+        for _ in 0..paths.len().min(8) {
+            s.spawn(|| {
+                while let Some(path) = paths.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                    match flush(path) {
+                        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                            failed.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert(format!("{}: {e}", path.display()));
+                        }
+                        _ => {}
+                    }
+                }
+            });
+        }
+    });
+    failed.into_inner().unwrap_or_else(|p| p.into_inner()).map_or(Ok(()), Err)
+}
+
 /// Each installed game also keeps its own entry in its folder
 /// (`.kryoto-game.json`), so a lost list can be rebuilt exactly from the
 /// folders themselves. Best effort: a read-only folder just has none.

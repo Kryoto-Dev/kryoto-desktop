@@ -19,6 +19,8 @@ use tauri::{AppHandle, Runtime};
 pub(crate) struct Mark {
     /// It stood already: an earlier put-in never finished.
     stood: bool,
+    /// There is a game to mark: what goes in is flushed before the mark goes.
+    game: bool,
     #[allow(clippy::type_complexity)]
     set: Box<dyn Fn(bool) -> Result<(), String> + Send>,
 }
@@ -27,20 +29,21 @@ impl Mark {
     /// `what`: the build going in. No mark for a game not in the library yet:
     /// there is nothing to press Play on.
     pub fn on<R: Runtime>(app: &AppHandle<R>, game: Option<&LibraryGame>, what: String) -> Mark {
-        let Some(game) = game else { return Mark { stood: false, set: Box::new(|_| Ok(())) } };
+        let Some(game) = game else { return Mark { stood: false, game: false, set: Box::new(|_| Ok(())) } };
         let (app, id) = (app.clone(), game.id.clone());
-        Mark { stood: game.going_in.is_some(), set: Box::new(move |on| put(&app, &id, on.then(|| what.clone()))) }
+        Mark { stood: game.going_in.is_some(), game: true, set: Box::new(move |on| put(&app, &id, on.then(|| what.clone()))) }
     }
 
     #[cfg(test)]
     pub fn none() -> Mark {
-        Mark { stood: false, set: Box::new(|_| Ok(())) }
+        Mark { stood: false, game: false, set: Box::new(|_| Ok(())) }
     }
 
     #[cfg(test)]
     pub fn told(stood: bool, set: impl Fn(bool) + Send + 'static) -> Mark {
         Mark {
             stood,
+            game: true,
             set: Box::new(move |on| {
                 set(on);
                 Ok(())
@@ -73,17 +76,61 @@ pub(crate) fn put<R: Runtime>(app: &AppHandle<R>, id: &str, what: Option<String>
     })
 }
 
-/// Move `from` into the game at `to`, marked first. One that fails before
-/// anything went in leaves the game as it was, and unmarked.
+/// Move `from` into the game at `to`, marked first, and on the disk before it
+/// returns: the mark goes next, and a power cut after that must find whole
+/// files. One that fails before anything went in leaves the game as it was, and
+/// unmarked.
 pub(crate) fn merge(mark: &Mark, from: &Path, to: &Path) -> Result<(), String> {
     (mark.set)(true)?;
+    let files = if mark.game { downloads::staged_files(from) } else { Vec::new() };
     let touched = Cell::new(false);
     downloads::move_tree_noting(from, to, &touched).map_err(|e| {
         if !touched.get() {
             mark.back();
         }
         e.to_string()
-    })
+    })?;
+    library::flush_all(files.iter().map(|rel| to.join(rel)).collect()).unwrap_or_else(|e| crate::logging::warn("put-in", &format!("{}: {e}", to.display())));
+    Ok(())
+}
+
+/// The files the new build no longer has go (`rels`, inside `dest`), and the
+/// folders they leave empty. One the player changed (`mine`) is not lost: it
+/// goes to the Recycle Bin (`bin`), and stays when that cannot take it.
+pub(crate) fn drop_files(dest: &Path, rels: &[String], mine: &dyn Fn(&str) -> bool, bin: &dyn Fn(&[PathBuf]) -> Result<(), String>) {
+    let mut kept = Vec::new();
+    let mut gone = Vec::new();
+    for rel in rels {
+        if !kryoto_depot::local::no_links_below(dest, rel) {
+            crate::logging::warn("put-in", &format!("{rel} is behind a link in the game's folder: left alone"));
+            continue;
+        }
+        let path = kryoto_depot::local::join(dest, rel);
+        if mine(rel) {
+            crate::logging::info("put-in", &format!("{rel} is not in the new build, and it was changed on this PC: into the Recycle Bin"));
+            kept.push(path);
+            continue;
+        }
+        match std::fs::remove_file(&path) {
+            Ok(()) => gone.push(path),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => crate::logging::warn("put-in", &format!("{rel} is not in the new build and could not be removed: {e}")),
+        }
+    }
+    if !kept.is_empty() {
+        match bin(&kept) {
+            Ok(()) => gone.append(&mut kept),
+            Err(e) => crate::logging::warn("put-in", &format!("{} changed files the new build does not have stay in {}: {e}", kept.len(), dest.display())),
+        }
+    }
+    // Folders the release leaves empty go too, never one with something in it.
+    for path in gone {
+        for dir in path.ancestors().skip(1).take_while(|d| *d != dest) {
+            if std::fs::remove_dir(dir).is_err() {
+                break;
+            }
+        }
+    }
 }
 
 /// Left in the staging folder, beside the files, when the archive they came
@@ -241,6 +288,33 @@ pub(crate) mod tests {
             assert_eq!(said().iter().map(|m| m.0).collect::<Vec<_>>(), [true]);
         }
     }
+    #[test]
+    fn a_file_the_new_build_drops_is_kept_when_the_player_changed_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (game, bin) = (tmp.path().join("Game"), tmp.path().join("bin"));
+        std::fs::create_dir_all(&bin).unwrap();
+        let rels = ["mods/list.txt".to_string(), "old/a.pak".into(), "never-there.txt".into()];
+        let fill = || {
+            put_file(&game.join("mods/list.txt"), "the player's");
+            put_file(&game.join("old/a.pak"), "the release's");
+        };
+        let mine = |rel: &str| rel == "mods/list.txt";
+        fill();
+        drop_files(&game, &rels, &mine, &|paths| {
+            for p in paths {
+                std::fs::rename(p, bin.join(p.file_name().unwrap())).map_err(|e| e.to_string())?;
+            }
+            Ok(())
+        });
+        assert_eq!(std::fs::read_to_string(bin.join("list.txt")).unwrap(), "the player's");
+        assert!(!bin.join("a.pak").exists() && !game.join("old").exists() && !game.join("mods").exists());
+        // No Recycle Bin on that drive: it stays where it is.
+        fill();
+        drop_files(&game, &rels, &mine, &|_| Err("no bin".into()));
+        assert_eq!(std::fs::read_to_string(game.join("mods/list.txt")).unwrap(), "the player's");
+        assert!(!game.join("old").exists());
+    }
+
     const STAYS_OUT: [&str; 2] = downloads::STAYS;
 
     #[test]
