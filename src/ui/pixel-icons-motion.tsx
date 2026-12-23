@@ -6,17 +6,16 @@
  * in that style, fills them into the icons, and its CSS switches the pictures.
  *
  * `<PixelIconMotion />` is mounted once per app. From then on, hovering or
- * focusing a button, link, tab or menu item moves the icons inside it once:
- * up a cell and back (`LIFT`), or the icon's own motion where that says what
- * it does (`ANIM`). It is one short eased movement of the picture itself, or
- * of one part of it, so any moment of it is still the icon, and it ends
- * exactly where it began. Nothing in the markup changes: the browser animates
- * the path that is already there.
+ * focusing a button, link, tab or menu item moves the icons inside it once, in
+ * either style: up a cell and back (`LIFT`), or the icon's own motion where
+ * that says what it does (`ANIM`). It is one short eased movement of the
+ * picture itself, or of the part its drawing marks, and it ends exactly where
+ * it began. Nothing in the markup changes: the browser animates what is
+ * already there.
  *
  * An icon with `animate-spin` turns while it spins; the spinner (`Loader2`)
  * runs an arc around a dim ring, cell by cell. Nothing plays with reduced
- * motion (the system's setting, or `data-motion="reduced"`), and hover motion
- * not in the Classic style (`data-icons="classic"`).
+ * motion (the system's setting, or `data-motion="reduced"`).
  *
  * `<PixelSplash icon="Download" />` is the big variant, for empty states,
  * setups and splash screens: the picture rises into place row by row, with
@@ -27,37 +26,56 @@
  */
 
 import { useEffect, type CSSProperties, type ReactElement } from 'react'
-import { ANIM, GRID, LIFT, PIXEL_ICONS, artOffset, boxOf, deviceCell, gridPaths, parseArt, type IconAnim, type LucideIcon, type PixelIconName } from './pixel-icons'
+import { PIXEL_SCENE_CSS } from './pixel-scene'
+import { ANIM, GRID, LIFT, artOffset, boxOf, cellsOf, fitOf, gridPaths, iconPaths, type Grid, type IconAnim, type LucideIcon, type PixelIconName } from './pixel-icons'
 
 type Motion = { frames: Keyframe[]; ms: number }
 
 const OUT = 'cubic-bezier(.2,.7,.3,1)'
 const BACK = 'cubic-bezier(.45,0,.3,1)'
 
-/** One hover's movement as keyframes, in cells (the picture's own units). It starts and ends on the still picture. */
-export function motionOf(anim: IconAnim): Motion {
+/** One hover's movement as keyframes. `unit` is a cell in the picture's own units. It starts and ends on the still picture. */
+export function motionOf(anim: IconAnim, unit = 1, grid: number = GRID): Motion {
   // Smooth edges while it moves; the crisp ones are back the moment it ends.
   const smooth = (frames: Keyframe[]): Keyframe[] => frames.map((f) => ({ shapeRendering: 'auto', ...f }))
   const outAndBack = (away: Keyframe, home: Keyframe, ms: number): Motion => ({
     frames: smooth([{ ...home, easing: OUT }, { ...away, offset: 0.4, easing: BACK }, home]),
     ms,
   })
+  const slide = (x: number, y: number) => `translate(${+(x * unit).toFixed(2)}px, ${+(y * unit).toFixed(2)}px)`
   switch (anim.k) {
     case 'move':
-      return outAndBack({ transform: `translate(${anim.x}px, ${anim.y}px)` }, { transform: 'translate(0px, 0px)' }, 260)
+      return outAndBack({ transform: slide(anim.x, anim.y) }, { transform: slide(0, 0) }, 280)
+    case 'pass': {
+      // Out past the edge of the box, and in again from the other side.
+      const far = grid + 1
+      return {
+        frames: smooth([
+          { transform: slide(0, 0), offset: 0, easing: 'cubic-bezier(.5,0,.9,.6)' },
+          { transform: slide(anim.x * far, anim.y * far), offset: 0.42, easing: 'steps(1, end)' },
+          { transform: slide(-anim.x * far, -anim.y * far), offset: 0.43, easing: 'cubic-bezier(.1,.6,.2,1)' },
+          { transform: slide(0, 0), offset: 1 },
+        ]),
+        ms: 440,
+      }
+    }
     case 'swing': {
       const transformOrigin = `${anim.at[0] * 100}% ${anim.at[1] * 100}%`
       const to = (deg: number, offset: number) => ({ transform: `rotate(${deg}deg)`, transformOrigin, offset, easing: 'ease-in-out' })
-      return { frames: smooth([to(0, 0), to(anim.deg, 0.3), to(-anim.deg / 2, 0.68), to(0, 1)]), ms: 300 }
+      return { frames: smooth([to(0, 0), to(anim.deg, 0.28), to(-anim.deg / 2, 0.64), to(0, 1)]), ms: 380 }
     }
     case 'turn':
-      return { frames: smooth([{ transform: 'rotate(0deg)', easing: BACK }, { transform: `rotate(${anim.deg}deg)` }]), ms: 300 }
+      return { frames: smooth([{ transform: 'rotate(0deg)', easing: BACK }, { transform: `rotate(${anim.deg}deg)` }]), ms: Math.abs(anim.deg) > 180 ? 440 : 340 }
     case 'beat':
-      return outAndBack({ transform: `scale(${anim.to ?? 1.16})` }, { transform: 'scale(1)' }, 260)
+      return outAndBack({ transform: `scale(${anim.to ?? 1.16})` }, { transform: 'scale(1)' }, 280)
+    case 'grow':
+      return outAndBack({ transform: `scaleY(${anim.to})`, transformOrigin: '50% 100%' }, { transform: 'scaleY(1)', transformOrigin: '50% 100%' }, 320)
     case 'blink':
-      return outAndBack({ transform: 'scaleY(0.2)' }, { transform: 'scaleY(1)' }, 240)
+      return outAndBack({ transform: 'scaleY(0.15)' }, { transform: 'scaleY(1)' }, 260)
+    case 'flip':
+      return outAndBack({ transform: 'scaleX(0.12)' }, { transform: 'scaleX(1)' }, 340)
     case 'fade':
-      return outAndBack({ opacity: 0.25 }, { opacity: 1 }, 300)
+      return outAndBack({ opacity: 0.2 }, { opacity: 1 }, 340)
   }
 }
 
@@ -65,25 +83,21 @@ export function motionOf(anim: IconAnim): Motion {
 const TURN = 24
 const TURN_STEP = 45
 const ARC = 135
-let spinner: Array<[string, string]> | null = null
-export function spinnerFrames(): Array<[string, string]> {
-  if (spinner) return spinner
-  const ring = parseArt(PIXEL_ICONS.ART.Loader)
-  const mid = (GRID - 1) / 2
+const spinner: Partial<Record<Grid, Array<[string, string]>>> = {}
+export function spinnerFrames(grid: Grid = GRID): Array<[string, string]> {
+  const ring = cellsOf('Loader', grid)
+  const mid = (grid - 1) / 2
   const angle = (x: number, y: number) => ((Math.atan2(x - mid, mid - y) * 180) / Math.PI + 360) % 360
-  spinner = Array.from({ length: TURN }, (_, i) => {
+  return (spinner[grid] ??= Array.from({ length: TURN }, (_, i) => {
     const from = (i * 360) / TURN
-    const [full, dim] = gridPaths(ring.map((row, y) => row.map((v, x) => (!v ? 0 : (angle(x, y) - from + 360) % 360 < ARC ? 2 : 1))))
-    return [dim, full]
-  })
-  return spinner
+    return gridPaths(ring.map((row, y) => row.map((v, x) => (!v ? 0 : (angle(x, y) - from + 360) % 360 < ARC ? 2 : 1))))
+  }))
 }
 
 // --- playing -------------------------------------------------------------------
 
-/** Whether `el` holds still: in the Classic style, or with reduced motion. */
+/** Whether `el` holds still, for a reader who asked for less motion. */
 function still(el: Element): boolean {
-  if (el.closest('[data-icons="classic"]')) return true
   if (el.closest('[data-motion="reduced"]')) return true
   if (el.closest('[data-motion="full"]')) return false
   return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -94,13 +108,24 @@ export function playIcon(svg: SVGSVGElement, force = false): void {
   if (svg.hasAttribute('data-kp-loop')) return
   if (!force && still(svg)) return
   const name = svg.getAttribute('data-kp') as PixelIconName | null
-  const part = svg.querySelector<SVGPathElement>(':scope > svg.kp-p > path.kp-m')
+  const inner = svg.querySelector<SVGSVGElement>(':scope > svg.kp-p')
+  if (!name || !inner) return
+  const lines = document.documentElement.hasAttribute('data-kp-classic') && inClassic()
+  const part = svg.querySelector<SVGGraphicsElement>(lines ? ':scope > use.kp-m' : ':scope > svg.kp-p > path.kp-m')
   // Pointed at again while it is still moving: let it finish.
-  if (!name || !part?.animate || part.getAnimations().length) return
+  if (!part?.animate || part.getAnimations().length) return
   // Measured again where it stands now: a pop-in may have been mid-scale before.
-  snapIcon(svg)
-  const { frames, ms } = motionOf(ANIM[name] ?? LIFT)
-  part.animate(frames, ms)
+  if (!lines) snapIcon(svg)
+  const anim = ANIM[name] ?? LIFT
+  const grid = Number(inner.dataset.kpG) || GRID
+  const { frames, ms } = lines ? motionOf(anim, 24 / GRID) : motionOf(anim, 1, grid)
+  const play = part.animate(frames, ms)
+  if (anim.k !== 'pass') return
+  // It leaves through the edge of its box, so nothing shows outside that meanwhile.
+  const box = lines ? svg : inner
+  box.style.overflow = 'hidden'
+  const done = () => box.style.removeProperty('overflow')
+  play.finished.then(done, done)
 }
 
 /** Play every icon under `root` (the gallery and the recordings use this). */
@@ -162,12 +187,13 @@ function onFocus(e: FocusEvent) {
 /** Every spinner shows the same moment, so two on one page turn together. */
 function loopTick() {
   if (document.hidden) return
-  const frame = spinnerFrames()[Math.floor(performance.now() / TURN_STEP) % TURN]
-  if (!frame) return
+  const step = Math.floor(performance.now() / TURN_STEP) % TURN
   for (const svg of spinners) {
     if (still(svg)) continue
-    const paths = svg.querySelectorAll(':scope > svg.kp-p > path')
-    if (paths[1]?.getAttribute('d') === frame[1]) continue
+    const inner = svg.querySelector<SVGSVGElement>(':scope > svg.kp-p')
+    const frame = spinnerFrames(Number(inner?.dataset.kpG) === 12 ? 12 : 14)[step]
+    const paths = inner?.querySelectorAll(':scope > path')
+    if (!frame || !paths || paths[1]?.getAttribute('d') === frame[1]) continue
     paths[0]?.setAttribute('d', frame[0])
     paths[1]?.setAttribute('d', frame[1])
   }
@@ -181,20 +207,27 @@ function loopTick() {
  * lands (half a pixel in, beside text) can still put cell edges between
  * device pixels, and then some cells draw a pixel wider or taller than the
  * rest. On the page, each icon's pixel picture is re-fitted to the device
- * pixels it actually covers: whole pixels per cell, the picture centred, its
- * edges on the pixel grid.
+ * pixels it actually covers: the drawing that suits them best (`fitOf`), whole
+ * pixels per cell, the picture centred, its edges on the pixel grid.
  */
-function applyIconSnap(inner: SVGSVGElement, box: DOMRect, dpr: number) {
+function applyIconSnap(svg: SVGSVGElement, inner: SVGSVGElement, box: DOMRect, dpr: number) {
+  const name = svg.getAttribute('data-kp') as PixelIconName
   const across = box.width * dpr
-  const cell = deviceCell(Math.round(box.width * 100) / 100, dpr)
+  const { grid, cell } = fitOf(across)
   const span = across / cell
-  const [dx = 0, dy = 0] = (inner.dataset.kpO ?? '').split(' ').map(Number)
+  const [dx, dy] = artOffset(name, grid)
   const edge = (start: number, off: number) => {
-    const at = start * dpr + ((span - GRID) / 2 - off) * cell
+    const at = start * dpr + ((span - grid) / 2 - off) * cell
     return -(Math.round(at) - start * dpr) / cell
   }
   const view = `${edge(box.left, dx).toFixed(4)} ${edge(box.top, dy).toFixed(4)} ${span.toFixed(4)} ${span.toFixed(4)}`
   if (inner.getAttribute('viewBox') !== view) inner.setAttribute('viewBox', view)
+  if (inner.dataset.kpG === String(grid)) return
+  // The page's scale asks for the other drawing than the one the server picked.
+  inner.dataset.kpG = String(grid)
+  const loop = svg.getAttribute('data-kp-loop') === 'loop'
+  const paths = loop ? spinnerFrames(grid)[0] : iconPaths(name, svg.hasAttribute('data-kp-filled'), grid)
+  inner.querySelectorAll(':scope > path').forEach((path, i) => path.setAttribute('d', paths?.[i] ?? ''))
 }
 
 function snapIcon(svg: SVGSVGElement) {
@@ -202,7 +235,7 @@ function snapIcon(svg: SVGSVGElement) {
   if (!inner) return
   const box = svg.getBoundingClientRect()
   if (!box.width || !box.height) return
-  applyIconSnap(inner, box, window.devicePixelRatio || 1)
+  applyIconSnap(svg, inner, box, window.devicePixelRatio || 1)
 }
 
 /**
@@ -252,7 +285,7 @@ function queueSnap(els: Iterable<Element>) {
     if (!batch.length) return
     const dpr = window.devicePixelRatio || 1
     // Phase 1: batch every layout read before any DOM/style write (avoids forced reflow thrashing).
-    const iconReads: Array<{ inner: SVGSVGElement; box: DOMRect }> = []
+    const iconReads: Array<{ svg: SVGSVGElement; inner: SVGSVGElement; box: DOMRect }> = []
     const matrixReads: Array<{ el: HTMLElement; width: number }> = []
     for (const el of batch) {
       if (!el.isConnected) continue
@@ -260,14 +293,14 @@ function queueSnap(els: Iterable<Element>) {
         const inner = el.querySelector<SVGSVGElement>(':scope > svg.kp-p')
         if (!inner) continue
         const box = el.getBoundingClientRect()
-        if (box.width && box.height) iconReads.push({ inner, box })
+        if (box.width && box.height) iconReads.push({ svg: el, inner, box })
       } else if (el instanceof HTMLElement) {
         const width = el.getBoundingClientRect().width
         if (width) matrixReads.push({ el, width })
       }
     }
     // Phase 2: batch every DOM/style write.
-    for (const r of iconReads) applyIconSnap(r.inner, r.box, dpr)
+    for (const r of iconReads) applyIconSnap(r.svg, r.inner, r.box, dpr)
     for (const r of matrixReads) applyMatrixSnap(r.el, r.width, dpr)
   }, 0)
 }
@@ -305,9 +338,15 @@ function addClassicSprite() {
   sprite.setAttribute('width', '0')
   sprite.setAttribute('height', '0')
   sprite.setAttribute('style', 'position:absolute;width:0;height:0;overflow:hidden')
-  sprite.innerHTML = Object.entries(classic)
-    .map(([name, shape]) => `<symbol id="kp-c-${name}">${shape}</symbol>`)
-    .join('')
+  sprite.innerHTML =
+    // What a struck-through icon is cut with, so the line stands clear of it.
+    '<mask id="kp-off" maskUnits="userSpaceOnUse" x="-1" y="-1" width="26" height="26"><rect x="-1" y="-1" width="26" height="26" fill="#fff"/><path d="M0 0l24 24" fill="none" stroke="#000" stroke-width="6"/></mask>' +
+    Object.entries(classic)
+      .map(([name, shape]) => {
+        const [stays, moves] = shape.split('|')
+        return `<symbol id="kp-c-${name}">${stays}</symbol><symbol id="kp-m-${name}">${moves}</symbol>`
+      })
+      .join('')
   document.body.appendChild(sprite)
   document.documentElement.setAttribute('data-kp-classic', '')
 }
@@ -332,6 +371,8 @@ function onAdded(records: MutationRecord[]) {
     r.addedNodes.forEach((n) => {
       if (!(n instanceof Element) || !n.isConnected) return
       if (n.matches(SNAPPED)) found.push(n)
+      // A picture that turned solid (a liked heart) is new inside the same icon.
+      else if (n.matches('svg.kp-p') && n.parentElement) found.push(n.parentElement)
       else n.querySelectorAll(SNAPPED).forEach((s) => found.push(s))
       trackSpinners(n, true)
     })
@@ -430,7 +471,7 @@ html[data-icons="classic"][data-kp-classic] svg.kp-icon > svg.kp-p { display: no
 html[data-icons="classic"][data-kp-classic] svg.kp-icon > use.kp-l { display: inline }
 html[data-icons="classic"] svg.kp-icon.kp-spin { animation: kp-turn 1s linear infinite; transform-origin: center }
 @keyframes kp-turn { to { transform: rotate(360deg) } }
-svg.kp-icon path.kp-m { transform-box: fill-box; transform-origin: 50% 50% }
+svg.kp-icon .kp-m { transform-box: fill-box; transform-origin: 50% 50% }
 html:not([data-icons="classic"]) svg.kp-spin:not([data-kp="Loader"]) path.kp-m { shape-rendering: auto; animation: kp-half 1.5s cubic-bezier(.6,0,.4,1) infinite }
 @keyframes kp-half { 50% { transform: rotate(180deg); animation-timing-function: cubic-bezier(.6,0,.4,1) } to { transform: rotate(360deg) } }
 svg.kp-splash { display: block; overflow: visible }
@@ -479,7 +520,7 @@ export function PixelIconMotion({ stored = false }: { stored?: boolean }): React
   useEffect(() => install(), [])
   return (
     <style href="kryoto-pixel-icons" precedence="default">
-      {PIXEL_ICON_CSS}
+      {PIXEL_ICON_CSS + PIXEL_SCENE_CSS}
     </style>
   )
 }
@@ -521,9 +562,8 @@ export function PixelSplash({
   label?: string
 }) {
   const name = (typeof icon === 'string' ? icon : icon.displayName) as PixelIconName
-  const art = PIXEL_ICONS.ART[name] ?? PIXEL_ICONS.ART.Square
-  const [dx, dy] = artOffset(art)
-  const grid = parseArt(art)
+  const [dx, dy] = artOffset(name)
+  const grid = cellsOf(name).map((row) => row.map((v) => (v ? 1 : 0)))
   const lined = (boxOf(undefined, className ?? '') ?? LINES_FROM) >= LINES_FROM
   return (
     <svg

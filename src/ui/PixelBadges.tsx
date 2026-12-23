@@ -2,22 +2,24 @@ import type { CSSProperties } from 'react'
 import { cn } from '@/lib/utils'
 
 /**
- * Kryoto's two badges, drawn as pixel art on a cell grid (the same cells as
- * the ASCII motion everywhere else) so they read as ours and not as a stock
- * icon set's check.
+ * Kryoto's badges, drawn as pixel art 12 cells across, the same cells as the
+ * pixel icons, so they read as ours and not as a stock icon set's check.
  *
- * - The team gem: a cut crystal in the reader's accent, with a stepped glint
- *   that crosses it now and then. Team membership only.
- * - The verified shield: a check that draws itself in, cell by cell. A build
+ * - The team gem: a cut crystal in the reader's accent, and a light that
+ *   crosses it now and then. Team membership only.
+ * - The verified shield: a check that is drawn across it once. A build
  *   somebody ran and found working.
+ * - The seed and the contributor shield, below.
  *
- * Both are still with reduced motion (the system's setting or the site's):
+ * All are still with reduced motion (the system's setting or the site's): the
  * `.kryo-px` rules in the app's stylesheet (kryo.to's `app/globals.css`) turn
- * the motion off, and what is left is the finished picture. The seed and the
- * contributor shield below are drawn the same way.
+ * the motion off, and what is left is the finished picture.
+ *
+ * A badge sits in text of any size, but it is drawn at 12 px, or 24, 36... for
+ * text that is that big, so a cell is always a whole pixel.
  *
  * Art legend: `a` the badge, `h` a light facet, `w` the sparkle, `s` a shaded
- * facet, `d` the gem's girdle, `o` the mark cut into it, `.` empty.
+ * facet, `d` the gem's girdle, `o` the mark on it, `.` empty.
  *
  * THE SAME FILE LIVES IN KRYOTO DESKTOP, MOBILE AND FORGE (`PixelBadges.tsx`
  * or `pixel-badges.tsx` there). This copy is the source: `pnpm
@@ -27,85 +29,88 @@ import { cn } from '@/lib/utils'
 
 // prettier-ignore
 const GEM = [
-  '..hhaaass..',
-  '.hhwhaasss.',
-  'ddddddddddd',
-  '.hhaaaasss.',
-  '..haaasss..',
-  '...aasss...',
-  '....ass....',
-  '.....s.....',
+  '............',
+  '..hhhaaass..',
+  '.hwhhaaasss.',
+  'hwhhhaaassss',
+  'dddddddddddd',
+  '.hhaaaaasss.',
+  '..hhaaasss..',
+  '...haaass...',
+  '....aass....',
+  '.....as.....',
+  '............',
+  '............',
 ]
 
 // prettier-ignore
 const SHIELD = [
-  'aaaaaaaaa',
-  'ahhaaaaaa',
-  'ahaaaaaoa',
-  'aaaaaaoaa',
-  'aoaaaoaas',
-  'aaoaoaaas',
-  '.aaoaaas.',
-  '..aaass..',
-  '....s....',
+  'hhhhhhhhhhha',
+  'haaaaaaaaaas',
+  'haaaaaaaaoas',
+  'haaaaaaaooas',
+  'haoaaaaooaas',
+  'haooaaooaaas',
+  'haaooooaaaas',
+  'haaaooaaaass',
+  '.aaaaaaaass.',
+  '..aaaaaass..',
+  '...aaasss...',
+  '.....ss.....',
+]
+
+// prettier-ignore
+const BANG = [
+  '............', '............',
+  '.....oo.....',
+  '.....oo.....',
+  '.....oo.....',
+  '.....oo.....',
+  '............',
+  '.....oo.....',
+  '.....oo.....',
 ]
 
 /**
  * The seed: a comment planted while its game was still on its way. A sprout
- * of two leaves over a seed, in the reader's accent; the leaves unfold cell
- * by cell once, the way the shield's check draws itself.
+ * of two leaves over the soil, in the reader's accent; the leaves open once.
  *
- * Legend: `s` the seed, `t` the stem, `l` a leaf, `h` a leaf's lit cell.
+ * Legend: `t` the stem and the soil, `s` the soil's shade, `l` a leaf, `h` its lit edge.
  */
 // prettier-ignore
 const SEED = [
-  '.hl...lh.',
-  'lll.t.lll',
-  '.lll.lll.',
-  '...ltl...',
-  '....t....',
-  '....t....',
-  '...sss...',
-  '..sssss..',
+  '............',
+  '.hhl....lhh.',
+  'hllll..lllll',
+  '.llll..llll.',
+  '..llllllll..',
+  '.....tt.....',
+  '.....tt.....',
+  '.....tt.....',
+  '...tttttt...',
+  '..tttttttt..',
+  '.ssssssssss.',
+  '............',
 ]
 
-type Cell = { x: number; y: number; kind: string }
-
-function cells(art: string[]): Cell[] {
-  const out: Cell[] = []
-  art.forEach((row, y) => [...row].forEach((kind, x) => kind !== '.' && out.push({ x, y, kind })))
-  return out
+/** The cells of these kinds as one path, each row's runs merged: a board of cards draws one element a layer. */
+function layer(art: string[], kinds: string): string {
+  let d = ''
+  art.forEach((row, y) => {
+    for (const run of row.matchAll(new RegExp(`[${kinds}]+`, 'g'))) d += `M${run.index} ${y}h${run[0].length}v1h-${run[0].length}z`
+  })
+  return d
 }
 
-/** Cells as one path: a board of a few hundred cards draws one element per layer, not one per cell. */
-function cellPath(list: Cell[]): string {
-  return list.map((c) => `M${c.x} ${c.y}h1v1h-1z`).join('')
-}
+const GEM_LAYERS = { body: layer(GEM, 'awhsd'), light: layer(GEM, 'h'), shade: layer(GEM, 's'), girdle: layer(GEM, 'd'), spark: layer(GEM, 'w') }
+// The light's diagonals, top left to bottom right.
+const GEM_DIAGONALS = Array.from({ length: 16 }, (_, d) => layer(GEM.map((row, y) => row.split('').map((c, x) => (c !== '.' && x + y === d + 3 ? 'x' : '.')).join('')), 'x')).filter(Boolean)
+const SHIELD_LAYERS = { body: layer(SHIELD, 'ahso'), light: layer(SHIELD, 'h'), shade: layer(SHIELD, 's'), check: layer(SHIELD, 'o'), bang: layer(BANG, 'o') }
+const SEED_LAYERS = { stem: layer(SEED, 'ts'), shade: layer(SEED, 's'), leaves: layer(SEED, 'lh'), light: layer(SEED, 'h') }
 
-const GEM_CELLS = cells(GEM)
-const GEM_BODY = cellPath(GEM_CELLS)
-const GEM_LIGHT = cellPath(GEM_CELLS.filter((c) => c.kind === 'h'))
-const GEM_SHADE = cellPath(GEM_CELLS.filter((c) => c.kind === 's'))
-const GEM_SPARK = cellPath(GEM_CELLS.filter((c) => c.kind === 'w'))
-const GEM_GIRDLE = cellPath(GEM_CELLS.filter((c) => c.kind === 'd'))
-// The glint's diagonals, top left to bottom right.
-const GEM_DIAGONALS = [...new Set(GEM_CELLS.map((c) => c.x + c.y))].map((d) => ({ d, path: cellPath(GEM_CELLS.filter((c) => c.x + c.y === d)) }))
-
-const SHIELD_CELLS = cells(SHIELD)
-const SHIELD_BODY = cellPath(SHIELD_CELLS.filter((c) => c.kind !== 'o'))
-const SHIELD_LIGHT = cellPath(SHIELD_CELLS.filter((c) => c.kind === 'h'))
-const SHIELD_SHADE = cellPath(SHIELD_CELLS.filter((c) => c.kind === 's'))
-// The check's cells in the order it is drawn: down the short stroke, up the long one.
-const CHECK = SHIELD_CELLS.filter((c) => c.kind === 'o').sort((p, q) => p.x - q.x)
-const CHECK_PATH = cellPath(CHECK)
-
-const SEED_CELLS = cells(SEED)
-const SEED_BODY = cellPath(SEED_CELLS.filter((c) => c.kind === 's' || c.kind === 't'))
-const SEED_SHADE = cellPath(SEED_CELLS.filter((c) => c.kind === 's' && c.y === 7))
-// The leaves, outward from the stem, so they unfold rather than appear.
-const LEAVES = SEED_CELLS.filter((c) => c.kind === 'l' || c.kind === 'h').sort(
-  (p, q) => Math.abs(p.x - 4) - Math.abs(q.x - 4) || q.y - p.y,
-)
+/** 12 px for the text sizes a badge sits in, and whole steps of 12 above that. A browser without `round()` keeps the text's own size. */
+const SIZE: CSSProperties = { width: 'max(12px, round(1em, 12px))', height: 'max(12px, round(1em, 12px))' }
+const frame = { viewBox: '0 0 12 12', width: '1em', height: '1em', style: SIZE, shapeRendering: 'crispEdges', 'aria-hidden': true, focusable: false } as const
 
 /**
  * The seed glyph on a comment posted while its game was still arriving.
@@ -120,22 +125,12 @@ export function ProgressSeed({
 }) {
   return (
     <span title={label} className={cn('kryo-px kryo-px-seed inline-flex shrink-0 text-primary', className)}>
-      <svg viewBox="0 0 9 8" width="1.1em" height="0.98em" shapeRendering="crispEdges" aria-hidden focusable="false">
-        <path d={SEED_BODY} fill="currentColor" />
-        <path d={SEED_SHADE} fill="#000" opacity={0.3} />
-        <g fill="currentColor">
-          {LEAVES.map((c, i) => (
-            <rect
-              key={`${c.x}-${c.y}`}
-              x={c.x}
-              y={c.y}
-              width={1}
-              height={1}
-              opacity={c.kind === 'h' ? 0.55 : 1}
-              className="kryo-px-draw"
-              style={{ '--i': i } as CSSProperties}
-            />
-          ))}
+      <svg {...frame}>
+        <path d={SEED_LAYERS.stem} fill="currentColor" />
+        <path d={SEED_LAYERS.shade} fill="#000" opacity={0.35} />
+        <g className="kryo-px-open">
+          <path d={SEED_LAYERS.leaves} fill="currentColor" />
+          <path d={SEED_LAYERS.light} fill="#fff" opacity={0.45} />
         </g>
       </svg>
       <span className="sr-only">{label}</span>
@@ -150,15 +145,15 @@ export function ProgressSeed({
 export function TeamGem({ className, label = 'Kryoto team member', decorative = false }: { className?: string; label?: string; decorative?: boolean }) {
   return (
     <span title={decorative ? undefined : label} className={cn('kryo-px kryo-px-gem inline-flex shrink-0 text-primary', className)}>
-      <svg viewBox="0 0 11 8" width="1.2em" height="0.88em" shapeRendering="crispEdges" aria-hidden focusable="false">
-        <path d={GEM_BODY} fill="currentColor" />
-        <path d={GEM_LIGHT} fill="#fff" opacity={0.5} />
-        <path d={GEM_SHADE} fill="#000" opacity={0.3} />
-        <path d={GEM_GIRDLE} fill="#000" opacity={0.42} />
-        <path d={GEM_SPARK} fill="#fff" opacity={0.9} />
-        {/* The glint: one diagonal of cells after another, then nothing for a while. */}
+      <svg {...frame}>
+        <path d={GEM_LAYERS.body} fill="currentColor" />
+        <path d={GEM_LAYERS.light} fill="#fff" opacity={0.45} />
+        <path d={GEM_LAYERS.shade} fill="#000" opacity={0.32} />
+        <path d={GEM_LAYERS.girdle} fill="#000" opacity={0.5} />
+        <path d={GEM_LAYERS.spark} fill="#fff" opacity={0.9} />
+        {/* The light: it passes from one diagonal to the next, then nothing for a while. */}
         <g fill="#fff">
-          {GEM_DIAGONALS.map(({ d, path }) => (
+          {GEM_DIAGONALS.map((path, d) => (
             <path key={d} d={path} className="kryo-px-glint" style={{ '--d': d } as CSSProperties} />
           ))}
         </g>
@@ -168,48 +163,30 @@ export function TeamGem({ className, label = 'Kryoto team member', decorative = 
   )
 }
 
+function Shield({ mark, still = false, light = 0.4 }: { mark: string; still?: boolean; light?: number }) {
+  return (
+    <svg {...frame}>
+      <path d={SHIELD_LAYERS.body} fill="currentColor" />
+      <path d={SHIELD_LAYERS.light} fill="#fff" opacity={light} />
+      <path d={SHIELD_LAYERS.shade} fill="#000" opacity={0.3} />
+      <path d={mark} fill="#fff" className={still ? undefined : 'kryo-px-draw'} />
+    </svg>
+  )
+}
+
 /**
  * The verified shield. Decorative beside the word "Verified"; pass `label` when it stands alone.
- * `still` draws the check whole instead of cell by cell: the canvas mounts hundreds of
- * cards in a zoom, and a dozen animations per card re-styled the board every frame.
+ * `still` shows the check without drawing it: the canvas mounts hundreds of
+ * cards in a zoom, and an animation on each re-styled the board every frame.
  */
 export function VerifiedShield({ className, label, still = false }: { className?: string; label?: string; still?: boolean }) {
   return (
     <span title={label} className={cn('kryo-px kryo-px-shield inline-flex shrink-0 text-success', className)}>
-      <svg viewBox="0 0 9 9" width="1em" height="1em" shapeRendering="crispEdges" aria-hidden focusable="false">
-        <path d={SHIELD_BODY} fill="currentColor" />
-        <path d={SHIELD_LIGHT} fill="#fff" opacity={0.45} />
-        <path d={SHIELD_SHADE} fill="#000" opacity={0.3} />
-        {still ? (
-          <path d={CHECK_PATH} fill="#fff" />
-        ) : (
-          <g fill="#fff">
-            {CHECK.map((c, i) => (
-              <rect key={`${c.x}-${c.y}`} x={c.x} y={c.y} width={1} height={1} className="kryo-px-draw" style={{ '--i': i } as CSSProperties} />
-            ))}
-          </g>
-        )}
-      </svg>
+      <Shield mark={SHIELD_LAYERS.check} still={still} />
       {label ? <span className="sr-only">{label}</span> : null}
     </span>
   )
 }
-
-// prettier-ignore
-const MARK = [
-  '.........',
-  '.........',
-  '....o....',
-  '....o....',
-  '....o....',
-  '.........',
-  '....o....',
-  '.........',
-  '.........',
-]
-// The bang's cells, top to bottom, drawn in like the check.
-const BANG = cells(MARK).sort((p, q) => p.y - q.y)
-const SHIELD_PLAIN = cellPath(SHIELD_CELLS)
 
 /**
  * The contributor shield beside a name in a game's credits. Vouched for by
@@ -221,16 +198,7 @@ export function ContributorShield({ verified, className, label }: { verified: bo
   const text = label ?? 'Unverified community member'
   return (
     <span title={text} className={cn('kryo-px kryo-px-shield inline-flex shrink-0 text-destructive', className)}>
-      <svg viewBox="0 0 9 9" width="1em" height="1em" shapeRendering="crispEdges" aria-hidden focusable="false">
-        <path d={SHIELD_PLAIN} fill="currentColor" />
-        <path d={SHIELD_LIGHT} fill="#fff" opacity={0.35} />
-        <path d={SHIELD_SHADE} fill="#000" opacity={0.3} />
-        <g fill="#fff">
-          {BANG.map((c, i) => (
-            <rect key={`${c.x}-${c.y}`} x={c.x} y={c.y} width={1} height={1} className="kryo-px-draw" style={{ '--i': i } as CSSProperties} />
-          ))}
-        </g>
-      </svg>
+      <Shield mark={SHIELD_LAYERS.bang} light={0.35} />
       <span className="sr-only">{text}</span>
     </span>
   )

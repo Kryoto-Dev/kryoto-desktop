@@ -3,7 +3,6 @@ import { ArrowLeft, BellOff, Camera, Gamepad2, Maximize2, MessageCircle, Pause, 
 import { AsciiBar, Button, Caption, Card, IconButton, Label, Segmented } from '@/ui'
 import { SwitchList, SwitchRow } from '@/ui/Choice'
 import { EmptyState } from '@/ui/EmptyState'
-import { INBOX } from '@/ui/ascii/scenes'
 import { Art } from '@/library/Art'
 import { AchievementsCard } from '@/library/AchievementsCard'
 import { NotesPanel, PinnedNotes } from '@/notes/NotesPanel'
@@ -462,7 +461,7 @@ function Sound() {
 }
 
 function Queue({ list, bits }: { list: Download[]; bits: boolean }) {
-  if (!list.length) return <EmptyState art={INBOX} title="No downloads" body="What you download shows here while it runs." />
+  if (!list.length) return <EmptyState scene="tray" title="No downloads" body="What you download shows here while it runs." />
   return (
     <ul className="grid gap-3">
       {list.map((d) => {

@@ -62,7 +62,7 @@ export function ScreenshotsPage({ games, onOpenGame }: { games: LibraryGame[]; o
         <CloudShots onState={setOnAccount} />
         {data && !data.games.length ? (
           <EmptyState
-            art={CAMERA}
+            scene="camera"
             title="No screenshots yet"
             body={data.supported ? `Press ${keyLabel(data.key)} while a game you started from Kryoto is in front. Each game gets a folder of its own, here on this PC.` : 'Taking screenshots with a key is not on Linux yet. Pictures you put in a game\'s folder here show up too.'}
           />
@@ -99,12 +99,3 @@ export function ScreenshotsPage({ games, onOpenGame }: { games: LibraryGame[]; o
   )
 }
 
-/** A camera in the ASCII art the empty pages use. */
-const CAMERA = [
-  '   ______   ',
-  ' _|  __  |_ ',
-  '|   /  \\   |',
-  '|  |    |  |',
-  '|   \\__/   |',
-  '|__________|',
-] as const

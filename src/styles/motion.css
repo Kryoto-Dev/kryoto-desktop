@@ -117,7 +117,7 @@ img[data-kx-reveal='in'][data-quick] { mask-image: none; animation: kx-fade 180m
 /* ── Dialogs ─────────────────────────────────────────────────────────────────
    The page behind dims; the panel grows from the press that opened it (its
    `transform-origin`, use-presence.ts) and leaves faster than it came. The
-   dim is one fade, and nothing behind it is blurred (no frosted glass). The
+   dim is one fade, with nothing blurred behind it. The
    names and lengths are in lib/motion.ts (`dialogMotion`). */
 @keyframes kryo-backdrop-in { from { opacity: 0; } }
 @keyframes kryo-backdrop-out { to { opacity: 0; } }

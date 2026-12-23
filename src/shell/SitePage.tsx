@@ -21,7 +21,6 @@ import {
 } from '@/ui/pixel-icons'
 import { Busy, Button, Caption, IconButton, Label, inputCls } from '@/ui'
 import { EmptyState } from '@/ui/EmptyState'
-import { CHAT } from '@/ui/ascii/scenes'
 import { noteSite } from '@/lib/popup'
 import { isTauri, on } from '@/lib/bridge'
 import { callState, subscribe } from '@/lib/calls'
@@ -344,7 +343,7 @@ export function SitesList({ onOpen }: { onOpen: (id: string) => void }) {
             ))}
           </ul>
         ) : (
-          <EmptyState art={CHAT} title={t('shell.sites.emptyTitle')} body={t('shell.sites.emptyBody')} />
+          <EmptyState scene="chat" title={t('shell.sites.emptyTitle')} body={t('shell.sites.emptyBody')} />
         )}
 
         <form onSubmit={(e) => void add(e)} className="grid gap-2">

@@ -4,7 +4,7 @@ import { artTint, useArt, withSharpHeroes } from '@/lib/art'
 import { mayResolve } from '@/lib/picture-reveal'
 import { cn } from '@/lib/utils'
 import { Busy } from '@/ui'
-import { Frost } from '@/ui/ascii/FrostCover'
+import { ArrivingCover } from '@/ui/ArrivingCover'
 import { RotateCcw } from '@/ui/pixel-icons'
 import { FittedTitle } from '@/ui/Picture'
 import { useDesign } from '@/lib/design'
@@ -125,11 +125,11 @@ export function Art({
   /** Named in the log when nothing loads. */
   where?: string
   /**
-   * A game on its way (Downloads): the picture frozen in Permafrost's ice,
-   * thawing from 0 to 1 with the real progress (`ui/ascii/FrostCover.tsx`).
+   * A game on its way (Downloads): the picture arriving in blocks, from 0 to
+   * 1 with the real progress (`ui/ArrivingCover.tsx`).
    */
   thaw?: number
-  /** The download is working, so the ice moves; otherwise it is a still picture. */
+  /** The download is working, so a light passes over what is still to come; otherwise it is a still picture. */
   thawing?: boolean
   /**
    * Offer Try again when it fails (Shelf). Only where the art is not inside a
@@ -157,7 +157,7 @@ export function Art({
     return (
       <span className={cn('relative block overflow-hidden', className)}>
         <img decoding="async" src={art.src} alt="" className={cn('block size-full object-cover', blur)} data-kx-reveal="in" data-quick="" />
-        <Frost src={art.src} thaw={thaw} live={thawing} masked={!!blur} />
+        <ArrivingCover src={art.src} at={thaw} live={thawing} masked={!!blur} />
       </span>
     )
   }
@@ -212,9 +212,9 @@ export function GameBanner({
   caption?: React.ReactNode
   /** Better art is on its way: keep the spinner until it arrives. */
   pending?: boolean
-  /** How much of the game's download is done (0..1): the banner thaws with it, like its card in Downloads. */
+  /** How much of the game's download is done (0..1): the banner arrives with it, like its card in Downloads. */
   thaw?: number
-  /** The download is working, so the ice moves; otherwise it holds still. */
+  /** The download is working, so a light passes over it; otherwise it holds still. */
   thawing?: boolean
 }) {
   const showAdult = useShowAdult()
@@ -246,7 +246,7 @@ export function GameBanner({
       ) : hero.src && thaw !== undefined && thaw < 1 ? (
         <span className="absolute inset-0 block overflow-hidden">
           <img decoding="async" src={hero.src} alt="" className={cn('block size-full object-cover object-center', blur)} data-kx-reveal="in" data-quick="" />
-          <Frost src={hero.src} thaw={thaw} live={thawing} masked={!!blur} />
+          <ArrivingCover src={hero.src} at={thaw} live={thawing} masked={!!blur} />
         </span>
       ) : hero.src ? (
         <Arrived key={hero.src} src={hero.src} tint={heroTint} asked={asked} className="absolute inset-0" fit="object-cover object-center" blur={blur} />

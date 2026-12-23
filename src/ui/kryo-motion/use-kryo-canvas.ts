@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from 'react'
+import { useCallback, useEffect, useRef, type RefObject } from 'react'
 import type { Ctx, Ink } from '@/ui/kryo-motion'
 import { reducedMotion } from '@/lib/motion'
 
@@ -30,7 +30,9 @@ export function fitCanvas(canvas: HTMLCanvasElement): { g: Ctx; w: number; h: nu
 /**
  * Draws a canvas from a clock (seconds since it first came into view) for as
  * long as it is on screen and the tab is showing. `draw` returns true when it
- * is finished. With motion reduced it is drawn once, at `still`.
+ * is finished. With motion reduced it is drawn once, at `still`. Returns a
+ * function that draws again now, for a picture whose facts changed while it
+ * was standing still.
  */
 export function useKryoCanvas(
   ref: RefObject<HTMLCanvasElement | null>,
@@ -39,6 +41,7 @@ export function useKryoCanvas(
 ) {
   const latest = useRef(draw)
   latest.current = draw
+  const again = useRef<(() => void) | null>(null)
   useEffect(() => {
     const canvas = ref.current
     if (!canvas) return
@@ -79,6 +82,10 @@ export function useKryoCanvas(
       } else if (done) paint(clock)
       else if (seen && document.visibilityState === 'visible') raf = requestAnimationFrame(tick)
     }
+    again.current = () => {
+      done = false
+      if (!raf) run()
+    }
     const view = new IntersectionObserver(([entry]) => {
       seen = entry?.isIntersecting ?? false
       run()
@@ -91,9 +98,11 @@ export function useKryoCanvas(
     document.addEventListener('visibilitychange', run)
     return () => {
       stop()
+      again.current = null
       view.disconnect()
       size.disconnect()
       document.removeEventListener('visibilitychange', run)
     }
   }, [ref, still, playKey])
+  return useCallback(() => again.current?.(), [])
 }
