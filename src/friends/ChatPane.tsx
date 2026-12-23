@@ -661,7 +661,7 @@ export function ChatPane({
         </div>
       </header>
 
-      <div className="grid min-h-0 content-start gap-2 overflow-auto px-5 py-4" aria-live="polite">
+      <div className="grid min-h-0 grid-cols-[minmax(0,1fr)] content-start gap-2 overflow-auto px-5 py-4" aria-live="polite">
         {messages.length === 0 ? (
           <p className="py-10 text-center text-xs text-muted-foreground">
             {group ? t('chat.pane.emptyGroup') : t('chat.pane.empty', { name: peer.name })}
@@ -733,7 +733,7 @@ export function ChatPane({
                 ) : null}
                 <div
                   className={cn(
-                    'kryo-radius whitespace-pre-wrap break-words px-3 py-2 text-sm',
+                    'kryo-radius min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere] px-3 py-2 text-sm',
                     m.outgoing ? 'bg-secondary text-foreground' : 'border border-border bg-card text-foreground',
                     m.deleted && 'italic text-muted-foreground',
                   )}

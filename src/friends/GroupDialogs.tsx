@@ -35,8 +35,10 @@ function PickFriends({
       <ul className="kryo-radius grid max-h-60 gap-1 overflow-auto border border-border p-2">
         {list.length === 0 ? <li className="p-2 text-xs text-muted-foreground">{t('friends.group.nobodyToAdd')}</li> : null}
         {list.map((f) => (
-          <li key={f.id}>
-            <Check checked={picked.has(f.id)} onChange={() => onToggle(f.id)} label={<ProfileLink username={f.username} className="hover:underline focus-visible:outline-2 focus-visible:outline-primary"><TeamName username={f.username}>{friendName(f)}</TeamName></ProfileLink>} />
+          // The whole row ticks the box; the name on it is a link of its own, not one inside the box.
+          <li key={f.id} className="relative flex items-center gap-2.5 [&>.k-check]:shrink-0 [&>.k-check]:before:absolute [&>.k-check]:before:inset-0 [&>.k-check]:before:content-['']">
+            <Check checked={picked.has(f.id)} onChange={() => onToggle(f.id)} label={<span className="sr-only">{friendName(f)}</span>} />
+            <ProfileLink username={f.username} className="relative min-w-0 truncate text-sm hover:underline focus-visible:outline-2 focus-visible:outline-primary"><TeamName username={f.username}>{friendName(f)}</TeamName></ProfileLink>
           </li>
         ))}
       </ul>

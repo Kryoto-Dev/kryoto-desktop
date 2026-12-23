@@ -6,13 +6,15 @@ import { storeHits } from '@/lib/search-hits'
 import { cn } from '@/lib/utils'
 import { isTauri } from '@/lib/bridge'
 import { closeSearch, onPopupChange, onPopupHover, onSearchPoint, showSearch, underStore } from '@/lib/popup'
+import { useAdultFlags } from '@/hooks/useSaved'
 import { Floating, useDismiss } from '@/ui'
 import { Search, X } from '@/ui/pixel-icons'
 import { useI18n } from '@/i18n'
 import { SearchFindings, type FindingsView } from '@/shell/SearchFindings'
 
 /** A game already on this PC (or in the account's kryo.to library). */
-export type SearchGame = { id: string; title: string; cover: string | null; nsfw?: boolean; onOpen: () => void }
+/** `savedSlug`: in the account's library and not on this PC, so kryo.to is asked whether it is adult. */
+export type SearchGame = { id: string; title: string; cover: string | null; nsfw?: boolean; savedSlug?: string; onOpen: () => void }
 
 /** A place the search can take you: a Settings section, a page, a dialog. */
 export type SearchAction = {
@@ -365,11 +367,41 @@ export const RowSearch = memo(function RowSearch({
     [actions, games, onOpenSlug],
   )
 
+  // The player's own games to show: the best matches, or the first few with nothing typed.
+  const best = useMemo(() => {
+    if (!open) return []
+    if (!q) return games.slice(0, 4)
+    return games
+      .map((g) => ({ g, at: score(g.title, undefined, q) }))
+      .filter((x): x is { g: SearchGame; at: number } => x.at !== undefined)
+      .sort((a, b) => a.at - b.at || a.g.title.localeCompare(b.g.title))
+      .slice(0, GROUP_MAX)
+      .map((x) => x.g)
+  }, [open, q, games])
+  const bestSaved = useMemo(() => best.flatMap((g) => g.savedSlug ?? []), [best])
+  const isAdult = useAdultFlags(bestSaved)
+  // As a string, so the rows are only made again when an answer changes them.
+  const adultSaved = bestSaved.filter(isAdult).join(' ')
+
   const rows = useMemo<Row[]>(() => {
     if (!open) return []
+    const adult = new Set(adultSaved.split(' '))
+    const mine = best
+      .filter((g) => !(g.savedSlug && hideAdult && adult.has(g.savedSlug)))
+      .map<Row>((g) => ({
+        key: `game:${g.id}`,
+        label: g.title,
+        group: 'Games',
+        hint: g.savedSlug ? t('shell.webView.inLibrary') : t('shell.search.onThisPc'),
+        cover: g.cover,
+        coverClass: adultBlur(g.savedSlug ? adult.has(g.savedSlug) : g.nsfw, showAdult),
+        pick: { label: g.title, group: 'Games', kind: 'game', id: g.id },
+        run: g.onOpen,
+      }))
 
     if (!q) {
-      const remembered = recent.map<Row>((pick) => ({
+      // A game hidden or removed since is not named again.
+      const remembered = recent.filter((p) => p.kind !== 'game' || games.some((g) => g.id === p.id)).map<Row>((pick) => ({
         key: `recent:${pick.kind}:${pick.id}`,
         label: pick.label,
         group: 'Recent',
@@ -382,16 +414,6 @@ export const RowSearch = memo(function RowSearch({
           }
         },
       }))
-      const playable = games.slice(0, 4).map<Row>((g) => ({
-        key: `game:${g.id}`,
-        label: g.title,
-        group: 'Games',
-        hint: t('shell.search.onThisPc'),
-        cover: g.cover,
-        coverClass: adultBlur(g.nsfw, showAdult),
-        pick: { label: g.title, group: 'Games', kind: 'game', id: g.id },
-        run: g.onOpen,
-      }))
       const known = actions
         .filter((a) => a.group === 'Settings')
         .slice(0, 3)
@@ -403,24 +425,8 @@ export const RowSearch = memo(function RowSearch({
           pick: { label: a.label, group: a.group, kind: 'action', id: a.id },
           run: a.onSelect,
         }))
-      return [...remembered, ...playable, ...known]
+      return [...remembered, ...mine, ...known]
     }
-
-    const mine = games
-      .map((g) => ({ g, at: score(g.title, undefined, q) }))
-      .filter((x): x is { g: SearchGame; at: number } => x.at !== undefined)
-      .sort((a, b) => a.at - b.at || a.g.title.localeCompare(b.g.title))
-      .slice(0, GROUP_MAX)
-      .map<Row>(({ g }) => ({
-        key: `game:${g.id}`,
-        label: g.title,
-        group: 'Games',
-        hint: t('shell.search.onThisPc'),
-        cover: g.cover,
-        coverClass: adultBlur(g.nsfw, showAdult),
-        pick: { label: g.title, group: 'Games', kind: 'game', id: g.id },
-        run: g.onOpen,
-      }))
 
     const here = new Set(mine.map((r) => r.label.toLowerCase()))
     const { shown, more } = storeHits(hits, {
@@ -465,7 +471,7 @@ export const RowSearch = memo(function RowSearch({
     // Settings before the catalogue: it answers late, so it cannot move rows
     // under the pointer.
     return [...mine, ...group('Settings'), ...group('Pages'), ...catalog]
-  }, [open, q, recent, games, hits, actions, onOpenSlug, onSeeAll, showAdult, hideAdult, openRecent, t, groupName])
+  }, [open, q, recent, games, best, adultSaved, hits, actions, onOpenSlug, onSeeAll, showAdult, hideAdult, openRecent, t, groupName])
 
   // `Floating` caps the panel at the height it last measured, and the rows
   // change under it as you type. Give it the room under the trigger again, so

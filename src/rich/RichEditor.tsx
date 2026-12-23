@@ -12,6 +12,7 @@ import {
 } from 'react'
 import { useI18n } from '@/i18n'
 import { Apple, Bold, Clock, Code, Crown, EyeOff, Flag, Gamepad2, Globe, Heart, Italic, Lock, Package, PawPrint, Search, Smile, Sparkles, Strikethrough, Users } from '@/ui/pixel-icons'
+import { floatOpened } from '@/ui/dialog-focus'
 import { Floating } from '@/ui'
 import { initialOf } from '@/ui/Face'
 import { openStorePage } from '@/lib/window'
@@ -704,6 +705,7 @@ export function EmojiButton({
   const scroller = useRef<HTMLDivElement>(null)
   const base = useAssetBase()
 
+  useEffect(() => (open ? floatOpened() : undefined), [open])
   useEffect(() => {
     if (!open) return
     const close = (e: PointerEvent) => {

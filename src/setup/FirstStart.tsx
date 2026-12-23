@@ -311,7 +311,7 @@ function NewsStep({ intro, onPlace }: { intro: ReleaseIntroData | null; onPlace?
             <button
               type="button"
               onClick={() => onPlace?.(n.place)}
-              className="kryo-radius grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 border border-border bg-background/40 p-3 text-left transition-colors hover:border-foreground/50"
+              className="kryo-radius grid grid-cols-[auto_1fr] content-start gap-x-3 gap-y-0.5 border border-border bg-background/40 p-3 text-left transition-colors hover:border-foreground/50"
             >
               <span className="row-span-3 pt-0.5 text-muted-foreground [&>svg]:size-4">{n.icon}</span>
               <b className="text-xs text-foreground">{t(n.title)}</b>

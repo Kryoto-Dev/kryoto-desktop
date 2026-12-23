@@ -1303,16 +1303,16 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
     openWeb(view.kind !== 'web' && tabForUrl(page.url, settings?.catalogEndpoint) === 'store' ? undefined : '/')
   const webUrl = view.kind === 'web' ? view.url : page.url
 
-  // Every game on this PC, then the account's kryo.to library.
+  // Every game on this PC, then the account's kryo.to library; not the hidden ones.
   const searchGames: SearchGame[] = useMemo(() => {
     const here = new Set(lib.games.map((g) => g.slug ?? g.id))
     return [
-      ...lib.games.map((g) => ({ id: g.id, title: g.title, cover: g.cover ?? null, nsfw: g.nsfw, onOpen: () => go({ kind: 'game' as const, id: g.id }) })),
+      ...shownGames.map((g) => ({ id: g.id, title: g.title, cover: g.cover ?? null, nsfw: g.nsfw, onOpen: () => go({ kind: 'game' as const, id: g.id }) })),
       ...saved
-        .filter((e) => !here.has(e.slug))
-        .map((e) => ({ id: `saved:${e.slug}`, title: e.title, cover: e.cover ?? null, onOpen: () => go({ kind: 'catalog' as const, slug: e.slug }) })),
+        .filter((e) => !here.has(e.slug) && !hiddenSlugs.includes(e.slug))
+        .map((e) => ({ id: `saved:${e.slug}`, savedSlug: e.slug, title: e.title, cover: e.cover ?? null, onOpen: () => go({ kind: 'catalog' as const, slug: e.slug }) })),
     ]
-  }, [lib.games, saved, go])
+  }, [lib.games, shownGames, hiddenSlugs, saved, go])
 
   // Every Settings page and every setting on it (settings/settings-index.ts);
   // `keywords` are the other words people use for them ("theme", "saves").
