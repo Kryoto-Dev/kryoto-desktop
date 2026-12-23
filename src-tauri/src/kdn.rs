@@ -133,6 +133,11 @@ pub fn trusted_keys() -> Vec<[u8; 32]> {
     if let Ok(signer) = kryoto_depot::manifest::Signer::from_seed(&kryoto_depot::manifest::DEV_SEED) {
         keys.push(signer.public_key());
     }
+    // A second local kryo.to with a key of its own (scripts/kdn-full-tests.mjs).
+    #[cfg(test)]
+    if let Some(key) = std::env::var("KDN_FULL_TRUST").ok().filter(|k| is_hash(k)) {
+        keys.push(key_of(&key));
+    }
     keys
 }
 
@@ -1179,7 +1184,7 @@ pub fn kdn_game_parts(app: AppHandle, game_id: String) -> Result<Vec<PartChoice>
 /// fetches the newly ticked ones and removes the unticked ones' files, through
 /// the update path (the game stays playable until the end, Undo works).
 #[tauri::command(async)]
-pub fn kdn_set_parts(app: AppHandle, game_id: String, parts: Vec<String>) -> Result<String, String> {
+pub fn kdn_set_parts<R: Runtime>(app: AppHandle<R>, game_id: String, parts: Vec<String>) -> Result<String, String> {
     let game = crate::library::load(&app)?.into_iter().find(|g| g.id == game_id).ok_or("That game is not in the library.")?;
     let slug = game.slug.clone().ok_or("This game is not linked to kryo.to.")?;
     if game.keep_files {
@@ -1699,11 +1704,6 @@ fn rename_fresh(from: &Path, to: &Path) -> std::io::Result<()> {
     }
 }
 
-/// The finished files going into the game's folder.
-struct Swap {
-    staging: PathBuf,
-    dest: PathBuf,
-    /// Files the release no longer has; the player's own are never in here.
 /// Files the new build no longer has leave the game's folder.
 fn take_out(dest: &Path, removed: &[String]) {
     for rel in removed {
@@ -1727,6 +1727,11 @@ fn take_out(dest: &Path, removed: &[String]) {
     }
 }
 
+/// The finished files going into the game's folder.
+struct Swap {
+    staging: PathBuf,
+    dest: PathBuf,
+    /// Files the release no longer has; the player's own are never in here.
     removed: Vec<String>,
     /// All of them, with those an add-on has its own version of.
     gone: Vec<String>,
@@ -1781,17 +1786,17 @@ impl Swap {
             None => None,
         };
         let over_addons = crate::addons::shipped(&list, &root, &staging, &dest);
-        if let Err(e) = downloads::move_tree(&staging, &dest) {
-            under.discard();
-            return Err(match journal {
-                Some((mut j, data)) => match crate::game_update::restore(&mut j) {
-                    Ok(()) => {
         // A file the new build has a folder for, or the reverse, goes first.
         let (in_the_way, removed): (Vec<String>, Vec<String>) = removed.into_iter().partition(|rel| {
             let new = kryoto_depot::local::join(&staging, rel);
             new.is_dir() || new.ancestors().skip(1).take_while(|p| *p != staging).any(Path::is_file)
         });
         take_out(&dest, &in_the_way);
+        if let Err(e) = downloads::move_tree(&staging, &dest) {
+            under.discard();
+            return Err(match journal {
+                Some((mut j, data)) => match crate::game_update::restore(&mut j) {
+                    Ok(()) => {
                         crate::game_update::step_back(&data, &j);
                         format!("The update could not be applied ({e}), so the previous build was put back.")
                     }
@@ -1841,7 +1846,7 @@ pub fn kdn_verify_cancel(game_id: String) {
 /// player's own files are never looked at, nor files Kryoto changed itself (an
 /// add-on, a switched emulator). Progress on `kdn-verify`.
 #[tauri::command(async)]
-pub async fn kdn_verify(app: AppHandle, game_id: String) -> Result<VerifyProgress, String> {
+pub async fn kdn_verify<R: Runtime>(app: AppHandle<R>, game_id: String) -> Result<VerifyProgress, String> {
     let game = crate::library::load(&app)?.into_iter().find(|g| g.id == game_id).ok_or("That game is not in the library.")?;
     if crate::library::is_running(&app, &game.id) {
         return Err(downloads::close_first(&game.title));
@@ -2044,6 +2049,10 @@ mod bench;
 #[cfg(test)]
 #[path = "kdn_e2e.rs"]
 mod e2e;
+
+#[cfg(test)]
+#[path = "kdn_full.rs"]
+mod full;
 
 #[cfg(test)]
 mod tests {
@@ -2980,7 +2989,6 @@ mod tests {
         crate::game_update::restore(&mut journal).unwrap();
         assert_eq!(hashes(&dest), before);
     }
-}
 
     /// A path that was a file is a folder in the new build, and the reverse:
     /// what the build drops there makes room first, and Undo makes room back.
@@ -3015,3 +3023,4 @@ mod tests {
         crate::game_update::restore(&mut journal.unwrap()).unwrap();
         assert_eq!(hashes(&dest), before);
     }
+}

@@ -934,6 +934,12 @@ pub fn snapshot<R: Runtime>(app: &AppHandle<R>, id: &str) -> Option<Download> {
     edit(app, id, |_| {})
 }
 
+/// Every row's id, for the test that drives the queue (kdn_full.rs).
+#[cfg(test)]
+pub(crate) fn ids_for_test<R: Runtime>(app: &AppHandle<R>) -> Vec<String> {
+    app.state::<Downloads>().list.lock().map(|l| l.iter().map(|d| d.id.clone()).collect()).unwrap_or_default()
+}
+
 /// `edit`, for the modules that watch a row (unpack_watch.rs).
 pub fn edit_pub<R: Runtime>(app: &AppHandle<R>, id: &str, f: impl FnOnce(&mut Download)) {
     edit(app, id, f);
@@ -1663,7 +1669,7 @@ pub(crate) fn enqueue_parts<R: Runtime>(app: &AppHandle<R>, slug: String, game: 
 /// The answer to "which DLC and languages?" for a waiting download; none: the
 /// usual ones.
 #[tauri::command(async)]
-pub fn download_pick_parts(app: AppHandle, id: String, parts: Option<Vec<String>>) -> Result<(), String> {
+pub fn download_pick_parts<R: Runtime>(app: AppHandle<R>, id: String, parts: Option<Vec<String>>) -> Result<(), String> {
     edit(&app, &id, |d| {
         d.parts = parts;
         d.may_ask_parts = false;
@@ -8204,7 +8210,7 @@ pub fn downloads_list(state: State<'_, Downloads>) -> Vec<Download> {
 }
 
 #[tauri::command]
-pub fn download_pause(app: AppHandle, state: State<'_, Downloads>, id: String) {
+pub fn download_pause<R: Runtime>(app: AppHandle<R>, state: State<'_, Downloads>, id: String) {
     if let Some(flag) = state.controls.lock().ok().and_then(|c| c.get(&id).cloned()) {
         flag.store(PAUSE, Ordering::SeqCst);
         stop_resolving(&app, &id);
@@ -8223,14 +8229,14 @@ fn pauses_without_worker(status: Status) -> bool {
 }
 
 /// A download stopped while its mirror's page was open: close the page.
-fn stop_resolving(app: &AppHandle, id: &str) {
+fn stop_resolving<R: Runtime>(app: &AppHandle<R>, id: &str) {
     if edit(app, id, |_| {}).is_some_and(|d| d.status == Status::Resolving) {
         crate::resolvers::cancel_browser(app);
     }
 }
 
 #[tauri::command]
-pub fn download_resume(app: AppHandle, id: String) -> Result<(), String> {
+pub fn download_resume<R: Runtime>(app: AppHandle<R>, id: String) -> Result<(), String> {
     requeue(&app, &id)
 }
 
@@ -8328,7 +8334,7 @@ pub fn download_move(app: AppHandle, state: State<'_, Downloads>, id: String, to
 }
 
 #[tauri::command]
-pub fn download_cancel(app: AppHandle, state: State<'_, Downloads>, id: String) {
+pub fn download_cancel<R: Runtime>(app: AppHandle<R>, state: State<'_, Downloads>, id: String) {
     if let Some(flag) = state.controls.lock().ok().and_then(|c| c.get(&id).cloned()) {
         flag.store(CANCEL, Ordering::SeqCst);
         stop_resolving(&app, &id);

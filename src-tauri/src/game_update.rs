@@ -545,7 +545,7 @@ fn library_back(games: &mut [crate::library::LibraryGame], j: &Journal, dest: &P
 /// Undo the last update: the old files back, the added ones gone, and the
 /// library back on the old version (so the update is offered again).
 #[tauri::command(async)]
-pub fn game_update_undo(app: AppHandle, slug: String) -> Result<(), String> {
+pub fn game_update_undo<R: Runtime>(app: AppHandle<R>, slug: String) -> Result<(), String> {
     let mut j = latest(&data_dir(&app), &slug).ok_or("There is no backup of this game's last update.")?;
     if j.state != State::Applied {
         return Err("This update was already undone.".into());
