@@ -10,6 +10,7 @@
 
 import { PREVIEW_FRIENDS, type FriendsState } from '@/hooks/useFriends'
 import type { WhenDone } from '@/lib/downloads'
+import { arrange } from '@/lib/collection-order'
 import { storeAnswer } from '@/lib/store-answer'
 import { setupId, WHATS_NEW_FOR } from '@/lib/whats-new'
 
@@ -585,6 +586,17 @@ function previewFriendFetch(a: Record<string, unknown>): Record<string, unknown>
   return answer
 }
 
+/** Move up and Move down on one of your own lists (lib/collections.ts `move`, suggestion #184). */
+function previewCollectionOrder(a: Record<string, unknown>): Record<string, unknown> {
+  const own = collectionsPreview.collections.filter((c) => c.role === 'owner')
+  if (a.method === 'GET') return { collections: own.map(({ id, name }) => ({ id, name })) }
+  // `?collectionorder=none`: a kryo.to that cannot keep an order yet.
+  if (location.search.includes('collectionorder=none')) return storeAnswer({ ok: false, status: 503, data: { error: 'Moving collections is not available right now.' } })
+  collectionsPreview.collections = arrange(collectionsPreview.collections, (a.body as { ids: string[] }).ids)
+  previewBus.emit('collections-state', clone(collectionsPreview))
+  return { ok: true }
+}
+
 /**
  * Library right-click > Add to collection (lib/collections.ts `setItem`,
  * suggestion #71). kryo.to once refused a game with "A game slug is
@@ -652,6 +664,7 @@ const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
   friends_fetch: (a) => {
     const path = String(a.path)
     if (path.startsWith('/api/account/notes')) return { entries: [], cursor: null, more: false, refused: [] }
+    if (path === '/api/account/collections') return previewCollectionOrder(a)
     if (path.startsWith('/api/account/collections/')) return previewCollectionItem(a)
     if (/^\/api\/games\/[^/]+\/(players|looking)/.test(path) || path.startsWith('/api/looking/') || path === '/api/privacy/social') return previewPlayers(a)
     return previewFriendFetch(a)

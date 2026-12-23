@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { call, on } from '@/lib/bridge'
 import { accountFetch } from '@/lib/friends'
+import { arrange, orderSaver, ownIds, step } from '@/lib/collection-order'
 
 /** Mirrors `src-tauri/src/collections.rs`. */
 
@@ -45,21 +46,62 @@ export const collections = {
     slug = slug.toLowerCase()
     await accountFetch(add ? { method: 'POST', path, body: { slug } } : { method: 'DELETE', path: `${path}?slug=${slug}` })
   },
+  /** Move one of the account's own collections a place up or down (suggestion #184). If kryo.to refuses, the old order comes back and this rejects with its reason. */
+  move: async (id: string, by: -1 | 1) => {
+    const now = ownIds(current.collections)
+    const next = step(now, id, by)
+    if (!next) return
+    moving += 1
+    try {
+      await saveOrder(now, next)
+    } finally {
+      moving -= 1
+      settled = Date.now() + SETTLE_MS
+    }
+  },
 }
+
+/** What the native side last said, and the order drawn over it while a move settles. */
+let latest = EMPTY
+let order: string[] | null = null
+let moving = 0
+let settled = 0
+/**
+ * The Store's page reports the collections again a moment after each request,
+ * and one from before the move can still be on its way: the new order is drawn
+ * over what is heard until this long after the last move.
+ */
+const SETTLE_MS = 10_000
+const saveOrder = orderSaver({
+  read: () => accountFetch({ method: 'GET', path: '/api/account/collections' }),
+  write: (ids) => accountFetch({ method: 'PATCH', path: '/api/account/collections', body: { ids } }),
+  show: (ids) => {
+    order = ids
+    publish(latest)
+  },
+})
 
 let current = EMPTY
 const subs = new Set<(s: CollectionsState) => void>()
 let wired = false
+/** The native side's news: once a move has settled, its order is the one to draw. */
+function heard(s: CollectionsState) {
+  if (!moving && Date.now() > settled) order = null
+  publish(s)
+}
+
+function publish(s: CollectionsState) {
+  latest = s
+  current = order ? { ...s, collections: arrange(s.collections, order) } : s
+  subs.forEach((fn) => fn(current))
+}
+
 function wire() {
   if (wired) return
   wired = true
-  const publish = (s: CollectionsState) => {
-    current = s
-    subs.forEach((fn) => fn(s))
-  }
-  const load = () => void collections.state().then(publish).catch(() => {})
+  const load = () => void collections.state().then(heard).catch(() => {})
   load()
-  void on<CollectionsState>('collections-state', publish)
+  void on<CollectionsState>('collections-state', heard)
   // A game installed or removed changes what is missing and what is news.
   void on('library-changed', load)
 }

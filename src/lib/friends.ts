@@ -54,7 +54,7 @@ export function friendFetch(a: FriendAction): FriendFetch {
  * One request through the Store's kryo.to page, with its session, answered
  * by `store-friend-done`. The native side allows only the friends list's
  * routes, the account's play-time read, whether it wrote a game up and a game
- * put in or taken out of a collection (lib.rs `friend_route_allowed`).
+ * put in or taken out of a collection, and the order of those (lib.rs `friend_route_allowed`).
  */
 export function viaStore(f: FriendFetch): Promise<Record<string, unknown>> {
   const ticket = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`

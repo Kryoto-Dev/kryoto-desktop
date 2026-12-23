@@ -1299,6 +1299,44 @@ try {
       await shelf.getByRole('menuitem', { name: /^Add to collection\s*1$/ }).waitFor()
     } finally { await shelf.close() }
   })
+  await check('your own collections move up and down, and a refused move puts the old order back', async () => {
+    const shelf = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+    shelf.on('pageerror', e => failures.push(e.message))
+    await shelf.addInitScript(() => localStorage.setItem('kryo:runtimes-ask', 'never'))
+    try {
+      await shelf.goto(base)
+      const rail = shelf.getByRole('complementary', { name: 'Your games' })
+      const row = (name) => rail.getByRole('button', { name: new RegExp(`^${name}`) })
+      const above = async (a, b) => {
+        const [one, two] = [await row(a).boundingBox(), await row(b).boundingBox()]
+        return one.y < two.y
+      }
+      const menu = async (name) => {
+        await row(name).click({ button: 'right' })
+        return { up: shelf.getByRole('menuitem', { name: 'Move up' }), down: shelf.getByRole('menuitem', { name: 'Move down' }) }
+      }
+      await row('Cozy nights').scrollIntoViewIfNeeded()
+      assert.equal(await above('Cozy nights', 'Finished in a weekend'), true)
+      const first = await menu('Cozy nights')
+      assert.equal(await first.up.isDisabled(), true)
+      await first.down.click()
+      assert.equal(await above('Finished in a weekend', 'Cozy nights'), true)
+      const last = await menu('Cozy nights')
+      assert.equal(await last.down.isDisabled(), true)
+      await last.up.click()
+      assert.equal(await above('Cozy nights', 'Finished in a weekend'), true)
+      // Someone else's list has no place of its own here.
+      const theirs = await menu('Best of the decade')
+      assert.equal(await theirs.up.count() + await theirs.down.count(), 0)
+      await shelf.keyboard.press('Escape')
+      // A kryo.to that cannot keep an order yet says so, and nothing has moved.
+      await shelf.goto(`${base}/?collectionorder=none`)
+      await row('Cozy nights').scrollIntoViewIfNeeded()
+      await (await menu('Cozy nights')).down.click()
+      await shelf.locator('.kryo-toast').filter({ hasText: 'Moving collections is not available right now.' }).waitFor()
+      assert.equal(await above('Cozy nights', 'Finished in a weekend'), true)
+    } finally { await shelf.close() }
+  })
   await check('a blocked network shows how to change DNS on this PC, without kryo.to', async () => {
     // Windows 10 and 11 both say "Windows NT 10.0": only the platform version tells them apart.
     for (const [os, platformVersion] of [['Windows NT 10.0; Win64; x64', '15.0.0'], ['Windows NT 10.0; Win64; x64', '10.0.0'], ['X11; Linux x86_64', null]]) {
