@@ -635,7 +635,7 @@ function previewPlayers(a: Record<string, unknown>): Record<string, unknown> {
     { ...person('rook', 'Rook', false), lastPlayedAt: at(60 * 24 * 5), hours: 0.4 },
   ]
   if (path.includes('list=played')) return { played: { people: [{ ...person('kit', 'Kit', false), lastPlayedAt: at(60 * 24 * 40), hours: 140 }], next: null } }
-  const sol = { id: '12', game, person: { username: 'sol', displayName: 'Sol', avatarUrl: null }, note: 'Need **two more** for a run tonight', discord: 'sol_', createdAt: at(12), expiresAt: at(-108), mine: false }
+  const sol = { id: '12', game, person: { username: 'sol', displayName: 'Sol', avatarUrl: null }, note: 'Need **two more** for a run tonight', fluxer: 'sol_', createdAt: at(12), expiresAt: at(-108), mine: false }
   return {
     online: true,
     signedIn: true,

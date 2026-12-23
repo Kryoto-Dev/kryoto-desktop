@@ -23,7 +23,7 @@ const game = { id: 'fixture', title: 'Fixture game', slug: null, cover: null, he
 useWebBackend({
   call: (command) => {
     if (command === 'downloads_list' || command === 'library_list') return new Promise((resolve, reject) => pending.push({ command, resolve, reject }))
-    if (command === 'game_running') return Promise.resolve([])
+    if (command === 'game_running' || command === 'preload_list') return Promise.resolve([])
     if (command === 'settings_get') return Promise.resolve({ libraryFolders: [], libraryDir: 'fixture', catalogEndpoint: '', showAdult: false })
     return Promise.resolve(null)
   },

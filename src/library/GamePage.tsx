@@ -494,7 +494,7 @@ export const GamePage = memo(function GamePage({
           </div>
         )}
 
-        <dl className="flex gap-8">
+        <dl className="flex flex-wrap gap-x-8 gap-y-3">
           {newBuild ? <Stat label={t('updates.fact')} value={newBuild} /> : null}
           <Stat label="Last played" value={running ? 'Now' : formatLastPlayed(game.lastPlayed)} />
           <Stat label="Play time" value={formatPlaytime(playtime)} />

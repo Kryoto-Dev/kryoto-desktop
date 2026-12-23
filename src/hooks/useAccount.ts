@@ -101,7 +101,7 @@ export function useAccount(): Account | null | undefined {
       : // The browser preview: `?signedout` opens on the welcome screen.
         location.search.includes('signedout')
         ? null
-        : { username: 'mira', displayName: 'Mira', avatarUrl: null, appearance: null, kryos: null, chat: true, friends: true, groups: true, room: true, voice: true, controller: true, cloudSaves: true, languages: true, looking: true },
+        : { id: '7', username: 'mira', displayName: 'Mira', avatarUrl: null, appearance: null, kryos: null, chat: true, friends: true, groups: true, room: true, voice: true, controller: true, cloudSaves: true, languages: true, looking: true },
   )
   useEffect(() => {
     let stop: (() => void) | undefined

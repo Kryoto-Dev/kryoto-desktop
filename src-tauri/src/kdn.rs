@@ -2128,6 +2128,8 @@ mod tests {
         requests: AtomicU64,
     }
 
+    /// Newer Rust calls it `try_update`; older Rust only has this name.
+    #[allow(deprecated)]
     fn due(n: &AtomicU64) -> bool {
         n.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |v| v.checked_sub(1)).is_ok()
     }

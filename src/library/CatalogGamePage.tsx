@@ -141,7 +141,7 @@ export function CatalogGamePage({
 
         {/* Shelf: kryo.to's figures for the game, from the answer the page already has; one it lacks is left out. */}
         {shelf && game && (game.rating || game.views || game.downloads || game.size) ? (
-          <dl className="flex gap-8">
+          <dl className="flex flex-wrap gap-x-8 gap-y-3">
             {game.rating ? <Stat label="Rating" value={`${game.rating}%`} /> : null}
             {game.views ? <Stat label="Views" value={compactCount(game.views)} /> : null}
             {game.downloads ? <Stat label="Downloads" value={compactCount(game.downloads)} /> : null}

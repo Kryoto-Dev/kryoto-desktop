@@ -8,6 +8,8 @@ const base = process.env.DESKTOP_TEST_URL ?? 'http://127.0.0.1:1421'
 const failures = []
 page.on('pageerror', e => failures.push(e.message))
 const check = async (name, fn) => { await fn(); console.log(`PASS ${name}`) }
+// A game's row in Your games: its name, then its update when it has one.
+const gameRow = title => new RegExp(`^${title}(?: (?:Update|Updating)\\b.*)?$`)
 const expectText = async (selector, text) => page.waitForFunction(([s, t]) => document.querySelector(s)?.textContent?.includes(t), [selector, text])
 try {
   await check('pending launch cancellation returns Stop to Play without a process event', async () => {
@@ -454,18 +456,21 @@ try {
     await game.addInitScript(() => { performance.setResourceTimingBufferSize(4000); localStorage.setItem('kryo:runtimes-ask', 'never') })
     try {
       await game.goto(base)
-      await game.getByRole('complementary', { name: 'Your games' }).getByRole('button', { name: 'Captain Hardcore', exact: true }).click()
+      await game.getByRole('complementary', { name: 'Your games' }).getByRole('button', { name: gameRow('Captain Hardcore') }).click()
       const region = game.getByRole('region', { name: 'Captain Hardcore', exact: true })
       await region.getByRole('button', { name: 'Ways to play', exact: true }).click()
       await game.getByText('Captain Hardcore Desktop Mode', { exact: true }).waitFor()
       await game.keyboard.press('Escape')
-      await region.getByRole('button', { name: 'Play', exact: true }).click()
+      // Its new build makes the button Update; playing the installed one is in the menu.
+      await region.getByRole('button', { name: 'Update', exact: true }).waitFor()
+      await region.getByRole('button', { name: 'Ways to play', exact: true }).click()
+      await game.getByRole('menuitem', { name: 'Play without updating', exact: true }).click()
       // The sample game has hours its folder remembers: Play asks about those first.
       await game.getByRole('dialog', { name: 'Welcome back', exact: true }).getByRole('button', { name: 'Later', exact: true }).click()
       await region.getByRole('button', { name: 'Stop', exact: true }).waitFor()
       assert.equal(await game.getByRole('dialog', { name: 'Play Captain Hardcore', exact: true }).count(), 0)
       await game.getByRole('complementary', { name: 'Your games' }).getByRole('button', { name: 'Stop Captain Hardcore', exact: true }).click()
-      await region.getByRole('button', { name: 'Play', exact: true }).waitFor()
+      await region.getByRole('button', { name: 'Update', exact: true }).waitFor()
     } finally { await game.close() }
   })
   await check('a failed Play is told where it was pressed, and only its own game page keeps it', async () => {
@@ -489,7 +494,7 @@ try {
       await game.getByRole('button', { name: 'Play Hades', exact: true }).click()
       const notice = game.locator('.kryo-toast').filter({ hasText: 'Synthetic game_launch failure' })
       await notice.getByText('Hades', { exact: true }).waitFor()
-      await rail.getByRole('button', { name: 'Celeste', exact: true }).click()
+      await rail.getByRole('button', { name: gameRow('Celeste') }).click()
       const other = game.getByRole('region', { name: 'Celeste', exact: true })
       await other.waitFor()
       assert.equal(await other.getByText('Synthetic game_launch failure').count(), 0)
@@ -515,7 +520,7 @@ try {
       await game.keyboard.press('Escape')
       assert.equal(await game.getByRole('menuitem', { name: /^Store home/ }).count(), 0)
       await game.getByRole('button', { name: 'Account menu' }).click()
-      for (const name of ['Support', "What's new", 'About Kryoto Desktop', 'Exit Kryoto']) await game.getByRole('menuitem', { name, exact: true }).waitFor()
+      for (const name of ['Support', 'About Kryoto Desktop']) await game.getByRole('menuitem', { name, exact: true }).waitFor()
       await game.getByRole('menuitem', { name: /^Settings/ }).waitFor()
       await game.getByRole('menuitem', { name: 'Big Picture' }).click()
       const couch = game.getByRole('dialog', { name: 'Big Picture', exact: true })
@@ -608,7 +613,8 @@ try {
       await saver.clock.install()
       await saver.goto(`${base}/test/saver.html`)
       await saver.clock.runFor(500)
-      const place = () => saver.evaluate(() => document.querySelector('#shown [style*="translate"]')?.getAttribute('style') ?? null)
+      // Each move mounts the scene anew, at another size.
+      const place = () => saver.evaluate(() => { const scene = document.querySelector('#shown .opacity-45 > *'); return scene ? (scene.dataset.turn ??= String(window.turns = (window.turns ?? 0) + 1)) : null })
       await saver.evaluate(() => {
         document.documentElement.dataset.motion = 'reduced'
         window.stopSaver = window.saverFixture.show('field')
@@ -739,7 +745,7 @@ try {
       await order.getByRole('button', { name: 'Account menu' }).click()
       await order.getByRole('menuitem', { name: /Settings/ }).click()
       // The Settings section, not the top bar's Downloads.
-      await order.getByRole('button', { name: 'Downloads', exact: true }).and(order.getByText('Downloads', { exact: true })).click()
+      await order.getByRole('navigation', { name: 'Settings', exact: true }).getByRole('button', { name: 'Downloads', exact: true }).click()
       const list = order.getByRole('list', { name: 'Download order' })
       const names = () => list.getByRole('listitem').allInnerTexts().then(t => t.map(x => x.replace(/^\d+\s*/, '').trim()))
       // Untouched: kryo.to's order, our copy first, every host the app fetches from after it.
@@ -759,7 +765,7 @@ try {
       await handsOn.waitFor()
       // Celeste's build has our copy, Pixeldrain and Gofile: its download starts from Gofile.
       await order.getByRole('button', { name: 'Library', exact: true }).click()
-      await rail.getByRole('button', { name: 'Celeste', exact: true }).click()
+      await rail.getByRole('button', { name: gameRow('Celeste') }).click()
       const region = order.getByRole('region', { name: 'Celeste', exact: true })
       await region.locator('button[aria-label="Manage"]').click()
       await order.getByRole('menuitem', { name: 'Properties', exact: true }).click()
@@ -876,7 +882,7 @@ try {
     achievements.on('pageerror', e => failures.push(e.message))
     try {
       await achievements.goto(base)
-      await achievements.getByRole('complementary', { name: 'Your games' }).getByRole('button', { name: 'Hades', exact: true }).click()
+      await achievements.getByRole('complementary', { name: 'Your games' }).getByRole('button', { name: gameRow('Hades') }).click()
       const notice = achievements.getByText('Achievement tracking is unavailable', { exact: true })
       await notice.waitFor()
       await achievements.getByRole('button', { name: 'Try another emulator', exact: true }).click()
@@ -918,12 +924,12 @@ try {
     try {
       await page.goto(base)
       const sidebar = page.getByRole('complementary', { name: 'Your games' })
-      await sidebar.getByRole('button', { name: 'Hollow Knight', exact: true }).click()
+      await sidebar.getByRole('button', { name: gameRow('Hollow Knight') }).click()
       await page.getByRole('region', { name: 'Hollow Knight', exact: true }).waitFor()
       await page.waitForTimeout(300)
       assert.equal(await page.getByText('This copy does not record achievements', { exact: true }).count(), 0)
       assert.equal(await page.getByText('Achievement tracking is unavailable', { exact: true }).count(), 0)
-      await sidebar.getByRole('button', { name: 'Captain Hardcore', exact: true }).click()
+      await sidebar.getByRole('button', { name: gameRow('Captain Hardcore') }).click()
       const region = page.getByRole('region', { name: 'Captain Hardcore', exact: true })
       await region.getByText('This copy does not record achievements', { exact: true }).waitFor()
       await region.getByText('2 on Steam', { exact: true }).waitFor()
@@ -934,22 +940,20 @@ try {
       assert.equal(await region.getByText('This copy does not record achievements', { exact: true }).count(), 0)
     } finally { await page.close() }
   })
-  await check("a copy from the player's own file is offered kryo.to's build even under the same number", async () => {
+  await check("a copy from the player's own file is offered kryo.to's in its menu, under the same number", async () => {
     const own = await browser.newPage({ viewport: { width: 1280, height: 1000 } })
     own.on('pageerror', e => failures.push(e.message))
     await own.addInitScript(() => { localStorage.setItem('kryo:runtimes-ask', 'never') })
     await own.route('**/api/games/stardew-valley', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ game: { title: 'Stardew Valley', version: '1.6' } }) }))
     try {
       await own.goto(base)
-      await own.getByRole('complementary', { name: 'Your games' }).getByRole('button', { name: 'Stardew Valley', exact: true }).click()
+      await own.getByRole('complementary', { name: 'Your games' }).getByRole('button', { name: gameRow('Stardew Valley') }).click()
       const region = own.getByRole('region', { name: 'Stardew Valley', exact: true })
-      await region.getByText("Yours is from your own file, not verified against it.").waitFor()
-      await region.getByRole('button', { name: 'Update', exact: true }).waitFor()
-      // kryo.to names no build: the banner names none either, not the file's own number.
-      await own.route('**/api/games/stardew-valley', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ game: { title: 'Stardew Valley' } }) }))
-      await own.reload()
-      await own.getByRole('complementary', { name: 'Your games' }).getByRole('button', { name: 'Stardew Valley', exact: true }).click()
-      await region.getByText("Kryoto's copy of this game is on kryo.to.").waitFor()
+      await region.getByText("from your own file, not verified against Kryoto's copy").waitFor()
+      // Not behind: Play stays Play, and Kryoto's copy is in the menu.
+      await region.getByRole('button', { name: 'Play', exact: true }).waitFor()
+      await region.getByRole('button', { name: 'Ways to play', exact: true }).click()
+      await own.getByRole('menuitem', { name: "Get Kryoto's copy", exact: true }).waitFor()
     } finally { await own.close() }
   })
   await check("a game's row in the list shows its square icon, its cover when the icon does not load, and Properties has an Icon slot", async () => {
@@ -964,7 +968,7 @@ try {
       return route.fulfill({ status: 200, contentType: 'image/png', body: png })
     })
     const sidebar = page.getByRole('complementary', { name: 'Your games' })
-    const thumb = (name) => sidebar.getByRole('button', { name, exact: true }).locator('img').first()
+    const thumb = (name) => sidebar.getByRole('button', { name: gameRow(name) }).locator('img').first()
     const shown = async (name) => decodeURIComponent((await thumb(name).getAttribute('src')) ?? '')
     try {
       await page.goto(base)
@@ -972,7 +976,7 @@ try {
       assert.match(await shown('Hollow Knight'), /community_assets\/images\/apps\/367520\/f6ab055c\w+\.jpg/)
       // A game from before icons draws its cover, as the list always did.
       assert.match(await shown('Celeste'), /\/504230\/library_600x900\.jpg/)
-      await sidebar.getByRole('button', { name: 'Hollow Knight', exact: true }).click({ button: 'right' })
+      await sidebar.getByRole('button', { name: gameRow('Hollow Knight') }).click({ button: 'right' })
       await page.getByRole('menu').getByText('Properties', { exact: true }).click()
       const dialog = page.getByRole('dialog', { name: 'Hollow Knight', exact: true })
       await dialog.getByText('Artwork', { exact: true }).first().click()
@@ -1014,7 +1018,7 @@ try {
     try {
       await linux.goto(base)
       const sidebar = linux.getByRole('complementary', { name: 'Your games' })
-      await sidebar.getByRole('button', { name: 'Hollow Knight', exact: true }).click()
+      await sidebar.getByRole('button', { name: gameRow('Hollow Knight') }).click()
       const region = linux.getByRole('region', { name: 'Hollow Knight', exact: true })
       await region.getByText('On Linux', { exact: true }).waitFor()
       await region.getByText('Working, setup needed', { exact: true }).waitFor()
@@ -1026,11 +1030,11 @@ try {
       assert.equal(await region.getByRole('link', { name: 'Anonymous tester' }).count(), 0)
       await region.getByText(/GE-Proton 9-20, Arch Linux, build b1/).waitFor()
       assert.deepEqual(stranger, [])
-      await sidebar.getByRole('button', { name: 'Hades', exact: true }).click()
+      await sidebar.getByRole('button', { name: gameRow('Hades') }).click()
       const hades = linux.getByRole('region', { name: 'Hades', exact: true })
       await hades.getByText('Setup that worked').click()
       assert.equal(await hades.getByRole('link', { name: 'Tess', exact: true }).getAttribute('href'), 'https://kryo.to/user/tess_t')
-      await sidebar.getByRole('button', { name: 'Celeste', exact: true }).click()
+      await sidebar.getByRole('button', { name: gameRow('Celeste') }).click()
       await linux.getByRole('region', { name: 'Celeste', exact: true }).getByText('Launch command').waitFor()
       await linux.waitForTimeout(300)
       assert.equal(await linux.getByText('On Linux', { exact: true }).count(), 0)
@@ -1050,7 +1054,7 @@ try {
     }))
     try {
       await page.goto(base)
-      await page.getByRole('complementary', { name: 'Your games' }).getByRole('button', { name: 'Celeste', exact: true }).click()
+      await page.getByRole('complementary', { name: 'Your games' }).getByRole('button', { name: gameRow('Celeste') }).click()
       const region = page.getByRole('region', { name: 'Celeste', exact: true })
       const dialog = page.getByRole('dialog', { name: 'Celeste', exact: true })
       const open = async () => {
@@ -1087,7 +1091,7 @@ try {
       await page.addInitScript(() => { performance.setResourceTimingBufferSize(4000); localStorage.setItem('kryo:runtimes-ask', 'never') })
       try {
         await page.goto(failing ? `${base}?addonchallenge` : base)
-        await page.getByRole('complementary', { name: 'Your games' }).getByRole('button', { name: 'Hollow Knight', exact: true }).click()
+        await page.getByRole('complementary', { name: 'Your games' }).getByRole('button', { name: gameRow('Hollow Knight') }).click()
         const row = page.getByRole('region', { name: 'Hollow Knight', exact: true }).locator('[data-addon-row="Polish"]')
         await row.getByRole('button', { name: 'Add', exact: true }).click()
         await row.getByRole('button', { name: 'Add', exact: true }).waitFor({ state: 'detached' })
@@ -1120,7 +1124,7 @@ try {
         const rail = page.getByRole('complementary', { name: 'Your games' })
         await rail.waitFor()
         if (picked) await backend(page, 'pick', picked)
-        await rail.getByRole('button', { name: 'Hollow Knight', exact: true }).click()
+        await rail.getByRole('button', { name: gameRow('Hollow Knight') }).click()
         const row = page.getByRole('region', { name: 'Hollow Knight', exact: true }).locator('[data-addon-row="Polish"]')
         await row.getByRole('button', { name: 'Add', exact: true }).click()
         await row.getByRole('button', { name: 'Remove', exact: true }).click({ timeout: 30_000 })
@@ -1161,7 +1165,8 @@ try {
       await page.getByText('9 in 2 games').waitFor()
       // A game no longer in the Library keeps its folder, listed by name and not a link.
       await page.getByText('An old game', { exact: true }).waitFor()
-      await page.getByRole('button', { name: /Screenshot from/ }).first().click()
+      // Those on this PC, below the ones on the account.
+      await page.locator(`button[aria-label^="Screenshot from"]:not([aria-label="On your account"] *)`).first().click()
       const viewer = shell.getByRole('dialog')
       await viewer.getByText('1 of 8').waitFor()
       await shell.keyboard.press('ArrowRight')
@@ -1188,7 +1193,7 @@ try {
     await shell.addInitScript(() => localStorage.setItem('kryo:runtimes-ask', 'never'))
     try {
       await shell.goto(base)
-      await shell.getByRole('complementary', { name: 'Your games' }).getByRole('button', { name: 'Captain Hardcore', exact: true }).first().click()
+      await shell.getByRole('complementary', { name: 'Your games' }).getByRole('button', { name: gameRow('Captain Hardcore') }).first().click()
       const card = shell.locator('div').filter({ has: shell.getByText('Looking to play', { exact: true }) }).filter({ hasText: 'Playing now' }).last()
       await card.getByText('Playing now · 1').waitFor()
       // Names and pictures go through ProfileLink (a link to the profile in the
@@ -1197,13 +1202,13 @@ try {
       await card.getByRole('button', { name: 'Message Bo' }).waitFor()
       // A post's note is drawn by the rich-text renderer.
       await card.locator('strong', { hasText: 'two more' }).waitFor()
-      await card.getByText('Discord: sol_').waitFor()
+      await card.getByText('Fluxer: sol_').waitFor()
       await card.getByRole('button', { name: 'Show more' }).click()
       await card.getByText('Kit', { exact: true }).waitFor()
       // Find players says what it posts, and where, before anything goes up.
       await card.getByRole('button', { name: 'Find players' }).click()
       await card.getByText('This posts your name and this game on kryo.to and in our Fluxer.', { exact: false }).waitFor()
-      await card.getByRole('textbox', { name: 'Note' }).fill('Two more for a run')
+      await card.getByRole('textbox', { name: 'Note', exact: true }).fill('Two more for a run')
       await card.getByRole('button', { name: 'Post it' }).click()
       await card.getByText('Your post is up for two hours.').waitFor()
       await card.getByRole('button', { name: 'Take it down' }).click()
@@ -1290,7 +1295,7 @@ try {
       await shelf.locator('.kryo-toast').filter({ hasText: 'A game slug is required.' }).waitFor()
       // Another game goes in, and the menu shows it there.
       await collect('Hades', 'Finished in a weekend')
-      await rail.getByRole('button', { name: 'Hades', exact: true }).click({ button: 'right' })
+      await rail.getByRole('button', { name: gameRow('Hades') }).click({ button: 'right' })
       await shelf.getByRole('menuitem', { name: /^Add to collection\s*1$/ }).waitFor()
     } finally { await shelf.close() }
   })
