@@ -73,6 +73,39 @@ pub fn is_shell_script(executable: &str) -> bool {
     Path::new(executable.trim()).extension().is_some_and(|e| e.eq_ignore_ascii_case("sh"))
 }
 
+/// Linux and macOS: a program of this system, started as it is and never
+/// through Wine or Proton (suggestion #119): a start script, an AppImage, a
+/// `.x86_64` or `.x86` build, or any file that begins like a Linux program
+/// (many native builds have no extension). A Windows extension is never one.
+pub fn runs_natively(exe: &Path) -> bool {
+    let ext = exe.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    match ext.as_str() {
+        "sh" | "appimage" | "x86_64" | "x86" | "x64" => true,
+        "exe" | "bat" | "cmd" | "msi" | "lnk" | "com" => false,
+        _ => {
+            use std::io::Read;
+            let mut head = [0u8; 4];
+            std::fs::File::open(exe).and_then(|mut f| f.read_exact(&mut head)).is_ok() && &head == b"\x7fELF"
+        }
+    }
+}
+
+/// Unix: a native program that lost its "may run" mark (an archive made on
+/// Windows, a copy through a FAT drive) gets it back, or Play would only say
+/// "permission denied". Nothing else about the file changes.
+#[cfg(unix)]
+pub fn make_runnable(exe: &Path) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    let meta = std::fs::metadata(exe).map_err(|e| format!("{} could not be read: {e}", exe.display()))?;
+    let mode = meta.permissions().mode();
+    if mode & 0o100 != 0 {
+        return Ok(());
+    }
+    // Runnable by whoever may read it, the owner always.
+    std::fs::set_permissions(exe, std::fs::Permissions::from_mode(mode | 0o100 | ((mode & 0o044) >> 2)))
+        .map_err(|e| format!("{} cannot be started: it is not marked as a program, and Kryoto could not mark it ({e}).", exe.display()))
+}
+
 /// What a Play press runs.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -316,6 +349,8 @@ pub fn plan(input: &PlanInput) -> Result<LaunchPlan, String> {
         if is_shell_script(exe_rel) {
             // A game's own start script: Wine could only fail on it.
             chain.push("sh".to_string());
+        } else if runs_natively(&exe) {
+            // A Linux build of the game: started as it is, after any wrappers.
         } else {
             let tool = input
                 .compat_tool
@@ -752,6 +787,44 @@ mod tests {
         i.executable = "Run Me.bat";
         let p = plan(&i).unwrap();
         assert_eq!(p.program, PathBuf::from("/usr/bin/wine"));
+    }
+
+    #[test]
+    fn a_linux_build_starts_as_it_is_and_a_windows_one_through_wine() {
+        let dir = std::env::temp_dir().join(format!("kryoto-native-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("game"), b"\x7fELF\x02\x01\x01rest of a program").unwrap();
+        std::fs::write(dir.join("Game.exe"), b"MZ\x90\x00").unwrap();
+        std::fs::write(dir.join("notes"), b"just text").unwrap();
+        assert!(runs_natively(&dir.join("game")), "no extension, Linux's program header");
+        assert!(runs_natively(Path::new("/g/Game.x86_64")) && runs_natively(Path::new("/g/Game.AppImage")), "by name, even before it is read");
+        assert!(!runs_natively(&dir.join("Game.exe")) && !runs_natively(&dir.join("notes")) && !runs_natively(&dir.join("missing")));
+
+        let mut i = input(None, "-windowed", false);
+        i.install_dir = dir.as_path();
+        i.executable = "game";
+        i.compat_tool = None;
+        i.wrappers = vec!["/usr/bin/gamemoderun".into()];
+        let p = plan(&i).unwrap();
+        assert_eq!(p.program, PathBuf::from("/usr/bin/gamemoderun"), "wrappers still come first");
+        assert_eq!(p.lead_args, vec![dir.join("game").to_string_lossy().into_owned()]);
+        assert_eq!(p.game_args, "-windowed");
+        assert!(!p.env.iter().any(|(k, _)| k == "WINEPREFIX" || k == "WINEDLLOVERRIDES"));
+
+        i.wrappers.clear();
+        assert_eq!(plan(&i).unwrap().program, dir.join("game"));
+        i.executable = "Game.exe";
+        assert!(plan(&i).is_err(), "a Windows game still needs Wine or Proton");
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let game = dir.join("game");
+            std::fs::set_permissions(&game, std::fs::Permissions::from_mode(0o644)).unwrap();
+            make_runnable(&game).unwrap();
+            assert_eq!(std::fs::metadata(&game).unwrap().permissions().mode() & 0o777, 0o755);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

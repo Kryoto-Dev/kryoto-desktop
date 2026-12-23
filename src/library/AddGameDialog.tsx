@@ -3,7 +3,7 @@ import { pickPath } from '@/lib/pick'
 import { ArrowLeft, Bookmark, Download, FileArchive, FolderOpen, MessageSquarePlus, Search } from '@/ui/pixel-icons'
 import { AsciiBar, Button, Modal, Section, inputCls } from '@/ui'
 import { errorText, isTauri } from '@/lib/bridge'
-import { fetchCatalogGame, library, slugFrom, type CatalogGame, type LibraryGame } from '@/lib/library'
+import { fetchCatalogGame, isWindowsHost, library, slugFrom, startFileTypes, type CatalogGame, type LibraryGame } from '@/lib/library'
 import { adultBlur, useHideAdult, useShowAdult, withoutAdult } from '@/lib/adult'
 import { searchCatalog, type CatalogHit } from '@/lib/catalog-search'
 import { artSrc, artTint } from '@/lib/art'
@@ -79,8 +79,8 @@ export function AddGameDialog({
     if (isTauri()) {
       try {
         picked = await pickPath({
-          title: found?.executable ? `Find ${found.executable}` : "Choose the game's .exe",
-          extensions: ['exe', 'bat'],
+          title: found?.executable ? `Find ${found.executable}` : isWindowsHost() ? "Choose the game's .exe" : 'Choose what starts the game',
+          extensions: startFileTypes(),
         })
       } catch (e) {
         setError(`The file picker did not open: ${errorText(e)}`)
