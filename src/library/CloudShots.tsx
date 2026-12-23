@@ -18,7 +18,7 @@ const FIRST = 8
  * screenshots/cloud.rs): how much room is used, the way to choose which go
  * on the profile (kryo.to's own page), and the pictures taken on the
  * player's other PCs. This PC's own pictures stay in their game's group
- * above; nothing shows twice. Nothing at all while the player is signed out
+ * below; nothing shows twice. Nothing at all while the player is signed out
  * or the feature is not on for them.
  */
 export function CloudShots({ onState }: { onState: (onAccount: boolean) => void }) {
