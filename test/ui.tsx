@@ -60,11 +60,15 @@ function Prompt({ id }: { id: Parameters<typeof usePromptTurn>[0] }) {
   </>
 }
 
+/** A small PNG, as preview_report_screenshot hands one over. */
+const SHOT = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
+
 function Harness() {
   const [dialog, setDialog] = useState(false)
   const [nested, setNested] = useState(false)
   const [search, setSearch] = useState(false)
   const [report, setReport] = useState<string | null>(null)
+  const [shot, setShot] = useState<string | null>(null)
   const [blocked, setBlocked] = useState(false)
   const [unsure, setUnsure] = useState(false)
   const [value, setValue] = useState('a')
@@ -77,6 +81,7 @@ function Harness() {
     <button id="search" onClick={() => setSearch(true)}>Add fixture game</button>
     <button id="report" onClick={() => setReport('tess')}>Report</button>
     <button id="report-other" onClick={() => setReport('sam')}>Report as another account</button>
+    <button id="report-shot" onClick={() => { setShot(SHOT); setReport('tess') }}>Report with a picture</button>
     <button id="preview" onClick={() => {
       // Where an `/app/...` link asked to go, as Shell.tsx would take it.
       window.addEventListener(OPEN_APP_LINK_EVENT, (e) => { (window as unknown as { appLink?: unknown }).appLink = (e as CustomEvent).detail }, { once: true })
@@ -97,7 +102,7 @@ function Harness() {
       round={{ id: 'r1', slug: 'december', title: 'December', rewardKryos: 50, endsAt: null, body: '**New:** a search bar in the top row.\nTry [Text size](/app/settings/display/text-size) and tell us what breaks.' }}
       onClose={() => setPreview(false)} onWhatToTest={() => setPreview(false)} onWhatsNew={() => setPreview(false)}
     /> : null}
-    {report ? <ReportDialog key={report} page="fixture" username={report} shot={null} dropShot={() => {}} onClose={() => setReport(null)} /> : null}
+    {report ? <ReportDialog key={report} page="fixture" username={report} shot={shot} dropShot={() => setShot(null)} onClose={() => setReport(null)} /> : null}
     {dialog ? <Modal title="Fixture controls" onClose={() => setDialog(false)} footer={<button id="last">Last control</button>}>
       <Segmented label="Fixture choice" value={value} options={[{ value: 'a', label: 'Alpha' }, { value: 'b', label: 'Beta' }]} onChange={setValue} />
       <Dropdown label="Fixture dropdown" value={value} options={[{ value: 'a', label: 'Alpha' }, { value: 'b', label: 'Beta' }]} onChange={setValue} />

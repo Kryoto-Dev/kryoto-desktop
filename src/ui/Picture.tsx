@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Busy } from '@/ui/Busy'
 import { RotateCcw } from '@/ui/pixel-icons'
 import { useDesign } from '@/lib/design'
@@ -21,10 +21,13 @@ import { fitTitle, TITLE_LINE, type TitleFit } from '@/ui/fit-title'
  * - adult: `blur` is the class from lib/adult.ts `adultBlur`, applied to the
  *   picture only, never to its fallback.
  *
+ * One that opens big on a press is ui/PictureViewer.tsx `PictureThumb`.
+ *
  * Classic keeps its look: no cells, the plain box while loading.
  */
 export function Picture({
-  src,
+  src: wanted,
+  or,
   alt = '',
   className,
   imgClassName,
@@ -35,8 +38,12 @@ export function Picture({
   lazy = false,
   cells = true,
   style,
+  onState,
+  onSize,
 }: {
   src: string | null | undefined
+  /** Asked for when `src` fails: the picture as it was given, where a smaller size of it is not there. */
+  or?: string | null
   alt?: string
   /** The box: size, radius, border. */
   className?: string
@@ -54,9 +61,15 @@ export function Picture({
   /** Busy cells while loading (off for pictures too small to hold them). */
   cells?: boolean
   style?: CSSProperties
+  /** Told when it is loading, in or failed. */
+  onState?: (state: 'loading' | 'loaded' | 'failed') => void
+  /** Told its real size once it is in. */
+  onSize?: (width: number, height: number) => void
 }) {
   const design = useDesign()
   const [attempt, setAttempt] = useState(0)
+  const [gaveUp, setGaveUp] = useState<string | null>(null)
+  const src = or && wanted && gaveUp === wanted ? or : wanted
   // The state belongs to one address and attempt. Resetting it in an effect
   // lost a picture already in memory: its load fired first, then the reset
   // put it back on "loading" for good.
@@ -65,6 +78,9 @@ export function Picture({
   const state: 'loading' | 'loaded' | 'failed' = !src ? 'failed' : held?.key === key ? held.state : 'loading'
   const setState = (next: 'loading' | 'loaded' | 'failed') => setHeld(next === 'loading' ? null : { key, state: next })
   const failed = !src || state === 'failed'
+  const tell = useRef(onState)
+  tell.current = onState
+  useEffect(() => tell.current?.(state), [state])
   // Asked for at: a picture that was nearly here already only fades in.
   const asked = useRef({ key, at: performance.now() })
   if (asked.current.key !== key) asked.current = { key, at: performance.now() }
@@ -88,6 +104,7 @@ export function Picture({
           decoding="async"
           draggable={false}
           onLoad={(e) => {
+            onSize?.(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)
             // Too small a box for the cells to be read as a picture arriving.
             setQuick(performance.now() - asked.current.at < 250 || e.currentTarget.clientWidth < 72 || !mayResolve(e.currentTarget))
             setState('loaded')
@@ -95,7 +112,7 @@ export function Picture({
           data-kx-reveal={state !== 'loaded' ? 'pending' : whole === key ? undefined : 'in'}
           onAnimationEnd={() => setWhole(key)}
           data-quick={quick ? '' : undefined}
-          onError={() => setState('failed')}
+          onError={() => (or && wanted && or !== src ? setGaveUp(wanted) : setState('failed'))}
           className={cn('k-pic__img block size-full object-cover', imgClassName, blur)}
         />
       ) : null}

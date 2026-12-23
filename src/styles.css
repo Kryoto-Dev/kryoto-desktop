@@ -278,12 +278,13 @@ html[data-motion='reduced'] .kryo-wall-track,
 .kryo-fade { animation: kryo-fade 180ms ease-out backwards; }
 /* A dialog (ui/index.tsx Modal): the app behind it dims, and the panel grows
    from the press that opened it. */
-.k-scrim { animation: kryo-backdrop-in 200ms ease-out backwards; }
+.k-scrim, .k-viewer { animation: kryo-backdrop-in 200ms ease-out backwards; }
 .k-dialog { animation: kryo-modal-panel-in 340ms var(--kx-out) backwards; }
 /* On its way out (ui/leave.ts): a copy of what was there, and only it moves. */
 [data-leaving] { pointer-events: none; }
 [data-leaving] * { animation: none !important; transition: none !important; }
-.k-scrim[data-leaving] { animation: kryo-backdrop-out 200ms ease-in forwards; }
+/* The picture viewer (ui/PictureViewer.tsx) fades as its own backdrop. */
+.k-scrim[data-leaving], .k-viewer[data-leaving] { animation: kryo-backdrop-out 200ms ease-in forwards; }
 [data-leaving] > .k-dialog { animation: kryo-modal-panel-out 180ms var(--kx-in) forwards !important; }
 .kryo-dropdown-in[data-leaving] { animation: kryo-dropdown-out var(--kx-ms-leave) var(--kx-in) forwards; }
 .kryo-dropdown-up-in[data-leaving] { animation: kryo-dropdown-up-out var(--kx-ms-leave) var(--kx-in) forwards; }

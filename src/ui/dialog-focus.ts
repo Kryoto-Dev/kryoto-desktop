@@ -10,6 +10,9 @@ let previousOverflow = ''
 /** How many dialogs are open now. */
 export const dialogCount = () => stack.length
 
+/** Whether this one is on top: keys are its own only then. */
+export const isTopDialog = (overlay: HTMLElement | null) => !!overlay && stack.at(-1) === overlay
+
 /** Told whenever a dialog opens or closes. Returns how to stop. */
 export function watchDialogs(watcher: () => void) {
   watchers.add(watcher)

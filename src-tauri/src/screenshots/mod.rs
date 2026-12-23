@@ -550,6 +550,10 @@ pub(crate) fn serve<R: Runtime>(app: &AppHandle<R>, rest: &str) -> Option<Vec<u8
     if token.starts_with(cloud::CLOUD_TOKEN) {
         return cloud::serve(app, kind, token);
     }
+    // One that goes with a community update.
+    if let Some(name) = token.strip_prefix("offer:") {
+        return crate::community_offer::shot_bytes(app, name);
+    }
     let path = path_of(app, token).ok()?;
     if kind == "thumb" {
         if let Some(bytes) = thumbs_dir(app).and_then(|d| std::fs::read(d.join(format!("{}.jpg", thumb_key(token)))).ok()) {

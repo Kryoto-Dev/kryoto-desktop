@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ChevronLeft, ChevronRight, ExternalLink, Trash2, UserRound } from '@/ui/pixel-icons'
-import { Button, Caption, IconButton, Modal } from '@/ui'
-import { Picture } from '@/ui/Picture'
+import { ExternalLink, Trash2, UserRound } from '@/ui/pixel-icons'
+import { Button, Caption } from '@/ui'
+import { PictureViewer } from '@/ui/PictureViewer'
 import { useT } from '@/i18n'
 import { errorText, on } from '@/lib/bridge'
 import { adultBlur, useShowAdult } from '@/lib/adult'
@@ -75,7 +75,6 @@ export function CloudShots({ onState }: { onState: (onAccount: boolean) => void 
   const others = view.shots.filter((s) => !s.local)
   const shown = all ? others : others.slice(0, FIRST)
   const full = view.usage.bytes >= view.allowance.totalBytes
-  const viewing = open !== null ? others[open] : undefined
   return (
     <section aria-label={t('shots.cloud.title')} className="grid gap-2.5">
       <header className="flex flex-wrap items-center justify-between gap-3">
@@ -113,7 +112,7 @@ export function CloudShots({ onState }: { onState: (onAccount: boolean) => void 
           ) : null}
         </>
       ) : null}
-      {viewing ? <CloudViewer shots={others} start={open!} onClose={() => setOpen(null)} onChanged={load} /> : null}
+      {open !== null && others.length ? <CloudViewer shots={others} start={open} onClose={() => setOpen(null)} onChanged={load} /> : null}
     </section>
   )
 }
@@ -121,30 +120,12 @@ export function CloudShots({ onState }: { onState: (onAccount: boolean) => void 
 /** One picture from the account, big: Open in the system's viewer, or Delete (asks once). */
 function CloudViewer({ shots, start, onClose, onChanged }: { shots: CloudShot[]; start: number; onClose: () => void; onChanged: () => void }) {
   const t = useT()
-  const showAdult = useShowAdult()
   const [at, setAt] = useState(start)
   const [note, setNote] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [confirm, setConfirm] = useState(false)
-  const [revealed, setRevealed] = useState(false)
-  const index = Math.min(Math.max(0, at), shots.length - 1)
+  const index = Math.min(at, shots.length - 1)
   const shot = shots[index]
-  const step = useCallback(
-    (d: number) => {
-      setNote(null)
-      setConfirm(false)
-      setAt((i) => (Math.min(Math.max(0, i), shots.length - 1) + d + shots.length) % shots.length)
-    },
-    [shots.length],
-  )
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowLeft') step(-1)
-      else if (e.key === 'ArrowRight') step(1)
-    }
-    window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
-  }, [step])
   useEffect(() => {
     if (!shots.length) onClose()
   }, [shots.length, onClose])
@@ -160,12 +141,22 @@ function CloudViewer({ shots, start, onClose, onChanged }: { shots: CloudShot[];
       setBusy(false)
     }
   }
-  const blurred = shot.nsfw && !showAdult && !revealed
   return (
-    <Modal
-      title={t('shots.cloud.alt', { title: shot.title, when: takenLabel(shot.taken) })}
-      wide
-      fill
+    <PictureViewer
+      pictures={shots.map((s) => ({
+        src: shotSrc(s.token),
+        preview: shotSrc(s.token, true),
+        alt: t('shots.cloud.alt', { title: s.title, when: takenLabel(s.taken) }),
+        width: s.width,
+        height: s.height,
+        adult: s.nsfw,
+      }))}
+      index={index}
+      onIndex={(i) => {
+        setNote(null)
+        setConfirm(false)
+        setAt(i)
+      }}
       onClose={onClose}
       footer={
         <>
@@ -197,33 +188,6 @@ function CloudViewer({ shots, start, onClose, onChanged }: { shots: CloudShot[];
           </Button>
         </>
       }
-    >
-      <div className="relative grid min-h-0 place-items-center overflow-hidden bg-black/40">
-        <Picture
-          key={shot.token}
-          src={shotSrc(shot.token)}
-          alt={t('shots.cloud.alt', { title: shot.title, when: takenLabel(shot.taken) })}
-          retry
-          blur={blurred ? adultBlur(true, false) : undefined}
-          className="absolute inset-0 bg-transparent"
-          imgClassName="object-contain"
-        />
-        {blurred ? (
-          <Button size="sm" className="absolute" onClick={() => setRevealed(true)}>
-            {t('shots.cloud.showAdult')}
-          </Button>
-        ) : null}
-        {shots.length > 1 ? (
-          <>
-            <IconButton label={t('shots.cloud.previous')} onClick={() => step(-1)} className="absolute left-3 top-1/2 -translate-y-1/2 bg-card/80 backdrop-blur">
-              <ChevronLeft className="size-4" />
-            </IconButton>
-            <IconButton label={t('shots.cloud.next')} onClick={() => step(1)} className="absolute right-3 top-1/2 -translate-y-1/2 bg-card/80 backdrop-blur">
-              <ChevronRight className="size-4" />
-            </IconButton>
-          </>
-        ) : null}
-      </div>
-    </Modal>
+    />
   )
 }

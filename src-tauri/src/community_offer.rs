@@ -169,6 +169,20 @@ fn shots_dir<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
     Some(app.path().app_data_dir().ok()?.join("community-shots"))
 }
 
+/// A picture's file name as [`during_play`] and [`community_offer_add_shot`]
+/// write them: nothing that could name another folder or another kind of file.
+fn is_shot_name(name: &str) -> bool {
+    name.rsplit_once('.').is_some_and(|(stem, ext)| {
+        matches!(ext, "png" | "jpg") && !stem.is_empty() && stem.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    })
+}
+
+/// The bytes for `kryoto-shot://full/offer:<file name>`: the card shows what
+/// goes with the offer before the player sends it.
+pub(crate) fn shot_bytes<R: Runtime>(app: &AppHandle<R>, name: &str) -> Option<Vec<u8>> {
+    is_shot_name(name).then(|| shots_dir(app)).flatten().and_then(|d| std::fs::read(d.join(name)).ok())
+}
+
 /// Something worth playtesting: a game an updater brought past Kryoto's
 /// release, on a source kryo.to takes, not offered yet.
 fn pending(game: &LibraryGame) -> Option<UpdateRecord> {
@@ -718,6 +732,16 @@ async fn upload<R: Runtime>(app: &AppHandle<R>, kryo: &Kryo, id: &str, offer: &s
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_picture_in_the_offers_own_folder_is_served() {
+        for ok in ["celeste-1764500000-180.png", "a-1-own.jpg"] {
+            assert!(is_shot_name(ok), "{ok}");
+        }
+        for no in ["", ".png", "../settings.png", "..\\a.png", "C:a.png", "a/b.jpg", "a.b.png", "accounts.json", "a.png\0"] {
+            assert!(!is_shot_name(no), "{no}");
+        }
+    }
 
     /// "Try it" on a community update (KB-0474): kryo.to asks a new account
     /// for a proof of work, and gets one without the player doing anything.

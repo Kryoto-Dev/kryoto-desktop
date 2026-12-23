@@ -20,7 +20,7 @@ import { AddonsCard } from '@/library/AddonsCard'
 import { AntivirusCard } from '@/library/AntivirusCard'
 import { AchievementsCard } from '@/library/AchievementsCard'
 import { CloudSavesCard } from '@/library/CloudSavesCard'
-import { ScreenshotsCard, useShotKey } from '@/library/Screenshots'
+import { ScreenshotsCard, StoreShots, useShotKey } from '@/library/Screenshots'
 import { CommunityOfferCard } from '@/library/CommunityOfferCard'
 import { CompatibilityFacts } from '@/library/Compatibility'
 import { LibraryWriteups } from '@/library/Writeups'
@@ -551,6 +551,7 @@ export const GamePage = memo(function GamePage({
           ) : game.slug && onWeb ? (
             <LibraryWriteups slug={game.slug} onWeb={onWeb} own />
           ) : null}
+          {catalog ? <StoreShots key={game.id} card title={game.title} urls={catalog.screenshots} adult={game.nsfw || catalog.nsfw} /> : null}
           {game.slug && onWeb ? <PlayersHere slug={game.slug} onWeb={onWeb} onChat={onChat} /> : null}
           <AntivirusCard game={game} running={running} error={error} onGetFiles={onGetUpdate} />
           <AddonsCard game={game} onGet={onGetUpdate} onChanged={(g) => onGameChanged?.(g)} />

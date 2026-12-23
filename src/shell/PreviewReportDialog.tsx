@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { getVersion } from '@tauri-apps/api/app'
 import { Camera, Inbox, Paperclip, Send, Sparkles, TriangleAlert, X } from '@/ui/pixel-icons'
 import { Button, Label, Modal } from '@/ui'
+import { PictureThumb, PictureViewer } from '@/ui/PictureViewer'
 import { EmojiButton, RichTextarea } from '@/rich/RichEditor'
 import { RichText } from '@/rich/RichText'
 import { call } from '@/lib/bridge'
@@ -64,6 +65,7 @@ export function ReportDialog({ page, username, shot, dropShot, onClose }: { page
   const [files, setFiles] = useState<{ name: string; mime: string; data: string }[]>([])
   const [error, setError] = useState<string | null>(null)
   const [sent, setSent] = useState(false)
+  const [shotOpen, setShotOpen] = useState(false)
   const picker = useRef<HTMLInputElement>(null)
   const box = useRef<HTMLTextAreaElement>(null)
   const stepsBox = useRef<HTMLTextAreaElement>(null)
@@ -187,7 +189,8 @@ export function ReportDialog({ page, username, shot, dropShot, onClose }: { page
             <Label>{t('shell.previewReport.picture')}</Label>
             {shot ? (
               <div className="kryo-radius relative overflow-hidden border border-border">
-                <img src={`data:image/png;base64,${shot}`} alt={t('shell.previewReport.pictureAlt')} className="block max-h-40 w-full object-cover object-top" />
+                <PictureThumb src={`data:image/png;base64,${shot}`} label={t('shell.previewReport.pictureAlt')} onOpen={() => setShotOpen(true)} lazy={false} className="h-40 w-full bg-secondary" imgClassName="object-top" />
+                {shotOpen ? <PictureViewer pictures={[{ src: `data:image/png;base64,${shot}`, alt: t('shell.previewReport.pictureAlt') }]} index={0} onClose={() => setShotOpen(false)} /> : null}
                 <div className="absolute inset-x-0 bottom-0 flex items-center gap-2 bg-background/85 px-2 py-1 text-[11px] text-muted-foreground">
                   <span className="flex-1">{t('shell.previewReport.pictureTaken')}</span>
                   <button type="button" className="hover:text-foreground" onClick={dropShot} aria-label={t('shell.previewReport.leavePictureOut')}>
