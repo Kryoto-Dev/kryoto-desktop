@@ -1,17 +1,22 @@
-import { useEffect, useRef, useState } from 'react'
-import { fetchCatalogGame, knowsBuild, latestFor, type LibraryGame } from '@/lib/library'
-import { isActive, type Download } from '@/lib/downloads'
-import { updatesByItself } from '@/lib/from-file'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { fetchCatalogGame, latestFor, type LibraryGame } from '@/lib/library'
+import { isActive, progressOf, type Download } from '@/lib/downloads'
+import { dueForCheck, followsUpdates, gameUpdate, newerBuild, NEW_UPLOAD, updatesByItself, type GameUpdate, type Latest } from '@/lib/game-updates'
 import { updateHoldLeft } from '@/lib/auto-update-hold'
 
-/** How often kryo.to is asked about the library's games. */
-const CHECK_EVERY_MS = 6 * 60 * 60 * 1000
+/** How often it is looked at which games are due (lib/game-updates.ts `dueForCheck`). */
+const LOOK_EVERY_MS = 60 * 60 * 1000
 /** Between two games' checks, so a big library is not a burst. */
 const GAP_MS = 1500
+const KEPT = 'kryoto.latest-builds'
 
-/** A game an update may be started for: from kryo.to, on a known build, not kept, its files not the player's own. */
-export function followsUpdates(g: LibraryGame): boolean {
-  return !!g.slug && knowsBuild(g) && !g.keepFiles && !(g.pinnedVersion && g.pinnedVersion === g.version)
+function readKept(): Record<string, Latest> {
+  try {
+    const kept: unknown = JSON.parse(localStorage.getItem(KEPT) ?? '{}')
+    return kept && typeof kept === 'object' ? (kept as Record<string, Latest>) : {}
+  } catch {
+    return {}
+  }
 }
 
 /**
@@ -22,86 +27,108 @@ export function followsUpdates(g: LibraryGame): boolean {
  */
 export function nextUpdate(
   games: LibraryGame[],
-  latest: Record<string, string | null>,
+  latest: Record<string, Latest>,
   running: Set<string>,
   downloads: Download[],
   tried: Set<string>,
+  byItself: (g: LibraryGame) => boolean,
 ): LibraryGame | null {
   if (running.size > 0 || downloads.some(isActive)) return null
   // The last one failed on the way to the files (a page instead of the file, no
   // connection): the next would too. Wait (lib/auto-update-hold.ts).
   if (updateHoldLeft(downloads, tried, Math.floor(Date.now() / 1000)) > 0) return null
-  return (
-    games.find((g) => {
-      // A copy from the player's own file is still checked (its page offers kryo.to's build), never replaced by itself.
-      if (!followsUpdates(g) || !updatesByItself(g) || tried.has(g.slug!)) return false
-      const want = latest[g.slug!]
-      return !!want && want !== (g.version ?? '')
-    }) ?? null
-  )
+  // One the player paused waits for them.
+  return games.find((g) => byItself(g) && !tried.has(g.slug!) && !!newerBuild(g, latest[g.slug!]) && !downloads.some((d) => d.slug === g.slug && d.status === 'paused')) ?? null
 }
 
 /**
- * Settings > Downloads > "Update my games automatically". Off: nothing here
- * runs. On: every six hours (and when the connection comes back) each
- * installed game's current build is asked from kryo.to, and newer ones are
- * started one by one through the same download as the Update button, which
- * backs up and can roll back (src-tauri game_update.rs).
+ * Which games have an update, kept current: kryo.to's builds for the library's
+ * games, kept over restarts, and the updates that start by themselves for the
+ * games set to Automatic, one after another.
  */
-export function useAutoUpdates({
-  enabled,
+export function useGameUpdates({
+  ready,
+  usual,
+  guest,
   online,
   games,
   running,
   downloads,
-  latest,
-  noteLatest,
   start,
 }: {
-  enabled: boolean
+  /** The settings are read: nothing starts on a guess. */
+  ready: boolean
+  /** Settings > Downloads > Updates, for a game without its own answer. */
+  usual: boolean
+  guest: boolean
   online: boolean
   games: LibraryGame[]
   running: Set<string>
   downloads: Download[]
-  latest: Record<string, string | null>
-  noteLatest: (slug: string, latest: string | null) => void
   start: (game: LibraryGame) => void
 }) {
+  const [latest, setLatest] = useState(readKept)
+  const latestRef = useRef(latest)
+  latestRef.current = latest
   const gamesRef = useRef(games)
   gamesRef.current = games
+  const byItself = useCallback((g: LibraryGame) => updatesByItself(g, usual, guest), [usual, guest])
   const tried = useRef(new Set<string>())
+
+  /** kryo.to answered what a game's current build is (null: it has none). */
+  const noteLatest = useCallback((slug: string, version: string | null) => {
+    const sha = gamesRef.current.find((g) => g.slug === slug)?.buildSha ?? null
+    setLatest((m) => ({ ...m, [slug]: { version, at: Date.now(), sha } }))
+  }, [])
+  useEffect(() => {
+    try {
+      localStorage.setItem(KEPT, JSON.stringify(latest))
+    } catch {
+      /* private storage off: asked again next time */
+    }
+  }, [latest])
 
   // Checking.
   useEffect(() => {
-    if (!enabled || !online) return
+    if (!ready || !online) return
     let cancelled = false
+    let busy = false
     async function check() {
+      if (busy) return
+      busy = true
       for (const g of gamesRef.current.filter(followsUpdates)) {
         if (cancelled) return
+        const before = latestRef.current[g.slug!]
+        const auto = byItself(g)
+        if (!dueForCheck(before, auto, Date.now())) continue
         try {
-          const c = await fetchCatalogGame(g.slug!)
-          const latest = await latestFor(g, c.version)
-          if (!cancelled) noteLatest(g.slug!, latest)
+          const { version } = await fetchCatalogGame(g.slug!)
+          // Whether the same number was uploaded again costs a second request:
+          // asked for the games it starts something for, and on a game's page.
+          const same = version === (g.version ?? null)
+          const now = auto || g.unverified ? await latestFor(g, version) : same && before?.version?.endsWith(NEW_UPLOAD) ? before.version : version
+          if (!cancelled) noteLatest(g.slug!, now)
         } catch {
           // One game kryo.to cannot answer for does not stop the rest.
         }
         await new Promise((r) => setTimeout(r, GAP_MS))
       }
+      busy = false
     }
     void check()
-    const timer = window.setInterval(() => void check(), CHECK_EVERY_MS)
+    const timer = window.setInterval(() => void check(), LOOK_EVERY_MS)
     return () => {
       cancelled = true
       window.clearInterval(timer)
     }
-  }, [enabled, online, noteLatest])
+  }, [ready, online, byItself, noteLatest, games.length])
 
   // Starting, one at a time, when nothing else is going. After a hold, looked
   // at again once it is over.
   const [woke, setWoke] = useState(0)
   useEffect(() => {
-    if (!enabled || !online) return
-    const next = nextUpdate(games, latest, running, downloads, tried.current)
+    if (!ready || !online) return
+    const next = nextUpdate(games, latest, running, downloads, tried.current, byItself)
     if (!next) {
       const hold = updateHoldLeft(downloads, tried.current, Math.floor(Date.now() / 1000))
       if (!hold) return
@@ -110,5 +137,22 @@ export function useAutoUpdates({
     }
     tried.current.add(next.slug!)
     start(next)
-  }, [enabled, online, games, latest, running, downloads, start, woke])
+  }, [ready, online, games, latest, running, downloads, start, woke, byItself])
+
+  // By game id. The same map until something shown changes: downloads report
+  // several times a second, and every tile of the library reads this.
+  const shown = useRef<{ key: string; map: ReadonlyMap<string, GameUpdate> }>({ key: '', map: new Map() })
+  const updates = useMemo(() => {
+    const map = new Map<string, GameUpdate>()
+    for (const g of games) {
+      // Offline nothing can be fetched: only what is in Downloads already.
+      const u = gameUpdate(g, online && g.slug ? latest[g.slug] : undefined, downloads, progressOf, byItself(g) && !tried.current.has(g.slug ?? ''))
+      if (u) map.set(g.id, u)
+    }
+    const key = [...map].map(([id, u]) => `${id}:${u.state}:${u.version}:${Math.floor(u.progress * 100)}:${u.row}`).join('|')
+    if (key !== shown.current.key) shown.current = { key, map }
+    return shown.current.map
+  }, [games, latest, downloads, online, byItself])
+
+  return { updates, latest, noteLatest }
 }

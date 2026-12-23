@@ -70,6 +70,7 @@ import { ReleaseIntro } from '@/ui/ReleaseIntro'
 import { BRIDGE_AFTER_SETUP, SETUP_AGAIN, SETUP_NEWS, SetupPromptGate } from '@/setup/setup-meta'
 import { FoundGamesAfterUpdate } from '@/library/FoundGames'
 import { InstallFolderPrompt } from '@/downloads/InstallFolderPrompt'
+import { FirstLaunchRuntimes } from '@/library/FirstLaunchRuntimes'
 import { CollectionInstall } from '@/library/CollectionInstall'
 import { usePlaytimeGate } from '@/shell/PlaytimePrompt'
 import { Toasts, useToasts, type Toast } from '@/shell/Toasts'
@@ -98,7 +99,9 @@ import { setSavedStatus, setSavedStatusMany, useHiddenSlugs, useSaved, STATUSES,
 import { collections as collectionsApi, useCollections } from '@/lib/collections'
 import type { useBrowserPage } from '@/hooks/useBrowserPage'
 import { downloads, isActive, progressOf, useDownloads, type Download } from '@/lib/downloads'
-import { useAutoUpdates } from '@/library/useAutoUpdates'
+import { useGameUpdates } from '@/library/useAutoUpdates'
+import { startsUpdate, updateButton } from '@/library/UpdateState'
+import { ownCopyOffer } from '@/lib/game-updates'
 import { useOnline } from '@/lib/online'
 import { isOutage, pokeHealth, useServiceHealth } from '@/lib/health'
 import { holdPrompts, useDialogCount } from '@/lib/prompts'
@@ -121,7 +124,7 @@ import { FLUXER_URL, REDDIT_URL, SOURCE_URL, YOUTUBE_URL } from '@/lib/community
 import { FluxerChat, SitePage, SitesList } from '@/shell/SitePage'
 import { FLUXER_ID, FLUXER_LINK_PATH, isFluxer, isKryotoChat, isMedia, setChatProvider, siteById, siteOpenOutside, siteStartAt, useSites, useSitesAccountSync } from '@/lib/sites'
 import { PROBLEM_LABEL, problemPath, requestPath } from '@/lib/game-help'
-import { entryIsVr, entryLabel, folderName, gameLogs, isWindowsHost, knowsBuild, library, plainPath, playTarget, type LibraryGame } from '@/lib/library'
+import { entryIsVr, entryLabel, folderName, gameLogs, isWindowsHost, library, plainPath, playTarget, type LibraryGame } from '@/lib/library'
 import {
   exitApp,
   isTauri,
@@ -856,23 +859,21 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lib.error, lib.errorGame])
 
-  // kryo.to's current build per game, as game pages learn it, so a game's
-  // menu can offer the update without asking kryo.to again.
-  const [latestBySlug, setLatestBySlug] = useState<Record<string, string | null>>({})
-  const noteLatest = useCallback((slug: string, latest: string | null) => setLatestBySlug((m) => (m[slug] === latest ? m : { ...m, [slug]: latest })), [])
-  /** The newer build kryo.to has for an installed game, when one is known and the game is not kept on its build. */
-  const updateFor = (g: LibraryGame): string | null => {
-    if (!g.slug || !knowsBuild(g)) return null
-    const latest = latestBySlug[g.slug]
-    if (!latest || latest === (g.version ?? '')) return null
-    if (g.pinnedVersion && g.pinnedVersion === g.version) return null
-    return latest
-  }
+  // Which games have an update, and how far along it is (library/useAutoUpdates.ts):
+  // one answer for every button, tile and menu, and the updates that start by themselves.
+  const startAutoUpdate = useCallback((g: LibraryGame) => void downloads.update(g.id, true).catch(() => {}), [])
+  const { updates, latest, noteLatest } = useGameUpdates({
+    ready: !!settings,
+    usual: !!settings?.autoUpdateGames,
+    guest,
+    online,
+    games: lib.games,
+    running: lib.running,
+    downloads: dl,
+    start: startAutoUpdate,
+  })
   // The screensaver's "Updates ready" names the same games (bigpicture/SaverInfo.tsx).
-  useEffect(() => {
-    noteUpdates(lib.games.filter((g) => updateFor(g) !== null).map((g) => g.id))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lib.games, latestBySlug])
+  useEffect(() => noteUpdates([...updates.keys()]), [updates])
   /**
    * Our own copy of a game, through its Store page's download sheet. `update`
    * says the press was the app's own (Get the update, Reinstall, Switch): the
@@ -881,24 +882,12 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
    * like a button that did nothing).
    */
   const openOurs = useCallback(
+    // A release on KDN needs no sheet: it goes straight into Downloads.
     (slug: string, release?: string | null, update = false) =>
-      openWeb(`/game/${slug}?download=1${update ? '&update=1' : ''}${release ? `&release=${encodeURIComponent(release)}` : ''}`),
+      void call<boolean>('kdn_install', { slug, release: release ?? null }).catch(() => false).then((started) => started || openWeb(`/game/${slug}?download=1${update ? '&update=1' : ''}${release ? `&release=${encodeURIComponent(release)}` : ''}`)),
     [openWeb],
   )
   openOursRef.current = openOurs
-
-  // Settings > Downloads > Game updates: opt-in, one game at a time.
-  const startAutoUpdate = useCallback((g: LibraryGame) => openOurs(g.slug!, null, true), [openOurs])
-  useAutoUpdates({
-    enabled: !!settings?.autoUpdateGames && !guest,
-    online,
-    games: lib.games,
-    running: lib.running,
-    downloads: dl,
-    latest: latestBySlug,
-    noteLatest,
-    start: startAutoUpdate,
-  })
 
   /* ── Playing ── */
   // "Restore your playtime?" before a game this PC undercounts (PlaytimePrompt.tsx).
@@ -911,6 +900,16 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
       else gate(game, () => void lib.play(game.id, target))
     },
     [lib, gate],
+  )
+  /** A game's main button: Play, or its update (Downloads, once it is on its way). */
+  const playOrUpdate = useCallback(
+    (game: LibraryGame) => {
+      const u = updates.get(game.id)
+      if (!u) play(game)
+      else if (startsUpdate(u)) void downloads.update(game.id, false).catch((e) => lib.setError(errorText(e)))
+      else go({ kind: 'downloads' })
+    },
+    [updates, play, lib, go],
   )
   const playEntry = useCallback((game: LibraryGame, entry: number | null) => gate(game, () => void lib.play(game.id, entry)), [lib, gate])
 
@@ -1009,6 +1008,13 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
         return
       }
       if (link.action === 'chat') return chatTo(link.slug)
+      // The game page's Preload (kryo.to components/game/preload-button.tsx):
+      // started here, shown on Downloads (preload.rs).
+      if (link.action === 'preload') {
+        go({ kind: 'downloads' })
+        void call('preload_start', { slug: link.slug }).catch((e: unknown) => lib.setError(errorText(e), true))
+        return
+      }
       // Another launcher's shortcut to a library game (Bridge). Never kryo.to:
       // it may be one of the player's own.
       if (link.action === 'library') {
@@ -1185,7 +1191,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
       : []),
     lib.running.has(g.id)
       ? { label: t('game.menu.stop'), icon: <Square />, onSelect: () => void lib.stop(g.id) }
-      : { label: t('game.menu.play'), icon: <Play />, onSelect: () => play(g) },
+      : { label: updates.has(g.id) ? t('updates.playWithout') : t('game.menu.play'), icon: <Play />, onSelect: () => play(g) },
     // Suggestion #134: like Steam's, from the game you are in (or any game kryo.to lists).
     ...(g.slug && account.friends && !guest ? [{ label: t('game.menu.inviteToPlay'), icon: <MessageCircle />, onSelect: () => setOverlay({ kind: 'invite', id: g.id }) }] : []),
     ...(g.entries.length > 1 && !lib.running.has(g.id)
@@ -1197,8 +1203,8 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
           })),
         ]
       : []),
-    ...(g.slug && updateFor(g) && !lib.running.has(g.id)
-      ? [{ label: t('game.menu.updateTo', { version: updateFor(g) }), icon: <DownloadIcon />, onSelect: () => openOurs(g.slug!, null, true) }]
+    ...(updates.has(g.id)
+      ? [{ label: startsUpdate(updates.get(g.id)!) && updates.get(g.id)!.version ? t('game.menu.updateTo', { version: updates.get(g.id)!.version! }) : updateButton(t, updates.get(g.id)!), icon: <DownloadIcon />, onSelect: () => playOrUpdate(g) }]
       : []),
     { separator: true },
     ...(g.slug && !guest ? shelfMenu(g.slug) : []),
@@ -1660,6 +1666,8 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
     for (const d of dl) {
       if (known.current.has(d.id)) continue
       known.current.add(d.id)
+      // An installed game's update shows on its button, its tile and in Downloads.
+      if (d.slug && !d.addon && !d.addonRelease && !d.fromFile && gamesRef.current.some((g) => g.slug === d.slug)) continue
       // Before kryo.to has named it, the title is a slug or a placeholder.
       const title = d.meta.title?.trim() ?? ''
       const named = title !== '' && title.toLowerCase() !== 'download' && title !== d.slug
@@ -1749,7 +1757,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   const catalogSlug = shownView.kind === 'catalog' && !catalogInstalled ? shownView.slug : null
   // The Library's home with games to list: in a narrow window, the list alone.
   const listOnly = !catalogSlug && !selected && lib.loaded && lib.games.length > 0
-  const selectedDownload = useMemo(() => (selected?.slug ? (dl.find((d) => d.slug === selected.slug) ?? null) : null), [dl, selected?.slug])
+  const selectedDownload = useMemo(() => (selected?.slug ? (dl.find((d) => d.slug === selected.slug && (isActive(d) || d.status === 'paused')) ?? dl.find((d) => d.slug === selected.slug) ?? null) : null), [dl, selected?.slug])
   const selectedSavedStatus = useMemo(
     () => (selected?.slug ? (saved.find((e) => e.slug === selected.slug)?.status ?? null) : null),
     [saved, selected?.slug],
@@ -1764,6 +1772,8 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   const onStopSelected = useCallback(() => { if (selected) void lib.stop(selected.id) }, [selected, lib])
   const onStorePageSelected = useMemo(() => (selected?.slug ? () => openWeb(`/game/${selected.slug}`) : null), [selected?.slug, openWeb])
   const onGetUpdateSelected = useCallback(() => { if (selected?.slug) openOurs(selected.slug, null, true) }, [selected?.slug, openOurs])
+  const onUpdateSelected = useCallback(() => (selected ? downloads.update(selected.id, false) : Promise.resolve()), [selected])
+  const onPauseUpdate = useCallback((row: string, pause: boolean) => void (pause ? downloads.pause(row) : downloads.resume(row)).catch((e) => lib.setError(errorText(e))), [lib])
   const onSetStatusSelected = useMemo(
     () =>
       guest || !selected?.slug
@@ -1856,6 +1866,8 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
             error={downloadState.error}
             onRetry={downloadState.retry}
             list={dl}
+            games={lib.games}
+            updates={updates}
             onOpenGame={onSelectGame}
             onOpenCatalog={onCatalogGame}
             onRepair={(id) => setOverlay({ kind: 'props', id, tab: 'repair' })}
@@ -1883,7 +1895,8 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
           homeActive={shownView.kind === 'home'}
           onHome={onHome}
           onSelect={onSelectGame}
-          onPlay={play}
+          onPlay={playOrUpdate}
+          updates={updates}
           onStop={onStopGame}
           onContext={onGameContext}
           onSavedContext={onSavedContext}
@@ -1937,6 +1950,10 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
             onStorePage={onStorePageSelected}
             onWeb={openWeb}
             onGetUpdate={onGetUpdateSelected}
+            update={updates.get(selected.id) ?? null}
+            ownCopy={ownCopyOffer(selected, selected.slug ? latest[selected.slug] : undefined)}
+            onUpdate={onUpdateSelected}
+            onPauseUpdate={onPauseUpdate}
             download={selectedDownload}
             onDownloads={onOpenDownloads}
             onLatest={noteLatest}
@@ -1957,7 +1974,8 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
             running={lib.running}
             handingOff={lib.handingOff}
             onOpen={onSelectGame}
-            onPlay={play}
+            onPlay={playOrUpdate}
+            updates={updates}
             onStop={onStopGame}
             onContext={onGameContext}
             saved={saved}
@@ -2317,6 +2335,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
       <ReleaseIntro onWeb={openWeb} />
       <FoundGamesAfterUpdate />
       <InstallFolderPrompt />
+      <FirstLaunchRuntimes />
       <CollectionInstall />
       <UpdatePrompt busy={updateBusy} />
       <Suspense fallback={null}>
@@ -2407,6 +2426,8 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
             games={lib.games}
             running={lib.running}
             onPlay={play}
+            onUpdate={playOrUpdate}
+            updates={updates}
             onStop={onStopGame}
             onContext={onGameContext}
             onExit={() => setBigPicture(false)}

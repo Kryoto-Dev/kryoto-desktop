@@ -1,3 +1,4 @@
+import { NEW_UPLOAD } from '@/lib/game-updates'
 import { call, errorText, isTauri, isWeb, on } from '@/lib/bridge'
 import { logWarn } from '@/lib/log'
 import { catalogApiUrl } from '@/lib/endpoint'
@@ -92,6 +93,8 @@ export type LibraryGame = {
   mangohud?: boolean | null
   /** The player changed its files: Kryoto stops offering updates and asking to repair it. */
   keepFiles?: boolean
+  /** Updates: by itself (true) or Ask me; null follows Settings (installed before games had their own). */
+  autoUpdate?: boolean | null
   playtimeSeconds: number
   lastPlayed: number | null
   addedAt: number
@@ -162,6 +165,8 @@ export type InstalledAddon = {
   language?: string | null
   /** Landing it set the game's Language (missing: applied before Kryoto kept this). */
   setLanguage?: boolean | null
+  /** Installed from KDN: its build's id, which kryo.to's differs from once there is a newer one. */
+  kdnManifest?: string | null
 }
 
 /** One of a game's add-ons on kryo.to (`/api/games/<slug>/downloads`). */
@@ -173,6 +178,9 @@ export type KryoAddon = {
   version: string | null
   download_size: string | null
   links: { name: string | null }[]
+  /** `depot`: on KDN, `kdn` naming the build. Absent: an archive. */
+  format?: 'depot' | 'archive'
+  kdn?: { manifestId: string } | null
   /** `repair`: a fix (Online-Fix's generic fix) applied under Properties > Repair, with undo. */
   kind?: 'addon' | 'repair'
   /**
@@ -188,13 +196,8 @@ export type KryoAddon = {
   language?: string | null
 }
 
-/**
- * Marks a "latest" that is the installed build number uploaded again: the file
- * on kryo.to was replaced under the same number, or a new upload came with no
- * number at all. Compared as a version, it differs from the one installed, so
- * every place that offers updates offers it.
- */
-export const NEW_UPLOAD = ' (new upload)'
+/** Every place that offers updates reads this as newer (lib/game-updates.ts). */
+export { NEW_UPLOAD }
 
 /** The build kryo.to offers this installed game now, given its current version: that, or the same one marked {@link NEW_UPLOAD}. */
 export async function latestFor(game: Pick<LibraryGame, 'slug' | 'version' | 'buildSha' | 'unverified'>, version: string | null): Promise<string | null> {
@@ -264,6 +267,7 @@ export type KryoRelease = {
 
 type RawLink = { host?: string; url?: string }
 type RawRelease = {
+  format?: string
   id: string | number
   version?: string | null
   label?: string | null
@@ -305,7 +309,8 @@ export async function fetchReleases(slug: string): Promise<KryoRelease[]> {
   const order = (await call<{ downloadOrder?: string[] }>('settings_get').catch(() => null))?.downloadOrder ?? []
   return raw.map((r) => {
     const links = r.links ?? []
-    const ours = links.some((l) => l.url?.startsWith('/api/download/'))
+    // On KDN there is no link of ours to list: Kryoto asks for it itself (kdn.rs `start`).
+    const ours = r.format === 'depot' || links.some((l) => l.url?.startsWith('/api/download/'))
     const mirrors: ReleaseSource[] = []
     const elsewhere: { host: string; url: string }[] = []
     for (const l of links) {
@@ -386,6 +391,8 @@ export type UpdateBackup = {
   bytes: number
   dir: string
   state: 'applying' | 'applied' | 'rolled_back'
+  /** It changed which DLC and languages are installed, not the build. */
+  parts?: boolean
 }
 
 export const playtime = {

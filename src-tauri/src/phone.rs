@@ -1044,6 +1044,88 @@ pub async fn mint_release<R: Runtime>(app: &AppHandle<R>, session: &Session, rel
     Ok(link.to_string())
 }
 
+/// What kryo.to said to `POST /api/games/<slug>/kdn` (kdn.rs `access`).
+pub enum KdnAccess {
+    /// The release's manifest, key, and where its objects are.
+    Granted(serde_json::Value),
+    /// KDN is not for this account, this release or this server now (signed
+    /// out, the `kdn` flag, no store, an archive release): the mirrors' archive
+    /// instead. With kryo.to's own words when the player is to choose.
+    Refused(String, Option<crate::downloads::Locked>),
+}
+
+/// Access to one KDN release for this PC's network, with the same attestation
+/// as a download link (signed in, this install, a proof of work when asked).
+/// `base` is where kryo.to is (debug builds: the local stand-in).
+pub async fn kdn_access<R: Runtime>(app: &AppHandle<R>, base: &str, slug: &str, release_id: &str) -> Result<KdnAccess, String> {
+    let Some((status, body)) = attested_post(app, &format!("{base}/api/games/{slug}/kdn"), &serde_json::json!({ "release": release_id })).await? else {
+        return Ok(KdnAccess::Refused("sign_in".into(), None));
+    };
+    match status {
+        200..=299 => Ok(KdnAccess::Granted(body)),
+        401 | 403 | 404 | 409 => Ok(KdnAccess::Refused(body["error"].as_str().unwrap_or("refused").to_string(), crate::downloads::Locked::of(&body))),
+        // kdn_off from a server without a store says so for good; anything else is passing.
+        503 if body["error"].as_str() == Some("kdn_off") => Ok(KdnAccess::Refused("kdn_off".into(), None)),
+        code => Err(format!("kryo.to answered {code}.")),
+    }
+}
+
+/// Links to a KDN release's stored objects (`POST /api/games/<slug>/kdn/objects`,
+/// kdn.rs `links_of`), asked for as the release itself is. None when signed out.
+pub async fn kdn_objects<R: Runtime>(app: &AppHandle<R>, url: &str, body: &serde_json::Value) -> Result<Option<(u16, serde_json::Value)>, String> {
+    attested_post(app, url, body).await
+}
+
+/// Tell kryo.to which stored pieces of a KDN release arrived damaged or were
+/// missing (`POST /api/games/<slug>/kdn/report`, body in kdn.rs `report_body`).
+/// kryo.to reads the objects again itself, so one PC's report proves nothing
+/// by itself. The answer's status; none when signed out.
+pub async fn kdn_report<R: Runtime>(app: &AppHandle<R>, base: &str, slug: &str, body: &serde_json::Value) -> Result<Option<u16>, String> {
+    Ok(attested_post(app, &format!("{base}/api/games/{slug}/kdn/report"), body).await?.map(|(status, _)| status))
+}
+
+/// A POST kryo.to takes only from a signed-in app: this account, this
+/// install, and a proof of work when it asks for one. None when signed out.
+async fn attested_post<R: Runtime>(app: &AppHandle<R>, url: &str, json: &serde_json::Value) -> Result<Option<(u16, serde_json::Value)>, String> {
+    let session = session(app)?;
+    if !session.signed_in {
+        return Ok(None);
+    }
+    let install = logging::install_id(app);
+    let post = |proof: Option<String>| {
+        let mut req = session
+            .client
+            .post(url)
+            .header(reqwest::header::COOKIE, &session.cookie)
+            .header("x-kryo-install", &install)
+            .json(json);
+        if let Some(token) = &session.token {
+            req = req.bearer_auth(token);
+        }
+        if let Some(proof) = proof {
+            req = req.header(crate::proof::HEADER, proof);
+        }
+        req
+    };
+    let send = |req: reqwest::RequestBuilder| async move {
+        let res = req.send().await.map_err(|e| format!("Could not reach kryo.to: {}", crate::logging::why(&e)))?;
+        Ok::<_, String>(answer_of(res).await)
+    };
+    let (mut status, mut body) = send(post(None)).await?;
+    for _ in 0..2 {
+        if !crate::proof::asked_for(status, body["error"].as_str()) {
+            break;
+        }
+        let proof = prove(&session, &install).await.map_err(|e| match e {
+            MintError::Other(text) => text,
+            MintError::SignedOut => SIGNED_OUT.to_string(),
+            MintError::Challenge => "kryo.to asked for its check.".to_string(),
+        })?;
+        (status, body) = send(post(Some(proof))).await?;
+    }
+    Ok(Some((status, body)))
+}
+
 /// One `POST /api/download/v/<release>`: its status and its JSON.
 async fn post_mint(session: &Session, release_id: &str, install: &str, turnstile_token: Option<&str>, proof: Option<&str>) -> Result<(u16, serde_json::Value), String> {
     let mut req = session
@@ -1182,6 +1264,11 @@ fn pick_release<'a>(listing: &'a serde_json::Value, version: Option<&str>) -> Op
 /// What the phone's Download does: exactly what Download does in Kryoto
 /// Desktop's own Store. Returns the game's title.
 pub async fn start_download(app: &AppHandle, slug: &str, turnstile_token: Option<&str>) -> Result<String, String> {
+    // A KDN release needs no link: its turn asks for it, or for a mirror.
+    if let Some(title) = crate::kdn::start(app, slug, None).await? {
+        logging::info("phone", &format!("download queued from a phone: {title}"));
+        return Ok(title);
+    }
     match mint(app, slug, turnstile_token, false).await {
         Ok(Minted::Link { url, title }) => {
             crate::downloads::enqueue_url(app, url, Some(slug.to_string()), Some(title.clone()))?;

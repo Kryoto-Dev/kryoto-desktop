@@ -705,6 +705,11 @@ img[data-failed] {
 :root[data-design='shelf'] :is(.k-menu, .k-popover, .k-tip) {
   animation: k-unroll var(--shelf-dur-fast) steps(4, end) both;
 }
+/* Not in Linux's menu view: it is on screen at its full size from the start,
+   so the menu unrolled inside a box (KB-0475). */
+:root[data-design='shelf'][data-os='linux'][data-window='popup'] :is(.k-menu, .k-popover, .k-tip) {
+  animation: none;
+}
 /* A segment and a tab move their light over, rather than switching it. */
 :root[data-design='shelf'] .k-seg__opt {
   transition: background-color var(--shelf-dur-fast) var(--shelf-ease), color var(--shelf-dur-fast) var(--shelf-ease), box-shadow var(--shelf-dur-fast) var(--shelf-ease), transform var(--shelf-dur-fast) var(--shelf-ease-spring);

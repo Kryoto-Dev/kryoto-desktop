@@ -1,4 +1,7 @@
 import { useEffect, useState } from 'react'
+import { useT } from '@/i18n'
+import { useSettings } from '@/lib/settings'
+import { GameParts, useGameParts } from './GameParts'
 import { pickPath } from '@/lib/pick'
 import { FolderOpen, Glasses, Play, Trash2 } from '@/ui/pixel-icons'
 import { Button, Check, CommandLine, Dropdown, Modal, Panes, Section, Segmented, inputCls } from '@/ui'
@@ -6,7 +9,8 @@ import { DiscordChip } from '@/library/DiscordChip'
 import { GAME_LANGUAGES, PLAYER_NAME_MAX } from '@/lib/settings'
 import { CompatPicker } from '@/settings/CompatPicker'
 import { errorText, isTauri } from '@/lib/bridge'
-import { formatBytes } from '@/lib/downloads'
+import { downloads, formatBytes } from '@/lib/downloads'
+import { kdnText } from '@/lib/kdn-text'
 import {
   PRESETS,
   fetchCatalogGame,
@@ -78,6 +82,7 @@ export function GameProperties({
   const [tab, setTab] = useState<Tab>(startTab)
   const { on: padsOn } = usePadStore()
   const [draft, setDraft] = useState<LibraryGame>(game)
+  const usualUpdates = !!useSettings()?.autoUpdateGames
   const [preview, setPreview] = useState('')
   const [size, setSize] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -126,11 +131,17 @@ export function GameProperties({
     void library.diskSize(draft.installDir).then(setSize).catch(() => setSize(0))
   }, [tab, size, draft.installDir])
 
+  const t = useT()
+  /** DLC and languages ticked anew in Installed files; null: as they are. */
+  const [parts, setParts] = useState<ReadonlySet<string> | null>(null)
+
   async function save() {
     setBusy(true)
     setError(null)
     try {
-      onSaved(await library.save(draft))
+      const saved = await library.save(draft)
+      if (parts) await downloads.setParts(game.id, [...parts])
+      onSaved(saved)
     } catch (e) {
       setError(errorText(e))
     } finally {
@@ -210,7 +221,7 @@ export function GameProperties({
       fill
       footer={
         <>
-          {error ? <p className="grow text-xs text-destructive">{error}</p> : <span className="grow" />}
+          {error ? <p className="grow text-xs text-destructive">{kdnText(t, error)}</p> : <span className="grow" />}
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
@@ -290,6 +301,20 @@ export function GameProperties({
                   )}
                   {choiceRow(draft.askEachTime, () => set('askEachTime', true), 'Ask every time', undefined, 'ask')}
                 </div>
+              </Section>
+            ) : null}
+            {draft.slug && !draft.launcher ? (
+              <Section title={t('updates.setting')} hint={t('updates.hint')}>
+                {draft.unverified || draft.keepFiles || (draft.pinnedVersion && draft.pinnedVersion === draft.version) ? (
+                  <p className="text-xs text-muted-foreground">{t(draft.unverified ? 'updates.ownFile' : 'updates.held')}</p>
+                ) : (
+                  <Segmented
+                    label={t('updates.setting')}
+                    value={(draft.autoUpdate ?? usualUpdates) ? 'auto' : 'ask'}
+                    options={[{ value: 'auto', label: t('updates.automatic') }, { value: 'ask', label: t('updates.ask') }]}
+                    onChange={(v) => set('autoUpdate', v === 'auto')}
+                  />
+                )}
               </Section>
             ) : null}
             <Section title="Executable" hint="The file Play starts. Change it when the game only starts from a different .exe in its folder.">
@@ -410,6 +435,7 @@ export function GameProperties({
 
         {tab === 'files' ? (
           <>
+            <PartsSection game={game} picked={parts} onPick={setParts} />
             <VerifyFiles game={game} running={false} />
             <Section title="Size on disk">
               <p className="text-sm text-foreground">{size == null ? 'Measuring...' : formatBytes(size)}</p>
@@ -506,5 +532,21 @@ export function GameProperties({
         {tab === 'logs' ? <GameLogs id={game.id} /> : null}
       </Panes>
     </Modal>
+  )
+}
+
+/** Its DLC and languages, as in the Add-ons & DLC card; nothing for a game without any. */
+function PartsSection({ game, picked, onPick }: { game: LibraryGame; picked: ReadonlySet<string> | null; onPick: (next: ReadonlySet<string> | null) => void }) {
+  const t = useT()
+  const parts = useGameParts(game)
+  if (!parts.length) return null
+  return (
+    <Section title={t('kdn.parts.title')} hint={t('kdn.parts.hint')}>
+      <GameParts game={game} choices={parts} draft={{
+          picked,
+          // Ticked back to what is installed: nothing to save.
+          onPick: (next) => onPick(parts.every((c) => next.has(c.id) === c.ticked) ? null : next),
+        }} />
+    </Section>
   )
 }

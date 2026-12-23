@@ -224,6 +224,8 @@ mod tests {
     /// whole, and moving again takes up the copy where it stopped.
     #[test]
     fn a_copy_killed_partway_loses_nothing_and_goes_on() {
+        // It starts this test program, which the handoff tests would follow and stop.
+        let _turn = crate::handoff::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         let root = root("kill");
         let (from, dest) = game(&root);
         let before = contents(&from);

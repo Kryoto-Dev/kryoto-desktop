@@ -49,9 +49,9 @@ type Folder = { path: string; isDefault: boolean; exists: boolean; total: number
 const FRESH: readonly Step[] = ['welcome', 'folder', PLATFORM_STEP, 'extras', 'games', 'done']
 
 /** After an update: what changed, then only what is still to do. */
-async function stepsAfterUpdate(extractInPlace: boolean): Promise<Step[]> {
+async function stepsAfterUpdate(): Promise<Step[]> {
   const ready = await (isWindowsHost() ? defenderDone() : protonFound()).catch(() => false)
-  return ['news', ...(extractInPlace ? [] : (['unpack'] as const)), ...(ready ? [] : [PLATFORM_STEP])]
+  return ['news', ...(ready ? [] : [PLATFORM_STEP])]
 }
 
 /** Save one change straight away, on top of whatever is saved now. */
@@ -158,8 +158,7 @@ function StepBody({ step, settings, intro, news }: { step: Step; settings: Setti
     )
   }
   if (step === 'news') return <NewsStep intro={intro} onPlace={news} />
-  if (step === 'folder') return <FolderStep extractInPlace={settings.extractInPlace} />
-  if (step === 'unpack') return <UnpackStep extractInPlace={settings.extractInPlace} />
+  if (step === 'folder') return <FolderStep />
   if (step === 'defender') return <DefenderStep />
   if (step === 'proton') return <ProtonStep settings={settings} />
   if (step === 'extras') return <ExtrasStep settings={settings} />
@@ -256,7 +255,7 @@ export function SetupDialog({
  * The setup after an update, once. It holds its place in the queue from the
  * start, so nothing else opens first while Windows answers what is already
  * done. However it is closed it counts as seen, with this version's video
- * (offered here) and the notice about unpacking when it asked about that.
+ * (offered here).
  */
 export function SetupPrompt({ onPlace, username }: { onPlace: (place: WhatsNewPlace) => void; username: string | null }) {
   const t = useT()
@@ -267,28 +266,27 @@ export function SetupPrompt({ onPlace, username }: { onPlace: (place: WhatsNewPl
   const [steps, setSteps] = useState<Step[] | null>(null)
   const due = !!settings && settings.welcomed && !settings.seenNotices.includes(SETUP_ID) && !closed
   const turn = usePromptTurn('setup', (due || shown) && !closed)
-  const inPlace = settings?.extractInPlace ?? false
   useEffect(() => {
     if (!due || steps) return
     let alive = true
-    void stepsAfterUpdate(inPlace).then((s) => alive && setSteps(s))
+    void stepsAfterUpdate().then((s) => alive && setSteps(s))
     return () => {
       alive = false
     }
-    // Decided once: ticking the box in a step must not take the step away.
+    // Decided once.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [due])
   useEffect(() => {
     if (!turn || !steps || shown) return
     setShown(true)
     // What's new tells them about these: no dots and intros saying it again.
-    void markShown([introId(), SETUP_ID, ...(steps.includes('unpack') ? ['hatchzip'] : [])])
+    void markShown([introId(), SETUP_ID])
   }, [turn, steps, shown])
   if (!turn || !steps) return null
   const close = () => {
     setClosed(true)
     // What's new has just told them about these: no dots and intros saying it again.
-    const seen = [introId(), SETUP_ID, ...(steps.includes('unpack') ? ['hatchzip'] : [])]
+    const seen = [introId(), SETUP_ID]
     void settingsApi.change((now) => ({ ...now, seenNotices: [...new Set([...now.seenNotices, ...seen])] }))
   }
   return <SetupDialog steps={steps} title={t('boot.setup.whatsNewTitle', { version: __APP_VERSION__ })} onClose={close} onPlace={onPlace} username={username} />
@@ -393,8 +391,8 @@ function Progress({ steps, at }: { steps: readonly Step[]; at: number }) {
   )
 }
 
-/** Where new games go: the default library folder, how much room it has, another one, and unpacking in place. */
-function FolderStep({ extractInPlace }: { extractInPlace: boolean }) {
+/** Where new games go: the default library folder, how much room it has, and another one. */
+function FolderStep() {
   const t = useT()
   const [folder, setFolder] = useState<Folder | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -430,19 +428,6 @@ function FolderStep({ extractInPlace }: { extractInPlace: boolean }) {
         {t('boot.setup.chooseFolder')}
       </Button>
       {error ? <p className="text-[11px] text-destructive">{error}</p> : null}
-      <div className="grid w-full justify-items-center gap-2 pt-2">
-        <Check checked={extractInPlace} onChange={(v) => void save({ extractInPlace: v })} label={t('boot.setup.unpackLong')} />
-      </div>
-    </Page>
-  )
-}
-
-/** After an update the folder is long since chosen: only what is new about it. */
-function UnpackStep({ extractInPlace }: { extractInPlace: boolean }) {
-  const t = useT()
-  return (
-    <Page icon={null} title={t('boot.setup.unpackTitle')} text={t('boot.setup.unpackBody')}>
-      <Check checked={extractInPlace} onChange={(v) => void save({ extractInPlace: v })} label={t('boot.setup.unpackShort')} />
     </Page>
   )
 }

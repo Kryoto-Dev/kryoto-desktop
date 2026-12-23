@@ -493,7 +493,7 @@ export function useDismiss(open: boolean, ref: React.RefObject<HTMLElement | nul
  * A trigger with a drop-down menu under it.
  *
  * With `native` (a menu id), in the app and while the Store is on screen, the
- * menu opens over it (`lib/popup.ts`: in the Store's page or the menu view);
+ * menu opens over it, drawn by the menu view (`lib/popup.ts`);
  * `nativeOpen` does the opening for anything richer than a list. Otherwise,
  * and in the browser preview, it is the page menu below, drawn in the shell's
  * own page from the same markup: `panel` for anything richer than a list.

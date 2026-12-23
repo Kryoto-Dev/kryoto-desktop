@@ -4,7 +4,7 @@ import { useSettings } from '@/lib/settings'
 import { setupId, WHATS_NEW_FOR } from '@/lib/whats-new'
 import type { WhatsNewPlace } from '@/ui/FeatureNotice'
 
-export type SetupStep = 'welcome' | 'news' | 'folder' | 'unpack' | 'defender' | 'proton' | 'extras' | 'games' | 'done'
+export type SetupStep = 'welcome' | 'news' | 'folder' | 'defender' | 'proton' | 'extras' | 'games' | 'done'
 
 export const SETUP_ID = setupId(WHATS_NEW_FOR)
 export const PLATFORM_STEP: SetupStep = isWindowsHost() ? 'defender' : 'proton'

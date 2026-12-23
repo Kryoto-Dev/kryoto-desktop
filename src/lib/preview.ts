@@ -118,13 +118,15 @@ const games = [
     version: 'b20488383',
   }),
   game(367520, 'Hollow Knight', {
+    kdnManifest: 'preview',
+    kdnParts: ['lang:english', 'dlc:1', 'dlc:2'],
     // Steam's square icon for the Library list; the other games draw their covers there.
     icon: 'https://shared.akamai.steamstatic.com/community_assets/images/apps/367520/f6ab055c2366237200b1a31cccbd6cf81e436d72.jpg',
     playtimeSeconds: 162000,
     lastPlayed: now() - 3600 * 3,
     source: 'Steam (DRM-free)',
     // One of its DLC already in (the Add-ons & DLC card, previewAddons below).
-    addons: [{ label: 'DLC: Hidden Dreams', file: 'Hollow Knight DLC - Hidden Dreams - Kryoto.7z', files: ['DLC/hidden_dreams.pak'], replaced: [], installedAt: now() - 86400 * 5 }],
+    addons: [{ label: 'DLC: Hidden Dreams', file: 'Hollow Knight DLC - Hidden Dreams - Kryoto.7z', files: ['DLC/hidden_dreams.pak'], replaced: [], installedAt: now() - 86400 * 5, kdnManifest: 'a'.repeat(64) }],
   }),
   game(504230, 'Celeste', { playtimeSeconds: 30000, lastPlayed: now() - 86400 * 9 }),
   game(1145360, 'Hades', { playtimeSeconds: 72000, lastPlayed: now() - 86400 * 30, source: 'Steam + Kryoto Online', launcher: 'steam' }),
@@ -310,6 +312,7 @@ const collectionsPreview: { collections: { id: string; name: string; href: strin
       : [],
 }
 
+const LOCKED = 'KDN is open to supporters only for now, and that may change. Become a supporter, or carry on with the mirrors: they are slower and need room for the archive as well.'
 const downloadList: Record<string, unknown>[] = [
   dl({}),
   dl({
@@ -329,6 +332,19 @@ const downloadList: Record<string, unknown>[] = [
     },
   }),
   // Its checksum failed; the archive is kept for Install anyway.
+  // KDN is for supporters now (src-tauri downloads.rs `Locked`): the sentence, Learn more, and the mirrors.
+  dl({
+    id: 'dl-locked',
+    slug: 'hades-ii',
+    url: 'release:hades-ii',
+    status: 'failed',
+    received: 0,
+    total: 0,
+    speed: 0,
+    error: LOCKED,
+    locked: { message: LOCKED, learnMore: '/faq#kdn' },
+    meta: { ...dl({}).meta, title: 'Hades II', version: null },
+  }),
   dl({
     id: 'dl-2',
     slug: 'schedule-i',
@@ -369,7 +385,8 @@ const addonFixture = (id: number, label: string, size: string, extra: Record<str
 })
 const previewAddons: Record<string, Record<string, unknown>[]> = {
   'hollow-knight': [
-    addonFixture(9001, 'DLC: Hidden Dreams', '120 MB'),
+    // On KDN, with a newer build than the one installed: its row offers Update.
+    addonFixture(9001, 'DLC: Hidden Dreams', '120 MB', { format: 'depot', kdn: { manifestId: 'b'.repeat(64) } }),
     addonFixture(9002, 'DLC: The Grimm Troupe', '340 MB'),
     addonFixture(9003, 'DLC: Lifeblood', '210 MB'),
     addonFixture(9004, 'DLC: Godmaster', '480 MB'),
@@ -426,7 +443,7 @@ export function startPreview() {
           const setLanguage = mine && owner.gameLanguage == null && settings.gameLanguage !== asked.language
           if (mine) owner.askedPack = null
           if (setLanguage) owner.gameLanguage = asked.language
-          if (!d.repair) owner.addons = [...list, { label: d.addon, file: d.fileName, files: [`DLC/${String(d.fileName)}.pak`], replaced: [], installedAt: now(), language: mine ? asked.language : null, setLanguage }]
+          if (!d.repair) owner.addons = [...list, { label: d.addon, file: d.fileName, files: [`DLC/${String(d.fileName)}.pak`], replaced: [], installedAt: now(), language: mine ? asked.language : null, setLanguage, kdnManifest: (previewAddons[String(owner.slug)] ?? []).map((a) => String(a.id) === d.addonRelease && (a.kdn as { manifestId: string } | undefined)?.manifestId).find(Boolean) ?? null }]
           previewBus.emit('library-changed', null)
           previewBus.emit('notify', { title: `${String(d.addon).replace(/^DLC: /, '')} applied`, body: `Added to ${String(owner.title)}.`, gameId: owner.id })
         } else {
@@ -1308,10 +1325,63 @@ const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
     previewBus.emit('downloads', clone(downloadList))
     return id
   },
+  kdn_install: () => false,
+  game_update: (a) => {
+    const g = games.find((x) => x.id === a.id)
+    const busy = downloadList.some((d) => d.status === 'downloading')
+    if (g) downloadList.unshift(dl({ id: `dl-update-${g.id}`, slug: g.slug, url: `release:${g.slug}`, gameId: g.id, status: busy ? 'queued' : 'downloading', kdn: { manifestId: 'preview' }, received: 180_000_000, total: 640_000_000, extracted: 1_300_000_000, extractTotal: 4_100_000_000, queueOrder: downloadList.length + 1, meta: { ...dl({}).meta, title: g.title, cover: g.cover, hero: g.hero } }))
+    previewBus.emit('downloads', clone(downloadList))
+    return null
+  },
+  download_set_updates: () => null,
+  download_take_mirror: (a) => {
+    const d = downloadList.find((x) => x.id === a.id)
+    if (d) Object.assign(d, { status: 'downloading', locked: null, error: null, mirror: { page: 'https://pixeldrain.com/u/preview', host: 'Pixeldrain' } })
+    previewBus.emit('downloads', clone(downloadList))
+    return null
+  },
   download_resume: (a) => {
     const d = downloadList.find((x) => x.id === a.id)
     if (d) Object.assign(d, d.hashMismatch ? { status: 'downloading', hashMismatch: false, received: 0, error: null } : { status: 'downloading' })
     previewBus.emit('downloads', clone(downloadList))
+    return null
+  },
+  // A KDN release's DLC and languages (src-tauri kdn.rs): Hollow Knight has some, as does a new install of it.
+  kdn_row_parts: (a) => (downloadList.find((x) => x.id === a.id)?.slug === PARTS_GAME ? { parts: clone(previewParts), downloadSize: 3_900_000_000, installSize: 6_100_000_000 } : { parts: [], downloadSize: 0, installSize: 0 }),
+  kdn_game_parts: (a) => (games.find((g) => g.id === a.gameId)?.slug === PARTS_GAME ? clone(previewParts) : []),
+  download_pick_parts: (a) => {
+    const d = downloadList.find((x) => x.id === a.id)
+    if (d) Object.assign(d, { askParts: false, parts: a.parts, ...(d.askFolder ? {} : { status: 'downloading', speed: 36_000_000 }) })
+    previewBus.emit('downloads', clone(downloadList))
+    return null
+  },
+  kdn_set_parts: (a) => {
+    const id = `dl-${downloadList.length}-parts`
+    const picked = a.parts as string[]
+    downloadList.unshift(dl({ id, slug: PARTS_GAME, url: `kdn:${PARTS_GAME}`, parts: picked, status: 'downloading', kdn: { manifestId: 'preview' }, received: 0, total: 700_000_000, extracted: 0, extractTotal: 900_000_000 }))
+    previewBus.emit('downloads', clone(downloadList))
+    setTimeout(() => {
+      partsBefore = previewParts.filter((p) => p.ticked).map((p) => p.id)
+      for (const p of previewParts) p.ticked = picked.includes(p.id)
+      const g = games.find((x) => x.slug === PARTS_GAME)
+      if (g) Object.assign(g, { kdnParts: picked })
+      const i = downloadList.findIndex((x) => x.id === id)
+      if (i >= 0) downloadList.splice(i, 1)
+      previewBus.emit('downloads', clone(downloadList))
+      previewBus.emit('library-changed', null)
+    }, 6000)
+    return id
+  },
+  game_update_backup: (a) => {
+    const g = games.find((x) => x.slug === PARTS_GAME)
+    return a.slug === PARTS_GAME && partsBefore && g ? { from_version: g.version, to_version: g.version, created_at: now(), files: 12, bytes: 200_000_000, dir: '', state: 'applied', parts: true } : null
+  },
+  game_update_undo: () => {
+    for (const p of previewParts) p.ticked = partsBefore?.includes(p.id) ?? p.ticked
+    const g = games.find((x) => x.slug === PARTS_GAME)
+    if (g && partsBefore) Object.assign(g, { kdnParts: partsBefore })
+    partsBefore = null
+    previewBus.emit('library-changed', null)
     return null
   },
   download_pick_folder: (a) => {
@@ -1341,6 +1411,17 @@ const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
   },
   downloads_when_done_get: () => whenDone,
 }
+
+const PARTS_GAME = 'hollow-knight'
+/** What was installed before the last change of parts, for the page's Undo. */
+let partsBefore: string[] | null = null
+const previewParts = [
+  { id: 'lang:english', name: 'English', ticked: true, installSize: 1_100_000_000, downloadSize: 800_000_000 },
+  { id: 'lang:german', name: 'German', ticked: false, installSize: 1_200_000_000, downloadSize: 900_000_000 },
+  { id: 'lang:japanese', name: 'Japanese', ticked: false, installSize: 1_300_000_000, downloadSize: 950_000_000 },
+  { id: 'dlc:1', name: 'Godmaster', ticked: true, installSize: 640_000_000, downloadSize: 410_000_000 },
+  { id: 'dlc:2', name: 'The Grimm Troupe and the soundtrack that came with it, a long name', ticked: true, installSize: 320_000_000, downloadSize: 200_000_000 },
+]
 
 let whenDone: WhenDone = { action: null, at: null }
 
@@ -1661,6 +1742,13 @@ Object.assign(HANDLERS, {
     // Two library folders and a game not installed yet: it asks where first (download_pick_folder).
     if (settings.askInstallFolder && (settings.libraryFolders as string[]).length && !games.some((g) => g.slug === a.slug)) {
       Object.assign(item, { status: 'queued', askFolder: true })
+      downloadList.unshift(item)
+      previewBus.emit('downloads', downloadList.map((x) => ({ ...x })))
+      return null
+    }
+    // A KDN release with DLC and languages: it asks which (download_pick_parts).
+    if (a.slug === PARTS_GAME && !games.some((g) => g.slug === a.slug)) {
+      Object.assign(item, { status: 'queued', askParts: true })
       downloadList.unshift(item)
       previewBus.emit('downloads', downloadList.map((x) => ({ ...x })))
       return null

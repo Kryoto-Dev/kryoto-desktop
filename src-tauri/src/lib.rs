@@ -15,11 +15,13 @@ mod antivirus;
 mod defender;
 mod custom_sounds;
 mod display_env;
+mod first_launch;
 mod from_file;
 mod game_logs;
 mod game_update;
 mod remote;
 mod pet;
+mod preload;
 mod phone;
 mod downloads;
 mod download_rules;
@@ -410,6 +412,18 @@ fn allowed_browser_url(url: &url::Url) -> bool {
     (url.scheme() == "https" || url.scheme() == "http") && !url.host_str().unwrap_or("").is_empty()
 }
 
+/// `/api/games/<slug>/kdn/install?release=<id>` on kryo.to: Install, or Update
+/// on an installed game, of a release that is on KDN (kdn.rs `start_from_page`).
+fn kdn_page_link<R: Runtime>(url: &url::Url, app: &tauri::AppHandle<R>) -> Option<(String, Option<String>)> {
+    is_kryoto(url, app).then(|| kdn_install_of(url))?
+}
+
+fn kdn_install_of(url: &url::Url) -> Option<(String, Option<String>)> {
+    let slug = url.path().strip_prefix("/api/games/")?.strip_suffix("/kdn/install")?;
+    let release = url.query_pairs().find(|(k, _)| k == "release").map(|(_, v)| v.into_owned());
+    (!slug.is_empty() && !slug.contains('/')).then(|| (slug.to_string(), release))
+}
+
 fn is_kryoto<R: Runtime>(url: &url::Url, app: &tauri::AppHandle<R>) -> bool {
     settings::is_catalog_origin(url, &settings::load(app))
 }
@@ -704,6 +718,10 @@ pub(crate) fn store_still<R: Runtime>(app: &tauri::AppHandle<R>, choice: Option<
 const BROWSER_STATE_SCRIPT: &str = r#"
 (() => {
   if (window.__kryoDesktop) return;
+  // A load cut off by the next one (a quick reload, a second link) ends while
+  // the new page has no <html> yet. Running there stopped halfway and left the
+  // page marked as done, without `kryotoDesktop`: its own load runs this again.
+  if (!document.documentElement) return;
   // The shell's wall is behind this page (`store_behind`): kryo.to's pages
   // leave theirs out and their background clear (design-handoff CONTRACT.md,
   // Wall sync). The attribute waits for <html> when the script runs first.
@@ -1285,94 +1303,8 @@ const BROWSER_STATE_SCRIPT: &str = r#"
     };
     window.__kryoStill(__STILL__);
   }
-  // The tab and title bar menus, drawn here: the Store is a web view laid over
-  // the shell, so a menu in the shell's page would open underneath it. This
-  // one is part of the page - real rounded corners, no second surface to
-  // flicker - and picks go back through two commands only this page may call.
-  // A plain element under one id, not a shadow root: WebKitGTK did not hit-test
-  // into the closed shadow tree, so the pointer never "entered" the menu. Every
-  // element is reset (`all:unset`) so the page's own styles do not leak in.
-  const menuHost = document.createElement('div');
-  menuHost.id = '__kryo-menu';
-  const closeMenuUi = () => { if (menuHost.isConnected) menuHost.remove(); menuHost.replaceChildren(); };
-  const openMenuUi = (p) => {
-    closeMenuUi();
-    const c = p.colors || {};
-    const r = c.radius || '16px';
-    const ir = c.itemRadius || r;
-    const hover = c.hover || c.primary, hoverFg = c.hoverForeground || c.primaryForeground;
-    const style = document.createElement('style');
-    const rules = [
-      ['', 'position:fixed;left:0;top:0;width:0;height:0;z-index:2147483647'],
-      [' *:not(svg):not(svg *):not(style)', 'all:unset;box-sizing:border-box'],
-      [' .panel', `position:fixed;display:block;min-width:max(208px,${p.minWidth || 0}px);max-width:min(420px,calc(100vw - 12px));max-height:calc(100vh - 12px);padding:${c.pad || '4px 0'};overflow:hidden auto;scrollbar-width:thin;
-        background:${c.popover};color:${c.foreground};border:1px solid ${c.border};border-radius:${r};
-        box-shadow:${c.shadow || '0 25px 50px -12px rgba(0,0,0,.6)'};font:12px/16px ${c.font || 'system-ui,sans-serif'};
-        animation:__kryo-pop .18s cubic-bezier(.2,.8,.2,1) both;user-select:none`],
-      [' .item', `display:flex;align-items:center;gap:8px;width:100%;padding:6px 12px;cursor:pointer;
-        border-radius:${ir};transition:color .12s,background-color .12s`],
-      [' .item:hover, #__kryo-menu .item:focus', `background:${hover};color:${hoverFg}`],
-      [' .item.danger', `color:${c.destructive}`],
-      [' .item.danger:hover, #__kryo-menu .item.danger:focus', `background:${c.destructive};color:${c.destructiveForeground}`],
-      [' .item[disabled]', 'opacity:.4;pointer-events:none'],
-      [' .ico', 'display:grid;place-items:center;width:14px;height:14px;flex:none'],
-      [' .ico svg', 'width:14px;height:14px'],
-      [' .label', 'display:block;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis'],
-      [' .hint', 'display:block;font-size:10px;letter-spacing:.05em;opacity:.6;white-space:nowrap'],
-      [' .sep', `display:block;height:1px;margin:4px 0;background:${c.border}`],
-      [' .head', `display:block;padding:8px 12px 4px;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:${c.muted}`],
-    ];
-    style.textContent = rules.map(([sel, decl]) => `#__kryo-menu${sel}{${decl}}`).join('\n')
-      + '\n@keyframes __kryo-pop{from{opacity:0;transform:scale(.97)}to{opacity:1;transform:none}}';
-    const panel = document.createElement('div');
-    panel.className = 'panel';
-    panel.setAttribute('role', 'menu');
-    panel.tabIndex = -1;
-    const el = (tag, cls, text) => { const n = document.createElement(tag); n.className = cls; if (text !== undefined) n.textContent = text; return n; };
-    for (const item of p.items || []) {
-      if (item.separator) { panel.append(el('div', 'sep')); continue; }
-      if (item.heading !== undefined) { panel.append(el('div', 'head', String(item.heading))); continue; }
-      const row = el('button', 'item' + (item.danger ? ' danger' : ''));
-      row.type = 'button';
-      row.setAttribute('role', 'menuitem');
-      row.disabled = !!item.disabled;
-      const ico = el('span', 'ico');
-      // The shell's own lucide markup, rendered by the main window (a checked
-      // row's check included).
-      if (item.icon) ico.innerHTML = item.icon;
-      row.append(ico, el('span', 'label', String(item.label)));
-      if (item.hint) row.append(el('span', 'hint', String(item.hint)));
-      row.addEventListener('click', () => { closeMenuUi(); invoke('store_menu_pick', { id: item.id }); });
-      panel.append(row);
-    }
-    panel.addEventListener('pointerenter', () => invoke('store_menu_hover', { inside: true }));
-    panel.addEventListener('pointerleave', () => invoke('store_menu_hover', { inside: false }));
-    panel.addEventListener('keydown', (e) => {
-      const rows = Array.from(panel.querySelectorAll('.item:not([disabled])'));
-      const at = rows.indexOf(document.activeElement);
-      if (e.key === 'Escape') { e.preventDefault(); invoke('menu_close'); }
-      else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-        e.preventDefault();
-        const next = e.key === 'ArrowDown' ? (at + 1) % rows.length : (at <= 0 ? rows.length - 1 : at - 1);
-        if (rows[next]) rows[next].focus();
-      }
-    });
-    menuHost.append(style, panel);
-    document.documentElement.append(menuHost);
-    // Under the anchor, kept inside the page; taller than the page, it scrolls.
-    const w = panel.offsetWidth, h = panel.offsetHeight;
-    const left = Math.max(6, Math.min(p.right ? p.anchorRight - w : p.x, innerWidth - w - 6));
-    const top = Math.max(0, Math.min(p.y, innerHeight - h - 6));
-    panel.style.left = left + 'px';
-    panel.style.top = top + 'px';
-    if (p.focus) panel.focus({ preventScroll: true });
-  };
-  window.__kryoMenu = { open: openMenuUi, close: closeMenuUi };
-  // A press anywhere else in the page closes an open menu.
-  addEventListener('pointerdown', (e) => {
-    if (menuHost.contains(e.target)) return;
-    invoke('menu_close');
-  }, true);
+  // A press in the page closes an open menu (menus.rs draws it over the page).
+  addEventListener('pointerdown', () => invoke('menu_close'), true);
   // A plain link that leaves kryo.to (Discord, Reddit, YouTube, a filehost's
   // page) opens in the system browser: window.open goes through the Store's
   // new-window handler, which sends anything not kryo.to out of the app.
@@ -1486,7 +1418,8 @@ async fn store_mount(
 ) -> Result<(), String> {
     let window = app.get_window("main").ok_or("The main window is gone.")?;
     let scale = placement::shell_scale(&window, scale, viewport_width)?;
-    menus::set_store_origin(x, y);
+    #[cfg(target_os = "linux")]
+    system::set_fill_split(y * text_size::css_to_logical());
     if let Some(view) = app.get_webview(STORE) {
         placement::place(&view, x, y, width, height, scale)?;
         #[cfg(target_os = "linux")]
@@ -1723,23 +1656,6 @@ async fn store_mint_release(app: tauri::AppHandle, webview: tauri::Webview, rele
         Err(phone::MintError::Challenge | phone::MintError::SignedOut) => StoreMint { url: None, challenge: true, error: None },
         Err(phone::MintError::Other(e)) => StoreMint { url: None, challenge: false, error: Some(e) },
     })
-}
-
-/// A row picked in the menu the Store's own page draws (`menus.rs`). Only a
-/// kryo.to page in the Store may say, and only for the menu that is open.
-#[tauri::command]
-fn store_menu_pick(app: tauri::AppHandle, webview: tauri::Webview, id: String) -> Result<(), String> {
-    from_kryoto_store(&app, &webview)?;
-    menus::menu_pick(app, id);
-    Ok(())
-}
-
-/// The pointer entered or left that menu.
-#[tauri::command]
-fn store_menu_hover(app: tauri::AppHandle, webview: tauri::Webview, inside: bool) -> Result<(), String> {
-    from_kryoto_store(&app, &webview)?;
-    menus::menu_hover(app, inside);
-    Ok(())
 }
 
 /// This PC's copy of a game, for its kryo.to page: Play instead of Download,
@@ -2582,6 +2498,7 @@ pub fn run() {
             discord_rpc::start(app.handle().clone());
             remote::start(app.handle().clone());
             health::start(app.handle().clone());
+            preload::start(app.handle().clone());
             patchbay::achievements::start(app.handle().clone());
             // Off the main thread: registry and xdg-mime are not worth a frame.
             std::thread::spawn(links::register);
@@ -2738,6 +2655,20 @@ pub fn run() {
                     // page. Fetched here, any refusal is the download row's to
                     // say, in words, and the Store stays on the game's page.
                     let settings = settings::load(webview.app_handle());
+                    // A release on KDN has no file for the page to hand over: its
+                    // Install goes to this address, which only the app reads.
+                    if let Some((slug, release)) = kdn_page_link(url, webview.app_handle()).filter(|_| from.as_ref().is_some_and(|f| is_kryoto(f, webview.app_handle()))) {
+                        let app = webview.app_handle().clone();
+                        tauri::async_runtime::spawn(async move {
+                            let said = match kdn::start_from_page(&app, &slug, release.as_deref()).await {
+                                Ok(Some(_)) => return,
+                                Ok(None) => "kryo.to does not hand out this game's files right now, so nothing was changed. Try again later.".to_string(),
+                                Err(e) => e,
+                            };
+                            let _ = app.emit("notify", downloads::Notice::new("Download not started", &said, None));
+                        });
+                        return false;
+                    }
                     if is_our_file_link(url, &settings) {
                         let (slug, title) = download_game(webview.app_handle(), url, webview.url().ok(), &settings);
                         let mut clean_url = url.clone();
@@ -2887,6 +2818,10 @@ pub fn run() {
             community_offer::community_offer_cancel,
             community_update::community_update_check,
             community_update::community_update_try,
+            preload::preload_list,
+            preload::preload_start,
+            preload::preload_pause,
+            preload::preload_cancel,
             repair::repair_sources,
             repair::repair_state,
             repair::repair_apply,
@@ -3135,8 +3070,15 @@ pub fn run() {
             downloads::download_cancel,
             downloads::download_pick_folder,
             kdn::kdn_install,
+            downloads::download_take_mirror,
+            downloads::game_update,
+            downloads::download_set_updates,
             kdn::kdn_verify,
             kdn::kdn_verify_cancel,
+            kdn::kdn_row_parts,
+            kdn::kdn_game_parts,
+            kdn::kdn_set_parts,
+            downloads::download_pick_parts,
             game_update::game_update_backup,
             game_update::game_update_undo,
             downloads::download_remove,
@@ -3242,8 +3184,6 @@ pub fn run() {
             menus::menu_ready,
             menus::menu_pick,
             menus::menu_close,
-            store_menu_pick,
-            store_menu_hover,
             store_installed,
             store_play,
             store_download_link,
@@ -3282,6 +3222,14 @@ mod tests {
     /// Tauri refuses it at runtime with "Command not found" - which is how
     /// every call in 0.1 and the first 0.2 build failed while every Rust test
     /// passed.
+    #[test]
+    fn install_on_a_kdn_release_is_read_from_the_page() {
+        let of = |u: &str| super::kdn_install_of(&u.parse().unwrap());
+        assert_eq!(of("https://kryo.to/api/games/hades/kdn/install?release=8"), Some(("hades".into(), Some("8".into()))));
+        assert_eq!(of("https://kryo.to/api/games/hades/kdn/install"), Some(("hades".into(), None)));
+        assert!(of("https://kryo.to/api/games/hades/kdn").is_none() && of("https://kryo.to/api/games/a/b/kdn/install").is_none());
+    }
+
     #[test]
     fn every_command_is_allowed_for_the_shell() {
         let src = include_str!("lib.rs");
@@ -3497,6 +3445,9 @@ mod tests {
         // when Settings turns Still on while it is open.
         assert!(store_script(false, true).contains("window.__kryoStill(false);"));
         assert!(BROWSER_STATE_SCRIPT.contains("if (on && KRYO)"));
+        // Before the page is marked as done, never after.
+        let unready = BROWSER_STATE_SCRIPT.find("if (!document.documentElement) return;").expect("waits for a document");
+        assert!(unready < BROWSER_STATE_SCRIPT.find("window.__kryoDesktop = true;").unwrap());
         for s in [&on, &off] {
             assert!(s.contains("window.__kryoStill = (on) =>"));
             assert!(!s.contains("__STILL__") && !s.contains("__STILL_WALL__") && !s.contains("__KRYO__") && !s.contains("__BEHIND__"));

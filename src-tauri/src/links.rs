@@ -80,7 +80,7 @@ pub fn parse(raw: &str) -> Option<Link> {
     let slug_ok = !slug.is_empty()
         && slug.len() <= 160
         && slug.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
-    if !slug_ok || !matches!(action.as_str(), "game" | "play" | "library") {
+    if !slug_ok || !matches!(action.as_str(), "game" | "play" | "library" | "preload") {
         return None;
     }
     Some(Link { action, slug })
@@ -200,6 +200,12 @@ fn register_os() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_a_preload() {
+        assert_eq!(parse("kryoto://preload/hades-ii"), Some(Link { action: "preload".into(), slug: "hades-ii".into() }));
+        assert_eq!(parse("kryoto://preload/../x"), None);
+    }
 
     #[test]
     fn parses_game_and_play() {

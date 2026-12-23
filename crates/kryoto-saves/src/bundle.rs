@@ -114,7 +114,8 @@ pub enum Packing {
 /// Pack `files` (and the template's registry values) into `out`. Each file's
 /// hash is taken from what was actually written, so a file the game changed a
 /// moment ago is described as it is in the backup. A file that vanished is
-/// left out. Returns the final manifest and the backup's own hashes.
+/// left out; one that is there and cannot be read fails the backup, since a
+/// backup without it would take it away wherever it is restored. Returns the final manifest and the backup's own hashes.
 pub fn write(template: &Manifest, files: &[Found], out: &Path) -> Result<(Manifest, Written), String> {
     write_with(template, files, out, &mut |_, _| {})
 }
@@ -124,15 +125,49 @@ pub fn write_with(template: &Manifest, files: &[Found], out: &Path, progress: &m
     write_packed(template, files, out, Packing::Normal, progress)
 }
 
+/// A save to back up: `None` when it is gone. One another program holds open
+/// (the game writing it, an antivirus looking at it) is tried again for a
+/// moment before it is an error.
+fn open_save(path: &Path) -> Result<Option<std::fs::File>, String> {
+    let mut tries = 0;
+    loop {
+        match std::fs::File::open(path) {
+            Ok(f) => return Ok(Some(f)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(_) if tries < 4 => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(500));
+            }
+            Err(e) => {
+                let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                return Err(format!("{name} is in use by another program or cannot be read, so nothing was backed up. Close the game and try again. ({e})"));
+            }
+        }
+    }
+}
+
 /// [`write_with`], packed as hard as `packing` says.
 pub fn write_packed(template: &Manifest, files: &[Found], out: &Path, packing: Packing, progress: &mut dyn FnMut(u64, u64)) -> Result<(Manifest, Written), String> {
+    let made = pack(template, files, out, packing, progress);
+    if made.is_err() {
+        let _ = std::fs::remove_file(part(out));
+    }
+    made
+}
+
+/// Where a backup is written until it is whole.
+fn part(out: &Path) -> PathBuf {
+    out.with_extension("ksave.part")
+}
+
+fn pack(template: &Manifest, files: &[Found], out: &Path, packing: Packing, progress: &mut dyn FnMut(u64, u64)) -> Result<(Manifest, Written), String> {
     let total: u64 = files.iter().map(|f| f.size).sum();
     let mut done = 0u64;
     progress(0, total);
     if let Some(dir) = out.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
-    let tmp = out.with_extension("ksave.part");
+    let tmp = part(out);
     let file = std::fs::File::create(&tmp).map_err(|e| format!("Could not write the backup: {e}"))?;
     let mut zip = zip::ZipWriter::new(std::io::BufWriter::new(file));
     let level = match packing {
@@ -146,16 +181,7 @@ pub fn write_packed(template: &Manifest, files: &[Found], out: &Path, packing: P
         if path_problem(&f.path).is_some() || f.root == Root::HKCU {
             continue;
         }
-        let mut src = match open_save_file(&f.abs) {
-            Ok(Some(src)) => src,
-            // Gone since it was found (the game removed it): not part of this save.
-            Ok(None) => continue,
-            Err(e) => {
-                drop(zip);
-                let _ = std::fs::remove_file(&tmp);
-                return Err(e);
-            }
-        };
+        let Some(mut src) = open_save(&f.abs)? else { continue };
         zip.start_file(entry_name(f.root, &f.path), deflate).map_err(|e| e.to_string())?;
         let mut h = Sha256::new();
         let mut size = 0u64;
@@ -184,32 +210,6 @@ pub fn write_packed(template: &Manifest, files: &[Found], out: &Path, packing: P
     drop(inner);
     std::fs::rename(&tmp, out).map_err(|e| e.to_string())?;
     Ok((manifest, digest(out)?))
-}
-
-/// Open one save file for a backup. `None` only when it is gone (the game
-/// removed it after it was found). Any other failure (another program holds
-/// it open, an antivirus is reading it) is tried again for a moment and then
-/// fails the whole backup: a backup without that file would count as whole,
-/// and restoring it on another PC would remove the file there.
-fn open_save_file(path: &Path) -> Result<Option<std::fs::File>, String> {
-    const TRIES: u32 = 4;
-    let mut attempt = 0;
-    loop {
-        match std::fs::File::open(path) {
-            Ok(f) => return Ok(Some(f)),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(_) if attempt + 1 < TRIES => {
-                attempt += 1;
-                std::thread::sleep(std::time::Duration::from_millis(400 * u64::from(attempt)));
-            }
-            Err(e) => {
-                return Err(format!(
-                    "{} is in use by another program, so the backup was not made ({e}). Close the game or the program holding it, then back up again.",
-                    path.display()
-                ))
-            }
-        }
-    }
 }
 
 /// Size, MD5 and SHA-256 of a file.
@@ -403,30 +403,43 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    /// A save the game holds open made a backup without it that counted as
+    /// whole, and restoring that one deleted the save on the other PC.
     #[test]
-    fn a_file_gone_since_it_was_found_is_left_out_but_one_held_open_fails_the_backup() {
+    fn a_save_that_cannot_be_read_fails_the_backup_and_a_gone_one_does_not() {
         let d = tmp("held");
         std::fs::create_dir_all(d.join("docs/G")).unwrap();
-        std::fs::write(d.join("docs/G/a.sav"), b"a").unwrap();
-        std::fs::write(d.join("docs/G/b.sav"), b"b").unwrap();
+        for name in ["a.sav", "b.sav", "gone.sav"] {
+            std::fs::write(d.join("docs/G").join(name), name).unwrap();
+        }
         let roots = SaveRoots { documents: Some(d.join("docs")), ..Default::default() };
         let rules = vec![Rule::files(Root::Documents, "G", Source::Known)];
         let found = collect(&rules, &roots, MAX_FILES);
-        std::fs::remove_file(d.join("docs/G/b.sav")).unwrap();
+        std::fs::remove_file(d.join("docs/G/gone.sav")).unwrap();
         let out = d.join("b.ksave");
-        let (m, _) = write(&template(rules.clone()), &found.files, &out).unwrap();
-        assert_eq!(m.files.len(), 1);
-        // Windows: a file opened without sharing cannot be read by anyone else.
+        let held = d.join("docs/G/b.sav");
+        #[cfg(windows)]
+        let lock = {
+            use std::os::windows::fs::OpenOptionsExt;
+            std::fs::OpenOptions::new().read(true).share_mode(0).open(&held).unwrap()
+        };
         #[cfg(windows)]
         {
-            use std::os::windows::fs::OpenOptionsExt;
-            let _held = std::fs::OpenOptions::new().read(true).share_mode(0).open(d.join("docs/G/a.sav")).unwrap();
-            let out2 = d.join("c.ksave");
-            let a: Vec<_> = found.files.iter().filter(|f| f.path.ends_with("a.sav")).cloned().collect();
-            let err = write(&template(rules), &a, &out2).unwrap_err();
-            assert!(err.contains("in use"), "{err}");
-            assert!(!out2.exists() && !out2.with_extension("ksave.part").exists());
+            let e = write(&template(rules.clone()), &found.files, &out).unwrap_err();
+            assert!(e.contains("b.sav"), "{e}");
+            assert!(!out.exists() && !part(&out).exists(), "nothing half made is left");
+            // Let go within the moment it is waited for: it goes in.
+            let release = std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(700));
+                drop(lock);
+            });
+            let (m, _) = write(&template(rules.clone()), &found.files, &out).unwrap();
+            release.join().unwrap();
+            assert_eq!(m.files.len(), 2);
         }
+        assert!(held.is_file());
+        let (m, _) = write(&template(rules), &found.files, &out).unwrap();
+        assert_eq!(m.files.len(), 2, "the one that is gone is left out");
         let _ = std::fs::remove_dir_all(&d);
     }
 

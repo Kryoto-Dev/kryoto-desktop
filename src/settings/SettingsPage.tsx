@@ -333,71 +333,81 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
         ) : null}
         {section === 'downloads' ? (
           <>
-            {s.libraryFolders.length ? (
-              <Section title="Installing" anchor="ask-folder" hint="Updates always go where the game already is.">
+            <GameUpdatesSection settings={s} set={set} />
+            <Section title="Installing" hint="Updates always go where the game already is.">
+              {s.libraryFolders.length ? (
+                <div id={anchorId('ask-folder')}>
+                  <Check
+                    checked={s.askInstallFolder}
+                    onChange={(v) => set('askInstallFolder', v)}
+                    label={<span className="flex items-center gap-2">Ask where to install <NewHere id="ask-folder" /></span>}
+                  />
+                </div>
+              ) : null}
+              <div id={anchorId('auto-shortcut')}>
                 <Check
-                  checked={s.askInstallFolder}
-                  onChange={(v) => set('askInstallFolder', v)}
-                  label={<span className="flex items-center gap-2">Ask where to install <NewHere id="ask-folder" /></span>}
+                  checked={s.autoShortcut !== false}
+                  onChange={(v) => set('autoShortcut', v)}
+                  label={isWindowsHost() ? 'Put a shortcut on the desktop when a game is installed' : 'Add a desktop and menu shortcut when a game is installed'}
                 />
-              </Section>
-            ) : null}
-            <Section title="Download folder" anchor="download-folder" hint="Archives download here, and games still install to your library folders. Keep downloads on one drive and games on another.">
-              <DownloadFolder value={s.downloadDir} onChange={(v) => set('downloadDir', v)} />
+              </div>
+              <div id={anchorId('install-ready')}>
+                <Check checked={s.notifyDownloads} onChange={(v) => set('notifyDownloads', v)} label="Tell me when a game is ready to play" />
+              </div>
             </Section>
-            <Section title="Unpacking" hint="Used by itself when a drive has room for the game but not for the game and its archive side by side. The archive is deleted as it is unpacked.">
-              <Check checked={s.extractInPlace} onChange={(v) => set('extractInPlace', v)} label="Extract in place (HatchZip) for every install" />
+            <Section title="Speed" hint="Internet plans are sold in megabits a second: 100 Mbps is about 12 MB/s.">
+              <div id={anchorId('speed-limit')} className="flex flex-wrap items-center gap-3">
+                <span className="w-20 text-xs text-muted-foreground">Limit</span>
+                <Segmented
+                  label="Download speed limit" value={String(s.speedLimitMb)}
+                  options={[
+                    { value: '0', label: 'None' },
+                    { value: '5', label: '5 MB/s' },
+                    { value: '10', label: '10 MB/s' },
+                    { value: '25', label: '25 MB/s' },
+                    { value: '50', label: '50 MB/s' },
+                  ]}
+                  onChange={(v) => set('speedLimitMb', Number(v))}
+                />
+              </div>
+              <div id={anchorId('speed-shown-in')} className="flex flex-wrap items-center gap-3">
+                <span className="w-20 text-xs text-muted-foreground">Shown in</span>
+                <Segmented
+                  label="Speed shown in" value={s.speedInBits ? 'bits' : 'bytes'}
+                  options={[
+                    { value: 'bytes', label: 'MB/s' },
+                    { value: 'bits', label: 'Mbps' },
+                  ]}
+                  onChange={(v) => set('speedInBits', v === 'bits')}
+                />
+              </div>
+              <div id={anchorId('connections')} className="flex flex-wrap items-center gap-3">
+                <span className="w-20 text-xs text-muted-foreground">Connections</span>
+                <Segmented
+                  label="Download connections" value={String(s.connections)}
+                  options={['1', '4', '8', '16', '32'].map((v) => ({ value: v, label: v }))}
+                  onChange={(v) => set('connections', Number(v))}
+                />
+              </div>
+              <p className="text-[11px] leading-relaxed text-muted-foreground">At most this many: Kryoto uses fewer on a hard disk, and where a host allows fewer.</p>
+            </Section>
+            <DownloadTimesSection s={s} set={set} />
+            <DownloadOrderSection settings={s} set={set} />
+            <Section title="Archives" anchor="unpacking" hint="Only for games that come as an archive, from a mirror or Kryoto's file host. The others install as they download and need none of this.">
+              <div id={anchorId('download-folder')} className="grid gap-1.5">
+                <span className="text-xs text-foreground">Where archives download</span>
+                <DownloadFolder value={s.downloadDir} onChange={(v) => set('downloadDir', v)} />
+              </div>
+              <div id={anchorId('delete-archives')}>
+                <Check checked={s.deleteArchives} onChange={(v) => set('deleteArchives', v)} label="Delete the archive once a game is installed" />
+              </div>
+              <Check checked={s.extractInPlace} onChange={(v) => set('extractInPlace', v)} label="Always save space while unpacking (HatchZip)" />
+              <p className="text-[11px] leading-relaxed text-muted-foreground">Kryoto does this by itself when a drive is short of room. The archive is deleted as it is unpacked.</p>
               <details className="group">
                 <summary className="w-fit cursor-pointer list-none text-[10px] uppercase tracking-wider text-muted-foreground transition-colors hover:text-foreground">How it works</summary>
                 <HatchZipExplainer className="pt-3" />
               </details>
             </Section>
-            <DownloadOrderSection settings={s} set={set} />
-            <Section title="Connections" hint="For downloads from mirrors: more may be faster if the host allows it. Kryoto's own file host always uses up to 4, which keeps it fast for everyone.">
-              <Segmented
-                label="Download connections" value={String(s.connections)}
-                options={['1', '4', '8', '16', '32'].map((v) => ({ value: v, label: v }))}
-                onChange={(v) => set('connections', Number(v))}
-              />
-            </Section>
-            <Section title="Speed limit">
-              <Segmented
-                label="Download speed limit" value={String(s.speedLimitMb)}
-                options={[
-                  { value: '0', label: 'None' },
-                  { value: '5', label: '5 MB/s' },
-                  { value: '10', label: '10 MB/s' },
-                  { value: '25', label: '25 MB/s' },
-                  { value: '50', label: '50 MB/s' },
-                ]}
-                onChange={(v) => set('speedLimitMb', Number(v))}
-              />
-            </Section>
-            <DownloadTimesSection s={s} set={set} />
-            <Section title="Speed shown in" hint="Internet plans are sold in megabits a second: 100 Mbps is about 12 MB/s.">
-              <Segmented
-                label="Speed shown in" value={s.speedInBits ? 'bits' : 'bytes'}
-                options={[
-                  { value: 'bytes', label: 'MB/s' },
-                  { value: 'bits', label: 'Mbps' },
-                ]}
-                onChange={(v) => set('speedInBits', v === 'bits')}
-              />
-            </Section>
-            <div id={anchorId('delete-archives')}>
-              <Check checked={s.deleteArchives} onChange={(v) => set('deleteArchives', v)} label="Delete the archive once a game is installed" />
-            </div>
-            <div id={anchorId('auto-shortcut')}>
-              <Check
-                checked={s.autoShortcut !== false}
-                onChange={(v) => set('autoShortcut', v)}
-                label={isWindowsHost() ? 'Put a shortcut on the desktop when a game is installed' : 'Add a desktop and menu shortcut when a game is installed'}
-              />
-            </div>
-            <div id={anchorId('install-ready')}>
-              <Check checked={s.notifyDownloads} onChange={(v) => set('notifyDownloads', v)} label="Tell me when a game is ready to play" />
-            </div>
-            <GameUpdatesSection settings={s} set={set} />
             <DebridSection s={s} onSaved={synced} />
           </>
         ) : null}

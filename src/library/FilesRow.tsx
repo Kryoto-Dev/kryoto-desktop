@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Download, ListChecks, X } from '@/ui/pixel-icons'
 import { AsciiBar, Button, Section } from '@/ui'
 import { useT } from '@/i18n'
+import { kdnText } from '@/lib/kdn-text'
 import { call, errorText, isTauri, on } from '@/lib/bridge'
 import { library, type LibraryGame } from '@/lib/library'
 import { alarms, checkedWhen, countLine, fileName, restoredLine, roleWords, type FileFinding, type FilesProgress, type FilesState, type RestoreProgress } from '@/lib/release-files'
@@ -67,7 +68,7 @@ export function VerifyFiles({ game, running }: { game: LibraryGame; running: boo
     ? null
     : result.stage === 'cancelled' ? t('kdn.verify.stopped')
     : result.stage === 'gone' ? t('kdn.verify.gone', { count: result.damaged })
-    : result.stage === 'failed' ? result.error
+    : result.stage === 'failed' ? kdnText(t, result.error)
     : result.damaged ? t('kdn.verify.repaired', { count: result.damaged })
     : t('kdn.verify.clean')
   return (
@@ -93,7 +94,7 @@ export function VerifyFiles({ game, running }: { game: LibraryGame; running: boo
         )}
       </div>
       {running ? <p className="text-[11px] text-muted-foreground">{t('kdn.verify.running')}</p> : null}
-      {error ? <p role="alert" className="break-words text-xs text-destructive">{error}</p> : null}
+      {error ? <p role="alert" className="break-words text-xs text-destructive">{kdnText(t, error)}</p> : null}
     </Section>
   )
 }

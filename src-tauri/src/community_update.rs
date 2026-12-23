@@ -44,15 +44,15 @@ pub struct UpdateCheck {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Depot {
-    depot_id: String,
-    manifest_id: String,
-    key: String,
+pub(crate) struct Depot {
+    pub(crate) depot_id: String,
+    pub(crate) manifest_id: String,
+    pub(crate) key: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Tool {
+pub(crate) struct Tool {
     url: String,
     sha256: String,
 }
@@ -177,7 +177,7 @@ async fn reapply_gbe<R: Runtime>(app: &AppHandle<R>, staged: &Path, merge: &Path
 /// DepotDownloaderMod: Kryoto's packed copy (checked against its SHA-256),
 /// unpacked once into the app's cache. A debug build can point at Forge's with
 /// `KRYOTO_DEPOTDOWNLOADER_DLL`.
-async fn depotdownloader<R: Runtime>(app: &AppHandle<R>, tool: Option<&Tool>) -> Result<PathBuf, String> {
+pub(crate) async fn depotdownloader<R: Runtime>(app: &AppHandle<R>, tool: Option<&Tool>) -> Result<PathBuf, String> {
     if cfg!(debug_assertions) {
         if let Some(p) = std::env::var_os("KRYOTO_DEPOTDOWNLOADER_DLL").map(PathBuf::from).filter(|p| p.is_file()) {
             return Ok(p);
@@ -226,7 +226,7 @@ async fn depotdownloader<R: Runtime>(app: &AppHandle<R>, tool: Option<&Tool>) ->
 }
 
 /// `dotnet`, with a runtime new enough for DepotDownloaderMod (9 or later).
-fn dotnet() -> Result<PathBuf, String> {
+pub(crate) fn dotnet() -> Result<PathBuf, String> {
     let mut candidates = vec![PathBuf::from("dotnet")];
     if cfg!(windows) {
         candidates.push(PathBuf::from(r"C:\Program Files\dotnet\dotnet.exe"));
@@ -258,7 +258,7 @@ fn dotnet() -> Result<PathBuf, String> {
     Err("Updating a game needs the .NET runtime, version 9 or later: get it from https://dotnet.microsoft.com/download/dotnet and try again.".into())
 }
 
-fn no_window(cmd: &mut std::process::Command) {
+pub(crate) fn no_window(cmd: &mut std::process::Command) {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

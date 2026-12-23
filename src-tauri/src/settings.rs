@@ -198,8 +198,8 @@ pub struct Settings {
     /// The Store's address bar (adblock.rs): refuse requests to ad servers on
     /// sites other than kryo.to. kryo.to's own pages are never filtered.
     pub block_ads: bool,
-    /// Game updates (game_update.rs): get a newer Kryoto build of an
-    /// installed game without asking. Off by default: a new build can stop
+    /// What a newly installed game starts with (`LibraryGame::auto_update`):
+    /// it updates by itself, or asks. Asks by default: a new build can stop
     /// working with its emulator setup or a fix applied to the old one.
     pub auto_update_games: bool,
     /// Where an update copies the files it replaces first, so it can be

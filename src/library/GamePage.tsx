@@ -1,10 +1,11 @@
 import { memo, useEffect, useRef, useState } from 'react'
+import { useT } from '@/i18n'
 import { useDesign } from '@/lib/design'
 import { gameContext } from './context'
-import { ChevronDown, CircleHelp, Download, FolderOpen, Glasses, Globe, History, NotebookPen, Play, Settings2, Square, X } from '@/ui/pixel-icons'
+import { ChevronDown, CircleHelp, Download, FolderOpen, Glasses, Globe, History, NotebookPen, Pause, Play, Settings2, Square, X } from '@/ui/pixel-icons'
 import { PROBLEM_LABEL, problemPath } from '@/lib/game-help'
 import { AsciiBar, Button, Caption, Card, CommandLine, Fact, IconButton, iconButtonCls, Floating, Label, MENU_PANEL, MenuButton, MenuList, Stat, useDismiss, type MenuEntry } from '@/ui'
-import { fetchCatalogGame, hasChoice, isWindowsHost, knowsBuild, latestFor, library, NEW_UPLOAD, normalEntry, playTarget, startFileTypes, vrKind, waysToPlay, withExecutable, type CatalogGame, type LibraryGame, type UpdateBackup } from '@/lib/library'
+import { fetchCatalogGame, hasChoice, isWindowsHost, latestFor, library, normalEntry, playTarget, startFileTypes, vrKind, waysToPlay, withExecutable, type CatalogGame, type LibraryGame, type UpdateBackup } from '@/lib/library'
 import { VrTag } from '@/library/VrTag'
 import { isActive, isWorking, phaseOf, progressOf, type Download as DownloadItem } from '@/lib/downloads'
 import { pickPath } from '@/lib/pick'
@@ -29,7 +30,8 @@ import { automaticArtwork, bannerLogo } from '@/lib/game-artwork'
 import { BranchTag, branchLabel } from '@/library/BranchTag'
 import { launcherName } from '@/lib/launchers'
 import { DiscordChip } from '@/library/DiscordChip'
-import { SourceSplitButton, useReleases } from '@/library/Versions'
+import { startsUpdate, updateButton, UpdateFill } from '@/library/UpdateState'
+import type { GameUpdate } from '@/lib/game-updates'
 
 /** The library's own words for a game whose folder has gone: Locate and Reinstall are the answer, not Repair. */
 export function isMissingFolderError(error: string | null): boolean {
@@ -64,7 +66,8 @@ export function ListStatusMenu({ status, onSet }: { status: SavedStatus | null |
  * play one press away, time played - and under it what kryo.to says, every way
  * it starts, and the exact command Play will run, which Steam never shows.
  *
- * Checks kryo.to for a newer build on open, and says so the way Steam does.
+ * Checks kryo.to for a newer build on open. With one, Play is Update, which
+ * shows its own progress; playing without it is in the button's menu.
  */
 export const GamePage = memo(function GamePage({
   game,
@@ -81,6 +84,10 @@ export const GamePage = memo(function GamePage({
   onStorePage,
   onWeb,
   onGetUpdate,
+  update = null,
+  ownCopy = false,
+  onUpdate,
+  onPauseUpdate,
   download = null,
   onDownloads,
   onLatest,
@@ -110,8 +117,15 @@ export const GamePage = memo(function GamePage({
   onStorePage: (() => void) | null
   /** Opens a kryo.to page (a path) in the Store view. */
   onWeb?: (path: string) => void
+  /** Its files again (Reinstall, a quarantined file, an add-on), wherever kryo.to has them. */
   onGetUpdate: () => void
-  /** This game's download (an update on its way), when one is going. */
+  /** The update it has or is getting (lib/game-updates.ts). */
+  update?: GameUpdate | null
+  /** Kryoto's copy can replace the player's own file of the same build. */
+  ownCopy?: boolean
+  onUpdate?: () => Promise<void>
+  onPauseUpdate?: (row: string, pause: boolean) => void
+  /** This game's download, when one is going. */
   download?: DownloadItem | null
   onDownloads?: () => void
   /** kryo.to answered what its current build is (null: it has none). */
@@ -263,18 +277,22 @@ export const GamePage = memo(function GamePage({
   // can take a minute or two to bring it up (Preview report #17): the library
   // says it is starting through it meanwhile (useLibrary `handingOff`).
   const keptBy = game.launcher ? launcherName(game.launcher) : null
+  const playNow = () => {
+    if (!game.launcher && target !== 'ask') setStarting(true)
+    onPlay()
+  }
   const offerVr = vr === 'vr_supported' && !ways.some((w) => w.vr) && !!onPlayVr
   const choice = hasChoice(game) || offerVr
+  const t = useT()
   // A build kept under Properties > Builds is not offered updates.
   const kept = !!game.pinnedVersion && game.pinnedVersion === game.version
-  const updateAvailable = !!latest && knowsBuild(game) && latest !== (game.version ?? '') && !kept && !game.keepFiles
-  const reuploaded = !!latest?.endsWith(NEW_UPLOAD)
-  // The update's sources, for the same picker as Install (only asked for once there is one).
-  const { releases } = useReleases(updateAvailable ? game.slug ?? null : null)
-  const [updateError, setUpdateError] = useState<string | null>(null)
-  // The update on its way: the banner gives way to its progress, as the
-  // page of a game not yet on this PC does (CatalogGamePage).
-  const going = download && (isActive(download) || download.status === 'paused') ? download : null
+  // An update shows its progress on the button; an add-on or a change of DLC,
+  // which leave Play as it is, on a line of their own.
+  const moving = download && (isActive(download) || download.status === 'paused') ? download : null
+  const going = moving && moving.id !== update?.row ? moving : null
+  const failed = update && !update.row && download?.status === 'failed' && !download.addon ? download.error : null
+  const newBuild = update ? (update.newUpload ? t('updates.newUpload', { version: game.version ?? '' }) : (update.version ?? download?.meta.version ?? null)) : null
+  const menu = choice || !!update || ownCopy
   const folderGone = missing || isMissingFolderError(error)
   const problem = error ?? (missing ? `Kryoto cannot find ${game.title} in its folder any more.` : null)
   // Left over from a repair: the player may simply want the files as they are.
@@ -295,36 +313,12 @@ export const GamePage = memo(function GamePage({
             <AsciiBar fraction={progressOf(going)} cells={shelf ? 32 : 24} />
           </button>
         </Banner>
-      ) : updateAvailable ? (
-        <Banner>
-          <Download className="size-4 shrink-0" />
-          <span className="grow text-xs">
-            {reuploaded && game.unverified ? (
-              <>Kryoto's copy of {catalog?.version ? <b className="text-foreground">{catalog.version}</b> : 'this game'} is on kryo.to. Yours is from your own file, not verified against it.</>
-            ) : reuploaded ? (
-              <>kryo.to has a new upload of {game.version ? <b className="text-foreground">{game.version}</b> : 'this game'}: the file you installed was replaced.</>
-            ) : (
-              <>A newer build is on kryo.to <b className="text-foreground">{latest}</b>. You have {game.version ?? (game.unverified ? 'a copy from your own file' : 'an older one')}.</>
-            )}
-            {updateError ? <span className="block text-destructive">{updateError}</span> : null}
-          </span>
-          {game.slug ? (
-            <SourceSplitButton
-              slug={game.slug}
-              title={game.title}
-              release={releases?.find((r) => r.primary) ?? null}
-              onOurs={() => onGetUpdate()}
-              onError={setUpdateError}
-              size="sm"
-              align="right"
-            >
-              Update
-            </SourceSplitButton>
-          ) : (
-            <Button variant="primary" size="sm" onClick={onGetUpdate}>
-              Update
-            </Button>
-          )}
+      ) : failed ? (
+        <Banner tone="bad">
+          <span className="grow text-xs">{t('updates.failed', { reason: failed })}</span>
+          <Button size="sm" variant="ghost" onClick={onDownloads}>
+            {t('updates.showDownloads')}
+          </Button>
         </Banner>
       ) : null}
       {problem ? (
@@ -397,8 +391,8 @@ export const GamePage = memo(function GamePage({
         // An update or repair download on its way: the banner thaws with it, as the Catalog page's does.
         subtitle={byline(game.developer ?? catalog?.developer, catalog?.year)}
         chips={catalog?.genres}
-        thaw={going ? progressOf(going) : undefined}
-        thawing={going ? isWorking(going) : false}
+        thaw={moving ? progressOf(moving) : undefined}
+        thawing={moving ? isWorking(moving) : false}
         banners={[game.customHero, catalog?.hero ?? game.hero, ...(catalog?.screenshots.slice(0, 1) ?? []), catalog?.header ?? game.header, game.customCover, game.cover]}
         logo={bannerLogo(game, catalog ? catalog.logo : game.logo)}
       />
@@ -426,16 +420,26 @@ export const GamePage = memo(function GamePage({
               size="lg"
               busy={starting || handingOff}
               onClick={() => {
-                if (!game.launcher && target !== 'ask') setStarting(true)
-                onPlay()
+                if (update) return startsUpdate(update) ? onUpdate?.() : onDownloads?.()
+                playNow()
               }}
-              className={cn(choice && 'pr-6')}
-              style={choice ? { borderTopRightRadius: 0, borderBottomRightRadius: 0 } : undefined}
+              className={cn('relative overflow-hidden tabular-nums', menu && 'pr-6')}
+              style={menu ? { borderTopRightRadius: 0, borderBottomRightRadius: 0 } : undefined}
             >
-              {vr === 'vr_only' ? <Glasses className="size-4" /> : <Play className="size-4 fill-current" />}
-              {vr === 'vr_only' ? 'Play in VR' : 'Play'}
+              {update ? (
+                <>
+                  <UpdateFill update={update} />
+                  {update.state === 'paused' ? <Pause className="size-4" /> : <Download className="size-4" />}
+                  {updateButton(t, update)}
+                </>
+              ) : (
+                <>
+                  {vr === 'vr_only' ? <Glasses className="size-4" /> : <Play className="size-4 fill-current" />}
+                  {vr === 'vr_only' ? 'Play in VR' : 'Play'}
+                </>
+              )}
             </Button>
-            {choice ? (
+            {menu ? (
               <>
                 <button
                   type="button"
@@ -452,8 +456,22 @@ export const GamePage = memo(function GamePage({
                     <MenuList
                       onDone={() => setModesOpen(false)}
                       items={[
-                        { heading: 'Play as' },
-                        ...ways.map((w) => ({
+                        ...(update
+                          ? [
+                              { label: t('updates.playWithout'), icon: <Play />, onSelect: playNow },
+                              ...(update.row
+                                ? [
+                                    update.state === 'paused'
+                                      ? { label: t('updates.resume'), icon: <Download />, onSelect: () => onPauseUpdate?.(update.row!, false) }
+                                      : { label: t('updates.pause'), icon: <Pause />, onSelect: () => onPauseUpdate?.(update.row!, true) },
+                                    { label: t('updates.showDownloads'), icon: <Download />, onSelect: () => onDownloads?.() },
+                                  ]
+                                : []),
+                            ]
+                          : []),
+                        ...(ownCopy && !update ? [{ label: t('updates.getOurs'), icon: <Download />, onSelect: () => void onUpdate?.() }] : []),
+                        ...(choice ? [{ heading: 'Play as' }] : []),
+                        ...(choice ? ways : []).map((w) => ({
                           label: w.label,
                           icon: w.vr ? <Glasses /> : <Play />,
                           hint: target === w.entry ? 'default' : w.args || undefined,
@@ -477,6 +495,7 @@ export const GamePage = memo(function GamePage({
         )}
 
         <dl className="flex gap-8">
+          {newBuild ? <Stat label={t('updates.fact')} value={newBuild} /> : null}
           <Stat label="Last played" value={running ? 'Now' : formatLastPlayed(game.lastPlayed)} />
           <Stat label="Play time" value={formatPlaytime(playtime)} />
           {shelf && catalog?.size ? <Stat label="Size" value={catalog.size} /> : null}
@@ -519,7 +538,7 @@ export const GamePage = memo(function GamePage({
       <div className={cn('transition-opacity duration-150', !settled && 'opacity-0')}>
       {shelf ? null : notices}
 
-      {!going && game.slug ? <UndoUpdate slug={game.slug} version={game.version ?? null} running={running} onDone={() => onGameChanged?.(game)} /> : null}
+      {!moving && game.slug ? <UndoUpdate key={(game.kdnParts ?? []).join()} slug={game.slug} version={game.version ?? null} running={running} onDone={() => onGameChanged?.(game)} /> : null}
 
       <div className="k-game-cols grid items-start gap-4 p-6 lg:grid-cols-[minmax(0,1fr)_320px] [&>*]:min-w-0">
         <div className="grid gap-4">
@@ -622,6 +641,7 @@ export const GamePage = memo(function GamePage({
  * the installed build is the one that update brought.
  */
 function UndoUpdate({ slug, version, running, onDone }: { slug: string; version: string | null; running: boolean; onDone: () => void }) {
+  const t = useT()
   const [backup, setBackup] = useState<UpdateBackup | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -650,11 +670,17 @@ function UndoUpdate({ slug, version, running, onDone }: { slug: string; version:
     <Banner>
       <History className="size-4 shrink-0" />
       <span className="grow text-xs">
-        Updated to <b className="text-foreground">{backup.to_version}</b>. If it does not run right, the files it replaced are backed up.
+        {backup.parts ? (
+          t('kdn.parts.undone')
+        ) : (
+          <>
+            Updated to <b className="text-foreground">{backup.to_version}</b>. If it does not run right, the files it replaced are backed up.
+          </>
+        )}
         {error ? <span className="block text-destructive">{error}</span> : null}
       </span>
       <Button size="sm" variant="outline" disabled={busy || running} onClick={() => undo()}>
-        {busy ? 'Putting it back' : `Undo update${backup.from_version ? ` (back to ${backup.from_version})` : ''}`}
+        {busy ? 'Putting it back' : backup.parts ? t('common.undo') : `Undo update${backup.from_version ? ` (back to ${backup.from_version})` : ''}`}
       </Button>
     </Banner>
   )

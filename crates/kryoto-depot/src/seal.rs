@@ -295,5 +295,5 @@ mod tests {
         assert_eq!(hex::encode(sealed), GOLDEN);
     }
 
-    const GOLDEN: &str = "";
+    const GOLDEN: &str = "24e85912039053b4f906e83605555a52b5a9f7c0a07bb2ccef4f903841445be6669508";
 }

@@ -186,11 +186,10 @@ pub fn clean(mut file: SitesFile) -> SitesFile {
 pub fn title_badge(title: &str) -> Option<u32> {
     let t = title.trim_start();
     for (open, close) in [('(', ')'), ('[', ']')] {
-        if let Some(rest) = t.strip_prefix(open) {
-            let inside: String = rest.chars().take_while(|c| *c != close).collect();
-            let n = inside.trim().trim_end_matches('+');
-            // The closing mark after everything inside, a "+" included: "(99+)".
-            if !n.is_empty() && n.len() <= 5 && n.bytes().all(|b| b.is_ascii_digit()) && rest[inside.len()..].starts_with(close) {
+        if let Some((n, _)) = t.strip_prefix(open).and_then(|rest| rest.split_once(close)) {
+            // "99+": more than it counts.
+            let n = n.trim().trim_end_matches('+');
+            if !n.is_empty() && n.len() <= 5 && n.bytes().all(|b| b.is_ascii_digit()) {
                 return n.parse().ok();
             }
         }
@@ -1543,6 +1542,9 @@ mod tests {
         assert_eq!(title_badge("Fluxer"), None);
         assert_eq!(title_badge("(Official video) Song"), None);
         assert_eq!(title_badge("(1080p) clip"), None);
+        assert_eq!(title_badge("( 7 ) Inbox"), Some(7));
+        assert_eq!(title_badge("(3 Fluxer"), None);
+        assert_eq!(title_badge("(+) Fluxer"), None);
     }
 
     #[test]

@@ -434,14 +434,87 @@ pub fn runtimes_install(app: AppHandle, ids: Vec<String>, repair: bool) -> Resul
     tauri::async_runtime::spawn(async move {
         let result = run(&app, &chosen).await;
         if let Err(e) = result {
-            crate::logging::error("runtimes", &e);
+            crate::logging::error("runtimes", &e.why);
         }
         RUNNING.store(false, Ordering::SeqCst);
     });
     Ok(())
 }
 
-async fn run(app: &AppHandle, chosen: &[&'static Runtime]) -> Result<(), String> {
+/// Whether a runtime of this id is one Kryoto installs.
+#[cfg(test)]
+pub fn known(id: &str) -> bool {
+    RUNTIMES.iter().any(|r| r.id == id)
+}
+
+/// Which of these this PC does not have, in the order they install.
+pub fn missing_of(ids: &std::collections::BTreeSet<&'static str>) -> Vec<&'static str> {
+    RUNTIMES.iter().filter(|r| ids.contains(r.id) && !installed(r)).map(|r| r.id).collect()
+}
+
+/// How `install_and_wait` ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Waited {
+    /// The installers could not be downloaded, so nobody was asked anything.
+    NotReached,
+    /// They ran, or the player said no.
+    Finished,
+}
+
+/// Install these and wait for it: a game's first start (first_launch.rs).
+/// After an install already going on, only what that left missing. `stopped`:
+/// the player stopped the launch, which cancels it.
+pub async fn install_and_wait(app: &AppHandle, ids: &[&str], stopped: &(dyn Fn() -> bool + Sync)) -> Waited {
+    while RUNNING.swap(true, Ordering::SeqCst) {
+        if stopped() {
+            return Waited::NotReached;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    }
+    let chosen: Vec<&'static Runtime> = RUNTIMES.iter().filter(|r| ids.contains(&r.id) && !installed(r)).collect();
+    if chosen.is_empty() {
+        RUNNING.store(false, Ordering::SeqCst);
+        return Waited::Finished;
+    }
+    CANCEL.store(false, Ordering::SeqCst);
+    let result = {
+        let job = run(app, &chosen);
+        tokio::pin!(job);
+        loop {
+            tokio::select! {
+                result = &mut job => break result,
+                () = tokio::time::sleep(std::time::Duration::from_millis(250)) => {
+                    if stopped() {
+                        CANCEL.store(true, Ordering::SeqCst);
+                    }
+                }
+            }
+        }
+    };
+    RUNNING.store(false, Ordering::SeqCst);
+    match result {
+        Err(e) => {
+            crate::logging::warn("runtimes", &e.why);
+            if e.not_reached { Waited::NotReached } else { Waited::Finished }
+        }
+        Ok(()) => Waited::Finished,
+    }
+}
+
+/// Why a job ended without its installers having run.
+struct Failed {
+    why: String,
+    /// An installer would not download.
+    not_reached: bool,
+}
+
+impl From<String> for Failed {
+    fn from(why: String) -> Self {
+        Self { why, not_reached: false }
+    }
+}
+
+async fn run(app: &AppHandle, chosen: &[&'static Runtime]) -> Result<(), Failed> {
     let steps = chosen.len();
     let mut p = Progress { phase: "downloading", steps, ..Default::default() };
     publish(app, &p);
@@ -454,7 +527,7 @@ async fn run(app: &AppHandle, chosen: &[&'static Runtime]) -> Result<(), String>
     };
     let dir = match cache_dir(app) {
         Ok(d) => d,
-        Err(e) => return Err(fail(app, &mut p, "failed", format!("Could not make a folder for the installers: {e}"))),
+        Err(e) => return Err(fail(app, &mut p, "failed", format!("Could not make a folder for the installers: {e}")).into()),
     };
     crate::logging::info("runtimes", &format!("installing {}", chosen.iter().map(|r| r.id).collect::<Vec<_>>().join(", ")));
 
@@ -477,12 +550,12 @@ async fn run(app: &AppHandle, chosen: &[&'static Runtime]) -> Result<(), String>
         .await;
         match res {
             Ok(()) => done_mb += weight,
-            Err(e) if e == "canceled" => return Err(fail(app, &mut p, "canceled", "Canceled. Nothing was installed.".into())),
-            Err(e) => return Err(fail(app, &mut p, "failed", format!("Could not download {}: {e}", r.name))),
+            Err(e) if e == "canceled" => return Err(fail(app, &mut p, "canceled", "Canceled. Nothing was installed.".into()).into()),
+            Err(e) => return Err(Failed { why: fail(app, &mut p, "failed", format!("Could not download {}: {e}", r.name)), not_reached: true }),
         }
     }
     if CANCEL.load(Ordering::SeqCst) {
-        return Err(fail(app, &mut p, "canceled", "Canceled. Nothing was installed.".into()));
+        return Err(fail(app, &mut p, "canceled", "Canceled. Nothing was installed.".into()).into());
     }
 
     // 2. One elevated script runs every installer (the other 60%).
@@ -572,7 +645,8 @@ async fn run(app: &AppHandle, chosen: &[&'static Runtime]) -> Result<(), String>
             &mut p,
             "failed",
             if declined { "Windows did not get permission, so nothing was installed.".into() } else { "The installers did not start. Try again, or see Settings > Logs.".into() },
-        ));
+        )
+        .into());
     }
     let failed = results.iter().filter(|o| !o.ok).count();
     p.fraction = 1.0;

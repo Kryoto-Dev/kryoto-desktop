@@ -1,6 +1,5 @@
-import { createElement, isValidElement, useSyncExternalStore, type ReactNode } from 'react'
+import { isValidElement, useSyncExternalStore, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { Check } from '@/ui/pixel-icons'
 import { call, errorText, isTauri, on } from '@/lib/bridge'
 import { logWarn } from '@/lib/log'
 import type { Inbox } from '@/hooks/useInbox'
@@ -11,10 +10,9 @@ import type { FindingsView } from '@/shell/SearchFindings'
  *
  * The Store is a native web view on top of the shell, so a menu drawn in the
  * shell's page would open *under* it. While the Store is on screen, menus that
- * reach over it are drawn in the Store's own page (a plain list on a kryo.to
- * page, `menus.rs` `draw_in_store`) or by one more web view inside the main
- * window, stacked above the Store (everything else). This side sends what to
- * draw and where, runs whatever gets picked, and keeps track of which menu is
+ * reach over it are drawn by one more web view inside the main window, stacked
+ * above the Store, with the shell's own parts. This side sends what to draw
+ * and where, runs whatever gets picked, and keeps track of which menu is
  * open so its trigger can light up.
  *
  * With the Store off screen nothing comes through here: every menu, the
@@ -28,30 +26,10 @@ export type PopupItem =
   | { separator: true }
   | { heading: string }
 
-/** The shell's colours as the menu in the Store's page needs them (that page has its own styles). */
-export type MenuColors = {
-  popover: string
-  foreground: string
-  border: string
-  muted: string
-  primary: string
-  primaryForeground: string
-  destructive: string
-  destructiveForeground: string
-  radius: string
-  /** The one menu system's values (styles.css `--k-menu-*`), so the Store's page draws the same menu. */
-  itemRadius: string
-  pad: string
-  shadow: string
-  hover: string
-  hoverForeground: string
-  font: string
-}
-
-export type PopupLook = { palette: string; radius: string; font: string | undefined; season?: string; design?: string; density?: string; contrast?: string; transparency?: string; theme: 'light' | 'dark'; colors?: MenuColors }
+export type PopupLook = { palette: string; radius: string; font: string | undefined; season?: string; design?: string; density?: string; contrast?: string; transparency?: string; theme: 'light' | 'dark' }
 
 export type PopupPayload =
-  | { menu: string; kind: 'menu'; items: PopupItem[]; minWidth?: number; focus?: boolean; look: PopupLook }
+  | { menu: string; kind: 'menu'; items: PopupItem[]; minWidth?: number; focus?: boolean; quiet?: boolean; look: PopupLook }
   | { menu: string; kind: 'inbox'; inbox: Inbox; look: PopupLook }
   | { menu: string; kind: 'tip'; text: string; look: PopupLook }
   | { menu: string; kind: 'search'; view: FindingsView; look: PopupLook }
@@ -126,31 +104,9 @@ function wire() {
   })
 }
 
-function menuColors(): MenuColors {
-  const css = getComputedStyle(document.documentElement)
-  const v = (name: string) => css.getPropertyValue(name).trim()
-  return {
-    popover: v('--popover'),
-    foreground: v('--popover-foreground'),
-    border: v('--border'),
-    muted: v('--muted-foreground'),
-    primary: v('--primary'),
-    primaryForeground: v('--primary-foreground'),
-    destructive: v('--destructive'),
-    destructiveForeground: v('--destructive-foreground'),
-    radius: v('--k-menu-radius'),
-    itemRadius: v('--k-menu-item-radius'),
-    pad: v('--k-menu-pad'),
-    shadow: v('--k-menu-shadow'),
-    hover: v('--k-menu-hover'),
-    hoverForeground: v('--k-menu-hover-fg'),
-    font: getComputedStyle(document.body).fontFamily,
-  }
-}
-
 function look(): PopupLook {
   const d = document.documentElement.dataset
-  return { palette: d.palette ?? 'monochrome', radius: d.radius ?? 'pill', font: d.font, season: d.season, design: d.design, density: d.density, contrast: d.contrast, transparency: d.transparency, theme: document.documentElement.classList.contains('dark') ? 'dark' : 'light', colors: menuColors() }
+  return { palette: d.palette ?? 'monochrome', radius: d.radius ?? 'pill', font: d.font, season: d.season, design: d.design, density: d.density, contrast: d.contrast, transparency: d.transparency, theme: document.documentElement.classList.contains('dark') ? 'dark' : 'light' }
 }
 
 function iconMarkup(icon: ReactNode): string | undefined {
@@ -182,24 +138,19 @@ export function warmMenus() {
   if (isTauri()) void call('menu_warm').catch(() => {})
 }
 
-export async function openMenu(menu: string, anchor: DOMRect | Anchor, entries: NativeEntry[], align: 'left' | 'right' = 'left', minWidth?: number, focus = false) {
+/** `focus`: opened from the keyboard, so its first row is lit. `quiet`: opened by the pointer resting on it, so the keyboard stays where it is. */
+export async function openMenu(menu: string, anchor: DOMRect | Anchor, entries: NativeEntry[], align: 'left' | 'right' = 'left', minWidth?: number, focus = false, quiet = false) {
   wire()
   handlers = new Map()
   const items: PopupItem[] = entries.map((e, i) => {
     if ('separator' in e || 'heading' in e) return e
     const id = `${menu}:${i}`
     handlers.set(id, e.onSelect)
-    // A checked row without an icon of its own shows a check, in both views
-    // that draw menus (PopupApp, and the Store page's `__kryoMenu`).
-    const icon = e.icon ?? (e.checked ? createElement(Check) : undefined)
-    return { id, label: e.label, hint: e.hint, danger: e.danger, disabled: e.disabled, checked: e.checked, icon: iconMarkup(icon) }
+    return { id, label: e.label, hint: e.hint, danger: e.danger, disabled: e.disabled, checked: e.checked, icon: iconMarkup(e.icon) }
   })
   setCurrent(menu)
-  await call<boolean>('menu_open', { scale: window.devicePixelRatio || null, viewportWidth: window.innerWidth, anchor: anchorOf(anchor), right: align === 'right', payload: { menu, kind: 'menu', items, minWidth, focus, look: look() } }).then(
-    (drawn) => {
-      if (drawn && current === menu) shown = true
-    },
-    (e: unknown) => openFailed(menu, e),
+  await call('menu_open', { scale: window.devicePixelRatio || null, viewportWidth: window.innerWidth, anchor: anchorOf(anchor), right: align === 'right', payload: { menu, kind: 'menu', items, minWidth, focus, quiet, look: look() } }).catch((e: unknown) =>
+    openFailed(menu, e),
   )
 }
 
@@ -266,10 +217,18 @@ let storeShown = false
 let siteBox: { x: number; y: number; width: number; height: number } | null = null
 let siteShown = false
 const storeListeners = new Set<() => void>()
+/** The menu view is made once a page is first up, not at the first hover: it loads the whole shell, seconds on a busy PC. */
+let menusMade = false
+function makeMenusSoon() {
+  if (menusMade) return
+  menusMade = true
+  window.setTimeout(warmMenus, 1000)
+}
 export function noteStore(box: typeof storeBox, shown?: boolean) {
   if (box) storeBox = box
   if (shown !== undefined && shown !== storeShown) {
     storeShown = shown
+    if (shown) makeMenusSoon()
     storeListeners.forEach((l) => l())
   }
 }
@@ -279,6 +238,7 @@ export function noteSite(box: typeof storeBox, shown: boolean) {
   if (box) siteBox = box
   if (shown !== siteShown) {
     siteShown = shown
+    if (shown) makeMenusSoon()
     storeListeners.forEach((l) => l())
   }
 }

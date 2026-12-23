@@ -76,7 +76,7 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, id: &str, flag: &Arc<AtomicU8>, arc
                         d.notice = now.map(str::to_string);
                     }
                 });
-                crate::downloads::emit_pub(&app);
+                crate::downloads::emit_pub(&app, true);
                 said = now;
             }
         }

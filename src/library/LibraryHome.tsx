@@ -18,6 +18,8 @@ import { cn } from '@/lib/utils'
 import { BranchTag, copyLabel } from '@/library/BranchTag'
 import { VrTag } from '@/library/VrTag'
 import { launcherName } from '@/lib/launchers'
+import { updateButton, UpdateFill, UpdatePill, updateState } from '@/library/UpdateState'
+import type { GameUpdate } from '@/lib/game-updates'
 
 /** A small Stop for a game that is running, where a card or row has no room for the big one. */
 export function StopChip({ game, onStop, className }: { game: LibraryGame; onStop: (game: LibraryGame) => void; className?: string }) {
@@ -69,6 +71,7 @@ const isFlag = (v: string): v is 'on' | 'off' => v === 'on' || v === 'off'
  * it unless picked.
  */
 const EMPTY_SET = new Set<string>()
+const NO_UPDATES: ReadonlyMap<string, GameUpdate> = new Map()
 const EMPTY_SAVED: SavedEntry[] = []
 const EMPTY_SLUGS: string[] = []
 const EMPTY_DOWNLOADS: Download[] = []
@@ -79,6 +82,7 @@ export const LibraryHome = memo(function LibraryHome({
   handingOff = EMPTY_SET,
   onOpen,
   onPlay,
+  updates = NO_UPDATES,
   onStop,
   onContext,
   saved = EMPTY_SAVED,
@@ -93,7 +97,10 @@ export const LibraryHome = memo(function LibraryHome({
   /** Games handed to the launcher that keeps them, not long ago (useLibrary). */
   handingOff?: Set<string>
   onOpen: (id: string) => void
+  /** A game's main button: Play, or its update when it has one. */
   onPlay: (game: LibraryGame) => void
+  /** By game id (lib/game-updates.ts). */
+  updates?: ReadonlyMap<string, GameUpdate>
   onStop: (game: LibraryGame) => void
   onContext: (game: LibraryGame, x: number, y: number) => void
   /** The account's games on kryo.to, with their status. Empty for a guest. */
@@ -166,6 +173,7 @@ export const LibraryHome = memo(function LibraryHome({
   }, [shown, sort, orderBy])
   // A status picked is what they came for: its games come first, without the Continue and Recent rows.
   const last = filter === 'all' ? recent[0] : undefined
+  const lastUpdate = last ? updates.get(last.id) : undefined
   const ctx = (g: LibraryGame) => gameContext((x, y) => onContext(g, x, y))
 
   return (
@@ -206,9 +214,10 @@ export const LibraryHome = memo(function LibraryHome({
                   Stop
                 </Button>
               ) : (
-                <Button variant="primary" size="lg" busy={handingOff.has(last.id)} onClick={() => onPlay(last)}>
-                  <Play className="size-4 fill-current" />
-                  Play
+                <Button variant="primary" size="lg" busy={handingOff.has(last.id)} onClick={() => onPlay(last)} className="relative overflow-hidden tabular-nums">
+                  {lastUpdate ? <UpdateFill update={lastUpdate} /> : null}
+                  {lastUpdate ? <DownloadIcon className="size-4" /> : <Play className="size-4 fill-current" />}
+                  {lastUpdate ? updateButton(t, lastUpdate) : 'Play'}
                 </Button>
               )}
               <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
@@ -252,7 +261,7 @@ export const LibraryHome = memo(function LibraryHome({
                   </span>
                 </span>
               </button>
-              {running.has(g.id) ? <StopChip game={g} onStop={onStop} className="absolute right-2 top-2" /> : null}
+              {running.has(g.id) ? <StopChip game={g} onStop={onStop} className="absolute right-2 top-2" /> : <UpdatePill update={updates.get(g.id)} className="absolute left-2 top-2" />}
               </div>
             ))}
           </SideScroller>
@@ -320,7 +329,9 @@ export const LibraryHome = memo(function LibraryHome({
                 <span role="status" className="kryo-pill absolute left-2 top-2 bg-background/90 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-foreground">
                   Starting through {launcherName(g.launcher ?? '')}
                 </span>
-              ) : null}
+              ) : (
+                <UpdatePill update={updates.get(g.id)} className="absolute left-2 top-2" />
+              )}
               {running.has(g.id) ? (
                 <button
                   type="button"
@@ -333,11 +344,12 @@ export const LibraryHome = memo(function LibraryHome({
               ) : (
                 <button
                   type="button"
-                  aria-label={`Play ${g.title}`}
+                  aria-label={updates.has(g.id) ? `${updateState(t, updates.get(g.id)!)}: ${g.title}` : `Play ${g.title}`}
+                  title={updates.has(g.id) ? updateButton(t, updates.get(g.id)!) : undefined}
                   onClick={() => onPlay(g)}
                   className="kryo-pill absolute bottom-3 right-3 grid size-11 min-h-[44px] min-w-[44px] translate-y-2 place-items-center bg-primary text-primary-foreground opacity-0 shadow-lg shadow-black/50 transition-all duration-200 group-hover/lift:translate-y-0 group-hover/lift:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100 focus-visible:translate-y-0 focus-visible:opacity-100 [@media(pointer:coarse)]:translate-y-0 [@media(pointer:coarse)]:opacity-100"
                 >
-                  <Play className="size-4 fill-current" />
+                  {updates.has(g.id) ? <DownloadIcon className="size-4" /> : <Play className="size-4 fill-current" />}
                 </button>
               )}
             </div>
