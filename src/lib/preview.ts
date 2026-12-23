@@ -96,7 +96,24 @@ function game(appid: number, title: string, extra: Record<string, unknown> = {})
   }
 }
 
-const games = [
+/**
+ * `?shots`: the library in the pictures on kryo.to and GitHub
+ * (scripts/screenshots.mjs): games people know, up to date, nothing broken.
+ */
+export const SHOTS = typeof location !== 'undefined' && location.search.includes('shots')
+const shotGames = () => [
+  game(367520, 'Hollow Knight', { icon: 'https://shared.akamai.steamstatic.com/community_assets/images/apps/367520/f6ab055c2366237200b1a31cccbd6cf81e436d72.jpg', kdnManifest: 'preview', playtimeSeconds: 162000, lastPlayed: now() - 3600 * 3, developer: 'Team Cherry', sizeGb: 1.1 }),
+  game(268910, 'Cuphead', { playtimeSeconds: 18000, lastPlayed: now() - 86400 * 4, sizeGb: 3.6 }),
+  game(504230, 'Celeste', { playtimeSeconds: 30000, lastPlayed: now() - 86400 * 9, sizeGb: 1.2 }),
+  game(1145360, 'Hades', { playtimeSeconds: 72000, lastPlayed: now() - 86400 * 30, source: 'Steam', launcher: 'steam', sizeGb: 15.4 }),
+  game(413150, 'Stardew Valley', { playtimeSeconds: 226800, lastPlayed: now() - 86400 * 12, sizeGb: 0.7 }),
+  game(391540, 'Undertale', { playtimeSeconds: 7200, lastPlayed: now() - 86400 * 2, sizeGb: 0.2 }),
+  game(1942280, 'Brotato', { playtimeSeconds: 12600, lastPlayed: now() - 86400, sizeGb: 0.6 }),
+  game(632360, 'Risk of Rain 2', { playtimeSeconds: 41400, lastPlayed: now() - 86400 * 3, sizeGb: 3.9 }),
+  game(105600, 'Terraria', { playtimeSeconds: 97200, lastPlayed: now() - 86400 * 60, source: 'Steam', launcher: 'steam', sizeGb: 0.5 }),
+].map((g) => ({ ...g, version: g.id === 'stardew-valley' ? '1.6.14' : null })) // one has an update waiting
+
+const games = (SHOTS ? shotGames() : [
   game(1190600, 'Captain Hardcore', {
     executable: 'Captain Hardcore.exe',
     entries: [
@@ -151,7 +168,7 @@ const games = [
     lastPlayed: now() - 86400 * 60,
     source: 'Steam + online-fix',
   }),
-] as Record<string, unknown>[]
+]) as Record<string, unknown>[]
 
 const running = new Set<string>()
 type PreviewNote = { id: string; text: string; createdAt: number; editedAt: number | null; stamp: Record<string, unknown> | null; imported: boolean; pinned?: boolean; sync?: boolean; dirty?: boolean }
@@ -314,7 +331,13 @@ const collectionsPreview: { collections: { id: string; name: string; href: strin
 }
 
 const LOCKED = 'KDN is open to supporters only for now, and that may change. Become a supporter, or carry on with the mirrors: they are slower and need room for the archive as well.'
-const downloadList: Record<string, unknown>[] = [
+const downloadList: Record<string, unknown>[] = SHOTS ? [
+  dl({ kdn: { manifestId: 'preview' }, received: 10_600_000_000, extracted: 10_600_000_000, extractTotal: 11_200_000_000, diskSpeed: 61_000_000 }),
+  dl({ id: 'dl-0', slug: 'celeste', status: 'installed', received: 1_200_000_000, total: 1_200_000_000, speed: 0, finishedAt: now() - 86400, gameId: 'celeste', meta: { ...dl({}).meta, title: 'Celeste', cover: steam(504230, 'library_600x900.jpg'), hero: steam(504230, 'library_hero.jpg') } }),
+  // Its name is still arriving, letter by letter: only in the picture of Downloads.
+  ...(location.search.includes('queue') ? [dl({ id: 'dl-3', slug: 'schedule-i', status: 'queued', received: 1_640_000_000, total: 2_075_315_145, speed: 0, meta: { ...dl({}).meta, title: 'Schedule I', cover: steam(3164500, 'library_600x900.jpg'), hero: steam(3164500, 'library_hero.jpg') } })] : []),
+  dl({ id: 'dl-2', slug: 'brotato', status: 'installed', received: 600_000_000, total: 600_000_000, speed: 0, finishedAt: now() - 86400 * 2, gameId: 'brotato', meta: { ...dl({}).meta, title: 'Brotato', cover: steam(1942280, 'library_600x900.jpg'), hero: steam(1942280, 'library_hero.jpg') } }),
+] : [
   dl({}),
   dl({
     id: 'dl-0',
@@ -420,7 +443,7 @@ export function startPreview() {
   let moved = false
   for (const d of downloadList) {
     if (d.status === 'downloading') {
-      d.received = Math.min(d.total as number, (d.received as number) + (d.speed as number) / 2)
+      if (!SHOTS) d.received = Math.min(d.total as number, (d.received as number) + (d.speed as number) / 2)
       d.speed = 30_000_000 + Math.round(Math.random() * 16_000_000)
       if (d.received === d.total) {
         d.status = 'extracting'
@@ -671,11 +694,11 @@ const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
   },
   store_refresh_account: () => null,
   // Community updates (src-tauri community_offer.rs): the first game has a newer build, half played.
-  community_offer_state: (a) => (a.id === games[0]?.id
+  community_offer_state: (a) => (!SHOTS && a.id === games[0]?.id
     ? { shown: true, toVersion: '1.4.2', kryotoVersion: '1.4.0', playedSeconds: 420, needSeconds: 600, exitCode: 0, shots: ['C:\\shots\\one-180.png', 'C:\\shots\\one-540.png'], autoShots: true, offerId: null, offerState: null, reasons: [] }
     : { shown: false }),
   // The second game: Steam has a newer build to try.
-  community_update_check: (a) => (a.id === games[1]?.id ? { available: true, steamBuildId: '24935044', kryotoBuildId: '19870421', reason: null } : { available: false }),
+  community_update_check: (a) => (!SHOTS && a.id === games[1]?.id ? { available: true, steamBuildId: '24935044', kryotoBuildId: '19870421', reason: null } : { available: false }),
   community_update_try: () => ({ shown: true, toVersion: 'Steam build 24935044', kryotoVersion: '1.0', playedSeconds: 0, needSeconds: 600, exitCode: null, shots: [], autoShots: true, offerId: null, offerState: null, reasons: [] }),
   community_offer_add_shot: () => ({ shown: true, toVersion: '1.4.2', kryotoVersion: '1.4.0', playedSeconds: 720, needSeconds: 600, exitCode: 0, shots: ['shot.png'], autoShots: true, offerId: null, offerState: null, reasons: [] }),
   community_offer_send: () => ({ shown: true, toVersion: '1.4.2', kryotoVersion: '1.4.0', playedSeconds: 720, needSeconds: 600, exitCode: 0, shots: ['shot.png'], autoShots: true, offerId: '1', offerState: 'review', reasons: [] }),
@@ -1126,7 +1149,7 @@ const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
     const args = [e ? e.arguments : g.defaultArgs, g.launchOptions.replace(/^.*%command%/, '').trim()].filter(Boolean).join(' ')
     return `"${g.installDir}\\${exe}"${args ? ` ${args}` : ''}`
   },
-  game_disk_size: () => 14_300_000_000,
+  game_disk_size: (a) => (SHOTS ? Number(games.find((g) => g.installDir === a.installDir)?.sizeGb ?? 1) * 1e9 : 14_300_000_000),
   game_start_files: () => ['Hollow Knight.exe', 'Launcher/Start.bat', 'Redist/vcredist_x64.exe'],
   open_folder: () => null,
   game_languages: () => ['english', 'french', 'german', 'spanish'],
@@ -1244,11 +1267,11 @@ const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
         exists: true,
         total: 953 * GB,
         free: 212 * GB,
-        games: [stored('captain-hardcore', 22.1 * GB), stored('stardew-valley', 0.6 * GB), stored('celeste', 1.2 * GB)],
+        games: SHOTS ? games.filter((g) => !g.launcher).map((g) => stored(String(g.id), Number(g.sizeGb) * GB)) : [stored('captain-hardcore', 22.1 * GB), stored('stardew-valley', 0.6 * GB), stored('celeste', 1.2 * GB)],
       },
       { path: 'D:\\Games\\Kryoto', drive: 'D:', isDefault: false, exists: true, total: 1863 * GB, free: 1204 * GB, games: [] },
     ],
-    elsewhere: [stored('terraria', 0.4 * GB), ...Array.from({ length: 24 }, (_, i) => ({ ...stored('hades', 0), id: `steam-${i}`, title: `Steam game ${i + 1}`, blocked: 'Steam manages this game.', launcher: 'steam' }))],
+    elsewhere: SHOTS ? [] : [stored('terraria', 0.4 * GB), ...Array.from({ length: 24 }, (_, i) => ({ ...stored('hades', 0), id: `steam-${i}`, title: `Steam game ${i + 1}`, blocked: 'Steam manages this game.', launcher: 'steam' }))],
   }),
   storage_add_folder: (a) => {
     ;(settings.libraryFolders as string[]).push(String(a.path))
@@ -1712,7 +1735,7 @@ Object.assign(HANDLERS, {
   }),
   library_merge_offers: () => [],
   store_report_carry: () => null,
-  playtime_offer: (a: Record<string, unknown>) => (a.id === games[0]?.id && !games[0]?.playtimePrompt ? { seconds: 45_900, source: 'folder' } : null),
+  playtime_offer: (a: Record<string, unknown>) => (!SHOTS && a.id === games[0]?.id && !games[0]?.playtimePrompt ? { seconds: 45_900, source: 'folder' } : null),
   playtime_answer: (a: Record<string, unknown>) => {
     const g = games.find((x) => x.id === a.id)
     if (!g) throw new Error('That game is no longer in the library.')

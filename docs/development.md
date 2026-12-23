@@ -132,3 +132,4 @@ Changes are listed in kryo.to's changelog; this app has none of its own.
 | `src/ui/ascii` | the logo's icon and the block-and-line art, as vectors |
 | `src/ui/logo` | the kryo.to logo and its animation, copied from kryo.to's `lib/logo` |
 | `scripts/brand.mjs` | icons and installer art, generated from the same code |
+| `scripts/screenshots.mjs` | the pictures of the app in the README and on kryo.to, taken again |
