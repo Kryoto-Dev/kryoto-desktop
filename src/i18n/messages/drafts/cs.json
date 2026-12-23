@@ -981,6 +981,7 @@
   "shell.cloudSaves.newerTitle": "Novější uložené hry {title}",
   "shell.cloudSaves.noSavesYet": "zatím žádné uložené hry",
   "shell.cloudSaves.notNow": "Teď ne",
+  "shell.cloudSaves.notNowHint": "„Teď ne“ spustí hru s uloženými hrami tohoto počítače a příště se zeptá znovu.",
   "shell.cloudSaves.putHere": "Dát je sem",
   "shell.cloudSaves.thisPc": "Tento počítač",
   "shell.cloudSaves.useAccount": "Použít z účtu",

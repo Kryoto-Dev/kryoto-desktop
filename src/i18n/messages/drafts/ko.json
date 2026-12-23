@@ -981,6 +981,7 @@
   "shell.cloudSaves.newerTitle": "더 최신 {title} 세이브",
   "shell.cloudSaves.noSavesYet": "세이브 없음",
   "shell.cloudSaves.notNow": "나중에",
+  "shell.cloudSaves.notNowHint": "'나중에'를 누르면 이 PC의 세이브로 게임을 시작하고, 다음에 다시 물어봐요.",
   "shell.cloudSaves.putHere": "여기로 가져오기",
   "shell.cloudSaves.thisPc": "이 PC",
   "shell.cloudSaves.useAccount": "계정 것 사용",

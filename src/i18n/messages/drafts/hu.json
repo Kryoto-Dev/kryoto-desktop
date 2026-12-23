@@ -981,6 +981,7 @@
   "shell.cloudSaves.newerTitle": "Újabb {title} mentések",
   "shell.cloudSaves.noSavesYet": "még nincs mentés",
   "shell.cloudSaves.notNow": "Most nem",
+  "shell.cloudSaves.notNowHint": "A „Most nem” ennek a PC-nek a mentéseivel indítja a játékot, és legközelebb újra megkérdezi.",
   "shell.cloudSaves.putHere": "Tedd ide őket",
   "shell.cloudSaves.thisPc": "Ez a PC",
   "shell.cloudSaves.useAccount": "A fiók mentései",

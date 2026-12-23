@@ -981,6 +981,7 @@
   "shell.cloudSaves.newerTitle": "更新的 {title} 存档",
   "shell.cloudSaves.noSavesYet": "还没有存档",
   "shell.cloudSaves.notNow": "暂不",
+  "shell.cloudSaves.notNowHint": "选择“暂不”会使用这台电脑的存档启动游戏，下次再询问。",
   "shell.cloudSaves.putHere": "放到这里",
   "shell.cloudSaves.thisPc": "这台电脑",
   "shell.cloudSaves.useAccount": "使用账户的",

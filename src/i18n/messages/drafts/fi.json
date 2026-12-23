@@ -981,6 +981,7 @@
   "shell.cloudSaves.newerTitle": "Uudempia {title}-tallennuksia",
   "shell.cloudSaves.noSavesYet": "ei vielä tallennuksia",
   "shell.cloudSaves.notNow": "Ei nyt",
+  "shell.cloudSaves.notNowHint": "”Ei nyt” käynnistää pelin tämän tietokoneen tallennuksilla ja kysyy uudelleen ensi kerralla.",
   "shell.cloudSaves.putHere": "Laita ne tänne",
   "shell.cloudSaves.thisPc": "Tämä tietokone",
   "shell.cloudSaves.useAccount": "Käytä tilin",

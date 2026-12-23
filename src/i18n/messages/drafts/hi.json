@@ -981,6 +981,7 @@
   "shell.cloudSaves.newerTitle": "नए {title} सेव",
   "shell.cloudSaves.noSavesYet": "अभी कोई सेव नहीं",
   "shell.cloudSaves.notNow": "अभी नहीं",
+  "shell.cloudSaves.notNowHint": "\"अभी नहीं\" चुनने पर गेम इस पीसी के सेव से शुरू होता है और अगली बार फिर पूछता है।",
   "shell.cloudSaves.putHere": "इन्हें यहां रखें",
   "shell.cloudSaves.thisPc": "यह पीसी",
   "shell.cloudSaves.useAccount": "अकाउंट वाले लें",

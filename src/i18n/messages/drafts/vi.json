@@ -981,6 +981,7 @@
   "shell.cloudSaves.newerTitle": "Bản lưu {title} mới hơn",
   "shell.cloudSaves.noSavesYet": "chưa có bản lưu",
   "shell.cloudSaves.notNow": "Để sau",
+  "shell.cloudSaves.notNowHint": "\"Để sau\" sẽ khởi động trò chơi với bản lưu của máy tính này và hỏi lại lần sau.",
   "shell.cloudSaves.putHere": "Đưa vào đây",
   "shell.cloudSaves.thisPc": "Máy tính này",
   "shell.cloudSaves.useAccount": "Dùng của tài khoản",

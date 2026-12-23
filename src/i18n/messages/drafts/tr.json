@@ -981,6 +981,7 @@
   "shell.cloudSaves.newerTitle": "{title} için daha yeni kayıtlar",
   "shell.cloudSaves.noSavesYet": "henüz kayıt yok",
   "shell.cloudSaves.notNow": "Şimdi değil",
+  "shell.cloudSaves.notNowHint": "\"Şimdi değil\" oyunu bu bilgisayarın kayıtlarıyla başlatır ve bir dahaki sefere tekrar sorar.",
   "shell.cloudSaves.putHere": "Buraya koy",
   "shell.cloudSaves.thisPc": "Bu bilgisayar",
   "shell.cloudSaves.useAccount": "Hesaptakini kullan",

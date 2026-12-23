@@ -981,6 +981,7 @@
   "shell.cloudSaves.newerTitle": "Neuere Speicherstände von {title}",
   "shell.cloudSaves.noSavesYet": "noch keine Speicherstände",
   "shell.cloudSaves.notNow": "Nicht jetzt",
+  "shell.cloudSaves.notNowHint": "Bei „Nicht jetzt“ startet das Spiel mit den Speicherständen dieses PCs und fragt beim nächsten Mal erneut.",
   "shell.cloudSaves.putHere": "Hierher holen",
   "shell.cloudSaves.thisPc": "Dieser PC",
   "shell.cloudSaves.useAccount": "Die des Kontos verwenden",

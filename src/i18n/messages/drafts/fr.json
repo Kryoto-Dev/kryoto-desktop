@@ -981,6 +981,7 @@
   "shell.cloudSaves.newerTitle": "Sauvegardes plus récentes de {title}",
   "shell.cloudSaves.noSavesYet": "aucune sauvegarde pour le moment",
   "shell.cloudSaves.notNow": "Pas maintenant",
+  "shell.cloudSaves.notNowHint": "« Pas maintenant » lance le jeu avec les sauvegardes de ce PC et redemande la prochaine fois.",
   "shell.cloudSaves.putHere": "Les placer ici",
   "shell.cloudSaves.thisPc": "Ce PC",
   "shell.cloudSaves.useAccount": "Utiliser celles du compte",

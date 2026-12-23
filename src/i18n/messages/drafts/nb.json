@@ -981,6 +981,7 @@
   "shell.cloudSaves.newerTitle": "Nyere lagringer i {title}",
   "shell.cloudSaves.noSavesYet": "ingen lagringer ennå",
   "shell.cloudSaves.notNow": "Ikke nå",
+  "shell.cloudSaves.notNowHint": "«Ikke nå» starter spillet med lagringene på denne PC-en og spør igjen neste gang.",
   "shell.cloudSaves.putHere": "Sett dem hit",
   "shell.cloudSaves.thisPc": "Denne PC-en",
   "shell.cloudSaves.useAccount": "Bruk kontoens",

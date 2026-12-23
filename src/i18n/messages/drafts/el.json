@@ -981,6 +981,7 @@
   "shell.cloudSaves.newerTitle": "Νεότερες αποθηκεύσεις του {title}",
   "shell.cloudSaves.noSavesYet": "καμία αποθήκευση ακόμη",
   "shell.cloudSaves.notNow": "Όχι τώρα",
+  "shell.cloudSaves.notNowHint": "Το «Όχι τώρα» ξεκινά το παιχνίδι με τις αποθηκεύσεις αυτού του υπολογιστή και ρωτά ξανά την επόμενη φορά.",
   "shell.cloudSaves.putHere": "Τοποθέτηση εδώ",
   "shell.cloudSaves.thisPc": "Αυτός ο υπολογιστής",
   "shell.cloudSaves.useAccount": "Χρήση του λογαριασμού",

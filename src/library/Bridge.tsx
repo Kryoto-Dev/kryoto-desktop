@@ -10,6 +10,7 @@ import { adultBlur, useShowAdult } from '@/lib/adult'
 import { formatLastPlayed, formatPlaytime } from '@/lib/format'
 import { bridge, type BridgeImported, type BridgeRow, type BridgeScan, type ExportList, type Launcher, type Sent } from '@/lib/launchers'
 import { cn } from '@/lib/utils'
+import { Picture } from '@/ui/Picture'
 
 /**
  * Bridge: Kryoto and the player's other launchers, on one screen, one step at
@@ -610,7 +611,7 @@ function Stage({
   }
   if (imported) {
     const parts = [
-      imported.linked ? `${imported.linked} now Kryoto ${imported.linked === 1 ? 'game' : 'games'}` : null,
+      imported.linked ? `${imported.linked} Kryoto ${imported.linked === 1 ? 'game' : 'games'}` : null,
       imported.own ? `${imported.own} of your own` : null,
       imported.joined ? `${imported.joined} joined ${imported.joined === 1 ? 'a game' : 'games'} already here` : null,
     ].filter(Boolean)
@@ -647,20 +648,8 @@ function Words({ title, text }: { title: string; text: string }) {
 }
 
 function Cover({ url, blur }: { url: string | null; blur?: string }) {
-  const shape = { borderRadius: 'min(var(--kryo-radius), 4px)' }
-  if (!url) return <span className="h-12 w-8 shrink-0 bg-secondary" style={shape} />
-  return (
-    <img
-      decoding="async"
-      loading="lazy"
-      src={artSrc(url) ?? undefined}
-      alt=""
-      className={cn('h-12 w-8 shrink-0 bg-secondary object-cover', blur)}
-      style={shape}
-      // A picture that does not load leaves the blank tile, not a broken image.
-      onError={(e) => (e.currentTarget.style.visibility = 'hidden')}
-    />
-  )
+  // No picture, or one that does not load: the blank tile.
+  return <Picture src={artSrc(url)} blur={blur} lazy cells={false} className="h-12 w-8 shrink-0" style={{ borderRadius: 'min(var(--kryo-radius), 4px)' }} fallback={<></>} />
 }
 
 /** One game: its picture, its hours, and what it becomes. */

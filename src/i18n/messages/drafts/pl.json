@@ -981,6 +981,7 @@
   "shell.cloudSaves.newerTitle": "Nowsze zapisy gry {title}",
   "shell.cloudSaves.noSavesYet": "brak zapisów",
   "shell.cloudSaves.notNow": "Nie teraz",
+  "shell.cloudSaves.notNowHint": "„Nie teraz” uruchamia grę z zapisami tego komputera i zapyta ponownie następnym razem.",
   "shell.cloudSaves.putHere": "Wstaw je tutaj",
   "shell.cloudSaves.thisPc": "Ten komputer",
   "shell.cloudSaves.useAccount": "Użyj z konta",

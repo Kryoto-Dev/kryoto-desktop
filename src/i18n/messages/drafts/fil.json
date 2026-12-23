@@ -981,6 +981,7 @@
   "shell.cloudSaves.newerTitle": "Mas bagong save ng {title}",
   "shell.cloudSaves.noSavesYet": "wala pang save",
   "shell.cloudSaves.notNow": "Huwag muna",
+  "shell.cloudSaves.notNowHint": "Sisimulan ng \"Huwag muna\" ang laro gamit ang mga save ng PC na ito at magtatanong ulit sa susunod.",
   "shell.cloudSaves.putHere": "Ilagay rito",
   "shell.cloudSaves.thisPc": "PC na ito",
   "shell.cloudSaves.useAccount": "Gamitin ang sa account",

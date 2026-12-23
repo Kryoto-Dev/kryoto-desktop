@@ -981,6 +981,7 @@
   "shell.cloudSaves.newerTitle": "Nyere saves til {title}",
   "shell.cloudSaves.noSavesYet": "ingen saves endnu",
   "shell.cloudSaves.notNow": "Ikke nu",
+  "shell.cloudSaves.notNowHint": "\"Ikke nu\" starter spillet med denne pc's saves og spørger igen næste gang.",
   "shell.cloudSaves.putHere": "Læg dem her",
   "shell.cloudSaves.thisPc": "Denne pc",
   "shell.cloudSaves.useAccount": "Brug kontoens",

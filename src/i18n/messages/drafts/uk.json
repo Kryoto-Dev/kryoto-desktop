@@ -981,6 +981,7 @@
   "shell.cloudSaves.newerTitle": "Новіші збереження {title}",
   "shell.cloudSaves.noSavesYet": "збережень ще немає",
   "shell.cloudSaves.notNow": "Не зараз",
+  "shell.cloudSaves.notNowHint": "«Не зараз» запускає гру зі збереженнями цього ПК і питає знову наступного разу.",
   "shell.cloudSaves.putHere": "Покласти сюди",
   "shell.cloudSaves.thisPc": "Цей ПК",
   "shell.cloudSaves.useAccount": "Використати з облікового запису",

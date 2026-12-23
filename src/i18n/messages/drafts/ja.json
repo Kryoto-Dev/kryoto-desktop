@@ -981,6 +981,7 @@
   "shell.cloudSaves.newerTitle": "{title}のより新しいセーブ",
   "shell.cloudSaves.noSavesYet": "セーブなし",
   "shell.cloudSaves.notNow": "今はしない",
+  "shell.cloudSaves.notNowHint": "「今はしない」を選ぶと、このPCのセーブでゲームを起動し、次回もう一度確認します。",
   "shell.cloudSaves.putHere": "ここに置く",
   "shell.cloudSaves.thisPc": "このPC",
   "shell.cloudSaves.useAccount": "アカウントのものを使う",

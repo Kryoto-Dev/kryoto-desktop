@@ -981,6 +981,7 @@
   "shell.cloudSaves.newerTitle": "เซฟ {title} ที่ใหม่กว่า",
   "shell.cloudSaves.noSavesYet": "ยังไม่มีเซฟ",
   "shell.cloudSaves.notNow": "ไม่ใช่ตอนนี้",
+  "shell.cloudSaves.notNowHint": "\"ไม่ใช่ตอนนี้\" จะเริ่มเกมด้วยเซฟของพีซีเครื่องนี้ และถามอีกครั้งคราวหน้า",
   "shell.cloudSaves.putHere": "นำมาไว้ที่นี่",
   "shell.cloudSaves.thisPc": "พีซีเครื่องนี้",
   "shell.cloudSaves.useAccount": "ใช้ของบัญชี",

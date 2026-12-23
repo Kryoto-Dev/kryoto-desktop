@@ -981,6 +981,7 @@
   "shell.cloudSaves.newerTitle": "Saves mais novos de {title}",
   "shell.cloudSaves.noSavesYet": "ainda sem saves",
   "shell.cloudSaves.notNow": "Agora não",
+  "shell.cloudSaves.notNowHint": "\"Agora não\" inicia o jogo com os saves deste PC e pergunta de novo na próxima vez.",
   "shell.cloudSaves.putHere": "Colocar aqui",
   "shell.cloudSaves.thisPc": "Este PC",
   "shell.cloudSaves.useAccount": "Usar os da conta",

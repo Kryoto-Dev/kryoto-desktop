@@ -981,6 +981,7 @@
   "shell.cloudSaves.newerTitle": "較新的《{title}》存檔",
   "shell.cloudSaves.noSavesYet": "尚無存檔",
   "shell.cloudSaves.notNow": "現在不要",
+  "shell.cloudSaves.notNowHint": "「現在不要」會以這台電腦的存檔啟動遊戲，下次會再詢問。",
   "shell.cloudSaves.putHere": "放到這裡",
   "shell.cloudSaves.thisPc": "這台電腦",
   "shell.cloudSaves.useAccount": "使用帳號的",

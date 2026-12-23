@@ -981,6 +981,7 @@
   "shell.cloudSaves.newerTitle": "Guardados más recientes de {title}",
   "shell.cloudSaves.noSavesYet": "aún sin guardados",
   "shell.cloudSaves.notNow": "Ahora no",
+  "shell.cloudSaves.notNowHint": "«Ahora no» inicia el juego con los guardados de este PC y vuelve a preguntar la próxima vez.",
   "shell.cloudSaves.putHere": "Ponerlos aquí",
   "shell.cloudSaves.thisPc": "Este PC",
   "shell.cloudSaves.useAccount": "Usar los de la cuenta",

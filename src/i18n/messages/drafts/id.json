@@ -981,6 +981,7 @@
   "shell.cloudSaves.newerTitle": "Simpanan {title} lebih baru",
   "shell.cloudSaves.noSavesYet": "belum ada simpanan",
   "shell.cloudSaves.notNow": "Jangan sekarang",
+  "shell.cloudSaves.notNowHint": "\"Jangan sekarang\" memulai game dengan simpanan PC ini dan bertanya lagi lain kali.",
   "shell.cloudSaves.putHere": "Taruh di sini",
   "shell.cloudSaves.thisPc": "PC ini",
   "shell.cloudSaves.useAccount": "Pakai milik akun",

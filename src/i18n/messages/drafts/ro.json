@@ -981,6 +981,7 @@
   "shell.cloudSaves.newerTitle": "Salvări mai noi pentru {title}",
   "shell.cloudSaves.noSavesYet": "încă fără salvări",
   "shell.cloudSaves.notNow": "Nu acum",
+  "shell.cloudSaves.notNowHint": "„Nu acum” pornește jocul cu salvările acestui PC și te întreabă din nou data viitoare.",
   "shell.cloudSaves.putHere": "Pune-le aici",
   "shell.cloudSaves.thisPc": "Acest PC",
   "shell.cloudSaves.useAccount": "Folosește-le pe ale contului",

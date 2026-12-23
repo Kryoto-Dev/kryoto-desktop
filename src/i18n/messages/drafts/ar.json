@@ -981,6 +981,7 @@
   "shell.cloudSaves.newerTitle": "حفظات أحدث لـ {title}",
   "shell.cloudSaves.noSavesYet": "لا حفظات بعد",
   "shell.cloudSaves.notNow": "ليس الآن",
+  "shell.cloudSaves.notNowHint": "«ليس الآن» يشغّل اللعبة بحفظات هذا الجهاز ويسأل مرة أخرى في المرة القادمة.",
   "shell.cloudSaves.putHere": "ضعها هنا",
   "shell.cloudSaves.thisPc": "هذا الجهاز",
   "shell.cloudSaves.useAccount": "استخدم حفظات الحساب",

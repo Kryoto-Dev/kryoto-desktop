@@ -981,6 +981,7 @@
   "shell.cloudSaves.newerTitle": "Nieuwere saves van {title}",
   "shell.cloudSaves.noSavesYet": "nog geen saves",
   "shell.cloudSaves.notNow": "Niet nu",
+  "shell.cloudSaves.notNowHint": "\"Niet nu\" start de game met de saves van deze pc en vraagt het de volgende keer opnieuw.",
   "shell.cloudSaves.putHere": "Hier neerzetten",
   "shell.cloudSaves.thisPc": "Deze pc",
   "shell.cloudSaves.useAccount": "Die van het account gebruiken",

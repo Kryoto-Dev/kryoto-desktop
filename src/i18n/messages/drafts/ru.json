@@ -981,6 +981,7 @@
   "shell.cloudSaves.newerTitle": "Более новые сохранения {title}",
   "shell.cloudSaves.noSavesYet": "сохранений пока нет",
   "shell.cloudSaves.notNow": "Не сейчас",
+  "shell.cloudSaves.notNowHint": "«Не сейчас» запустит игру с сохранениями этого ПК и спросит снова в следующий раз.",
   "shell.cloudSaves.putHere": "Положить сюда",
   "shell.cloudSaves.thisPc": "Этот ПК",
   "shell.cloudSaves.useAccount": "Взять из аккаунта",
