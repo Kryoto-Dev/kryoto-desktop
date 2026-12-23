@@ -89,7 +89,14 @@ export function shotSrc(token: string, thumb = false): string {
   const convert = (window as unknown as { __TAURI_INTERNALS__?: { convertFileSrc?: (p: string, protocol: string) => string } }).__TAURI_INTERNALS__?.convertFileSrc
   if (isTauri() && convert) return convert(address, 'kimg')
   // The browser preview (`pnpm dev`): a picture drawn from the token.
-  return previewPicture(token)
+  return location.search.includes('shots') ? sampleShot(token, thumb) : previewPicture(token)
+}
+
+/** `?shots`, the preview of the pictures on kryo.to and GitHub: Hollow Knight as Steam shows it. */
+const SAMPLE_SHOTS = ['5384f9f8b96a0b9934b2bc35a4058376211636d2', 'd5b6edd94e77ba6db31c44d8a3c09d807ab27751', 'a81e4231cc8d55f58b51a4a938898af46503cae5', '62e10cf506d461e11e050457b08aa0e2a1c078d0', 'bd76bd88bc5334ee56ae3d5f0d8dec4455e8e3b8', '33a645903d6dd9beec39f272a3daf57174a6cc26', '47f3523dbea462aff2ca4bc9f605faaf80a792b2', '92c7e8f34c00bdb455070ecdd5b746f0d2f6d808']
+function sampleShot(token: string, thumb: boolean): string {
+  const n = Number(/-(\d\d)\.png$/.exec(atob(token))?.[1] ?? 0) % SAMPLE_SHOTS.length
+  return `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/367520/ss_${SAMPLE_SHOTS[n]}.${thumb ? '600x338' : '1920x1080'}.jpg`
 }
 
 function previewPicture(token: string): string {
