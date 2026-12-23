@@ -1,5 +1,6 @@
 import { NewDot } from '@/ui/FeatureNotice'
-import { Face } from '@/ui/Face'
+import { Face, initialOf } from '@/ui/Face'
+import { Num } from '@/ui/Num'
 import { ProfileLink, TeamName } from '@/ui/TeamName'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
@@ -118,7 +119,7 @@ export function TitleBar({
   const { fullscreen } = useWindowState()
   const { t } = useI18n()
 
-  const initial = (account.displayName || account.username || '?').slice(0, 1).toUpperCase()
+  const initial = initialOf(account.displayName || account.username || '?')
 
   return (
     // Clipped sideways only: a row that still does not fit when everything has
@@ -185,7 +186,7 @@ export function TitleBar({
                 <Bell className="size-3.5" />
                 {inbox.unreadCount ? (
                   <span className="kryo-pill absolute -right-0.5 -top-0.5 grid h-3.5 min-w-3.5 place-items-center bg-primary px-1 text-[8px] font-bold text-primary-foreground">
-                    {inbox.unreadCount > 9 ? '9+' : inbox.unreadCount}
+                    <Num value={inbox.unreadCount}>{inbox.unreadCount > 9 ? '9+' : inbox.unreadCount}</Num>
                   </span>
                 ) : null}
               </>
@@ -226,7 +227,7 @@ export function TitleBar({
             className="kryo-pill flex h-7 items-center gap-1.5 border border-border px-2.5 text-[11px] tabular-nums text-foreground transition-colors hover:border-foreground"
           >
             <KryosCoin size={14} className="shrink-0" />
-            {compactKryos(account.kryos)}
+            <Num value={account.kryos}>{compactKryos(account.kryos)}</Num>
           </button>
         ) : null}
 

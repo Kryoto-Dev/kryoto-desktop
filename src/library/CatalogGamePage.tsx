@@ -100,7 +100,7 @@ export function CatalogGamePage({
   ) : null
 
   return (
-    <section aria-label={title} className="min-h-0 grow overflow-auto" {...gameContext(onContext)}>
+    <section aria-label={title} className="kryo-view-in min-h-0 grow overflow-auto" {...gameContext(onContext)}>
       <GameBanner
         title={title}
         adult={adult}

@@ -43,6 +43,7 @@ import { DefenderSection } from '@/settings/DefenderSection'
 import { anchorId, revealSetting } from '@/lib/settings-links'
 import { ScreensaverSection } from './ScreensaverSection'
 import { useSettled } from '@/hooks/useSettled'
+import { SlideInk } from '@/ui/SlideInk'
 
 /**
  * Settings: one page for everything you can set.
@@ -111,7 +112,8 @@ export function SettingsPage({
   return (
     // A narrow window (under 768 px): the rail keeps its icons, each named on hover and to screen readers.
     <div className="grid min-h-0 grow grid-cols-[232px_1fr] max-md:grid-cols-[52px_1fr]">
-      <nav aria-label="Settings" className="flex min-h-0 flex-col gap-5 overflow-auto border-r border-border bg-card/40 p-3 max-md:gap-3 max-md:p-1.5">
+      <nav aria-label="Settings" className="relative flex min-h-0 flex-col gap-5 overflow-auto border-r border-border bg-card/40 p-3 max-md:gap-3 max-md:p-1.5">
+        <SlideInk of="rail" />
         <ProfileLink username={guest ? null : account.username} className="flex items-center gap-2.5 px-2 pt-2 focus-visible:outline-2 focus-visible:outline-primary">
           <Face url={account.avatarUrl} name={name} className="size-9 text-xs" />
           <span className="grid min-w-0 max-md:hidden">
@@ -310,7 +312,7 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
           </span>
         </header>
 
-        <div className={cn('grid gap-7 transition-opacity duration-150', !settled && 'opacity-0')}>
+        <div className={cn('grid gap-7', settled ? 'kryo-tab-pane' : 'opacity-0')}>
         {section === 'storage' ? (
           <>
             <StoragePane onChanged={() => void settingsApi.get().then((v) => setS((cur) => (cur ? { ...cur, libraryDir: v.libraryDir, libraryFolders: v.libraryFolders } : v)))} />

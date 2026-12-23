@@ -2,6 +2,9 @@ import { useState } from 'react'
 import { artSrc } from '@/lib/art'
 import { cn } from '@/lib/utils'
 
+/** The letter for somebody without a picture: a whole character, never half of one. */
+export const initialOf = (name: string): string => ([...name.trim()][0] ?? '?').toUpperCase()
+
 /**
  * A person's picture, or their initial when they have none.
  *
@@ -17,7 +20,7 @@ export function Face({ url, name, className }: { url: string | null; name: strin
   const [held, setHeld] = useState<{ src: string; state: 'loaded' | 'failed' } | null>(null)
   const state: 'loading' | 'loaded' | 'failed' = !src ? 'failed' : held?.src === src ? held.state : 'loading'
   const setState = (next: 'loaded' | 'failed') => { if (src) setHeld({ src, state: next }) }
-  const initial = name.slice(0, 1).toUpperCase()
+  const initial = initialOf(name)
   if (!src || state === 'failed') {
     return <span className={cn('k-face kryo-pill grid shrink-0 place-items-center bg-secondary font-bold text-foreground', className)}>{initial}</span>
   }

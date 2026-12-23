@@ -1851,7 +1851,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
     )
   } else if (shownView.kind === 'screenshots') {
     content = (
-      <div className="absolute inset-0 flex bg-background">
+      <div key="screenshots" className="kryo-view-in absolute inset-0 flex bg-background">
         <Suspense fallback={null}>
           <ScreenshotsPage games={lib.games} onOpenGame={onSelectGame} />
         </Suspense>
@@ -1859,7 +1859,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
     )
   } else if (shownView.kind === 'downloads') {
     content = (
-      <div className="absolute inset-0 flex bg-background">
+      <div key="downloads" className="kryo-view-in absolute inset-0 flex bg-background">
         <Suspense fallback={null}>
           <DownloadsPage
             loading={downloadState.loading}

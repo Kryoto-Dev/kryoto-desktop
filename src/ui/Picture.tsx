@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode }
 import { Busy } from '@/ui/Busy'
 import { RotateCcw } from '@/ui/pixel-icons'
 import { useDesign } from '@/lib/design'
+import { mayResolve } from '@/lib/picture-reveal'
 import { cn } from '@/lib/utils'
 import { fitTitle, TITLE_LINE, type TitleFit } from '@/ui/fit-title'
 
@@ -13,7 +14,7 @@ import { fitTitle, TITLE_LINE, type TitleFit } from '@/ui/fit-title'
  *
  * - loading: the box, in the picture's colour when it is known (`tint`), and
  *   on Shelf Kryoto's busy cells a beat later (a cached picture never flashes
- *   them); the picture fades or unblurs in over it;
+ *   them); the picture resolves in over it, cell by cell (styles/motion.css);
  * - failed: `fallback` (a game's title set in the card, an icon), else the
  *   words "did not load"; with `retry`, a Try again that asks once more (not
  *   where the picture is itself inside a button: nested buttons);
@@ -64,6 +65,12 @@ export function Picture({
   const state: 'loading' | 'loaded' | 'failed' = !src ? 'failed' : held?.key === key ? held.state : 'loading'
   const setState = (next: 'loading' | 'loaded' | 'failed') => setHeld(next === 'loading' ? null : { key, state: next })
   const failed = !src || state === 'failed'
+  // Asked for at: a picture that was nearly here already only fades in.
+  const asked = useRef({ key, at: performance.now() })
+  if (asked.current.key !== key) asked.current = { key, at: performance.now() }
+  const [quick, setQuick] = useState(false)
+  // Resolved: the picture is whole, with no mask left on it.
+  const [whole, setWhole] = useState('')
   return (
     <span
       data-state={failed ? 'failed' : state}
@@ -80,9 +87,16 @@ export function Picture({
           loading={lazy ? 'lazy' : undefined}
           decoding="async"
           draggable={false}
-          onLoad={() => setState('loaded')}
+          onLoad={(e) => {
+            // Too small a box for the cells to be read as a picture arriving.
+            setQuick(performance.now() - asked.current.at < 250 || e.currentTarget.clientWidth < 72 || !mayResolve(e.currentTarget))
+            setState('loaded')
+          }}
+          data-kx-reveal={state !== 'loaded' ? 'pending' : whole === key ? undefined : 'in'}
+          onAnimationEnd={() => setWhole(key)}
+          data-quick={quick ? '' : undefined}
           onError={() => setState('failed')}
-          className={cn('k-pic__img block size-full object-cover', state === 'loading' && 'opacity-0', state === 'loaded' && 'kryo-fade', imgClassName, blur)}
+          className={cn('k-pic__img block size-full object-cover', imgClassName, blur)}
         />
       ) : null}
       {state === 'loading' && !failed && cells && design === 'shelf' ? (

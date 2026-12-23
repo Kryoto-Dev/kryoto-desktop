@@ -22,6 +22,7 @@ import {
   type CallView,
 } from '@/lib/calls'
 import { asciiTrack, Button, Caption, Dropdown, IconButton } from '@/ui'
+import { leaves } from '@/ui/leave'
 import { cn } from '@/lib/utils'
 
 /** "The system's" device, as a choice in the lists. */
@@ -75,6 +76,7 @@ export function CallOverlay({ nameOf, avatarOf, usernameOf }: { nameOf: (id: str
   const off = 'border-destructive text-destructive hover:border-destructive hover:text-destructive'
   return (
     <div
+      ref={leaves}
       role="dialog"
       aria-label={t('friends.call.dialogLabel', { name })}
       className="kryo-radius kryo-pop fixed bottom-16 right-4 z-[600] grid w-80 max-w-[calc(100vw-2rem)] gap-3 border border-border bg-card p-4 shadow-2xl shadow-black/60"

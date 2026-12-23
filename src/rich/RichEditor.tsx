@@ -13,6 +13,7 @@ import {
 import { useI18n } from '@/i18n'
 import { Apple, Bold, Clock, Code, Crown, EyeOff, Flag, Gamepad2, Globe, Heart, Italic, Lock, Package, PawPrint, Search, Smile, Sparkles, Strikethrough, Users } from '@/ui/pixel-icons'
 import { Floating } from '@/ui'
+import { initialOf } from '@/ui/Face'
 import { openStorePage } from '@/lib/window'
 import { cn } from '@/lib/utils'
 import { FxSpan } from './RichText'
@@ -395,7 +396,7 @@ export const RichTextarea = forwardRef<HTMLTextAreaElement, TextareaProps>(funct
               className={cn('flex cursor-pointer items-center gap-2 px-2 py-1.5 text-sm', i === active ? 'bg-secondary text-foreground' : 'text-muted-foreground')}
             >
               <span className="grid size-5 shrink-0 place-items-center overflow-hidden rounded-full border border-border bg-secondary text-[9px] font-bold uppercase">
-                {p.avatarUrl ? <img src={p.avatarUrl} alt="" className="size-full object-cover" /> : (p.displayName || p.username).slice(0, 1)}
+                {p.avatarUrl ? <img src={p.avatarUrl} alt="" className="size-full object-cover" /> : initialOf(p.displayName || p.username)}
               </span>
               <span className="min-w-0 flex-1 truncate">
                 <span className="font-bold text-foreground">{p.displayName || p.username}</span>
