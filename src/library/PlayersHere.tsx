@@ -265,7 +265,7 @@ export function PlayersHere({
           ) : composing ? (
             <div className="kryo-radius mt-2 grid gap-2 border border-border p-3 text-xs">
               <Caption>Note (optional)</Caption>
-              <RichTextarea value={note} onValueChange={setNote} maxLength={LOOKING_NOTE_MAX} rows={1} placeholder="Need two more for a run tonight" aria-label="Note" />
+              <RichTextarea value={note} onValueChange={setNote} maxLength={LOOKING_NOTE_MAX} rows={1} placeholder="Need two more for a run tonight" aria-label="Note" className="kryo-radius block w-full resize-none border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-foreground" />
               <Check checked={showFluxer} onChange={setShowFluxer} label="Show my Fluxer name, when my Fluxer is linked to kryo.to" />
               <p className="text-muted-foreground">{LOOKING_CONSENT} It comes down by itself after two hours.</p>
               <span className="flex flex-wrap gap-2">
@@ -402,7 +402,7 @@ function ReportPost({ id, onClose, onDone }: { id: string; onClose: () => void; 
         <Caption>Why</Caption>
         <Dropdown value={reason} onChange={setReason} options={[...REPORT_REASONS]} label="Reason" />
       </div>
-      <RichTextarea value={note} onValueChange={setNote} maxLength={500} rows={2} placeholder="Anything staff should know (optional)" aria-label="Note for staff" />
+      <RichTextarea value={note} onValueChange={setNote} maxLength={500} rows={2} placeholder="Anything staff should know (optional)" aria-label="Note for staff" className="kryo-radius block w-full resize-none border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-foreground" />
       {error ? <p className="text-[11px] text-destructive">{error}</p> : null}
     </Modal>
   )
