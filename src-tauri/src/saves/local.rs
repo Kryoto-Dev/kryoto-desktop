@@ -90,8 +90,18 @@ impl LocalStore {
         self.dir.join("files")
     }
 
-    fn read(&self) -> Index {
-        std::fs::read(self.dir.join("index.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    /// Empty only where there is none yet. One that is there and cannot be read
+    /// (the drive or the sync program has it, it is damaged) stops here: taken
+    /// for empty, the next backup wrote a new one over it, and every other
+    /// game's backups were gone from Kryoto.
+    fn read(&self) -> Result<Index, ApiError> {
+        if crate::game_update::review_old() { return Ok(std::fs::read(self.dir.join("index.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()) }
+        let path = self.dir.join("index.json");
+        match std::fs::read(&path) {
+            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| ApiError::Other(format!("The list of backups, {}, is damaged. The backups themselves are still beside it, in files.", path.display()))),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Index::default()),
+            Err(e) => Err(io(e)),
+        }
     }
 
     fn write(&self, index: &Index) -> Result<(), ApiError> {
@@ -108,7 +118,7 @@ impl LocalStore {
     }
 
     pub fn list(&self) -> Result<List, ApiError> {
-        let index = self.read();
+        let index = self.read()?;
         let games: Vec<CloudGame> = index
             .games
             .iter()
@@ -127,7 +137,7 @@ impl LocalStore {
     }
 
     pub fn head(&self, game_key: &str) -> Result<Head, ApiError> {
-        let index = self.read();
+        let index = self.read()?;
         let used = index.games.values().flat_map(|g| &g.versions).map(|v| v.size).sum();
         Ok(Head { perk: true, allowance: self.allowance(used), head: index.games.get(game_key).and_then(|g| g.versions.first().cloned()) })
     }
@@ -146,7 +156,7 @@ impl LocalStore {
             return Err(ApiError::TooBig("This backup is too big.".into()));
         }
         let parent = s("parentVersion");
-        let head = self.read().games.get(&game_key).and_then(|g| g.versions.first().cloned());
+        let head = self.read()?.games.get(&game_key).and_then(|g| g.versions.first().cloned());
         if head.as_ref().map(|h| h.id.clone()) != parent {
             return Err(ApiError::Conflict(head.map(Box::new)));
         }
@@ -186,7 +196,7 @@ impl LocalStore {
             return Err(ApiError::Rejected("The backup did not arrive as it was sent.".into()));
         }
         let _guard = INDEX.lock().map_err(|_| io("lock"))?;
-        let mut index = self.read();
+        let mut index = self.read()?;
         let game = index.games.entry(p.game_key.clone()).or_default();
         let head = game.versions.first().cloned();
         if head.as_ref().map(|h| h.id.clone()) != p.parent {
@@ -214,15 +224,16 @@ impl LocalStore {
         }
         game.versions.insert(0, version.clone());
         let keep = self.keep as usize;
-        for old in game.versions.split_off(keep.min(game.versions.len())) {
+        let past = game.versions.split_off(keep.min(game.versions.len()));
+        self.write(&index)?;
+        for old in past {
             let _ = std::fs::remove_file(self.files().join(format!("{}.ksave", old.id)));
         }
-        self.write(&index)?;
         Ok(version)
     }
 
     pub fn link(&self, version_id: &str) -> Result<Link, ApiError> {
-        let index = self.read();
+        let index = self.read()?;
         let v = index.games.values().flat_map(|g| &g.versions).find(|v| v.id == version_id && id_ok(&v.id)).ok_or_else(|| ApiError::Other("No such backup.".into()))?;
         let file = self.files().join(format!("{}.ksave", v.id));
         if !file.is_file() {
@@ -306,6 +317,24 @@ mod tests {
         let link = store.link(&b.id).unwrap();
         assert_eq!(std::fs::read(path_of(&link.url).unwrap()).unwrap(), b"two");
         assert_eq!(store.head("slug:hades").unwrap().head.map(|h| h.id), Some(c.id));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_list_that_cannot_be_read_is_not_an_empty_one() {
+        let dir = temp("damaged");
+        let store = LocalStore::new(dir.clone(), 10);
+        let a = back_up(&store, "slug:hades", b"one", None).unwrap();
+        let index = dir.join("index.json");
+        let good = std::fs::read(&index).unwrap();
+        // Half a file: another game's backup must not start a new list over it.
+        std::fs::write(&index, &good[..good.len() / 2]).unwrap();
+        assert!(back_up(&store, "slug:celeste", b"two", None).is_err());
+        assert_eq!(std::fs::read(&index).unwrap(), &good[..good.len() / 2]);
+        assert!(store.list().is_err() && store.head("slug:hades").is_err());
+        // Readable again, everything is still there.
+        std::fs::write(&index, &good).unwrap();
+        assert_eq!(store.head("slug:hades").unwrap().head.map(|h| h.id), Some(a.id));
         let _ = std::fs::remove_dir_all(dir);
     }
 

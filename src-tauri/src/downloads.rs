@@ -6415,6 +6415,7 @@ async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate::set
     let orig_archive_size = item.total;
     let (title_clone, parent_clone) = (title.clone(), parent.clone());
     let (journal_slug, to_version) = (item.slug.clone().unwrap_or_default(), item.meta.version.clone());
+    let before = existing.as_ref().map(|g| crate::game_update::Before::of(g, &dest));
     // The add-ons on the game, and the folder their files are relative to: an
     // update that ships one of those files makes it the new build's (below).
     let addons = existing.as_ref().filter(|g| !g.addons.is_empty()).map(|g| (crate::addons::game_root(app, g), g.addons.clone()));
@@ -6507,7 +6508,9 @@ async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate::set
                     from_version: from_version.clone(),
                     to_version: to_version.clone(),
                 })?;
+                j.before = before;
                 j.previous = crate::game_update::remember(data, &j);
+                let _ = j.save();
                 Some(j)
             }
             None => None,
@@ -6517,7 +6520,12 @@ async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate::set
         if let Err(e) = move_tree(&top, &dest_clone) {
             return Err(match journal {
                 Some(mut j) => match crate::game_update::restore(&mut j) {
-                    Ok(()) => format!("The update could not be applied ({e}), so the previous build was put back."),
+                    Ok(()) => {
+                        if let Some((_, data)) = &update_backup {
+                            crate::game_update::step_back(data, &j);
+                        }
+                        format!("The update could not be applied ({e}), so the previous build was put back.")
+                    }
                     Err(r) => format!("The update could not be applied ({e}), and putting the previous build back failed: {r}"),
                 },
                 None => format!("Installing into {} failed: {e}", dest_clone.display()),
