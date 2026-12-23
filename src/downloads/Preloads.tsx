@@ -88,9 +88,11 @@ export function Preloads({ list, onOpenCatalog }: { list: Preload[]; onOpenCatal
             </div>
             {p.state === 'downloading' || p.state === 'paused' ? <AsciiBar fraction={share} /> : null}
             <Caption>
-              {said(t, p.state)}
-              {p.state === 'downloading' || p.state === 'paused' ? ` · ${t('downloads.preloads.depot', { number: Math.min(p.depotsDone + 1, p.depots), count: p.depots })}` : ''}
-              {p.size ? ` · ${formatBytes(p.size)}` : ''}
+              <span dir="auto">
+                {said(t, p.state)}
+                {p.state === 'downloading' || p.state === 'paused' ? ` · ${t('downloads.preloads.depot', { number: Math.min(p.depotsDone + 1, p.depots), count: p.depots })}` : ''}
+                {p.size ? ` · ${formatBytes(p.size)}` : ''}
+              </span>
             </Caption>
             {p.state === 'failed' && p.error ? <p className="text-xs text-destructive">{p.error}</p> : null}
           </div>

@@ -151,7 +151,7 @@ export function PictureViewer({
           {name}
         </p>
         {count > 1 ? (
-          <span aria-live="polite" className="shrink-0 text-xs tabular-nums text-white/60">
+          <span dir="auto" aria-live="polite" className="shrink-0 text-xs tabular-nums text-white/60">
             {t('viewer.count', { at: at + 1, count })}
           </span>
         ) : null}

@@ -45,7 +45,7 @@ export function ScreenshotsPage({ games, onOpenGame }: { games: LibraryGame[]; o
           <span className="grid gap-1">
             <h1 className="text-xl font-bold text-foreground">{t('shell.menu.screenshots')}</h1>
             <Caption>
-              {data ? `${t('shots.page.total', { total, games: data.games.length })}${onAccount ? '' : ` · ${t('shots.page.thisPc')}`}` : t('shots.page.looking')}
+              <span dir="auto">{data ? `${t('shots.page.total', { total, games: data.games.length })}${onAccount ? '' : ` · ${t('shots.page.thisPc')}`}` : t('shots.page.looking')}</span>
             </Caption>
           </span>
           {data ? (
