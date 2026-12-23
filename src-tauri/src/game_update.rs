@@ -216,6 +216,14 @@ pub fn prepare(p: Prepare) -> Result<Journal, String> {
 pub fn prepare_with(p: Prepare, removed: &[String], from_manifest: Option<String>) -> Result<Journal, String> {
     let (mut replaced, added) = plan(p.staging, p.dest);
     replaced.extend(removed.iter().filter(|r| p.dest.join(r).is_file()).cloned());
+    // A file the update has a folder for goes too, whoever says so.
+    let in_the_way: std::collections::BTreeSet<String> = added
+        .iter()
+        .flat_map(|rel| rel.match_indices('/').map(|(at, _)| &rel[..at]))
+        .filter(|dir| p.dest.join(dir).is_file() && !replaced.iter().any(|r| r == dir))
+        .map(str::to_string)
+        .collect();
+    replaced.extend(in_the_way);
     let now = chrono_like_now();
     let dir = p.backup_root.join(format!("{}-{}", safe(p.title), now));
     let files_dir = dir.join("files");
@@ -276,7 +284,13 @@ pub fn restore(journal: &mut Journal) -> Result<(), String> {
         if let Some(parent) = to.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        if std::fs::copy(&from, &to).is_err() {
+        // The update had a folder where this file was: empty now, it goes.
+        if to.is_dir() {
+            remove_empty_folders(&to);
+        }
+        // A file marked read-only is not written over, only replaced. One that
+        // is in use is often why the update stopped: it is still as it was.
+        if std::fs::copy(&from, &to).or_else(|_| std::fs::remove_file(&to).and_then(|()| std::fs::copy(&from, &to))).is_err() && !same_bytes(&from, &to) {
             failed.push(rel.clone());
         }
     }
@@ -291,6 +305,37 @@ pub fn restore(journal: &mut Journal) -> Result<(), String> {
     }
     journal.state = State::RolledBack;
     journal.save()
+}
+
+fn same_bytes(a: &Path, b: &Path) -> bool {
+    let read = |p: &Path| Some((std::fs::metadata(p).ok()?.len(), std::io::BufReader::with_capacity(1 << 20, std::fs::File::open(p).ok()?)));
+    let (Some((a_len, mut a)), Some((b_len, mut b))) = (read(a), read(b)) else { return false };
+    if a_len != b_len {
+        return false;
+    }
+    use std::io::BufRead;
+    loop {
+        let (Ok(x), Ok(y)) = (a.fill_buf(), b.fill_buf()) else { return false };
+        let n = x.len().min(y.len());
+        if x[..n] != y[..n] {
+            return false;
+        }
+        if n == 0 {
+            return x.len() == y.len();
+        }
+        a.consume(n);
+        b.consume(n);
+    }
+}
+
+/// `dir` and the folders in it, as far as they hold no file.
+fn remove_empty_folders(dir: &Path) {
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        if entry.file_type().is_ok_and(|t| t.is_dir()) {
+            remove_empty_folders(&entry.path());
+        }
+    }
+    let _ = std::fs::remove_dir(dir);
 }
 
 fn chrono_like_now() -> i64 {
@@ -684,6 +729,65 @@ mod tests {
         remember(&data, &only);
         step_back(&data, &only);
         assert!(latest(&data, "game").is_none() && !Path::new(&only.dir).exists());
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn undo_puts_back_a_read_only_file() {
+        let d = scratch("readonly");
+        let (game, staging, root) = setup(&d);
+        let locked = |path: PathBuf, on: bool| {
+            let mut p = std::fs::metadata(&path).unwrap().permissions();
+            p.set_readonly(on);
+            std::fs::set_permissions(path, p).unwrap();
+        };
+        locked(game.join("Game.exe"), true);
+        let mut j = prepare(prep(&game, &staging, &root)).unwrap();
+        crate::downloads::move_tree(&staging, &game).unwrap();
+        locked(game.join("Data/level.bin"), true);
+        restore(&mut j).unwrap();
+        assert_eq!(std::fs::read(game.join("Game.exe")).unwrap(), b"v1");
+        assert_eq!(std::fs::read(game.join("Data/level.bin")).unwrap(), b"L1");
+        // Killed while it put files back, and asked again: the first are there already, read-only.
+        restore(&mut j).unwrap();
+        locked(game.join("Game.exe"), false);
+        locked(game.join("Data/level.bin"), false);
+        locked(Path::new(&j.dir).join("files/Game.exe"), false);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_in_use_that_never_changed_is_no_failure() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let d = scratch("in-use");
+        let (game, staging, root) = setup(&d);
+        // Others may read it, as with a program that runs.
+        let running = std::fs::OpenOptions::new().read(true).share_mode(1).open(game.join("Game.exe")).unwrap();
+        let mut j = prepare(prep(&game, &staging, &root)).unwrap();
+        assert!(crate::downloads::move_tree(&staging, &game).is_err());
+        restore(&mut j).unwrap();
+        assert_eq!(std::fs::read(game.join("Data/level.bin")).unwrap(), b"L1");
+        drop(running);
+        // One that did change and cannot be written is one.
+        std::fs::write(game.join("Game.exe"), b"v2").unwrap();
+        let running = std::fs::OpenOptions::new().read(true).share_mode(1).open(game.join("Game.exe")).unwrap();
+        assert!(restore(&mut j).unwrap_err().contains("Game.exe"));
+        drop(running);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_file_the_update_makes_a_folder_of_comes_back() {
+        let d = scratch("folder");
+        let (game, staging, root) = setup(&d);
+        write(game.join("mods"), b"a file");
+        write(staging.join("mods/base/a.pak"), b"in a folder");
+        let mut j = prepare(prep(&game, &staging, &root)).unwrap();
+        crate::downloads::move_tree(&staging, &game).unwrap();
+        assert_eq!(std::fs::read(game.join("mods/base/a.pak")).unwrap(), b"in a folder");
+        restore(&mut j).unwrap();
+        assert_eq!(std::fs::read(game.join("mods")).unwrap(), b"a file");
         let _ = std::fs::remove_dir_all(d);
     }
 

@@ -1704,6 +1704,29 @@ struct Swap {
     staging: PathBuf,
     dest: PathBuf,
     /// Files the release no longer has; the player's own are never in here.
+/// Files the new build no longer has leave the game's folder.
+fn take_out(dest: &Path, removed: &[String]) {
+    for rel in removed {
+        if !kryoto_depot::local::no_links_below(dest, rel) {
+            crate::logging::warn("kdn", &format!("{rel} is behind a link in the game's folder: left alone"));
+            continue;
+        }
+        let path = kryoto_depot::local::join(dest, rel);
+        if let Err(e) = std::fs::remove_file(&path) {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                crate::logging::warn("kdn", &format!("{rel} is not in the new build and could not be removed: {e}"));
+            }
+            continue;
+        }
+        // Folders the release leaves empty go too, never one with something in it.
+        for dir in path.ancestors().skip(1).take_while(|d| *d != dest) {
+            if std::fs::remove_dir(dir).is_err() {
+                break;
+            }
+        }
+    }
+}
+
     removed: Vec<String>,
     /// All of them, with those an add-on has its own version of.
     gone: Vec<String>,
@@ -1763,6 +1786,12 @@ impl Swap {
             return Err(match journal {
                 Some((mut j, data)) => match crate::game_update::restore(&mut j) {
                     Ok(()) => {
+        // A file the new build has a folder for, or the reverse, goes first.
+        let (in_the_way, removed): (Vec<String>, Vec<String>) = removed.into_iter().partition(|rel| {
+            let new = kryoto_depot::local::join(&staging, rel);
+            new.is_dir() || new.ancestors().skip(1).take_while(|p| *p != staging).any(Path::is_file)
+        });
+        take_out(&dest, &in_the_way);
                         crate::game_update::step_back(&data, &j);
                         format!("The update could not be applied ({e}), so the previous build was put back.")
                     }
@@ -1776,25 +1805,7 @@ impl Swap {
         if let Err(e) = under.apply(&mut list, &root) {
             crate::logging::warn("addons", &e);
         }
-        for rel in &removed {
-            if !kryoto_depot::local::no_links_below(&dest, rel) {
-                crate::logging::warn("kdn", &format!("{rel} is behind a link in the game's folder: left alone"));
-                continue;
-            }
-            let path = kryoto_depot::local::join(&dest, rel);
-            if let Err(e) = std::fs::remove_file(&path) {
-                if e.kind() != std::io::ErrorKind::NotFound {
-                    crate::logging::warn("kdn", &format!("{rel} is not in the new build and could not be removed: {e}"));
-                }
-                continue;
-            }
-            // Folders the release leaves empty go too, never one with something in it.
-            for dir in path.ancestors().skip(1).take_while(|d| *d != dest) {
-                if std::fs::remove_dir(dir).is_err() {
-                    break;
-                }
-            }
-        }
+        take_out(&dest, &removed);
         Ok((journal.map(|(j, _)| j), over_addons, list))
     }
 }
@@ -2970,3 +2981,37 @@ mod tests {
         assert_eq!(hashes(&dest), before);
     }
 }
+
+    /// A path that was a file is a folder in the new build, and the reverse:
+    /// what the build drops there makes room first, and Undo makes room back.
+    #[test]
+    fn a_file_becomes_a_folder_and_a_folder_a_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (dest, staging) = (tmp.path().join("Game"), tmp.path().join(".Game.installing"));
+        put(dest.join("Game.exe"), b"one");
+        put(dest.join("saves/mine.sav"), b"mine");
+        put(dest.join("mods"), b"a file");
+        put(dest.join("lang/deep/en.txt"), b"in a folder");
+        let before = hashes(&dest);
+        put(staging.join("Game.exe"), b"two");
+        put(staging.join("mods/base/a.pak"), b"in a folder now");
+        put(staging.join("lang"), b"a file now");
+        let mut want = hashes(&staging);
+        want.insert("saves/mine.sav".into(), hex::encode(kryoto_depot::id::sha256(b"mine")));
+        let removed = vec!["lang/deep/en.txt".to_string(), "mods".to_string()];
+        let backup = Backup {
+            root: tmp.path().join("backups"),
+            data: tmp.path().join("data"),
+            slug: "game".into(),
+            title: "Game".into(),
+            from_version: None,
+            to_version: None,
+            from_manifest: None,
+            before: None,
+            from_parts: None,
+        };
+        let (journal, ..) = Swap { staging, dest: dest.clone(), gone: removed.clone(), removed, backup: Some(backup), addons: None }.run().unwrap();
+        assert_eq!(hashes(&dest), want);
+        crate::game_update::restore(&mut journal.unwrap()).unwrap();
+        assert_eq!(hashes(&dest), before);
+    }
