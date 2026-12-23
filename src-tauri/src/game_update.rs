@@ -407,13 +407,18 @@ pub fn recover_on_start<R: Runtime>(app: &AppHandle<R>) {
     let data = data_dir(app);
     let app = app.clone();
     std::thread::spawn(move || {
-        let games = crate::library::load(&app).unwrap_or_default();
+        let library = crate::library::load(&app);
         for found in interrupted(&data) {
+            let games = library.as_deref().unwrap_or_default();
             let id = games.iter().find(|g| g.slug.as_deref() == Some(found.slug.as_str())).map_or_else(|| found.slug.clone(), |g| g.id.clone());
             let (app, data) = (app.clone(), data.clone());
             crate::busy::when_free(id, PathBuf::from(&found.dest), "being put back as it was", move || put_back_on_start(&app, &data, &found));
         }
-        crate::addons::recover_on_start(&app, &games);
+        // A library that could not be read does not say which games are gone.
+        match library {
+            Ok(games) => crate::addons::recover_on_start(&app, &games),
+            Err(e) => crate::logging::warn("addons", &format!("the library could not be read, so cut-off add-ons wait: {e}")),
+        }
     });
 }
 

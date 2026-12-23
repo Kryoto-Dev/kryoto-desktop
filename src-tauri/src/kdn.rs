@@ -1226,10 +1226,14 @@ pub async fn run<R: Runtime>(
     }
     let item = downloads::snapshot(app, id).ok_or("The download is gone.")?;
     let title = if item.meta.title.trim().is_empty() { item.slug.clone().unwrap_or_default() } else { item.meta.title.clone() };
-    let games = crate::library::load(app).unwrap_or_default();
-    let existing = item.slug.as_ref().and_then(|s| games.iter().find(|g| g.slug.as_deref() == Some(s.as_str())).cloned()).filter(|g| !g.install_dir.is_empty());
+    // A library that cannot be read now is not an empty one: the update of an
+    // installed game would be put down as a new game.
+    let games = crate::library::load(app)?;
+    let installed = |games: &[LibraryGame]| item.slug.as_ref().and_then(|s| games.iter().find(|g| g.slug.as_deref() == Some(s.as_str())).cloned()).filter(|g| !g.install_dir.is_empty());
     // An installed game stays where it is, a new one goes to the library folder.
-    let dest = existing.as_ref().filter(|g| g.kdn_manifest.is_some()).and_then(base_of).unwrap_or_else(|| downloads::install_dest(&games, settings, &item, &title));
+    let place = |games: &[LibraryGame], game: Option<&LibraryGame>| game.filter(|g| g.kdn_manifest.is_some()).and_then(base_of).unwrap_or_else(|| downloads::install_dest(games, settings, &item, &title));
+    let existing = installed(&games);
+    let mut dest = place(&games, existing.as_ref());
     let parent = dest.parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from(&settings.library_dir));
     let staging = parent.join(format!(".{}.installing", downloads::plain_name(&title, item.slug.as_deref())));
     // A preload of this game (preload.rs): its Steam files become the folder adopted below.
@@ -1264,6 +1268,7 @@ pub async fn run<R: Runtime>(
 
     // What to write: everything, or only what this PC does not have. The game
     // stays as it is, and playable, until the end.
+    let was_there = dest.exists();
     let work = {
         let (app, id, flag, m, dest, parts, had) = (app.clone(), id.to_string(), flag.clone(), manifest.clone(), dest.clone(), parts.clone(), old_parts.clone());
         // What the game's add-ons put there: theirs, and more chunks to copy from.
@@ -1319,8 +1324,31 @@ pub async fn run<R: Runtime>(
         blocking(move || start_or_resume(m, &mid, &staging, files, |bytes| crate::storage::check_room(&parent, bytes, &title))).await??
     };
     fetch_into(app, id, flag, settings, &client, &item, &mut kdn, install, local, &parent).await?;
+    let busy = match &existing {
+        Some(game) => Some(hold_closed(app, id, flag, game, &mut turn).await?),
+        None => None,
+    };
+    // The game as it is now, held: while this downloaded it may have been moved,
+    // renamed, uninstalled, put back a build, or given an add-on.
+    let games = crate::library::load(app)?;
+    let game = installed(&games);
+    match goes_into(existing.as_ref(), game.as_ref(), &dest, place(&games, game.as_ref())) {
+        Ok(now) => dest = now,
+        Err(Changed::Folder) => {
+            // What arrived lies beside where the game was, maybe on another drive.
+            downloads::throw_away(staging);
+            downloads::edit_row(app, id, |d| d.staging = None);
+            return Err(format!("{title} was moved to another folder while this downloaded. Press Retry to update it there."));
+        }
+        Err(Changed::Game) => return Err(format!("{title} was changed while this downloaded, so nothing was put in. Press Retry: what still fits is kept.")),
+    }
+    if was_there && !dest.exists() {
+        // Only what that folder did not have was fetched: not a game by itself.
+        return Err(format!("{} is not there any more, so nothing was put in. Press Retry.", dest.display()));
+    }
+    let existing = game;
     if let Some(game) = &existing {
-        wait_until_closed(app, id, flag, game, &mut turn).await?;
+        crate::addons::finish_cut_off(app, game)?;
     }
 
     // Into place.
@@ -1329,7 +1357,6 @@ pub async fn run<R: Runtime>(
         d.unpack_started_at = Some(downloads::now());
     });
     downloads::set_status_pub(app, id, Status::Extracting, None);
-    let busy = existing.as_ref().map(|g| crate::busy::enter(&g.id, "being updated")).transpose()?;
     let (repair_lock, achievements_back) = downloads::set_repair_aside(app, &dest, existing.as_ref())?;
     let addons = existing.as_ref().filter(|g| !g.addons.is_empty()).map(|g| (crate::addons::game_root(app, g), g.addons.clone()));
     let gone = removed.clone();
@@ -1528,7 +1555,8 @@ async fn fetch_into<R: Runtime>(
 /// next download has its turn meanwhile (Q23).
 async fn wait_until_closed<R: Runtime>(app: &AppHandle<R>, id: &str, flag: &Arc<AtomicU8>, game: &LibraryGame, turn: &mut Option<downloads::Turn<R>>) -> Result<(), String> {
     let stopped = || flag.load(Ordering::SeqCst) != RUN;
-    if crate::library::is_running(app, &game.id) {
+    // Its turn can take long to come again, and the game may be played meanwhile.
+    while crate::library::is_running(app, &game.id) {
         downloads::set_status_pub(app, id, Status::Queued, None);
         downloads::edit_row(app, id, |d| d.hold = Some(Hold::Close { title: game.title.clone() }));
         downloads::emit_pub(app, true);
@@ -1543,6 +1571,42 @@ async fn wait_until_closed<R: Runtime>(app: &AppHandle<R>, id: &str, flag: &Arc<
         }
     }
     Ok(())
+}
+
+/// [`wait_until_closed`], then the game held for the update. Looked at once more
+/// with it held: Play looks whether it is held once it has marked it as running,
+/// so the two never miss each other.
+async fn hold_closed<R: Runtime>(app: &AppHandle<R>, id: &str, flag: &Arc<AtomicU8>, game: &LibraryGame, turn: &mut Option<downloads::Turn<R>>) -> Result<crate::busy::Busy, String> {
+    loop {
+        wait_until_closed(app, id, flag, game, turn).await?;
+        let busy = crate::busy::enter(&game.id, "being updated")?;
+        if !crate::library::is_running(app, &game.id) {
+            return Ok(busy);
+        }
+    }
+}
+
+/// What became of the game while its update downloaded.
+#[derive(Debug, PartialEq, Eq)]
+enum Changed {
+    /// Another build, other parts, or no longer (or only now) in the library.
+    Game,
+    /// The same game, in another folder than the one the update lies beside.
+    Folder,
+}
+
+/// Where a finished download goes: `is_in`, the game's folder now, as long as
+/// the game is the one it was made for. An update holds only the files that
+/// build did not have. Put beside another build it makes a mix of the two, and
+/// put where a moved or uninstalled game was, a game with most of it missing.
+fn goes_into(then: Option<&LibraryGame>, now: Option<&LibraryGame>, was_in: &Path, is_in: PathBuf) -> Result<PathBuf, Changed> {
+    match (then, now) {
+        (None, None) => Ok(was_in.to_path_buf()),
+        (Some(a), Some(b)) if a.id == b.id && a.kdn_manifest == b.kdn_manifest && a.kdn_parts == b.kdn_parts && a.build_sha == b.build_sha && a.version == b.version => {
+            if is_in.parent() == was_in.parent() { Ok(is_in) } else { Err(Changed::Folder) }
+        }
+        _ => Err(Changed::Game),
+    }
 }
 
 /* ── Add-ons ────────────────────────────────────────────────── */
@@ -1737,17 +1801,21 @@ impl Swap {
             kryoto_depot::install::forget_progress(&dest);
             return Ok((None, Vec::new(), Vec::new()));
         }
-        kryoto_depot::install::forget_progress(&staging);
+        let progress = kryoto_depot::install::forget_progress(&staging);
         // What an add-on lies over goes under it, so it is out of the merge.
         let (root, mut list) = addons.unwrap_or_else(|| (dest.clone(), Vec::new()));
-        let under = crate::addons::Under::plan(&list, &root, &staging, &dest, &gone)?;
+        // Nothing has gone into the game yet when these fail (no room for the
+        // backup, say), so Retry need not download it all again.
+        let kept = |_: &String| kryoto_depot::install::put_progress_back(&staging, progress.as_deref());
+        let under = crate::addons::Under::plan(&list, &root, &staging, &dest, &gone).inspect_err(kept)?;
         let journal = match backup {
             Some(b) => {
                 let mut j = crate::game_update::prepare_with(
                     crate::game_update::Prepare { slug: &b.slug, title: &b.title, staging: &staging, dest: &dest, backup_root: &b.root, from_version: b.from_version, to_version: b.to_version },
                     &removed,
                     b.from_manifest,
-                )?;
+                )
+                .inspect_err(kept)?;
                 j.before = b.before;
                 j.from_parts = b.from_parts;
                 under.back_up(&list, &root, &mut j)?;
@@ -1832,10 +1900,10 @@ pub fn kdn_verify_cancel(game_id: String) {
 #[tauri::command(async)]
 pub async fn kdn_verify(app: AppHandle, game_id: String) -> Result<VerifyProgress, String> {
     let game = crate::library::load(&app)?.into_iter().find(|g| g.id == game_id).ok_or("That game is not in the library.")?;
+    let _busy = crate::busy::enter(&game.id, "being verified")?;
     if crate::library::is_running(&app, &game.id) {
         return Err(downloads::close_first(&game.title));
     }
-    let _busy = crate::busy::enter(&game.id, "being verified")?;
     let stop = Arc::new(AtomicU8::new(RUN));
     VERIFYING.lock().unwrap_or_else(|p| p.into_inner()).push((game_id.clone(), stop.clone()));
     let done = verify(&app, &game, &stop).await;
@@ -2869,6 +2937,59 @@ mod tests {
         drop(nothing);
         swap(work.removed, None).run().unwrap();
         assert!(!dest.join("dlc/quest.pak").exists() && !staging.exists());
+    }
+
+    /// The game was moved, put back a build or uninstalled while its update
+    /// downloaded: the update, which is only part of a game, does not go there.
+    #[test]
+    fn an_update_goes_only_into_the_build_it_was_made_for() {
+        let was = Path::new("lib/Game");
+        let game = |manifest: &str, parts: &[&str]| LibraryGame { id: "game".into(), version: Some(manifest.into()), kdn_manifest: Some(manifest.into()), kdn_parts: parts.iter().map(|p| p.to_string()).collect(), ..Default::default() };
+        let then = game("one", &["dlc:1"]);
+        let into = |now: Option<&LibraryGame>, is_in: &str| goes_into(Some(&then), now, was, PathBuf::from(is_in));
+        assert_eq!(into(Some(&then), "lib/Game"), Ok(was.to_path_buf()));
+        // Rename folder: where it is now. An add-on since: no matter, it is read again.
+        let addon = LibraryGame { addons: vec![Default::default()], ..then.clone() };
+        assert_eq!(into(Some(&addon), "lib/Game Two"), Ok(PathBuf::from("lib/Game Two")));
+        assert_eq!(into(Some(&then), "other/Game"), Err(Changed::Folder));
+        for now in [None, Some(&game("two", &["dlc:1"])), Some(&game("one", &[]))] {
+            assert_eq!(into(now, "lib/Game"), Err(Changed::Game));
+        }
+        // New to this PC, and still; or installed some other way meanwhile.
+        assert_eq!(goes_into(None, None, was, PathBuf::from("lib/Game")), Ok(was.to_path_buf()));
+        assert_eq!(goes_into(None, Some(&then), was, PathBuf::from("lib/Game")), Err(Changed::Game));
+    }
+
+    /// A backup that cannot be made stops the update before the game is
+    /// touched, and Retry carries on with what was downloaded.
+    #[test]
+    fn a_backup_that_fails_keeps_the_download() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("src");
+        sample_game(&src);
+        let store = FolderStore::new(tmp.path().join("store")).unwrap();
+        let (m, id) = publish(&src, &store);
+        let (dest, staging) = (tmp.path().join("Game"), tmp.path().join(".Game.installing"));
+        put(dest.join("Game.exe"), b"the old build");
+        drop(start_or_resume(m.clone(), &id, &staging, m.files_of(&[]), |_| Ok(())).unwrap());
+        assert!(Install::resumes(&m, &id, &staging, &m.files_of(&[])));
+        // A file where the backup folder should be.
+        put(tmp.path().join("backups"), b"");
+        let backup = Backup {
+            root: tmp.path().join("backups"),
+            data: tmp.path().join("data"),
+            slug: "game".into(),
+            title: "Game".into(),
+            from_version: None,
+            to_version: None,
+            from_manifest: None,
+            before: None,
+            from_parts: None,
+        };
+        let swap = Swap { staging: staging.clone(), dest: dest.clone(), removed: Vec::new(), gone: Vec::new(), backup: Some(backup), addons: None };
+        assert!(swap.run().is_err());
+        assert_eq!(std::fs::read(dest.join("Game.exe")).unwrap(), b"the old build");
+        assert!(Install::resumes(&m, &id, &staging, &m.files_of(&[])), "the download is kept");
     }
 
     /// A full disk is told at the start and leaves nothing behind; what

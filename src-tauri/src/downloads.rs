@@ -6890,8 +6890,11 @@ async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate::set
     } else {
         item.meta.title.clone()
     };
-    let games = library::load(app).unwrap_or_default();
+    let games = library::load(app)?;
     let existing = item.slug.as_ref().and_then(|slug| games.iter().find(|g| g.slug.as_deref() == Some(slug.as_str())).cloned());
+    // Over an installed game: nothing else changes its folder meanwhile, a
+    // Move, Uninstall or add-on included, until it is saved (dropped below).
+    let busy = existing.as_ref().map(|g| crate::busy::enter(&g.id, "being updated")).transpose()?;
     // A running game's files are in use: the merge would stop halfway through,
     // over a game with no way back. The archive stays, so Retry is quick.
     if let Some(game) = existing.as_ref().filter(|g| library::is_running(app, &g.id)) {
@@ -6907,9 +6910,9 @@ async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate::set
         .filter(|_| !settings.update_backup_dir.trim().is_empty())
         .map(|_| (PathBuf::from(settings.update_backup_dir.trim()), crate::game_update::data_dir(app)));
     let dest = install_dest(&games, settings, &item, &title);
-    // Over an installed game: nothing else changes its folder meanwhile, a
-    // Move, Uninstall or add-on included, until it is saved (dropped below).
-    let busy = existing.as_ref().map(|g| crate::busy::enter(&g.id, "being updated")).transpose()?;
+    if let Some(game) = &existing {
+        crate::addons::finish_cut_off(app, game)?;
+    }
     let (repair_lock, achievements_back) = set_repair_aside(app, &dest, existing.as_ref())?;
     let parent = dest.parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from(&settings.library_dir));
     let staging = parent.join(format!(".{}.installing", plain_name(&title, item.slug.as_deref())));
@@ -7600,16 +7603,31 @@ pub fn move_tree(from: &Path, to: &Path) -> std::io::Result<()> {
                 if target.exists() {
                     std::fs::remove_file(&target)?;
                 }
-                std::fs::rename(entry.path(), &target)?;
+                match std::fs::rename(entry.path(), &target) {
+                    Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => move_tree(&entry.path(), &target)?,
+                    done => done?,
+                }
             }
         } else {
-            if target.exists() {
-                std::fs::remove_file(&target)?;
-            }
-            std::fs::rename(entry.path(), &target)?;
+            move_over(&entry.path(), &target)?;
         }
     }
     Ok(())
+}
+
+/// A file over the one that is there, in one step: deleted first, a crash or a
+/// refusal in between left the game without either. Into a folder that is a link
+/// to another drive it is copied, since nothing can be renamed there.
+fn move_over(from: &Path, to: &Path) -> std::io::Result<()> {
+    match std::fs::rename(from, to) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => std::fs::copy(from, to).and_then(|_| std::fs::remove_file(from)),
+        Err(e) if !to.exists() => Err(e),
+        Err(_) => {
+            std::fs::remove_file(to)?;
+            std::fs::rename(from, to)
+        }
+    }
 }
 
 /// Reject archive entries that would land outside the install folder.
