@@ -510,10 +510,17 @@ pub fn notify_system<R: Runtime>(app: &AppHandle<R>, title: String, body: Option
     if crate::overlay_notices::take(app, notice) {
         return true;
     }
+    system_toast(app, &title, body.as_deref());
+    false
+}
+
+/// The system's toast, never drawn over a game (`notify_system` asks the
+/// overlay first). Also where a notice goes that the overlay could not draw.
+pub fn system_toast<R: Runtime>(app: &AppHandle<R>, title: &str, body: Option<&str>) {
     let app = app.clone();
     let mut note = notify_rust::Notification::new();
-    note.summary(&title);
-    if let Some(body) = &body {
+    note.summary(title);
+    if let Some(body) = body {
         note.body(body);
     }
     note.auto_icon();
@@ -523,7 +530,7 @@ pub fn notify_system<R: Runtime>(app: &AppHandle<R>, title: String, body: Option
     if !cfg!(debug_assertions) {
         note.app_id(&app.config().identifier);
     }
-    let fallback = crate::downloads::Notice::new(&title, body.as_deref().unwrap_or(""), None);
+    let fallback = crate::downloads::Notice::new(title, body.unwrap_or(""), None);
     tauri::async_runtime::spawn_blocking(move || {
         if let Err(e) = note.show() {
             // Windows without its notification platform (a stripped install,
@@ -534,7 +541,6 @@ pub fn notify_system<R: Runtime>(app: &AppHandle<R>, title: String, body: Option
             let _ = tauri::Emitter::emit_to(&app, "main", "notify-fallback", fallback);
         }
     });
-    false
 }
 
 /// A file or folder picker is open. One at a time on Windows, where the

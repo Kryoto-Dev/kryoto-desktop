@@ -166,9 +166,10 @@ export const withSyncAll = (s: Settings, who: string, on: boolean): string[] => 
  * same switch): every note already here goes too.
  */
 export async function syncAlways(who: string) {
+  // The notes first: when they cannot go, the switch is not left saying they do.
+  await notes.share(null, null)
   const s = await settingsApi.get()
   await settingsApi.save({ ...s, notesSync: withSyncAll(s, who, true) })
-  await notes.share(null, null)
 }
 
 /** Games the "keep it on your account?" question is not asked for, until when (ms). */
