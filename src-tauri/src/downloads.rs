@@ -8686,7 +8686,9 @@ mod tests {
 
         // A build that only changes a name's case, where the disk tells the two
         // apart (Linux; a folder set so on Windows): the old one goes.
-        std::fs::remove_dir_all(&game).unwrap();
+        // A folder of its own: the last install's record may still be on its way.
+        let game = tmp.path().join("Cased");
+        let read = |rel: &str| std::fs::read_to_string(game.join(rel)).unwrap_or_default();
         std::fs::create_dir_all(&game).unwrap();
         #[cfg(windows)]
         let apart = std::process::Command::new("fsutil").args(["file", "setCaseSensitiveInfo"]).arg(&game).arg("enable").output().is_ok_and(|o| o.status.success());
