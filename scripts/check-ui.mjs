@@ -606,6 +606,25 @@ try {
       assert.equal(frames, 1)
     } finally { await saver.close() }
   })
+  await check("the screensaver's cards hold their words and the download's percent", async () => {
+    const saver = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+    saver.on('pageerror', e => failures.push(e.message))
+    await saver.addInitScript(() => localStorage.setItem('kryo:runtimes-ask', 'never'))
+    try {
+      await saver.goto(base)
+      await saver.getByRole('button', { name: 'Account menu' }).click()
+      await saver.getByRole('menuitem', { name: /Settings/ }).click()
+      await saver.getByRole('button', { name: /^Display & sound/ }).click()
+      await saver.getByRole('button', { name: 'Show it now', exact: true }).click()
+      const cards = saver.locator('[aria-hidden] section.k-card')
+      await cards.filter({ hasText: /\d+%/ }).waitFor()
+      const out = await cards.evaluateAll(all => all.flatMap(card => {
+        const edge = card.getBoundingClientRect().right
+        return [...card.querySelectorAll('*')].filter(e => e.getBoundingClientRect().right > edge || (e.classList.contains('truncate') && e.scrollWidth > e.clientWidth)).map(e => e.textContent)
+      }))
+      assert.deepEqual(out, [])
+    } finally { await saver.close() }
+  })
   await check("Field's start-screen scene moves only with the still frame when Kryoto's Reduce motion is on", async () => {
     const saver = await browser.newPage({ viewport: { width: 800, height: 450 } })
     saver.on('pageerror', e => failures.push(e.message))
@@ -855,7 +874,11 @@ try {
             if (c === 'library_uninstall_plan' && a.id === 'stardew-valley') {
               return Promise.resolve({ kind: 'listOnly', reason: 'You added this game yourself, so its files stay where they are.', folder: null, whole: false, files: 0, bytes: 0, keptFiles: 0, keptBytes: 0, bin: false, binNote: null })
             }
-            if (c === 'library_remove') window.removes.push([a.id, a.deleteFiles, a.together])
+            if (c === 'library_remove') {
+              // Too large for the Recycle Bin, as Windows finds out only while moving it.
+              if (a.id === 'celeste' && !a.permanent) return Promise.reject('Could not move it to the Recycle Bin: it is too large.')
+              window.removes.push([a.id, a.deleteFiles, a.together])
+            }
             return preview.previewCall(c, a)
           },
           on: (e, h) => preview.previewBus.on(e, h),
@@ -870,6 +893,9 @@ try {
       const dialog = storage.getByRole('dialog')
       await dialog.getByText('only leaves the Library').waitFor()
       await dialog.getByRole('button', { name: 'Uninstall', exact: true }).click()
+      // It says which game, and the button is the one the words name.
+      await dialog.getByText('Celeste: Could not move it to the Recycle Bin', { exact: false }).waitFor()
+      await dialog.getByRole('button', { name: 'Delete for good', exact: true }).click()
       await storage.waitForFunction(() => window.removes.length === 2)
       assert.deepEqual(await storage.evaluate(() => window.removes), [['celeste', true, ['celeste']], ['stardew-valley', false, ['celeste']]])
     } finally { await storage.close() }
@@ -1786,7 +1812,7 @@ try {
       assert.deepEqual(await rows(), ['Hades II: In your library'])
     } finally { await page.close() }
   })
-  await check("the tray's panel follows a light theme, and a Classic notice over a game shows its time bar", async () => {
+  await check("the tray's panel and the mini player follow a light theme, and a Classic notice over a game shows its time bar", async () => {
     // The app's other windows: the same page, told by its label which it is.
     const other = async (label, answers) => {
       const page = await browser.newPage({ viewport: { width: 360, height: 500 } })
@@ -1810,6 +1836,11 @@ try {
       await tray.getByRole('menuitem', { name: /Exit Kryoto/ }).waitFor()
       assert.equal(await tray.evaluate(() => document.documentElement.classList.contains('dark')), false)
     } finally { await tray.close() }
+    const player = await other('player', { player_state: { title: 'A video - YouTube', page: 'https://www.youtube.com/watch?v=1', controls: true, paused: false, muted: false, volume: 1, chat: false, chatAvailable: false } })
+    try {
+      await player.getByText('A video', { exact: true }).waitFor()
+      assert.equal(await player.evaluate(() => document.documentElement.classList.contains('dark')), false)
+    } finally { await player.close() }
     const notices = await other('notices', { overlay_notices_take: [{ kind: 'message', title: 'Mira', body: 'hello', sound: null, open: null, about: null }] })
     try {
       const bar = notices.locator('.kp-bar')
@@ -1817,6 +1848,38 @@ try {
       const at = await bar.boundingBox()
       assert.ok(at && at.width > 50 && at.height > 3, `the time bar is ${at?.width}x${at?.height}`)
     } finally { await notices.close() }
+  })
+  await check('the arrow keys move around Big Picture, and the controller page of Properties has nothing to save', async () => {
+    const pc = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+    pc.on('pageerror', e => failures.push(e.message))
+    await pc.addInitScript(() => localStorage.setItem('kryo:runtimes-ask', 'never'))
+    try {
+      await pc.goto(base)
+      await pc.getByRole('complementary', { name: 'Your games' }).getByRole('button', { name: gameRow('Hollow Knight') }).first().click()
+      await pc.getByLabel('Manage', { exact: true }).first().click()
+      await pc.getByRole('menuitem', { name: 'Properties' }).click()
+      const props = pc.getByRole('dialog', { name: 'Hollow Knight', exact: true })
+      await props.getByRole('button', { name: 'Save', exact: true }).waitFor()
+      await props.getByRole('button', { name: 'Controller', exact: true }).or(props.getByRole('tab', { name: 'Controller' })).first().click()
+      await props.getByRole('button', { name: 'Done', exact: true }).waitFor()
+      assert.equal(await props.getByRole('button', { name: 'Save', exact: true }).count(), 0)
+      await props.getByRole('button', { name: 'Done', exact: true }).click()
+      await pc.getByRole('button', { name: 'Account menu' }).click()
+      await pc.getByRole('menuitem', { name: 'Big Picture' }).click()
+      const couch = pc.getByRole('dialog', { name: 'Big Picture', exact: true })
+      await couch.waitFor()
+      await pc.keyboard.press('Shift')
+      const lit = () => pc.evaluate(() => document.activeElement?.closest('section[aria-label="All games"]') ? document.activeElement.textContent : null)
+      await pc.waitForTimeout(400)
+      await pc.keyboard.press('ArrowDown')
+      const first = await lit()
+      assert.ok(first, 'Down goes from the big tile to the games')
+      await pc.keyboard.press('ArrowRight')
+      const second = await lit()
+      assert.ok(second && second !== first, 'Right goes to the next game')
+      await pc.keyboard.press('Enter')
+      await couch.getByRole('region', { name: 'All games' }).waitFor({ state: 'detached' })
+    } finally { await pc.close() }
   })
   assert.deepEqual(failures, [])
   console.log('All Desktop UI regressions passed')

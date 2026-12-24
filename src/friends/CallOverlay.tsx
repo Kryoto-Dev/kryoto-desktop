@@ -32,7 +32,9 @@ const SYSTEM = '__system__'
 /**
  * The call card, over everything while a call is ringing or on. Lives in the
  * shell (not a page), so a call goes on while you browse: who, how long, who
- * is talking, mute, deafen, the devices, hang up.
+ * is talking, mute, deafen, the devices, hang up. `--call-bottom` is how far
+ * up it sits, where something taller than Desktop's bottom bar is under it
+ * (Kryoto Mobile's tabs, above the phone's own bar).
  */
 export function CallOverlay({ nameOf, avatarOf, usernameOf }: { nameOf: (id: string) => string; avatarOf?: (id: string) => string | null; usernameOf?: (id: string) => string | null }) {
   const { t } = useI18n()
@@ -80,7 +82,7 @@ export function CallOverlay({ nameOf, avatarOf, usernameOf }: { nameOf: (id: str
       ref={leaves}
       role="dialog"
       aria-label={t('friends.call.dialogLabel', { name })}
-      className="kryo-radius kryo-pop fixed bottom-16 right-4 z-[600] grid w-80 max-w-[calc(100vw-2rem)] gap-3 border border-border bg-card p-4 shadow-2xl shadow-black/60"
+      className="kryo-radius kryo-pop fixed bottom-[var(--call-bottom,4rem)] right-4 z-[600] grid w-80 max-w-[calc(100vw-2rem)] gap-3 border border-border bg-card p-4 shadow-2xl shadow-black/60"
     >
       <div className="flex items-center gap-3">
         {/* Who is talking: the picture's border lights while they speak. */}

@@ -801,7 +801,7 @@ function Row({
           ? 'Failed'
           : d.status === 'paused'
             ? 'Paused'
-            : d.status === 'resolving'
+            : isWorking(d)
               ? phaseOf(d)
               : 'Queued'
   return (

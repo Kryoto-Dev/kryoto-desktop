@@ -86,7 +86,7 @@ export function ArtworkEditor({ title, value, adult = false, onChange, onBusy }:
   async function choose(slot: Slot) {
     // The file window first, outside `run`: busy only while the picture is
     // copied. Held across the window too, a window whose answer never came
-    // left Choose picture greyed out for good (KB-0020, firesync).
+    // left Choose greyed out for good (KB-0020, firesync).
     setError(null)
     let path: string | null
     try {
@@ -113,7 +113,7 @@ export function ArtworkEditor({ title, value, adult = false, onChange, onBusy }:
             <Art src={src} fallback={fallback} title={label} adult={adult} className={cn(shape, 'w-full', slot === 'customLogo' ? 'object-contain' : 'object-cover')} />
             <span className="text-xs font-bold text-foreground">{label}</span>
             <Button size="sm" disabled={busy || !isTauri()} aria-label={`Choose ${label.toLowerCase()} picture`} onClick={() => choose(slot)}>
-              <ImagePlus className="size-3.5" /> Choose picture
+              <ImagePlus className="size-3.5" /> Choose
             </Button>
             {value[slot] ? <Button size="sm" variant="ghost" disabled={busy} onClick={() => onChange({ [slot]: null })}>Use default {label.toLowerCase()}</Button> : null}
           </div>

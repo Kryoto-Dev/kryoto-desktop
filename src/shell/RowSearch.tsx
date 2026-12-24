@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { byTitle } from '@/lib/format'
 import { adultBlur, useHideAdult, useShowAdult } from '@/lib/adult'
 import { artSrc } from '@/lib/art'
 import { searchCatalog, type CatalogHit } from '@/lib/catalog-search'
@@ -374,7 +375,7 @@ export const RowSearch = memo(function RowSearch({
     return games
       .map((g) => ({ g, at: score(g.title, undefined, q) }))
       .filter((x): x is { g: SearchGame; at: number } => x.at !== undefined)
-      .sort((a, b) => a.at - b.at || a.g.title.localeCompare(b.g.title))
+      .sort((a, b) => a.at - b.at || byTitle(a.g, b.g))
       .slice(0, GROUP_MAX)
       .map((x) => x.g)
   }, [open, q, games])

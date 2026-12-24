@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useI18n } from '@/i18n'
 import { Search } from '@/ui/pixel-icons'
+import { byTitle } from '@/lib/format'
 import { artSrc, artTint } from '@/lib/art'
 import { adultBlur, useShowAdult } from '@/lib/adult'
 import { errorText } from '@/lib/bridge'
@@ -46,7 +47,7 @@ export function InvitePicker({
     const q = query.trim().toLowerCase()
     return games
       .filter((g) => !q || g.title.toLowerCase().includes(q))
-      .sort((a, b) => Number(b.running) - Number(a.running) || a.title.localeCompare(b.title))
+      .sort((a, b) => Number(b.running) - Number(a.running) || byTitle(a, b))
       .slice(0, 60)
   }, [games, query])
 

@@ -141,7 +141,8 @@ export function UninstallDialog({
         } catch (e) {
           const text = errorText(e)
           if (text.startsWith(BIN_REFUSED)) setForGood((f) => [...f, g.id])
-          throw e
+          // Of several, which one it was.
+          throw one ? e : new Error(`${g.title}: ${text}`)
         }
         gone.push(g.id)
         if (deleteShots && shots[g.id]) {
@@ -163,7 +164,7 @@ export function UninstallDialog({
   const label = one ? one.title : `${games.length} games`
   const working = games.find((g) => g.id === current)
   const onePlan = one ? plans[one.id] : undefined
-  const button = keeper || (one && onePlan && onePlan.kind !== 'delete') || !deleteFiles ? 'Remove from Library' : allForGood ? 'Delete for good' : 'Uninstall'
+  const button = keeper || (one && onePlan && onePlan.kind !== 'delete') || !deleteFiles ? 'Remove from Library' : allForGood || forGood.length ? 'Delete for good' : 'Uninstall'
   return (
     <Modal
       title={keeper || onePlan?.kind === 'listOnly' ? `Remove ${label}` : `Uninstall ${label}`}
