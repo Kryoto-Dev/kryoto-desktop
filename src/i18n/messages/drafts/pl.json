@@ -1239,6 +1239,8 @@
   "game.repair.panelWorks": "Gra działa. Kopia zapasowa zostaje na potrzeby Cofnij.",
   "game.repair.pickArchive": "Wybierz archiwum poprawki online",
   "game.repair.playMode": "Tryb gry",
+  "game.repair.modeOffline": "Offline",
+  "game.repair.modeOnline": "Online",
   "game.repair.removeTheOnlineFix": "Usuń poprawkę online",
   "game.repair.repairCouldNotFinish": "Nie udało się dokończyć naprawy.",
   "game.repair.repairNotes": "Notatki z naprawy",

@@ -1239,6 +1239,8 @@
   "game.repair.panelWorks": "ゲームは動いています。バックアップは「元に戻す」用に残してあります。",
   "game.repair.pickArchive": "オンライン修正のアーカイブを選ぶ",
   "game.repair.playMode": "プレイモード",
+  "game.repair.modeOffline": "オフライン",
+  "game.repair.modeOnline": "オンライン",
   "game.repair.removeTheOnlineFix": "オンライン修正を外す",
   "game.repair.repairCouldNotFinish": "修復を完了できませんでした。",
   "game.repair.repairNotes": "修復メモ",

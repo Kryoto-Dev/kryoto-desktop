@@ -1239,6 +1239,8 @@
   "game.repair.panelWorks": "游戏运行正常。备份已保留，供“撤销”使用。",
   "game.repair.pickArchive": "选择在线补丁的压缩包",
   "game.repair.playMode": "游戏模式",
+  "game.repair.modeOffline": "离线",
+  "game.repair.modeOnline": "在线",
   "game.repair.removeTheOnlineFix": "移除在线补丁",
   "game.repair.repairCouldNotFinish": "修复未能完成。",
   "game.repair.repairNotes": "修复说明",

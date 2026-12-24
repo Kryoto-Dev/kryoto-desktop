@@ -1239,6 +1239,8 @@
   "game.repair.panelWorks": "गेम चलता है। आपका बैकअप “पूर्ववत करें” के लिए रखा गया है।",
   "game.repair.pickArchive": "ऑनलाइन फ़िक्स की आर्काइव फ़ाइल चुनें",
   "game.repair.playMode": "खेलने का मोड",
+  "game.repair.modeOffline": "ऑफ़लाइन",
+  "game.repair.modeOnline": "ऑनलाइन",
   "game.repair.removeTheOnlineFix": "ऑनलाइन फ़िक्स हटाएं",
   "game.repair.repairCouldNotFinish": "रिपेयर पूरा नहीं हो सका।",
   "game.repair.repairNotes": "रिपेयर नोट",

@@ -1239,6 +1239,8 @@
   "game.repair.panelWorks": "Il gioco funziona. Il tuo backup resta disponibile per Annulla azione.",
   "game.repair.pickArchive": "Scegli l'archivio dell'online fix",
   "game.repair.playMode": "Modalità di gioco",
+  "game.repair.modeOffline": "Offline",
+  "game.repair.modeOnline": "Online",
   "game.repair.removeTheOnlineFix": "Rimuovi l'online fix",
   "game.repair.repairCouldNotFinish": "Impossibile completare la riparazione.",
   "game.repair.repairNotes": "Note sulla riparazione",

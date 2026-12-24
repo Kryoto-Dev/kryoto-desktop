@@ -1239,6 +1239,8 @@
   "game.repair.panelWorks": "Le jeu fonctionne. Votre copie de secours est gardée pour Annuler l'action.",
   "game.repair.pickArchive": "Choisir l'archive du correctif en ligne",
   "game.repair.playMode": "Mode de jeu",
+  "game.repair.modeOffline": "Hors ligne",
+  "game.repair.modeOnline": "En ligne",
   "game.repair.removeTheOnlineFix": "Retirer le correctif en ligne",
   "game.repair.repairCouldNotFinish": "La réparation n'a pas pu se terminer.",
   "game.repair.repairNotes": "Notes de réparation",

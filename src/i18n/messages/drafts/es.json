@@ -1239,6 +1239,8 @@
   "game.repair.panelWorks": "El juego funciona. Tu respaldo se conserva para Deshacer.",
   "game.repair.pickArchive": "Elige el archivo comprimido del arreglo online",
   "game.repair.playMode": "Modo de juego",
+  "game.repair.modeOffline": "Sin conexión",
+  "game.repair.modeOnline": "En línea",
   "game.repair.removeTheOnlineFix": "Quitar el arreglo online",
   "game.repair.repairCouldNotFinish": "No se pudo terminar la reparación.",
   "game.repair.repairNotes": "Notas de la reparación",

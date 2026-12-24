@@ -1239,6 +1239,8 @@
   "game.repair.panelWorks": "Spillet virker. Din sikkerhedskopi gemmes til Fortryd.",
   "game.repair.pickArchive": "Vælg online-fixens arkiv",
   "game.repair.playMode": "Spiltilstand",
+  "game.repair.modeOffline": "Offline",
+  "game.repair.modeOnline": "Online",
   "game.repair.removeTheOnlineFix": "Fjern online-fixen",
   "game.repair.repairCouldNotFinish": "Reparationen kunne ikke gøres færdig.",
   "game.repair.repairNotes": "Noter om reparationen",

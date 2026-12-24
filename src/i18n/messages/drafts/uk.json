@@ -1239,6 +1239,8 @@
   "game.repair.panelWorks": "Гра працює. Резервна копія зберігається для кнопки «Скасувати дію».",
   "game.repair.pickArchive": "Вибери архів онлайн-фікса",
   "game.repair.playMode": "Режим гри",
+  "game.repair.modeOffline": "Офлайн",
+  "game.repair.modeOnline": "Онлайн",
   "game.repair.removeTheOnlineFix": "Прибрати онлайн-фікс",
   "game.repair.repairCouldNotFinish": "Не вдалося завершити відновлення.",
   "game.repair.repairNotes": "Нотатки про відновлення",

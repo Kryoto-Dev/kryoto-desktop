@@ -1239,6 +1239,8 @@
   "game.repair.panelWorks": "Gumagana ang laro. Nakatabi ang backup mo para sa I-undo.",
   "game.repair.pickArchive": "Piliin ang archive ng online fix",
   "game.repair.playMode": "Mode ng paglalaro",
+  "game.repair.modeOffline": "Offline",
+  "game.repair.modeOnline": "Online",
   "game.repair.removeTheOnlineFix": "Alisin ang online fix",
   "game.repair.repairCouldNotFinish": "Hindi natapos ang repair.",
   "game.repair.repairNotes": "Mga tala ng repair",

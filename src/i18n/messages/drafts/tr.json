@@ -1239,6 +1239,8 @@
   "game.repair.panelWorks": "Oyun çalışıyor. Yedeğin Geri al için saklanıyor.",
   "game.repair.pickArchive": "Online fix arşivini seç",
   "game.repair.playMode": "Oyun modu",
+  "game.repair.modeOffline": "Çevrimdışı",
+  "game.repair.modeOnline": "Çevrimiçi",
   "game.repair.removeTheOnlineFix": "Online fix'i kaldır",
   "game.repair.repairCouldNotFinish": "Onarım tamamlanamadı.",
   "game.repair.repairNotes": "Onarım notları",

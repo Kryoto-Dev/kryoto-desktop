@@ -1239,6 +1239,8 @@
   "game.repair.panelWorks": "Game berfungsi. Cadanganmu disimpan untuk Urungkan.",
   "game.repair.pickArchive": "Pilih arsip online fix",
   "game.repair.playMode": "Mode bermain",
+  "game.repair.modeOffline": "Offline",
+  "game.repair.modeOnline": "Online",
   "game.repair.removeTheOnlineFix": "Hapus online fix",
   "game.repair.repairCouldNotFinish": "Perbaikan tidak bisa diselesaikan.",
   "game.repair.repairNotes": "Catatan perbaikan",

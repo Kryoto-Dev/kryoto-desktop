@@ -1239,6 +1239,8 @@
   "game.repair.panelWorks": "A játék működik. A biztonsági mentésed megmarad a Visszavonáshoz.",
   "game.repair.pickArchive": "Válaszd ki az online fix archívumát",
   "game.repair.playMode": "Játékmód",
+  "game.repair.modeOffline": "Offline",
+  "game.repair.modeOnline": "Online",
   "game.repair.removeTheOnlineFix": "Online fix eltávolítása",
   "game.repair.repairCouldNotFinish": "A javítást nem sikerült befejezni.",
   "game.repair.repairNotes": "Megjegyzések a javításról",

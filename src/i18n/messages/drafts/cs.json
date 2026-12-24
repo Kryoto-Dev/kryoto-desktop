@@ -1239,6 +1239,8 @@
   "game.repair.panelWorks": "Hra funguje. Záloha zůstává pro Vrátit zpět.",
   "game.repair.pickArchive": "Vyber archiv online opravy",
   "game.repair.playMode": "Režim hraní",
+  "game.repair.modeOffline": "Offline",
+  "game.repair.modeOnline": "Online",
   "game.repair.removeTheOnlineFix": "Odebrat online opravu",
   "game.repair.repairCouldNotFinish": "Opravu se nepodařilo dokončit.",
   "game.repair.repairNotes": "Poznámky k opravě",

@@ -105,7 +105,7 @@ export function RepairPanel({ backend, portable = false, initialOnline = false, 
   return (
     <section className="grid justify-items-center gap-3 text-center" aria-label={t('game.page.repairGame')}>
       <fieldset disabled={busy || undo} className="grid justify-items-center gap-2 disabled:opacity-60">
-        {!forAchievements ? <Segmented value={mode} options={[{ value: 'offline', label: t('friends.page.groupOffline') }, { value: 'online', label: t('bigpicture.screensaver.online') }]} onChange={changeMode} label={t('game.repair.playMode')} /> : null}
+        {!forAchievements ? <Segmented value={mode} options={[{ value: 'offline', label: t('game.repair.modeOffline') }, { value: 'online', label: t('game.repair.modeOnline') }]} onChange={changeMode} label={t('game.repair.playMode')} /> : null}
         <Dropdown value={source} options={choices.map((s) => ({ value: s.id, label: s.label }))} onChange={setSource} label={forAchievements ? t('game.repair.achievementEmulator') : t('game.repair.repairSource')} className="w-56 text-left" />
       </fieldset>
       <p className="max-w-sm text-[11px] leading-relaxed text-muted-foreground">{t('game.repair.panelWarning')}</p>

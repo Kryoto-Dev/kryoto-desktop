@@ -1239,6 +1239,8 @@
   "game.repair.panelWorks": "เกมใช้ได้แล้ว ข้อมูลสำรองยังเก็บไว้สำหรับ “เลิกทำ”",
   "game.repair.pickArchive": "เลือกไฟล์บีบอัดของออนไลน์ฟิกซ์",
   "game.repair.playMode": "โหมดการเล่น",
+  "game.repair.modeOffline": "ออฟไลน์",
+  "game.repair.modeOnline": "ออนไลน์",
   "game.repair.removeTheOnlineFix": "นำออนไลน์ฟิกซ์ออก",
   "game.repair.repairCouldNotFinish": "ซ่อมแซมไม่สำเร็จ",
   "game.repair.repairNotes": "หมายเหตุการซ่อมแซม",

@@ -1239,6 +1239,8 @@
   "game.repair.panelWorks": "Spillet virker. Sikkerhetskopien din beholdes for Angre.",
   "game.repair.pickArchive": "Velg arkivet med online fix",
   "game.repair.playMode": "Spillmodus",
+  "game.repair.modeOffline": "Offline",
+  "game.repair.modeOnline": "Online",
   "game.repair.removeTheOnlineFix": "Fjern online fix",
   "game.repair.repairCouldNotFinish": "Reparasjonen kunne ikke fullføres.",
   "game.repair.repairNotes": "Merknader om reparasjonen",

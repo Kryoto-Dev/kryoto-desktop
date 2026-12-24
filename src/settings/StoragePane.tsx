@@ -362,7 +362,7 @@ export function StoragePane({ onChanged }: { onChanged: () => void }) {
                       }
                     >
                       <FolderInput className="size-3" />
-                      {t('bigpicture.hints.move')}
+                      {t('settings.storage.move')}
                     </Button>
                   </>
                 ) : (

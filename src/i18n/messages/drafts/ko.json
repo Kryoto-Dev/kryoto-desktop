@@ -1239,6 +1239,8 @@
   "game.repair.panelWorks": "게임이 작동해요. 되돌리기를 위해 백업을 보관해요.",
   "game.repair.pickArchive": "온라인 픽스 압축 파일 선택",
   "game.repair.playMode": "플레이 모드",
+  "game.repair.modeOffline": "오프라인",
+  "game.repair.modeOnline": "온라인",
   "game.repair.removeTheOnlineFix": "온라인 픽스 제거",
   "game.repair.repairCouldNotFinish": "복구를 끝내지 못했어요.",
   "game.repair.repairNotes": "복구 메모",

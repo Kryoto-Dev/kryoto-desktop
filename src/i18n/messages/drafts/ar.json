@@ -1239,6 +1239,8 @@
   "game.repair.panelWorks": "اللعبة تعمل. يُحتفظ بنسختك الاحتياطية من أجل «تراجع».",
   "game.repair.pickArchive": "اختر أرشيف إصلاح الأونلاين",
   "game.repair.playMode": "وضع اللعب",
+  "game.repair.modeOffline": "دون اتصال",
+  "game.repair.modeOnline": "عبر الإنترنت",
   "game.repair.removeTheOnlineFix": "إزالة إصلاح الأونلاين",
   "game.repair.repairCouldNotFinish": "تعذر إكمال الإصلاح.",
   "game.repair.repairNotes": "ملاحظات الإصلاح",

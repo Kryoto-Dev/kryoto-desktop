@@ -1239,6 +1239,8 @@
   "game.repair.panelWorks": "Игра работает. Резервная копия хранится для кнопки «Отменить».",
   "game.repair.pickArchive": "Выбери архив онлайн-фикса",
   "game.repair.playMode": "Режим игры",
+  "game.repair.modeOffline": "Офлайн",
+  "game.repair.modeOnline": "Онлайн",
   "game.repair.removeTheOnlineFix": "Убрать онлайн-фикс",
   "game.repair.repairCouldNotFinish": "Не удалось завершить восстановление.",
   "game.repair.repairNotes": "Заметки о восстановлении",

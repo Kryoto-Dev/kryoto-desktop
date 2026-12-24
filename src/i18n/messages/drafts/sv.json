@@ -1239,6 +1239,8 @@
   "game.repair.panelWorks": "Spelet fungerar. Din säkerhetskopia sparas för Ångra.",
   "game.repair.pickArchive": "Välj onlinefixens arkiv",
   "game.repair.playMode": "Spelläge",
+  "game.repair.modeOffline": "Offline",
+  "game.repair.modeOnline": "Online",
   "game.repair.removeTheOnlineFix": "Ta bort onlinefixen",
   "game.repair.repairCouldNotFinish": "Reparationen kunde inte slutföras.",
   "game.repair.repairNotes": "Om reparationen",

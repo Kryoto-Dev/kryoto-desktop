@@ -1239,6 +1239,8 @@
   "game.repair.panelWorks": "Das Spiel funktioniert. Deine Sicherung bleibt für „Rückgängig“ erhalten.",
   "game.repair.pickArchive": "Wähle das Archiv des Online-Fix",
   "game.repair.playMode": "Spielmodus",
+  "game.repair.modeOffline": "Offline",
+  "game.repair.modeOnline": "Online",
   "game.repair.removeTheOnlineFix": "Online-Fix entfernen",
   "game.repair.repairCouldNotFinish": "Die Reparatur konnte nicht abgeschlossen werden.",
   "game.repair.repairNotes": "Hinweise zur Reparatur",

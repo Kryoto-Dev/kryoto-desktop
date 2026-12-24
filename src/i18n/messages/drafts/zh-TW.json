@@ -1239,6 +1239,8 @@
   "game.repair.panelWorks": "遊戲運作正常。備份已保留，供「復原」使用。",
   "game.repair.pickArchive": "選擇線上修正檔的壓縮檔",
   "game.repair.playMode": "遊玩模式",
+  "game.repair.modeOffline": "離線",
+  "game.repair.modeOnline": "線上",
   "game.repair.removeTheOnlineFix": "移除線上修正檔",
   "game.repair.repairCouldNotFinish": "修復未能完成。",
   "game.repair.repairNotes": "修復說明",

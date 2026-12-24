@@ -1239,6 +1239,8 @@
   "game.repair.panelWorks": "O jogo funciona. Seu backup fica guardado para Desfazer.",
   "game.repair.pickArchive": "Escolha o arquivo compactado do online fix",
   "game.repair.playMode": "Modo de jogo",
+  "game.repair.modeOffline": "Offline",
+  "game.repair.modeOnline": "Online",
   "game.repair.removeTheOnlineFix": "Remover o online fix",
   "game.repair.repairCouldNotFinish": "Não foi possível concluir o reparo.",
   "game.repair.repairNotes": "Notas do reparo",

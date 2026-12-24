@@ -1239,6 +1239,8 @@
   "game.repair.panelWorks": "De game werkt. Je back-up blijft bewaard voor Ongedaan maken.",
   "game.repair.pickArchive": "Kies het archief van de online-fix",
   "game.repair.playMode": "Speelmodus",
+  "game.repair.modeOffline": "Offline",
+  "game.repair.modeOnline": "Online",
   "game.repair.removeTheOnlineFix": "De online-fix verwijderen",
   "game.repair.repairCouldNotFinish": "De reparatie kon niet worden afgemaakt.",
   "game.repair.repairNotes": "Opmerkingen bij de reparatie",

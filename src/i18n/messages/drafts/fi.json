@@ -1239,6 +1239,8 @@
   "game.repair.panelWorks": "Peli toimii. Varmuuskopiosi säilytetään Kumoa-toimintoa varten.",
   "game.repair.pickArchive": "Valitse verkkokorjauksen arkisto",
   "game.repair.playMode": "Pelitila",
+  "game.repair.modeOffline": "Offline",
+  "game.repair.modeOnline": "Online",
   "game.repair.removeTheOnlineFix": "Poista verkkokorjaus",
   "game.repair.repairCouldNotFinish": "Korjausta ei saatu valmiiksi.",
   "game.repair.repairNotes": "Korjauksen huomautukset",

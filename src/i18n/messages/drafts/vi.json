@@ -1239,6 +1239,8 @@
   "game.repair.panelWorks": "Trò chơi chạy được. Bản sao lưu được giữ lại để dùng cho Hoàn tác.",
   "game.repair.pickArchive": "Chọn tệp nén của bản sửa online",
   "game.repair.playMode": "Chế độ chơi",
+  "game.repair.modeOffline": "Ngoại tuyến",
+  "game.repair.modeOnline": "Trực tuyến",
   "game.repair.removeTheOnlineFix": "Gỡ bản sửa online",
   "game.repair.repairCouldNotFinish": "Không thể hoàn tất việc sửa.",
   "game.repair.repairNotes": "Ghi chú sửa chữa",

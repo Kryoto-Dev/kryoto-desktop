@@ -1239,6 +1239,8 @@
   "game.repair.panelWorks": "המשחק עובד. הגיבוי שלכם נשמר עבור \"ביטול פעולה\".",
   "game.repair.pickArchive": "בחרו את הארכיון של תיקון האונליין",
   "game.repair.playMode": "מצב משחק",
+  "game.repair.modeOffline": "לא מקוון",
+  "game.repair.modeOnline": "מקוון",
   "game.repair.removeTheOnlineFix": "הסרת תיקון האונליין",
   "game.repair.repairCouldNotFinish": "התיקון לא הושלם.",
   "game.repair.repairNotes": "הערות התיקון",

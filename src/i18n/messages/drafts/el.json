@@ -1239,6 +1239,8 @@
   "game.repair.panelWorks": "Το παιχνίδι λειτουργεί. Το αντίγραφο ασφαλείας μένει για την Αναίρεση.",
   "game.repair.pickArchive": "Επιλέξτε το συμπιεσμένο αρχείο του online fix",
   "game.repair.playMode": "Τρόπος παιχνιδιού",
+  "game.repair.modeOffline": "Offline",
+  "game.repair.modeOnline": "Online",
   "game.repair.removeTheOnlineFix": "Αφαίρεση του online fix",
   "game.repair.repairCouldNotFinish": "Δεν ήταν δυνατή η ολοκλήρωση της επιδιόρθωσης.",
   "game.repair.repairNotes": "Σημειώσεις επιδιόρθωσης",

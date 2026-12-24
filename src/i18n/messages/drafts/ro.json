@@ -1239,6 +1239,8 @@
   "game.repair.panelWorks": "Jocul merge. Copia ta de rezervă se păstrează pentru Anulează acțiunea.",
   "game.repair.pickArchive": "Alege arhiva fixului online",
   "game.repair.playMode": "Mod de joc",
+  "game.repair.modeOffline": "Offline",
+  "game.repair.modeOnline": "Online",
   "game.repair.removeTheOnlineFix": "Elimină fixul online",
   "game.repair.repairCouldNotFinish": "Repararea nu a putut fi terminată.",
   "game.repair.repairNotes": "Note despre reparare",

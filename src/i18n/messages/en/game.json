@@ -438,6 +438,8 @@
   "game.repair.panelWorks": "The game works. Your backup is kept for Undo.",
   "game.repair.pickArchive": "Pick the online fix's archive",
   "game.repair.playMode": "Play mode",
+  "game.repair.modeOffline": "Offline",
+  "game.repair.modeOnline": "Online",
   "game.repair.removeTheOnlineFix": "Remove the online fix",
   "game.repair.repairCouldNotFinish": "Repair could not finish.",
   "game.repair.repairNotes": "Repair notes",
