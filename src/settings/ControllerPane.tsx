@@ -311,11 +311,11 @@ export function ControllerPane() {
                 className={cn('kryo-radius flex items-center gap-3 px-2 py-1.5 transition-colors', lit ? 'bg-secondary' : 'hover:bg-secondary/60')}
               >
                 <PadBadge family={family} control={c} label={padLabel(family, c).long} />
-                <span className="min-w-0 grow truncate text-xs text-foreground">{padLabel(family, c).long}</span>
+                <span className="min-w-0 grow text-xs leading-tight text-foreground">{padLabel(family, c).long}</span>
                 {!current ? null : (
                   <Dropdown<PadControl>
                     size="sm"
-                    className="w-32 shrink-0"
+                    className="w-44 shrink-0"
                     label={t('game.controller.actsAs', { button: padLabel(family, c).long })}
                     value={job}
                     emphasis={job !== c}

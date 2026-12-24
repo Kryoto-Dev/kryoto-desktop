@@ -540,6 +540,8 @@
   "settings.storage.downloadGamesTo": "Download games to",
   "settings.storage.elsewhere": "Added from elsewhere · {count}",
   "settings.storage.elsewhereHint": "Move them into a library folder to keep all your games together.",
+  "settings.storage.findGames": "Find games Kryoto installed",
+  "settings.storage.findNone": "Every game Kryoto installed in your library folders is already in your library.",
   "settings.storage.free": "Free",
   "settings.storage.fromHydra": "From Hydra",
   "settings.storage.insideLibrary": "Downloads go inside the library folder each game installs to.",
