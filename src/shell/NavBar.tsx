@@ -104,11 +104,13 @@ export function NavBar({
       {/* The address sits on every page, so the row folds the same way
           everywhere: going from the Store to the Library does not move the
           tabs and bring the menus back, at any window short of full screen
-          (suggestion #103). Unused, the slot drags the window like the rest. */}
+          (suggestion #103). Unused, the slot drags the window like the rest.
+          It never eases: the row is measured the moment it folds (useRowFold),
+          and reduced motion's 0.01 ms easing of everything gave the old width. */}
       <div
         data-maximize={right ? undefined : ''}
         aria-hidden={right ? undefined : true}
-        className={cn('flex w-[25rem] items-center gap-2 self-stretch', fold >= FOLD.labels ? 'min-w-24' : fold >= FOLD.address ? 'min-w-40' : 'min-w-56', !right && 'drag')}
+        className={cn('flex items-center gap-2 self-stretch transition-none', fold < FOLD.site && 'w-[25rem]', fold >= FOLD.site ? null : fold >= FOLD.labels ? 'min-w-28' : fold >= FOLD.address ? 'min-w-40' : 'min-w-56', !right && 'drag')}
       >
         {right}
       </div>

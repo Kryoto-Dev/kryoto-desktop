@@ -270,6 +270,7 @@ export function UrlPill({
   onAdblock,
   compact = false,
   narrow = false,
+  bare = false,
 }: {
   page: BrowserPageState
   actions: { navigate: (url: string) => void; reload: () => void; stop: () => void }
@@ -281,6 +282,8 @@ export function UrlPill({
   compact?: boolean
   /** Short of room: the address may be narrower than it likes. */
   narrow?: boolean
+  /** No room for the address at all: Add to library alone. The account menu has the rest. */
+  bare?: boolean
 }) {
   const { t } = useI18n()
   const [draft, setDraft] = useState<string | null>(null)
@@ -292,7 +295,8 @@ export function UrlPill({
       <div
         className={cn(
           'kryo-pill relative flex h-9 grow items-center gap-2 overflow-hidden border bg-card pl-3 pr-1 transition-colors focus-within:border-foreground/60',
-          narrow ? 'min-w-40' : 'min-w-56',
+          narrow ? 'min-w-0' : 'min-w-56',
+          bare && 'hidden',
           draft !== null ? 'border-foreground/60' : 'border-border',
         )}
       >
