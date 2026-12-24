@@ -10,6 +10,7 @@ import { artSrc, artTint } from '@/lib/art'
 import { Picture, TitleCard } from '@/ui/Picture'
 import { ArtworkEditor } from '@/library/ArtworkEditor'
 import { type Artwork } from '@/lib/game-artwork'
+import { useT } from '@/i18n'
 
 /**
  * Add a game: find it on kryo.to, then point at the copy already on this PC,
@@ -40,6 +41,7 @@ export function AddGameDialog({
   onInstallFile?: (slug: string) => void
   onClose: () => void
 }) {
+  const t = useT()
   const showAdult = useShowAdult()
   const [query, setQuery] = useState('')
   const [found, setFound] = useState<CatalogGame | null>(null)
@@ -79,11 +81,11 @@ export function AddGameDialog({
     if (isTauri()) {
       try {
         picked = await pickPath({
-          title: found?.executable ? `Find ${found.executable}` : isWindowsHost() ? "Choose the game's .exe" : 'Choose what starts the game',
+          title: found?.executable ? t('library.findExecutable', { executable: found.executable }) : isWindowsHost() ? t('library.chooseTheGamesExe') : t('library.chooseWhatStartsTheGame'),
           extensions: startFileTypes(),
         })
       } catch (e) {
-        setError(`The file picker did not open: ${errorText(e)}`)
+        setError(t('library.filePickerDidNotOpen', { error: errorText(e) }))
         return
       }
     } else {
@@ -127,7 +129,7 @@ export function AddGameDialog({
   }
 
   return (
-    <Modal title="Add a game" onClose={onClose}>
+    <Modal title={t('shell.footer.addGame')} onClose={onClose}>
       {found ? (
         <>
           <div className="flex gap-4">
@@ -143,16 +145,16 @@ export function AddGameDialog({
             <div className="grid content-center gap-1">
               <b className="text-base text-foreground">{found.title}</b>
               {found.developer ? <span className="text-xs text-muted-foreground">{found.developer}</span> : null}
-              {found.executable ? <span className="text-[11px] text-muted-foreground">Starts {found.executable}</span> : null}
+              {found.executable ? <span className="text-[11px] text-muted-foreground">{t('library.startsExecutable', { executable: found.executable })}</span> : null}
             </div>
           </div>
           <div className="grid gap-2 sm:grid-cols-3">
-            <Choice icon={<FolderOpen />} title="It's on this PC" body={found.executable ? `Point at ${found.executable}.` : 'Point at its .exe.'} disabled={busy} onClick={() => void chooseExe()} />
-            <Choice icon={<Download />} title="Download it" body="Opens its page in the store." onClick={() => onDownload(found.slug)} />
+            <Choice icon={<FolderOpen />} title={t('game.catalog.itsOnThisPc')} body={found.executable ? t('library.pointAtExecutable', { executable: found.executable }) : t('library.pointAtItsExe')} disabled={busy} onClick={() => void chooseExe()} />
+            <Choice icon={<Download />} title={t('library.downloadIt')} body={t('library.opensItsPageInThe')} onClick={() => onDownload(found.slug)} />
             <Choice
               icon={<Bookmark />}
-              title="Add to library"
-              body={onSave ? 'In your library as Plan to Play, under All on Kryoto. Nothing downloads.' : 'Sign in to keep games you have not downloaded.'}
+              title={t('game.menu.addToLibrary')}
+              body={onSave ? t('library.inYourLibraryAsPlan') : t('library.signInToKeepGames')}
               disabled={busy || !onSave}
               onClick={() => onSave?.(found)}
             />
@@ -161,31 +163,31 @@ export function AddGameDialog({
             <button
               type="button"
               onClick={() => onInstallFile(found.slug)}
-              className="kryo-square flex w-fit items-center gap-1.5 text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+              className="kryo-square flex w-fit items-center gap-1.5 text-start text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
             >
-              <FileArchive className="size-3" />
-              Already downloaded its .7z file? Install from that file
+              <FileArchive className="size-3 shrink-0" />
+              {t('library.alreadyDownloadedIts7zFile')}
             </button>
           ) : null}
           <Button variant="ghost" size="sm" className="w-fit" onClick={back}>
             <ArrowLeft className="size-3" />
-            Another game
+            {t('downloads.page.anotherGame')}
           </Button>
         </>
       ) : manual ? (
         <>
-          <Section title="Name">
-            <input className={inputCls} aria-label="Name" value={title} autoFocus placeholder="Taken from the .exe when empty" onChange={(e) => setTitle(e.target.value)} />
+          <Section title={t('shell.sites.name')}>
+            <input className={inputCls} aria-label={t('shell.sites.name')} value={title} autoFocus placeholder={t('library.takenFromTheExeWhen')} onChange={(e) => setTitle(e.target.value)} />
           </Section>
-          <p className="text-xs text-muted-foreground">Steam artwork is matched automatically when you add the game. You can also pick it now.</p>
+          <p className="text-xs text-muted-foreground">{t('library.steamArtworkIsMatchedAutomatically')}</p>
           <ArtworkEditor title={title} value={artwork} onChange={(art) => setArtwork((current) => ({ ...current, ...art }))} onBusy={setArtBusy} />
           <div className="flex gap-2">
             <Button variant="primary" disabled={busy || artBusy} onClick={() => chooseExe()}>
               <FolderOpen className="size-3.5" />
-              {busy ? 'Adding' : 'Find the .exe'}
+              {busy ? t('downloads.file.adding') : t('library.findTheExe')}
             </Button>
             <Button variant="ghost" onClick={back}>
-              Back
+              {t('bigpicture.back')}
             </Button>
           </div>
         </>
@@ -201,7 +203,7 @@ export function AddGameDialog({
             }}
             className="kryo-square w-fit text-left text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
           >
-            Not on kryo.to? Add any .exe
+            {t('library.notOnKryoToAdd')}
           </button>
           {onImport ? (
             <button
@@ -209,7 +211,7 @@ export function AddGameDialog({
               onClick={onImport}
               className="kryo-square w-fit text-left text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
             >
-              Games in another launcher (Steam, Epic Games, GOG, Playnite, Lutris, Hydra)? Bring them all in
+              {t('library.gamesInAnotherLauncherSteam')}
             </button>
           ) : null}
         </>
@@ -239,6 +241,7 @@ export function GameSearch({
   /** Nothing found: ask kryo.to for it, with what was typed. */
   onRequest?: (title: string) => void
 }) {
+  const t = useT()
   const showAdult = useShowAdult()
   const hideAdult = useHideAdult()
   const [hits, setHits] = useState<CatalogHit[] | null>(null)
@@ -280,15 +283,15 @@ export function GameSearch({
           ref={inputRef}
           value={query}
           onChange={(e) => onQuery(e.target.value)}
-          placeholder="Search kryo.to"
-          aria-label="Search kryo.to"
+          placeholder={t('library.sidebar.searchSite')}
+          aria-label={t('library.sidebar.searchSite')}
           className="kryo-square min-w-0 grow bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
         />
       </label>
-      {searching ? <p role="status" className="text-xs text-muted-foreground">Searching…</p> : null}
+      {searching ? <p role="status" className="text-xs text-muted-foreground">{t('library.searching')}</p> : null}
       {searchError ? <div role="alert" className="grid gap-2 text-xs text-destructive">
-        <p>Search is unavailable right now. Try again.</p>
-        <Button size="sm" onClick={() => setRetry(n => n + 1)}>Retry</Button>
+        <p>{t('library.searchIsUnavailableRightNow')}</p>
+        <Button size="sm" onClick={() => setRetry(n => n + 1)}>{t('chat.setup.retry')}</Button>
       </div> : null}
       {hits && hits.length ? (
         <ul className="grid gap-1">
@@ -321,12 +324,12 @@ export function GameSearch({
         </ul>
       ) : hits ? (
         <div className="grid gap-2">
-          <p className="text-xs text-muted-foreground">Nothing on kryo.to by that name.</p>
+          <p className="text-xs text-muted-foreground">{t('library.nothingOnKryoToBy')}</p>
           {/* kryo.to's Request a game, with the name typed in (lib/game-help.ts). */}
           {onRequest ? (
             <Button size="sm" className="w-fit" onClick={() => onRequest(query.trim())}>
               <MessageSquarePlus className="size-3" />
-              Request a game
+              {t('game.menu.requestGame')}
             </Button>
           ) : null}
         </div>
