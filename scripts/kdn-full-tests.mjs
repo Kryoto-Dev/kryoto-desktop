@@ -625,6 +625,48 @@ test('kill-update', 'killed while an update downloads and while it goes in', asy
   return { note: `${mixed} of 6 kills came before the update was in; the old build was whole each time` }
 })
 
+test('kill-swap', 'killed in the middle of 4,000 changed files going into the game', async () => {
+  const slug = `${PREFIX}-swap`
+  const [a, b] = [path.join(WORK, 'games', 'k1'), path.join(WORK, 'games', 'k2')]
+  for (const [dir, seed] of [[a, 'one'], [b, 'two']]) {
+    write(dir, { 'Game.exe': noise(`swap ${seed}`, MB) })
+    for (let i = 0; i < 4000; i++) write(dir, { [`data/${i % 40}/${i}.bin`]: noise(`swap ${seed} ${i}`, 4096) })
+  }
+  const [, second] = await publish([{ slug, version: '1.0', dir: a }, { slug, version: '1.1', dir: b }])
+  const app = await App.new('kill-swap')
+  const dir = app.folder(slug)
+  await app.installed(await app.install(slug, { release: '1.0' }))
+  same(dir, [a])
+  write(dir, MINE)
+  const id = await app.install(slug)
+  const mixes = []
+  for (const wait of [0, 50, 150, 300, 500]) {
+    // The first file of the new build is in the game: its time is the staged one's.
+    const all = [...source(a).keys()].filter((rel) => rel.startsWith('data/0/')).map((rel) => long(path.join(dir, rel)))
+    const before = all.map((at) => fs.statSync(at).mtimeMs)
+    const going = () => all.some((at, i) => fs.statSync(at, { throwIfNoEntry: false })?.mtimeMs !== before[i])
+    for (const end = Date.now() + 60_000; !going() && Date.now() < end; ) await sleep(1)
+    await sleep(wait)
+    await app.kill()
+    const left = tree(dir)
+    const [old, now] = [a, b].map((build) => [...source(build)].filter(([rel, hash]) => left.get(rel) === hash).length)
+    if (old && now) mixes.push(`${now} new and ${old} old`)
+    await app.start()
+    await sleep(1500)
+    if ((await app.game(slug)).kdnManifest === second.manifest) break
+    same(dir, [a], MINE)
+    await app.resume(id)
+  }
+  await app.installed(id)
+  same(dir, [b], MINE)
+  await app.ask({ do: 'undo', slug })
+  same(dir, [a], MINE)
+  app.clean()
+  await app.quit()
+  check(mixes.length > 0, 'no kill came in the middle')
+  return { note: `killed with ${mixes.join('; ')} files in the game: the old build was whole again at the next start each time` }
+})
+
 const trouble = (name, what, fault, during) =>
   test(name, what, async () => {
     const app = await withV1(name)
