@@ -133,6 +133,11 @@ pub fn trusted_keys() -> Vec<[u8; 32]> {
     if let Ok(signer) = kryoto_depot::manifest::Signer::from_seed(&kryoto_depot::manifest::DEV_SEED) {
         keys.push(signer.public_key());
     }
+    // A second local kryo.to with a key of its own (scripts/kdn-full-tests.mjs).
+    #[cfg(test)]
+    if let Some(key) = std::env::var("KDN_FULL_TRUST").ok().filter(|k| is_hash(k)) {
+        keys.push(key_of(&key));
+    }
     keys
 }
 
@@ -206,6 +211,9 @@ pub enum Way {
     Kdn(KdnRelease),
     /// It is on KDN, but not for this account now (`Access::Refused`).
     Refused(Option<downloads::Locked>),
+    /// It is on KDN, and kryo.to or the storage behind it is in trouble for
+    /// now: what it said. Worth asking again.
+    Busy(String),
     /// Not a KDN release, as far as this app can tell.
     Archive,
 }
@@ -214,8 +222,28 @@ pub enum Way {
 pub async fn release_of_row<R: Runtime>(app: &AppHandle<R>, client: &reqwest::Client, row: &downloads::Download) -> Option<KdnRelease> {
     match way_of_row(app, client, row).await {
         Way::Kdn(kdn) => Some(kdn),
-        Way::Refused(_) | Way::Archive => None,
+        Way::Refused(_) | Way::Busy(_) | Way::Archive => None,
     }
+}
+
+/// Wait before kryo.to is asked again for a release that is only on KDN
+/// (`Way::Busy`), telling the player. Err: asked often enough, or stopped.
+pub async fn wait_while_busy<R: Runtime>(app: &AppHandle<R>, id: &str, flag: &AtomicU8, failures: u32, trouble: &str) -> Result<(), String> {
+    let trouble = trouble.trim_end_matches('.');
+    if failures >= downloads::MAX_FAILURES {
+        return Err(format!("Kryoto's storage could not be reached ({trouble}). What arrived is kept: press Retry to carry on."));
+    }
+    let wait = downloads::backoff(failures);
+    downloads::edit_row(app, id, |d| d.notice = Some(format!("Connection trouble ({trouble}). Trying again in {wait} s.")));
+    downloads::emit_pub(app, true);
+    for _ in 0..wait * 4 {
+        if flag.load(Ordering::SeqCst) != RUN {
+            return Err(downloads::STOPPED.into());
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    downloads::edit_row(app, id, |d| d.notice = None);
+    Ok(())
 }
 
 /// The KDN release a row downloads: as kryo.to lists it and hands it out now
@@ -261,7 +289,7 @@ async fn way_now<R: Runtime>(app: &AppHandle<R>, client: &reqwest::Client, row: 
             crate::logging::warn("kdn", &format!("{slug}: {e}"));
             match row.kdn.clone().filter(|k| k.manifest_id == listed.manifest_id) {
                 Some(kdn) => Way::Kdn(kdn),
-                None => Way::Refused(None),
+                None => Way::Busy(e),
             }
         }
     }
@@ -1237,7 +1265,7 @@ pub fn kdn_game_parts(app: AppHandle, game_id: String) -> Result<Vec<PartChoice>
 /// fetches the newly ticked ones and removes the unticked ones' files, through
 /// the update path (the game stays playable until the end, Undo works).
 #[tauri::command(async)]
-pub fn kdn_set_parts(app: AppHandle, game_id: String, parts: Vec<String>) -> Result<String, String> {
+pub fn kdn_set_parts<R: Runtime>(app: AppHandle<R>, game_id: String, parts: Vec<String>) -> Result<String, String> {
     let game = crate::library::load(&app)?.into_iter().find(|g| g.id == game_id).ok_or("That game is not in the library.")?;
     let slug = game.slug.clone().ok_or("This game is not linked to kryo.to.")?;
     if game.keep_files {
@@ -1917,7 +1945,22 @@ impl Swap {
             None => None,
         };
         let over_addons = crate::addons::shipped(&list, &root, &staging, &dest);
-        if let Err(e) = crate::put_in::merge(&mark, &staging, &dest) {
+        // With a backup, what the player changed is in it.
+        let mine = was.filter(|_| journal.is_none()).map(|w| changed_here(&w, &dest, &removed)).unwrap_or_default();
+        let drop_files = |rels: &[String]| crate::put_in::drop_files(&dest, rels, &|rel| mine.contains(rel), &crate::safe_delete::trash);
+        // A file the new build has a folder for, or the reverse, goes first.
+        let (in_the_way, removed): (Vec<String>, Vec<String>) = removed.into_iter().partition(|rel| {
+            let new = kryoto_depot::local::join(&staging, rel);
+            new.is_dir() || new.ancestors().skip(1).take_while(|p| *p != staging).any(Path::is_file)
+        });
+        let mut went_in = Ok(());
+        if !in_the_way.is_empty() {
+            went_in = mark.begin();
+            if went_in.is_ok() {
+                drop_files(&in_the_way);
+            }
+        }
+        if let Err(e) = went_in.and_then(|()| crate::put_in::merge(&mark, &staging, &dest)) {
             under.discard();
             return Err(match journal {
                 Some((mut j, data)) => match crate::game_update::restore(&mut j) {
@@ -1928,16 +1971,20 @@ impl Swap {
                     }
                     Err(r) => format!("The update could not be applied ({e}), and putting the previous build back failed: {r}"),
                 },
-                None => downloads::explain_os_error(format!("Installing into {} failed: {e}", dest.display())),
+                None => {
+                    // Files are gone already, whatever the merge got to.
+                    if !in_the_way.is_empty() {
+                        let _ = mark.begin();
+                    }
+                    downloads::explain_os_error(format!("Installing into {} failed: {e}", dest.display()))
+                }
             });
         }
         // The game itself is in: Verify brings back what could not be kept.
         if let Err(e) = under.apply(&mut list, &root) {
             crate::logging::warn("addons", &e);
         }
-        // With a backup, what the player changed is in it.
-        let mine = was.filter(|_| journal.is_none()).map(|w| changed_here(&w, &dest, &removed)).unwrap_or_default();
-        crate::put_in::drop_files(&dest, &removed, &|rel| mine.contains(rel), &crate::safe_delete::trash);
+        drop_files(&removed);
         Ok((journal.map(|(j, _)| j), over_addons, list))
     }
 }
@@ -1973,7 +2020,7 @@ pub fn kdn_verify_cancel(game_id: String) {
 /// player's own files are never looked at, nor files Kryoto changed itself (an
 /// add-on, a switched emulator). Progress on `kdn-verify`.
 #[tauri::command(async)]
-pub async fn kdn_verify(app: AppHandle, game_id: String) -> Result<VerifyProgress, String> {
+pub async fn kdn_verify<R: Runtime>(app: AppHandle<R>, game_id: String) -> Result<VerifyProgress, String> {
     let game = crate::library::load(&app)?.into_iter().find(|g| g.id == game_id).ok_or("That game is not in the library.")?;
     let _busy = crate::busy::enter(&game.id, "being verified")?;
     if crate::library::is_running(&app, &game.id) {
@@ -2181,6 +2228,10 @@ mod bench;
 #[cfg(test)]
 #[path = "kdn_e2e.rs"]
 mod e2e;
+
+#[cfg(test)]
+#[path = "kdn_full.rs"]
+mod full;
 
 #[cfg(test)]
 mod tests {
@@ -3182,6 +3233,40 @@ mod tests {
         assert_eq!(journal.from_manifest.as_deref(), Some(old_id.as_str()));
         assert_eq!(journal.before.as_ref().and_then(|b| b.build_sha.as_deref()), Some("archive-sha"), "an archive's build is kept for Undo");
         crate::game_update::restore(&mut journal).unwrap();
+        assert_eq!(hashes(&dest), before);
+    }
+
+    /// A path that was a file is a folder in the new build, and the reverse:
+    /// what the build drops there makes room first, and Undo makes room back.
+    #[test]
+    fn a_file_becomes_a_folder_and_a_folder_a_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (dest, staging) = (tmp.path().join("Game"), tmp.path().join(".Game.installing"));
+        put(dest.join("Game.exe"), b"one");
+        put(dest.join("saves/mine.sav"), b"mine");
+        put(dest.join("mods"), b"a file");
+        put(dest.join("lang/deep/en.txt"), b"in a folder");
+        let before = hashes(&dest);
+        put(staging.join("Game.exe"), b"two");
+        put(staging.join("mods/base/a.pak"), b"in a folder now");
+        put(staging.join("lang"), b"a file now");
+        let mut want = hashes(&staging);
+        want.insert("saves/mine.sav".into(), hex::encode(kryoto_depot::id::sha256(b"mine")));
+        let removed = vec!["lang/deep/en.txt".to_string(), "mods".to_string()];
+        let backup = Backup {
+            root: tmp.path().join("backups"),
+            data: tmp.path().join("data"),
+            slug: "game".into(),
+            title: "Game".into(),
+            from_version: None,
+            to_version: None,
+            from_manifest: None,
+            before: None,
+            from_parts: None,
+        };
+        let (journal, ..) = Swap { staging, dest: dest.clone(), gone: removed.clone(), removed, backup: Some(backup), addons: None, mark: crate::put_in::Mark::none(), was: None }.run().unwrap();
+        assert_eq!(hashes(&dest), want);
+        crate::game_update::restore(&mut journal.unwrap()).unwrap();
         assert_eq!(hashes(&dest), before);
     }
 

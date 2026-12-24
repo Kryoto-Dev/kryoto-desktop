@@ -677,6 +677,11 @@ pub fn app_exit(app: AppHandle) {
 /// The app is on its way out: nothing waits on the event loop any more.
 pub static EXITING: AtomicBool = AtomicBool::new(false);
 
+/// The kryo.to session a test of the whole app is signed in with (kdn_full.rs):
+/// the mock runtime has no Store view to read one from.
+#[cfg(test)]
+pub(crate) static TEST_SESSION: Mutex<Option<String>> = Mutex::new(None);
+
 /// The Store's cookies for `url`, from any thread. Tauri asks the event loop
 /// and unwraps its answer, which panicked ("RecvError", KB-0419) when the
 /// player closed Kryoto while a download, chat or the phone asked: after the
@@ -684,6 +689,10 @@ pub static EXITING: AtomicBool = AtomicBool::new(false);
 pub fn store_cookies<R: Runtime>(app: &AppHandle<R>, url: url::Url) -> Option<Vec<tauri::webview::Cookie<'static>>> {
     if EXITING.load(Ordering::SeqCst) {
         return None;
+    }
+    #[cfg(test)]
+    if let Some(token) = TEST_SESSION.lock().ok().and_then(|t| t.clone()) {
+        return Some(vec![tauri::webview::Cookie::new("kryo_session", token)]);
     }
     let view = app.get_webview(crate::STORE)?;
     crate::logging::quietly(move || view.cookies_for_url(url).ok()).flatten()

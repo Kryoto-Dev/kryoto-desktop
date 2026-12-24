@@ -1136,7 +1136,7 @@ async fn install_fix<R: Runtime>(
 /// Take an add-on out again: delete every file it wrote, put back the game's
 /// files it replaced, then remove any folders it left empty.
 #[tauri::command(async)]
-pub fn addon_undo(app: AppHandle, game_id: String, file: String) -> Result<LibraryGame, String> {
+pub fn addon_undo<R: Runtime>(app: AppHandle<R>, game_id: String, file: String) -> Result<LibraryGame, String> {
     let _busy = crate::busy::enter(&game_id, "having an add-on taken out")?;
     let game = library::load(&app)?.into_iter().find(|g| g.id == game_id).ok_or("That game is no longer in the library.")?;
     let at = game.addons.iter().position(|a| a.file == file).ok_or("That add-on is not applied.")?;
