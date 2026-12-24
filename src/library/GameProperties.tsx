@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useT } from '@/i18n'
+import { T, useT } from '@/i18n'
 import { useSettings } from '@/lib/settings'
 import { GameParts, useGameParts } from './GameParts'
 import { pickPath } from '@/lib/pick'
@@ -37,16 +37,17 @@ import { ArtworkEditor } from '@/library/ArtworkEditor'
 
 type Tab = 'general' | 'artwork' | 'compat' | 'controller' | 'files' | 'versions' | 'kryoto' | 'logs' | 'repair'
 
+/** Each page and its name: a message's key, except kryo.to. */
 const TABS = [
-  ['general', 'General'],
-  ['artwork', 'Artwork'],
-  ...(isWindowsHost() ? [] : ([['compat', 'Compatibility']] as const)),
-  ['files', 'Installed files'],
+  ['general', 'shell.settings.general'],
+  ['artwork', 'game.properties.artwork'],
+  ...(isWindowsHost() ? [] : ([['compat', 'game.properties.compatibility']] as const)),
+  ['files', 'game.properties.installedFiles'],
   // The emulator and the fixes: named for what is switched there, not hidden under Repair.
-  ['repair', 'Emulator & fixes'],
-  ['versions', 'Builds'],
+  ['repair', 'game.menu.emulatorFixes'],
+  ['versions', 'game.menu.builds'],
   ['kryoto', 'kryo.to'],
-  ['logs', 'Logs'],
+  ['logs', 'game.menu.logs'],
 ] as const as readonly (readonly [Tab, string])[]
 
 /**
@@ -184,7 +185,7 @@ export function GameProperties({
   async function browseExe() {
     if (!isTauri()) return
     const picked = await pickPath({ defaultPath: draft.installDir, extensions: startFileTypes() }).catch((e: unknown) => {
-      setError(`The file picker did not open: ${errorText(e)}`)
+      setError(t('game.page.pickerFailed', { reason: errorText(e) }))
       return null
     })
     if (typeof picked !== 'string') return
@@ -194,7 +195,7 @@ export function GameProperties({
   const windows = isWindowsHost()
   const preset = presetFor(draft.source)
   // Behind the same account flag as Settings > Devices, after General's neighbours.
-  const tabs = padsOn ? ([...TABS.slice(0, 2), ['controller', 'Controller'], ...TABS.slice(2)] as readonly (readonly [Tab, string])[]) : TABS
+  const tabs = padsOn ? ([...TABS.slice(0, 2), ['controller', 'game.menu.controller'], ...TABS.slice(2)] as readonly (readonly [Tab, string])[]) : TABS
 
   const choiceRow = (selected: boolean, onClick: () => void, title: React.ReactNode, sub?: React.ReactNode, key?: string) => (
     <button
@@ -223,37 +224,37 @@ export function GameProperties({
         <>
           {error ? <p className="grow text-xs text-destructive">{kdnText(t, error)}</p> : <span className="grow" />}
           <Button variant="ghost" onClick={onClose}>
-            Cancel
+            {t('common.cancel')}
           </Button>
           <Button variant="primary" disabled={busy || artBusy} onClick={() => save()}>
-            Save
+            {t('game.notes.save')}
           </Button>
         </>
       }
     >
-      <Panes tabs={tabs} current={tab} onChange={setTab}>
+      <Panes tabs={tabs.map(([id, label]) => [id, id === 'kryoto' ? label : t(label)] as const)} current={tab} onChange={setTab}>
         {tab === 'artwork' ? <ArtworkEditor title={draft.title} value={draft} adult={draft.nsfw} onChange={(art) => setDraft((d) => ({ ...d, ...art }))} onBusy={setArtBusy} /> : null}
         {tab === 'general' ? (
           <>
-            <Section title="Name">
-              <input className={inputCls} aria-label="Name" value={draft.title} onChange={(e) => set('title', e.target.value)} />
+            <Section title={t('shell.sites.name')}>
+              <input className={inputCls} aria-label={t('shell.sites.name')} value={draft.title} onChange={(e) => set('title', e.target.value)} />
             </Section>
             <Section
-              title="In-game name"
+              title={t('game.properties.inGameName')}
               hint={
                 /kryoto online/i.test(draft.source ?? '')
-                  ? 'This build plays through Kryoto Online, which uses your Steam name. This only changes it where the build has its own emulator files.'
-                  : 'Written into the game\'s emulator files each time it starts.'
+                  ? t('game.properties.nameKryotoOnline')
+                  : t('game.properties.nameWritten')
               }
             >
               <div className="grid gap-2">
                 <Segmented
                   value={draft.playerNameMode ?? 'settings'}
                   options={[
-                    { value: 'settings', label: 'Same as Settings' },
-                    { value: 'account', label: 'K// username' },
-                    { value: 'custom', label: 'Custom' },
-                    { value: 'build', label: "Game's own" },
+                    { value: 'settings', label: t('game.properties.sameAsSettings') },
+                    { value: 'account', label: t('game.properties.kUsername') },
+                    { value: 'custom', label: t('game.properties.custom') },
+                    { value: 'build', label: t('game.properties.gamesOwn') },
                   ]}
                   onChange={(v) => set('playerNameMode', v === 'settings' ? null : v)}
                 />
@@ -262,8 +263,8 @@ export function GameProperties({
                     className={inputCls}
                     value={draft.playerName ?? ''}
                     maxLength={PLAYER_NAME_MAX}
-                    placeholder="Your name in this game"
-                    aria-label="Your name in this game"
+                    placeholder={t('game.properties.yourNameInThisGame')}
+                    aria-label={t('game.properties.yourNameInThisGame')}
                     spellCheck={false}
                     onChange={(e) => set('playerName', e.target.value)}
                   />
@@ -271,23 +272,23 @@ export function GameProperties({
               </div>
             </Section>
             <Section
-              title="Language"
-              hint={languages.length ? 'Written into the game\'s emulator files each time it starts. These are the languages this build has.' : 'Written into the game\'s emulator files each time it starts. It only changes if the game has that language.'}
+              title={t('settings.language.title')}
+              hint={languages.length ? t('game.properties.languageBuild') : t('game.properties.languageWritten')}
             >
               <Dropdown
-                label="Language"
+                label={t('settings.language.title')}
                 value={draft.gameLanguage ?? 'settings'}
                 options={[
-                  { value: 'settings', label: 'Same as Settings' },
-                  { value: '', label: "Game's own" },
+                  { value: 'settings', label: t('game.properties.sameAsSettings') },
+                  { value: '', label: t('game.properties.gamesOwn') },
                   ...GAME_LANGUAGES.filter((l) => !languages.length || languages.includes(l.value) || l.value === draft.gameLanguage),
                 ]}
                 onChange={(v) => set('gameLanguage', v === 'settings' ? null : v)}
               />
             </Section>
             {hasChoice(draft) ? (
-              <Section title="When you press Play">
-                <div role="radiogroup" aria-label="When you press Play" className="grid gap-2">
+              <Section title={t('game.properties.whenYouPressPlay')}>
+                <div role="radiogroup" aria-label={t('game.properties.whenYouPressPlay')} className="grid gap-2">
                   {waysToPlay(draft).map((w) =>
                     choiceRow(
                       !draft.askEachTime && startEntry(draft) === w.entry,
@@ -300,7 +301,7 @@ export function GameProperties({
                       String(w.entry ?? 'normal'),
                     ),
                   )}
-                  {choiceRow(draft.askEachTime, () => set('askEachTime', true), 'Ask every time', undefined, 'ask')}
+                  {choiceRow(draft.askEachTime, () => set('askEachTime', true), t('game.properties.askEveryTime'), undefined, 'ask')}
                 </div>
               </Section>
             ) : null}
@@ -318,37 +319,39 @@ export function GameProperties({
                 )}
               </Section>
             ) : null}
-            <Section title="Executable" hint="The file Play starts. Change it when the game only starts from a different .exe in its folder.">
+            <Section title={t('game.properties.executable')} hint={t('game.properties.executableHint')}>
               <div className="flex items-center gap-2">
                 {exeOptions.length > 1 ? (
                   <Dropdown
                     className="min-w-0 grow"
-                    label="File Play starts"
+                    label={t('game.properties.filePlayStarts')}
                     value={draft.executable.replace(/\\/g, '/')}
                     options={exeOptions}
                     onChange={pickStartFile}
                   />
                 ) : (
-                  <span className="kryo-ascii-art grow select-text break-all text-[11px] text-muted-foreground">{draft.executable || 'None set'}</span>
+                  <span className="kryo-ascii-art grow select-text break-all text-[11px] text-muted-foreground">{draft.executable || t('game.page.noneSet')}</span>
                 )}
-                <Button onClick={() => browseExe()}>{exeOptions.length > 1 ? 'Browse' : 'Change'}</Button>
+                <Button onClick={() => browseExe()}>{exeOptions.length > 1 ? t('shell.menu.browse') : t('game.page.change')}</Button>
               </div>
               {windows ? (
                 <Check
                   checked={!!draft.runAsAdmin}
                   onChange={(v) => set('runAsAdmin', v)}
-                  label="Run as administrator (Windows asks each time you press Play)"
+                  label={t('game.properties.runAsAdmin')}
                 />
               ) : null}
             </Section>
             <Section
-              title="Launch options"
+              title={t('game.properties.launchOptions')}
               hint={
-                <>
-                  Same as Steam&apos;s box: extra arguments like <code className="kryo-ascii-art text-foreground">-windowed</code>, or{' '}
-                  <code className="kryo-ascii-art text-foreground">NAME=value %command% -args</code> to set environment
-                  variables and wrap the game.
-                </>
+                <T
+                  k="game.properties.launchHint"
+                  tags={{
+                    args: () => <code className="kryo-ascii-art text-foreground">-windowed</code>,
+                    line: () => <code className="kryo-ascii-art text-foreground">NAME=value %command% -args</code>,
+                  }}
+                />
               }
             >
               <textarea
@@ -363,37 +366,37 @@ export function GameProperties({
                 {PRESETS.map((p) => (
                   <Button key={p.id} size="sm" title={p.line} onClick={() => set('launchOptions', p.line)}>
                     {p.label}
-                    {preset?.id === p.id ? ' · this release' : ''}
+                    {preset?.id === p.id ? ` · ${t('game.properties.thisRelease')}` : ''}
                   </Button>
                 ))}
                 {draft.launchOptions ? (
                   <Button size="sm" variant="ghost" onClick={() => set('launchOptions', '')}>
-                    Clear
+                    {t('library.sidebar.clear')}
                   </Button>
                 ) : null}
               </div>
               ) : null}
             </Section>
             {!windows ? (
-              <Section title="MangoHud" hint="The frame rate and load overlay, for this game alone. It shows when MangoHud is installed.">
+              <Section title="MangoHud" hint={t('game.properties.mangohudHint')}>
                 <Segmented
-                  label="MangoHud in this game"
+                  label={t('game.properties.mangohudInThisGame')}
                   value={draft.mangohud == null ? 'settings' : draft.mangohud ? 'on' : 'off'}
                   options={[
-                    { value: 'settings', label: 'Same as Settings' },
-                    { value: 'on', label: 'On' },
-                    { value: 'off', label: 'Off' },
+                    { value: 'settings', label: t('game.properties.sameAsSettings') },
+                    { value: 'on', label: t('game.properties.on') },
+                    { value: 'off', label: t('game.properties.off') },
                   ]}
                   onChange={(v) => set('mangohud', v === 'settings' ? null : v === 'on')}
                 />
               </Section>
             ) : null}
-            <Section title="Play runs">
+            <Section title={t('game.properties.playRuns')}>
               <CommandLine text={preview || '...'} />
             </Section>
-            <Section title="Hidden" hint="Moves it to Hidden in your Library. Nobody else sees that you have or play it, and Kryoto keeps it off Discord. It still runs and updates. Collections you share stay as they are.">
-              <Check checked={!!game.hidden} onChange={(on) => void library.setHidden([game.id], on).catch((e) => setError(errorText(e)))} label="Hide this game" />
-              <p className="text-[11px] text-muted-foreground">Discord can also spot a running game by itself. To stop that, turn off sharing your activity in Discord's own settings, under Activity Privacy.</p>
+            <Section title={t('library.sidebar.hidden')} hint={t('game.properties.hiddenHint')}>
+              <Check checked={!!game.hidden} onChange={(on) => void library.setHidden([game.id], on).catch((e) => setError(errorText(e)))} label={t('game.properties.hideThisGame')} />
+              <p className="text-[11px] text-muted-foreground">{t('game.properties.discordActivity')}</p>
             </Section>
             <Section title="Discord">
               <DiscordChip id={game.id} />
@@ -406,30 +409,35 @@ export function GameProperties({
             <Check
               checked={draft.compatTool != null}
               onChange={(v) => set('compatTool', v ? (draft.compatTool ?? '') : null)}
-              label="Force the use of a specific compatibility tool"
+              label={t('game.properties.forceCompat')}
             />
             {draft.compatTool != null ? (
-              <CompatPicker value={draft.compatTool || null} onChange={(v) => set('compatTool', v ?? '')} autoLabel="The default" />
+              <CompatPicker value={draft.compatTool || null} onChange={(v) => set('compatTool', v ?? '')} autoLabel={t('game.properties.theDefault')} />
             ) : (
               <p className="text-xs text-muted-foreground">
-                Uses the one in{' '}
-                <button
-                  type="button"
-                  className="text-foreground underline-offset-2 hover:underline"
-                  onClick={() => {
-                    onClose()
-                    openSettingsSection('compat', 'run-windows-games-with')
+                <T
+                  k="game.properties.compatFromSettings"
+                  tags={{
+                    link: (c) => (
+                      <button
+                        type="button"
+                        className="text-foreground underline-offset-2 hover:underline"
+                        onClick={() => {
+                          onClose()
+                          openSettingsSection('compat', 'run-windows-games-with')
+                        }}
+                      >
+                        {c}
+                      </button>
+                    ),
                   }}
-                >
-                  Settings, Running games
-                </button>
-                .
+                />
               </p>
             )}
             <Check
               checked={draft.applyOverrides}
               onChange={(v) => set('applyOverrides', v)}
-              label={preset ? `Load the ${preset.label} files this release needs` : "Load the files this release's online layer needs"}
+              label={preset ? t('game.properties.loadFiles', { label: preset.label }) : t('game.properties.loadOnlineFiles')}
             />
           </>
         ) : null}
@@ -438,33 +446,33 @@ export function GameProperties({
           <>
             <PartsSection game={game} picked={parts} onPick={setParts} />
             <VerifyFiles game={game} running={false} />
-            <Section title="Size on disk">
-              <p className="text-sm text-foreground">{size == null ? 'Measuring...' : formatBytes(size)}</p>
+            <Section title={t('library.home.sizeOnDisk')}>
+              <p className="text-sm text-foreground">{size == null ? t('game.properties.measuring') : formatBytes(size)}</p>
             </Section>
-            <Section title="Folder">
+            <Section title={t('game.page.folder')}>
               <div className="flex items-center gap-2">
                 <span className="kryo-ascii-art grow select-text break-all text-[11px] text-muted-foreground">{draft.installDir}</span>
                 <Button onClick={() => library.openFolder(draft.installDir)}>
                   <FolderOpen className="size-3.5" />
-                  Open folder
+                  {t('game.menu.openFolder')}
                 </Button>
               </div>
             </Section>
             {draft.version ? (
-              <Section title="Installed build">
+              <Section title={t('game.properties.installedBuild')}>
                 <p className="text-sm text-foreground">{draft.version}</p>
               </Section>
             ) : null}
             <Section
-              title="Keep my files"
-              hint="For a game you changed, like a mod or an online fix: Kryoto stops offering updates and asking to repair it, and Play always starts what is in the folder. Turn it off to get updates again."
+              title={t('game.page.keepMyFiles')}
+              hint={t('game.properties.keepMyFilesHint')}
             >
-              <Check checked={!!draft.keepFiles} onChange={(v) => set('keepFiles', v)} label="Keep my files as they are" />
+              <Check checked={!!draft.keepFiles} onChange={(v) => set('keepFiles', v)} label={t('game.properties.keepMyFilesAsThey')} />
             </Section>
-            <Section title="Uninstall">
+            <Section title={t('game.menu.uninstall')}>
               <Button variant="danger" className="w-fit" onClick={onUninstall}>
                 <Trash2 className="size-3.5" />
-                Uninstall
+                {t('game.menu.uninstall')}
               </Button>
             </Section>
           </>
@@ -487,7 +495,7 @@ export function GameProperties({
         ) : null}
         {tab === 'versions' ? (
           draft.slug ? (
-            <Section title="Builds">
+            <Section title={t('game.menu.builds')}>
               <VersionsList
                 slug={draft.slug}
                 title={draft.title}
@@ -503,8 +511,8 @@ export function GameProperties({
               />
             </Section>
           ) : (
-            <Section title="Builds" hint="Link this game to its kryo.to page (the kryo.to tab) to see its builds." >
-              <Button className="w-fit" onClick={() => setTab('kryoto')}>Link it</Button>
+            <Section title={t('game.menu.builds')} hint={t('game.properties.linkForBuilds')} >
+              <Button className="w-fit" onClick={() => setTab('kryoto')}>{t('game.properties.linkIt')}</Button>
             </Section>
           )
         ) : null}
@@ -512,18 +520,18 @@ export function GameProperties({
         {tab === 'kryoto' ? (
           <>
             <Section
-              title="Game page"
-              hint="Linking brings in the art, the release's launch settings and every way Steam starts it. Refresh picks up changes made on kryo.to since."
+              title={t('game.properties.gamePage')}
+              hint={t('game.properties.linkHint')}
             >
               <div className="flex gap-2">
-                <input className={inputCls} aria-label="Game page" value={link} placeholder="kryo.to/game/..." onChange={(e) => setLink(e.target.value)} />
+                <input className={inputCls} aria-label={t('game.properties.gamePage')} value={link} placeholder="kryo.to/game/..." onChange={(e) => setLink(e.target.value)} />
                 <Button disabled={busy} onClick={() => relink()}>
-                  {draft.slug && slugFrom(link) === draft.slug ? 'Refresh' : 'Link'}
+                  {draft.slug && slugFrom(link) === draft.slug ? t('game.properties.refresh') : t('game.properties.link')}
                 </Button>
               </div>
             </Section>
             {draft.source ? (
-              <Section title="Release">
+              <Section title={t('game.page.release')}>
                 <p className="text-xs text-foreground">{draft.source}</p>
               </Section>
             ) : null}

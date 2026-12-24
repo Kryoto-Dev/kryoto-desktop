@@ -4,6 +4,8 @@ import { errorText, isTauri } from '@/lib/bridge'
 import { library, type LibraryGame } from '@/lib/library'
 import { notify } from '@/lib/notify'
 import { alarms, plainSummary } from '@/lib/release-files'
+import { useT } from '@/i18n'
+import type { Translator } from '@/i18n/core'
 import { quickExit } from '@/lib/quick-exit'
 
 /**
@@ -12,6 +14,9 @@ import { quickExit } from '@/lib/quick-exit'
  * `game-state` event reloads the list rather than guessing the new totals.
  */
 export function useLibrary() {
+  const t = useT()
+  const tRef = useRef(t)
+  tRef.current = t
   const [games, setGames] = useState<LibraryGame[]>([])
   const [running, setRunning] = useState<Set<string>>(new Set())
   /**
@@ -135,7 +140,7 @@ export function useLibrary() {
           if (!event.stopped && !stopWhenUp.current.has(event.id) && (event.seconds ?? 0) < 5) {
             const [message, quiet] = quickExit(event.code, event.detail, event.steam)
             setError(message, quiet, event.id, reportSlug(gamesRef.current.find((g) => g.id === event.id)))
-            checkFilesAfterFailure(gamesRef.current.find((g) => g.id === event.id))
+            checkFilesAfterFailure(tRef.current, gamesRef.current.find((g) => g.id === event.id))
           }
           stopWhenUp.current.delete(event.id)
         }
@@ -190,7 +195,7 @@ export function useLibrary() {
         else if (!request.cancelled) {
           setError(errorText(e), false, id)
           // Its file gone or blocked (library.rs start_failure): which ones, exactly.
-          if (FILE_TROUBLE.test(errorText(e))) checkFilesAfterFailure(gamesRef.current.find((g) => g.id === id))
+          if (FILE_TROUBLE.test(errorText(e))) checkFilesAfterFailure(tRef.current, gamesRef.current.find((g) => g.id === id))
         }
       }
     } finally {
@@ -305,7 +310,7 @@ const FILE_TROUBLE = /gone from the game's folder|antivirus blocked/i
  * system notification says it too, as for the app's other news (lib/notify.ts).
  * A release with no list is left as it was: nothing is checked or said.
  */
-function checkFilesAfterFailure(game: LibraryGame | undefined) {
+function checkFilesAfterFailure(t: Translator['t'], game: LibraryGame | undefined) {
   if (!game?.slug || game.launcher || !isTauri()) return
   void library
     .filesCheck(game.id)
@@ -316,7 +321,7 @@ function checkFilesAfterFailure(game: LibraryGame | undefined) {
       // true behind other programs and even minimized, so this never fired.
       if (await getCurrentWindow().isFocused().catch(() => document.hasFocus())) return
       const missing = found.some((f) => f.problem === 'missing')
-      void notify(`${game.title} ${missing ? 'is missing files' : 'has damaged files'}`, `${plainSummary(found, 2)} Open the game to get them back.`)
+      void notify(t(missing ? 'game.repair.notifyMissing' : 'game.repair.notifyDamaged', { title: game.title }), `${plainSummary(t, found, 2)} ${t('game.repair.notifyOpen')}`)
     })
     .catch(() => {})
 }

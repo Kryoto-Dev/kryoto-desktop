@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Dropdown, inputCls } from '@/ui'
 import { call } from '@/lib/bridge'
+import { useT } from '@/i18n'
 
 /** `from`: Kryoto, Steam, Lutris, Heroic, Bottles or "this computer" (src-tauri compat.rs `source_of`). */
 export type CompatTool = { name: string; path: string; kind: 'proton' | 'umu' | 'wine'; from?: string }
@@ -27,12 +28,14 @@ export function useCompatTools() {
 export function CompatPicker({
   value,
   onChange,
-  autoLabel = 'Automatic',
+  autoLabel: named,
 }: {
   value: string | null
   onChange: (v: string | null) => void
   autoLabel?: string
 }) {
+  const t = useT()
+  const autoLabel = named ?? t('updates.automatic')
   const tools = useCompatTools()
   const known = tools?.some((t) => t.path === value)
   const [custom, setCustom] = useState(!!value && tools !== null && !known)
@@ -46,14 +49,14 @@ export function CompatPicker({
   const options = [
     { value: AUTO, label: first ? `${autoLabel} (${first.name})` : autoLabel },
     ...(tools ?? []).map((t) => ({ value: t.path, label: t.name, hint: t.kind === 'proton' ? 'Proton' : t.kind === 'umu' ? 'umu' : 'Wine' })),
-    { value: CUSTOM, label: 'Another one…' },
+    { value: CUSTOM, label: t('settings.compat.anotherOne') },
   ]
   const current = custom ? CUSTOM : value && known ? value : AUTO
 
   return (
     <div className="grid gap-2">
       <Dropdown
-        label="Compatibility tool"
+        label={t('settings.compat.compatibilityTool')}
         value={current}
         options={options}
         onChange={(v) => {
@@ -71,12 +74,12 @@ export function CompatPicker({
           autoFocus={picked}
           value={value ?? ''}
           placeholder="/path/to/proton or /usr/bin/wine"
-          aria-label="Path to Proton or Wine"
+          aria-label={t('settings.compat.pathToProtonOrWine')}
           onChange={(e) => onChange(e.target.value || null)}
         />
       ) : null}
       {tools && tools.length === 0 ? (
-        <p className="text-xs text-muted-foreground">No Proton or Wine found. Get Proton in Settings, Compatibility, then reopen this.</p>
+        <p className="text-xs text-muted-foreground">{t('settings.compat.noneFound')}</p>
       ) : null}
     </div>
   )

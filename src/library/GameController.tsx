@@ -28,16 +28,18 @@ import {
   type StickUse,
 } from '@/lib/pad'
 import type { PadControl } from '@/lib/pad-art'
+import { useT } from '@/i18n'
 
 /** The controls keyboard and mouse can be set on, in the order they are listed. */
 const BINDABLE: PadControl[] = [...REMAPPABLE, 'dpup', 'dpdown', 'dpleft', 'dpright']
 
+/** `label` is a message's key, except the keys W A S D. */
 const STICKS: { value: StickUse; label: string }[] = [
   { value: 'wasd', label: 'W A S D' },
-  { value: 'arrows', label: 'Arrow keys' },
-  { value: 'steer', label: 'A and D only' },
-  { value: 'mouse', label: 'Mouse' },
-  { value: 'off', label: 'Nothing' },
+  { value: 'arrows', label: 'game.controller.arrowKeys' },
+  { value: 'steer', label: 'game.controller.aAndDOnly' },
+  { value: 'mouse', label: 'game.controller.mouse' },
+  { value: 'off', label: 'chat.settings.notifyNone' },
 ]
 
 /**
@@ -51,6 +53,7 @@ const STICKS: { value: StickUse; label: string }[] = [
  * cannot reach this game: src-tauri pad_games.rs has why.
  */
 export function GameController({ game, onGeneral }: { game: LibraryGame; onGeneral: () => void }) {
+  const t = useT()
   const { pads, config } = usePadStore()
   const [view, setView] = useState<GamePadView | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -111,14 +114,13 @@ export function GameController({ game, onGeneral }: { game: LibraryGame; onGener
   }, [game.slug])
 
   if (error && !view) return <p className="text-xs text-destructive">{error}</p>
-  if (!view) return <p className="text-xs text-muted-foreground">Looking at the game&apos;s folder…</p>
+  if (!view) return <p className="text-xs text-muted-foreground">{t('game.controller.lookingAtTheGamesFolder')}</p>
 
   if (view.antiCheat) {
     return (
-      <Section title="Controller" hint="What your controller does in this game.">
+      <Section title={t('game.menu.controller')} hint={t('game.controller.whatYourControllerDoesIn')}>
         <p className="kryo-radius border border-border bg-card px-3 py-2 text-xs leading-relaxed text-muted-foreground">
-          This game uses {view.antiCheat}. Kryoto sends it no keyboard or mouse input and plugs in no virtual controller, because anti-cheat can treat those as cheating. A controller the game
-          supports by itself still works.
+          {t('game.controller.antiCheat', { antiCheat: view.antiCheat })}
         </p>
       </Section>
     )
@@ -144,7 +146,7 @@ export function GameController({ game, onGeneral }: { game: LibraryGame; onGener
     padGames.set(game.id, profile).catch((e: unknown) => {
       if (ticket !== saving.current) return
       setView(before)
-      setError(`Not saved: ${errorText(e)}`)
+      setError(t('game.controller.notSaved', { reason: errorText(e) }))
     })
   }
   /** A change to what is open: one controller's own settings, or everyone's. */
@@ -188,14 +190,14 @@ export function GameController({ game, onGeneral }: { game: LibraryGame; onGener
 
   const padMenu = (line: PadLine): MenuEntry[] => {
     const items: MenuEntry[] = []
-    if (line.removed) items.push({ label: 'Add back to this game', icon: <Undo2 />, onSelect: () => useShared(line.key) })
-    else if (line.canRemove) items.push({ label: 'Remove from this game', icon: <Trash2 />, danger: true, onSelect: () => takeOut(line.key) })
+    if (line.removed) items.push({ label: t('game.controller.addBackToThisGame'), icon: <Undo2 />, onSelect: () => useShared(line.key) })
+    else if (line.canRemove) items.push({ label: t('game.controller.removeFromThisGame'), icon: <Trash2 />, danger: true, onSelect: () => takeOut(line.key) })
     if (line.canOwn) {
-      items.push({ label: line.own ? 'Edit its settings' : 'Give it its own settings', icon: <SlidersHorizontal />, onSelect: () => useOwn(line.key) })
-      if (line.own) items.push({ label: 'Use the settings below instead', icon: <Undo2 />, onSelect: () => useShared(line.key) })
+      items.push({ label: line.own ? t('game.controller.editItsSettings') : t('game.controller.giveItItsOwnSettings'), icon: <SlidersHorizontal />, onSelect: () => useOwn(line.key) })
+      if (line.own) items.push({ label: t('game.controller.useTheSettingsBelowInstead'), icon: <Undo2 />, onSelect: () => useShared(line.key) })
     }
-    if (!items.length) items.push({ label: 'Nothing can change for this one here', disabled: true, onSelect: () => {} })
-    if (view.own) items.push({ separator: true }, { label: 'Remove controller setup', icon: <Trash2 />, danger: true, onSelect: removeSetup })
+    if (!items.length) items.push({ label: t('game.controller.nothingCanChangeForThis'), disabled: true, onSelect: () => {} })
+    if (view.own) items.push({ separator: true }, { label: t('game.menu.removeControllerSetup'), icon: <Trash2 />, danger: true, onSelect: removeSetup })
     return items
   }
 
@@ -205,48 +207,48 @@ export function GameController({ game, onGeneral }: { game: LibraryGame; onGener
       .setDefault(all)
       .then(() => {
         setView({ ...view, default: all })
-        setNote('Games without their own settings now use these.')
+        setNote(t('game.controller.nowShared'))
       })
-      .catch((e: unknown) => setError(`Not saved: ${errorText(e)}`))
+      .catch((e: unknown) => setError(t('game.controller.notSaved', { reason: errorText(e) })))
   }
 
-  const keyOptions = [{ value: '', label: 'Nothing' }, ...view.keys.map((k) => ({ value: k.name, label: k.label }))]
+  const keyOptions = [{ value: '', label: t('chat.settings.notifyNone') }, ...view.keys.map((k) => ({ value: k.name, label: k.label }))]
   const templateOptions = view.templates.map((t) => ({ value: t.id, label: t.id === suggested ? `${t.label} (suggested)` : t.label, hint: t.hint }))
 
   return (
     <div className="grid gap-6">
-      <Section title="Controller" hint="What your controller does while this game runs. Changes save straight away.">
+      <Section title={t('game.menu.controller')} hint={t('game.controller.hint')}>
         <div className="grid gap-3">
-          <Check checked={!view.own} onChange={(follow) => save(follow ? null : all)} label="Use the shared default" />
+          <Check checked={!view.own} onChange={(follow) => save(follow ? null : all)} label={t('game.controller.useTheSharedDefault')} />
           <Segmented<PadMode>
-            label="What the controller does"
+            label={t('game.controller.whatTheControllerDoes')}
             value={all.mode}
             options={[
-              { value: 'off', label: 'Off' },
-              { value: 'gamepad', label: 'Controller' },
-              { value: 'keyboard', label: 'Keyboard and mouse' },
+              { value: 'off', label: t('game.properties.off') },
+              { value: 'gamepad', label: t('game.menu.controller') },
+              { value: 'keyboard', label: t('game.controller.keyboardAndMouse') },
             ]}
             onChange={(mode) => save({ ...all, mode })}
           />
           <p className="text-[11px] leading-relaxed text-muted-foreground">
             {all.mode === 'off'
-              ? 'Kryoto leaves this game alone: no remap, no virtual controller, no keys. The game still reads a controller by itself if it can.'
+              ? t('game.controller.modeOff')
               : all.mode === 'gamepad'
-                ? 'For games with controller support. The game gets your controller as you set it up.'
-                : 'For games with no controller support. Kryoto presses keys and moves the mouse for you.'}
+                ? t('game.controller.modeGamepad')
+                : t('game.controller.modeKeys')}
           </p>
           {view.own ? (
             <Button size="sm" variant="ghost" className="justify-self-start" onClick={removeSetup}>
               <Trash2 className="size-3.5" />
-              Remove controller setup
+              {t('game.menu.removeControllerSetup')}
             </Button>
           ) : null}
           {removed ? (
             <p className="flex flex-wrap items-center gap-x-2 text-[11px] leading-relaxed text-muted-foreground">
-              Setup removed: this game follows the shared default again.
+              {t('game.controller.setupRemoved')}
               <Button size="sm" variant="ghost" onClick={() => save(removed)}>
                 <Undo2 className="size-3" />
-                Undo
+                {t('common.undo')}
               </Button>
             </p>
           ) : null}
@@ -254,7 +256,7 @@ export function GameController({ game, onGeneral }: { game: LibraryGame; onGener
       </Section>
 
       {seen ? (
-        <Section title="What the game will see" hint={seen.summary}>
+        <Section title={t('game.controller.whatTheGameWillSee')} hint={seen.summary}>
           <div className="grid gap-2">
             {seen.pads.map((line) => (
               <div
@@ -267,22 +269,22 @@ export function GameController({ game, onGeneral }: { game: LibraryGame; onGener
               >
                 <div className="flex flex-wrap items-center gap-2">
                   <span className={cn('min-w-0 grow truncate text-xs font-bold', line.removed ? 'text-muted-foreground' : 'text-foreground')}>{line.name}</span>
-                  {line.player ? <span className="text-[10px] uppercase tracking-wider text-muted-foreground">Player {line.player}</span> : null}
+                  {line.player ? <span className="text-[10px] uppercase tracking-wider text-muted-foreground">{t('game.controller.playerPlayer', { player: line.player })}</span> : null}
                   {line.canOwn && !line.removed ? (
                     <Button size="sm" variant="ghost" onClick={() => (line.key === target ? setEditing(null) : useOwn(line.key))}>
                       <SlidersHorizontal className="size-3" />
-                      {line.key === target ? 'Done' : line.own ? 'Edit its settings' : 'Own settings'}
+                      {line.key === target ? t('bigpicture.setup.done') : line.own ? t('game.controller.editItsSettings') : t('game.controller.ownSettings')}
                     </Button>
                   ) : null}
                   {line.removed ? (
                     <Button size="sm" variant="ghost" onClick={() => useShared(line.key)}>
                       <Undo2 className="size-3" />
-                      Add back
+                      {t('game.controller.addBack')}
                     </Button>
                   ) : line.canRemove ? (
                     <Button size="sm" variant="ghost" onClick={() => takeOut(line.key)}>
                       <Trash2 className="size-3" />
-                      Remove
+                      {t('chat.security.remove')}
                     </Button>
                   ) : null}
                 </div>
@@ -296,35 +298,35 @@ export function GameController({ game, onGeneral }: { game: LibraryGame; onGener
 
       {target ? (
         <div className="flex flex-wrap items-center gap-2">
-          <p className="min-w-0 grow text-xs font-bold text-foreground">Settings for {targetName} only</p>
+          <p className="min-w-0 grow text-xs font-bold text-foreground">{t('game.controller.settingsForOnly', { name: targetName })}</p>
           <Button size="sm" variant="ghost" onClick={() => useShared(target)}>
             <Undo2 className="size-3" />
-            Use the settings for every controller
+            {t('game.controller.useShared')}
           </Button>
         </div>
       ) : null}
 
       {all.mode === 'gamepad' ? (
         <Section
-          title={target ? 'Its buttons in this game' : 'Buttons in this game'}
+          title={target ? t('game.controller.itsButtonsInThisGame') : t('game.controller.buttonsInThisGame')}
           hint={
             windows
-              ? 'Give a button another job and the button that had it takes over. It reaches the game through the virtual Xbox controller. With none changed, the controller keeps its own remap.'
-              : 'Give a button another job and the button that had it takes over. SDL games, Wine and Proton follow this; a game that reads the controller another way will not. It applies from the next start.'
+              ? t('game.controller.remapWindows')
+              : t('game.controller.remapLinux')
           }
         >
           <div className="grid gap-3">
             {seen && seen.pads.length > 0 && !seen.pads.some((l) => l.canOwn) ? (
               <p className="kryo-radius border border-border bg-card px-3 py-2 text-[11px] leading-relaxed text-muted-foreground">
-                A remap reaches none of the controllers connected now. Keyboard and mouse works for any of them.
+                {t('game.controller.remapNone')}
               </p>
             ) : null}
             {windows && driver === false ? (
               <p className="kryo-radius flex flex-wrap items-center gap-2 border border-border bg-card px-3 py-2 text-[11px] leading-relaxed text-muted-foreground">
-                <span className="min-w-0 grow">Remaps need the free ViGEmBus driver, which is optional. Without it games read the controller as it is.</span>
+                <span className="min-w-0 grow">{t('game.controller.vigembus')}</span>
                 <Button size="sm" variant="ghost" onClick={() => void openExternal(VIRTUAL_DRIVER_URL)}>
                   <ExternalLink className="size-3" />
-                  Get ViGEmBus
+                  {t('game.controller.getVigembus')}
                 </Button>
               </p>
             ) : null}
@@ -336,11 +338,11 @@ export function GameController({ game, onGeneral }: { game: LibraryGame; onGener
                   <Dropdown<PadControl>
                     size="sm"
                     className="w-32 shrink-0"
-                    label={`${padLabel(family, c).long} acts as`}
+                    label={t('game.controller.actsAs', { button: padLabel(family, c).long })}
                     value={actsAs(p.remap, c)}
                     emphasis={actsAs(p.remap, c) !== c}
                     onChange={(v) => change({ remap: assign(p.remap, c, v) })}
-                    options={REMAPPABLE.map((j) => ({ value: j, label: j === c ? `${padLabel(family, j).short} (own)` : `as ${padLabel(family, j).short}` }))}
+                    options={REMAPPABLE.map((j) => ({ value: j, label: j === c ? t('game.controller.ownButton', { button: padLabel(family, j).short }) : t('game.controller.asButton', { button: padLabel(family, j).short }) }))}
                   />
                 </div>
               ))}
@@ -348,7 +350,7 @@ export function GameController({ game, onGeneral }: { game: LibraryGame; onGener
             {!isIdentity(p.remap) ? (
               <Button size="sm" variant="ghost" className="justify-self-start" onClick={() => change({ remap: {} })}>
                 <RotateCcw className="size-3.5" />
-                Reset all buttons
+                {t('game.controller.resetAllButtons')}
               </Button>
             ) : null}
           </div>
@@ -357,44 +359,44 @@ export function GameController({ game, onGeneral }: { game: LibraryGame; onGener
 
       {all.mode === 'keyboard' ? (
         <>
-          <Section title="Layout" hint={view.templates.find((t) => t.id === p.template)?.hint ?? 'A starting point for this kind of game; change anything below.'}>
+          <Section title={t('game.controller.layout')} hint={view.templates.find((t) => t.id === p.template)?.hint ?? t('game.controller.layoutHint')}>
             <div className="grid gap-3">
               {view.outputProblem ? <p className="text-[11px] leading-relaxed text-destructive">{view.outputProblem}</p> : null}
               {view.runAsAdmin ? (
                 <p className="flex flex-wrap items-center gap-x-2 text-[11px] leading-relaxed text-warning">
-                  This game runs as administrator, and Windows stops Kryoto sending input to it. Turn that off in General.
+                  {t('game.controller.adminBlocks')}
                   <Button size="sm" variant="ghost" onClick={onGeneral}>
-                    Open General
+                    {t('game.controller.openGeneral')}
                   </Button>
                 </p>
               ) : null}
-              <Dropdown label="Layout" value={p.template} onChange={layout} options={templateOptions} />
+              <Dropdown label={t('game.controller.layout')} value={p.template} onChange={layout} options={templateOptions} />
               {!windows ? (
                 <p className="text-[11px] leading-relaxed text-muted-foreground">
-                  On Linux Kryoto cannot tell which window is in front, so input goes out while the game runs and Kryoto is not in front.
+                  {t('game.controller.linuxFront')}
                 </p>
               ) : null}
               <p className="text-[11px] leading-relaxed text-muted-foreground">
-                Hold {padLabel(family, 'back').short} and {padLabel(family, 'start').short} together to pause it, and again to start it. The controller buzzes each time.
+                {t('game.controller.pauseHint', { back: padLabel(family, 'back').short, start: padLabel(family, 'start').short })}
               </p>
             </div>
           </Section>
-          <Section title="Sticks">
+          <Section title={t('game.controller.sticks')}>
             <div className="grid gap-3">
               <div className="grid gap-3 sm:grid-cols-2">
-                <StickRow title="Left stick" value={p.leftStick} onChange={(leftStick) => change({ leftStick })} />
-                <StickRow title="Right stick" value={p.rightStick} onChange={(rightStick) => change({ rightStick })} />
+                <StickRow title={t('game.controller.leftStick')} value={p.leftStick} onChange={(leftStick) => change({ leftStick })} />
+                <StickRow title={t('game.controller.rightStick')} value={p.rightStick} onChange={(rightStick) => change({ rightStick })} />
               </div>
               {p.leftStick === 'mouse' || p.rightStick === 'mouse' ? (
                 <>
-                  <Slider label="Mouse speed" min={100} max={4000} step={100} value={p.sensitivity} onChange={(sensitivity) => change({ sensitivity })} />
-                  <Check checked={p.invertY} onChange={(invertY) => change({ invertY })} label="Invert up and down" />
+                  <Slider label={t('game.controller.mouseSpeed')} min={100} max={4000} step={100} value={p.sensitivity} onChange={(sensitivity) => change({ sensitivity })} />
+                  <Check checked={p.invertY} onChange={(invertY) => change({ invertY })} label={t('game.controller.invertUpAndDown')} />
                 </>
               ) : null}
-              <Slider label="Dead zone" min={2} max={60} step={1} value={Math.round(p.deadzone * 100)} onChange={(v) => change({ deadzone: v / 100 })} />
+              <Slider label={t('game.controller.deadZone')} min={2} max={60} step={1} value={Math.round(p.deadzone * 100)} onChange={(v) => change({ deadzone: v / 100 })} />
             </div>
           </Section>
-          <Section title="Buttons">
+          <Section title={t('game.controller.buttons')}>
             <div className="grid gap-x-6 gap-y-1 sm:grid-cols-2">
               {BINDABLE.map((c) => (
                 <div key={c} className="flex items-center gap-3 px-2 py-1">
@@ -403,7 +405,7 @@ export function GameController({ game, onGeneral }: { game: LibraryGame; onGener
                   <Dropdown
                     size="sm"
                     className="w-32 shrink-0"
-                    label={`${padLabel(family, c).long} presses`}
+                    label={t('game.controller.presses', { button: padLabel(family, c).long })}
                     value={p.binds[c] ?? ''}
                     onChange={(v) => {
                       const binds = { ...p.binds }
@@ -422,7 +424,7 @@ export function GameController({ game, onGeneral }: { game: LibraryGame; onGener
 
       <div className="flex flex-wrap items-center gap-3">
         <Button size="sm" variant="ghost" onClick={makeDefault}>
-          Use these for every game without its own
+          {t('game.controller.useForAll')}
         </Button>
         {note ? <span className="text-[11px] text-muted-foreground">{note}</span> : null}
         {error ? <span className="text-[11px] text-destructive">{error}</span> : null}
@@ -432,10 +434,11 @@ export function GameController({ game, onGeneral }: { game: LibraryGame; onGener
 }
 
 function StickRow({ title, value, onChange }: { title: string; value: StickUse; onChange: (v: StickUse) => void }) {
+  const t = useT()
   return (
     <div className="flex items-center gap-3">
       <span className="min-w-0 grow text-xs text-foreground">{title}</span>
-      <Dropdown<StickUse> size="sm" className="w-32 shrink-0" label={title} value={value} onChange={onChange} options={STICKS} />
+      <Dropdown<StickUse> size="sm" className="w-32 shrink-0" label={title} value={value} onChange={onChange} options={STICKS.map((s) => ({ ...s, label: s.value === 'wasd' ? s.label : t(s.label) }))} />
     </div>
   )
 }

@@ -4,6 +4,7 @@ import { Busy, Button, Section } from '@/ui'
 import { errorText, on } from '@/lib/bridge'
 import { library, type GameEmulators } from '@/lib/library'
 import { OpenStuckCache, type RepairBackend, type RepairProgress } from './RepairPanel'
+import { T, useT } from '@/i18n'
 
 /**
  * Properties > Emulator: which Steam emulator the game uses now, in plain
@@ -18,6 +19,7 @@ import { OpenStuckCache, type RepairBackend, type RepairProgress } from './Repai
  * own files whenever Kryoto has a copy.
  */
 export function EmulatorRow({ gameId, backend }: { gameId: string; backend: RepairBackend }) {
+  const t = useT()
   const [state, setState] = useState<GameEmulators | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [status, setStatus] = useState<string | null>(null)
@@ -77,14 +79,14 @@ export function EmulatorRow({ gameId, backend }: { gameId: string; backend: Repa
     act(
       label,
       async () => setNotes((await library.switchEmulator(gameId, id)).warnings.filter((w) => /No licenses|DRM wrapper/.test(w))),
-      `Now using ${label}. Start the game to check that it works.`,
+      t('game.repair.nowUsing', { name: label }),
     )
-  const restore = () => act('restore', () => backend.undo(), "The release's own files are back.")
+  const restore = () => act('restore', () => backend.undo(), t('game.repair.ownFilesBack'))
   const report = async () => {
     setAnswer('broken')
     try {
       await backend.support()
-      setDone('Your report was copied. Contact support and paste it (Ctrl+V).')
+      setDone(t('game.repair.reportCopied'))
     } catch (e) {
       setError(errorText(e))
     }
@@ -92,48 +94,48 @@ export function EmulatorRow({ gameId, backend }: { gameId: string; backend: Repa
 
   if (!state) {
     return (
-      <Section title="Emulator">
-        {error ? <p role="alert" className="text-xs text-destructive">{error}</p> : <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground"><Busy className="size-3.5" /> Looking at the game's files</p>}
+      <Section title={t('game.repair.emulator')}>
+        {error ? <p role="alert" className="text-xs text-destructive">{error}</p> : <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground"><Busy className="size-3.5" /> {t('game.repair.lookingAtTheGamesFiles')}</p>}
       </Section>
     )
   }
 
-  const now = state.current ?? 'Not known'
+  const now = state.current ?? t('game.repair.notKnown')
   return (
     <Section
-      title="Emulator"
-      hint="What lets the game run without Steam's own login. Close the game first. Kryoto keeps a copy of every file it replaces, so you can always go back."
+      title={t('game.repair.emulator')}
+      hint={t('game.repair.emulatorHint')}
     >
       <div className="grid gap-1">
         <p className="text-sm text-foreground">
-          Now: <b>{now}</b>
+          <T k="game.repair.now" vars={{ name: now }} tags={{ b: (c) => <b>{c}</b> }} />
         </p>
         {state.switched ? (
           <p className="text-[11px] text-muted-foreground">
-            Put in by Kryoto.{' '}
+            {t('game.repair.byKryoto')}{' '}
             {state.release
-              ? `This release came with ${state.release}.`
+              ? t('game.repair.cameWith', { name: state.release })
               : state.original
-                ? `The release came with ${state.original.replace(/^Steam \+ /, '')}.`
-                : "Back puts the release's own files back."}
+                ? t('game.repair.theCameWith', { name: state.original.replace(/^Steam \+ /, '') })
+                : t('game.repair.backPuts')}
           </p>
         ) : state.release ? (
-          <p className="text-[11px] text-muted-foreground">This release came with {state.release}.</p>
+          <p className="text-[11px] text-muted-foreground">{t('game.repair.cameWith', { name: state.release })}</p>
         ) : null}
-        {state.releaseOff ? <p className="text-[11px] text-muted-foreground">The uploader left the emulator out of this release.</p> : null}
+        {state.releaseOff ? <p className="text-[11px] text-muted-foreground">{t('game.repair.uploaderLeftOut')}</p> : null}
         {state.keptOwn.length ? (
           <p className="text-[11px] text-muted-foreground">
-            The uploader kept this game&apos;s own Steam {state.keptOwn.length === 1 ? 'file' : 'files'}:{' '}
+            {t('game.repair.keptOwn', { count: state.keptOwn.length })}{' '}
             <span className="select-text break-all font-mono">{state.keptOwn.slice(0, 3).join(', ')}</span>
-            {state.keptOwn.length > 3 ? ` and ${state.keptOwn.length - 3} more` : ''}.
+            {state.keptOwn.length > 3 ? ` ${t('library.players.andMore', { count: state.keptOwn.length - 3 })}` : ''}
           </p>
         ) : null}
       </div>
-      {state.interrupted ? <p role="alert" className="text-xs text-destructive">A switch stopped halfway. Go back to the release&apos;s own files first.</p> : null}
+      {state.interrupted ? <p role="alert" className="text-xs text-destructive">{t('game.repair.stoppedHalfway')}</p> : null}
       {state.blocked ? (
         <p className="text-xs text-muted-foreground">{state.blocked}</p>
       ) : (
-        <ul className="grid gap-2" aria-label="Switch to">
+        <ul className="grid gap-2" aria-label={t('game.repair.switchTo')}>
           {state.choices.map((c) => (
             <li key={c.id} className="kryo-radius flex items-center gap-3 border border-border p-3">
               <span className="grid min-w-0 grow gap-0.5">
@@ -141,7 +143,7 @@ export function EmulatorRow({ gameId, backend }: { gameId: string; backend: Repa
                 <span className="text-[11px] leading-snug text-muted-foreground">{c.purpose}</span>
               </span>
               <Button size="sm" variant="outline" disabled={!!busy || state.interrupted} busy={busy === c.label} onClick={() => void switchTo(c.id, c.label)}>
-                Switch
+                {t('game.repair.switch')}
               </Button>
             </li>
           ))}
@@ -164,24 +166,24 @@ export function EmulatorRow({ gameId, backend }: { gameId: string; backend: Repa
       ))}
       {done && state.switched && !answer && !busy ? (
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" onClick={() => { setAnswer('working'); setDone('Good. The copy of the old files stays, in case you want to go back.') }}>
-            <Check className="size-3.5" aria-hidden /> Working
+          <Button size="sm" onClick={() => { setAnswer('working'); setDone(t('game.repair.goodCopyStays')) }}>
+            <Check className="size-3.5" aria-hidden /> {t('game.compat.works')}
           </Button>
           <Button size="sm" variant="outline" onClick={() => void report()}>
-            <X className="size-3.5" aria-hidden /> Not working
+            <X className="size-3.5" aria-hidden /> {t('game.compat.broken')}
           </Button>
         </div>
       ) : null}
       <div className="flex flex-wrap gap-2">
         {state.undo ? (
           <Button size="sm" variant="ghost" disabled={!!busy} busy={busy === 'restore'} onClick={() => void restore()}>
-            <RotateCcw className="size-3.5" aria-hidden /> Back to the release&apos;s own files
+            <RotateCcw className="size-3.5" aria-hidden /> {t('game.repair.backToOwn')}
           </Button>
         ) : null}
         <OpenStuckCache error={error} backend={backend} />
         {answer === 'broken' || error ? (
           <Button size="sm" variant="ghost" onClick={() => backend.openSupport().catch((e: unknown) => setError(errorText(e)))}>
-            <LifeBuoy className="size-3.5" aria-hidden /> Contact support
+            <LifeBuoy className="size-3.5" aria-hidden /> {t('game.repair.contactSupport')}
           </Button>
         ) : null}
       </div>
