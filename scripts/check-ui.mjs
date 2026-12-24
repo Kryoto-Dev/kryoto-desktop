@@ -1,5 +1,6 @@
 // Requires Playwright with Chromium. Run against `pnpm dev`: node scripts/check-ui.mjs.
 import assert from 'node:assert/strict'
+import { readFileSync, readdirSync } from 'node:fs'
 import { createRequire } from 'node:module'
 const { chromium } = createRequire(import.meta.url)('playwright')
 const browser = await chromium.launch({ headless: true, ...(process.env.PLAYWRIGHT_BROWSER_CHANNEL ? { channel: process.env.PLAYWRIGHT_BROWSER_CHANNEL } : {}) })
@@ -1914,6 +1915,87 @@ try {
       await hades.getByRole('button', { name: 'Reinstall', exact: true }).waitFor()
       assert.equal(await show.count(), 0)
     } finally { await pc.close() }
+  })
+  // The window's own minimum is 1000 px (MAIN_MIN), which 150% text makes 667;
+  // a Linux tiling window manager ignores it and gives a third of the screen.
+  // Everything fits from 420 up, in the languages with the longest words too.
+  await check('every page, setting and Properties tab fits a narrow window in English, German and Arabic', async () => {
+    const messages = new URL('../src/i18n/messages/', import.meta.url)
+    const read = file => JSON.parse(readFileSync(new URL(file, messages), 'utf8'))
+    const english = Object.assign({}, ...readdirSync(new URL('en/', messages)).filter(f => f.endsWith('.json')).map(f => read(`en/${f}`)))
+    // Text or a control that ends past the side of the window, or of the box
+    // that cuts it off. A box that scrolls sideways on purpose says so in its class.
+    const past = () => {
+      const out = new Set()
+      const own = e => [...e.childNodes].some(n => n.nodeType === 3 && n.data.trim())
+      for (const e of document.querySelectorAll('body *')) {
+        const control = e.matches('button,a[href],input,select,textarea,[role=button],[role=switch],[role=tab]')
+        if ((!control && !own(e)) || e.closest('pre,[aria-hidden=true],.sr-only') || !e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue
+        let box = e.getBoundingClientRect()
+        if (box.width < 2 || box.height < 2) continue
+        if (!control && getComputedStyle(e).textOverflow !== 'ellipsis') {
+          const range = document.createRange()
+          range.selectNodeContents(e)
+          box = range.getBoundingClientRect()
+        }
+        if (box.top >= innerHeight || box.bottom <= 0) continue
+        let left = 0, right = innerWidth, aside = false
+        for (let n = e.parentElement; n; n = n.parentElement) {
+          const css = getComputedStyle(n), at = n.getBoundingClientRect()
+          if (/overflow-x-(auto|scroll)|snap-x/.test(String(n.className)) || (css.overflowX === 'auto' && css.overflowY === 'hidden')) { aside = true; break }
+          if (css.overflowY !== 'visible' && (box.top >= at.bottom - 1 || box.bottom <= at.top + 1)) { aside = true; break }
+          if (css.overflowX !== 'visible') { left = Math.max(left, at.left); right = Math.min(right, at.right) }
+          if (css.position === 'fixed') break
+        }
+        if (!aside && (box.right > right + 1.5 || box.left < left - 1.5)) out.add(`${e.tagName.toLowerCase()} "${(e.getAttribute('aria-label') ?? e.textContent).trim().slice(0, 40)}" ${Math.round(box.left)}..${Math.round(box.right)} of ${Math.round(left)}..${Math.round(right)}`)
+      }
+      return [...out]
+    }
+    const found = []
+    const walk = async (language, width) => {
+      const words = language === 'en' ? english : { ...english, ...read(`drafts/${language}.json`) }
+      const pc = await browser.newPage({ viewport: { width, height: 1400 }, reducedMotion: 'reduce' })
+      pc.on('pageerror', e => failures.push(e.message))
+      await pc.route('**/api/i18n/apps/**', route => route.fulfill({ json: { messages: {}, offered: ['en', language], machine: [language] }, headers: { 'access-control-allow-origin': '*' } }))
+      await pc.addInitScript(lang => {
+        performance.setResourceTimingBufferSize(4000)
+        localStorage.setItem('kryo:runtimes-ask', 'never')
+        if (lang === 'en') return
+        localStorage.setItem('kryoto.language', lang)
+        localStorage.setItem('kryoto.language.offered', JSON.stringify(['en', lang]))
+        localStorage.setItem('kryoto.language.machine', JSON.stringify([lang]))
+      }, language)
+      const look = async name => { await pc.waitForTimeout(350); for (const what of await pc.evaluate(past)) found.push(`${language} ${width} ${name}: ${what}`) }
+      const go = async place => {
+        await pc.evaluate(async to => {
+          const url = performance.getEntriesByType('resource').map(r => r.name).find(u => u.includes('/src/lib/app-links.ts'))
+          ;(await import(url)).followAppLink(`https://kryo.to/app/${to}`)
+        }, place)
+        await pc.waitForTimeout(500)
+      }
+      try {
+        await pc.goto(base)
+        await pc.getByRole('button', { name: words['shell.accountMenu'], exact: true }).waitFor()
+        for (const place of ['library', 'downloads', 'friends', 'screenshots', ...['general', 'display', 'devices', 'storage', 'downloads', 'sounds', 'chat', 'runtimes', 'phone', 'controller', 'compat', 'logs', 'cloud', 'patchbay'].map(s => `settings/${s}`)]) {
+          await go(place)
+          await look(place)
+        }
+        await go('game/hollow-knight')
+        await look('game')
+        await pc.getByLabel(words['game.page.manage'], { exact: true }).first().click()
+        await pc.getByRole('menuitem', { name: words['game.menu.properties'], exact: true }).click()
+        const tabs = pc.getByRole('dialog').locator('nav button')
+        await tabs.first().waitFor()
+        const count = await tabs.count()
+        assert.ok(count >= 6, `Properties has its tabs (${count})`)
+        for (let i = 0; i < count; i++) {
+          await tabs.nth(i).click()
+          await look(`Properties ${await tabs.nth(i).innerText()}`)
+        }
+      } finally { await pc.close() }
+    }
+    await Promise.all(['en', 'de', 'ar'].flatMap(language => [420, 667].map(width => walk(language, width))))
+    assert.deepEqual(found, [])
   })
   assert.deepEqual(failures, [])
   console.log('All Desktop UI regressions passed')
