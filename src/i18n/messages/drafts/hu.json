@@ -3084,7 +3084,7 @@
   "shell.sites.chatBeside": "Csevegés a stream mellett",
   "shell.sites.chatFluxer": "Fluxer",
   "shell.sites.chatFluxerHint": "A csevegés gomb és az overlay Csevegés pontja a Kryoto Desktopon belül nyitja meg a Fluxert, a hívásokkal együtt. A fiókodban mentve.",
-  "shell.sites.chatFluxerHintPhone": "A Fluxer a Kryotón belül nyílik meg, a hívásokkal együtt. A fiókodban mentve.",
+  "shell.sites.chatFluxerHintPhone": "A Fluxer a Kryoto alkalmazásban nyílik meg, a hívásokkal együtt. A fiókodban mentve.",
   "shell.sites.chatKryoto": "Kryoto csevegés",
   "shell.sites.chatKryotoHint": "A Kryoto saját, végpontok között titkosított csevegése és hívásai a barátaiddal.",
   "shell.sites.chatProvider": "Csevegés",

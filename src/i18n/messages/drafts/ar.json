@@ -152,7 +152,7 @@
   "boot.setup.extrasTitle": "بعض الإضافات",
   "boot.setup.findGame": "ابحث عن لعبة",
   "boot.setup.folderBody": "تحصل كل لعبة هنا على مجلد خاص بها. يمكنك إضافة مجلدات أخرى، حتى على أقراص أخرى، من الإعدادات، ثم التخزين.",
-  "boot.setup.folderFreeOf": "‏{free} متاحة من {total}",
+  "boot.setup.folderFreeOf": "{free} متاحة من {total}",
   "boot.setup.folderLooking": "جارٍ فحص القرص",
   "boot.setup.folderTitle": "أين تُحفظ ألعابك",
   "boot.setup.fullChangelog": "سجل التغييرات الكامل",

@@ -152,7 +152,7 @@
   "boot.setup.extrasTitle": "כמה תוספות",
   "boot.setup.findGame": "מציאת משחק",
   "boot.setup.folderBody": "כל משחק מקבל כאן תיקייה משלו. אפשר להוסיף עוד תיקיות, גם בכוננים אחרים, בהגדרות, אחסון.",
-  "boot.setup.folderFreeOf": "‏{free} פנויים מתוך {total}",
+  "boot.setup.folderFreeOf": "{free} פנויים מתוך {total}",
   "boot.setup.folderLooking": "בודק את הכונן",
   "boot.setup.folderTitle": "לאן הולכים המשחקים שלכם",
   "boot.setup.fullChangelog": "יומן השינויים המלא",
