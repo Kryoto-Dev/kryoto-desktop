@@ -175,7 +175,9 @@ export function formatNumber(language: string, n: number): string {
   let format = numberFormats.get(locale)
   if (!format) {
     try {
-      format = new Intl.NumberFormat(locale)
+      // Italian and Hungarian: newer language data writes 1500, older 1.500, so the
+      // server and the browser disagreed on the same page. Always the point (or space).
+      format = /^(it|hu)(-|$)/.test(locale) ? new Intl.NumberFormat(locale, { useGrouping: true }) : new Intl.NumberFormat(locale)
     } catch {
       format = new Intl.NumberFormat('en')
     }
