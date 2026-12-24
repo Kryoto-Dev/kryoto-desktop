@@ -1767,6 +1767,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   const selectedCopy = useMemo(() => (selected ? copyLabel(selected, lib.games) : null), [selected, lib.games])
   const onDismissLibError = useCallback(() => lib.setError(null), [lib])
   const onSelectedContext = useCallback((x: number, y: number) => { if (selected) setCtx({ game: selected, x, y }) }, [selected])
+  const onPropertiesSelected = useCallback(() => { if (selected) setOverlay({ kind: 'props', id: selected.id }) }, [selected])
   const onRepairSelected = useCallback(() => { if (selected) setOverlay({ kind: 'props', id: selected.id, tab: 'repair' }) }, [selected])
   const onPlaySelected = useCallback(() => { if (selected) play(selected) }, [selected, play])
   const onPlayEntrySelected = useCallback((i: number | null) => { if (selected) playEntry(selected, i) }, [selected, playEntry])
@@ -1950,6 +1951,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
             onPlayVr={onPlayVrSelected}
             onStop={onStopSelected}
             gearItems={selectedGearItems}
+            onProperties={onPropertiesSelected}
             onStorePage={onStorePageSelected}
             onWeb={openWeb}
             onGetUpdate={onGetUpdateSelected}

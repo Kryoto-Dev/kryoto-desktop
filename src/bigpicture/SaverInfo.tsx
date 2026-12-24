@@ -91,7 +91,7 @@ export function SaverInfo({ games, info, clock }: { games: readonly LibraryGame[
         <Card key="downloads" label={t(phaseKey(d))}>
           <Line strong>{hidden ? t('bigpicture.screensaver.aGame') : quietTitle(d.meta.title)}</Line>
           <span className="flex items-baseline gap-[0.8em] whitespace-pre" style={{ fontSize: SIZE.text }}>
-            <PixelBar at={fraction} cells={16} className="text-foreground/80" />
+            <PixelBar at={fraction} cells={14} className="text-foreground/80" />
             <span className="tabular-nums text-muted-foreground">{Math.floor(fraction * 100)}%</span>
           </span>
           {active.length > 1 ? <Line muted>{t('bigpicture.screensaver.queued', { count: active.length - 1 })}</Line> : null}
@@ -220,9 +220,10 @@ function phaseKey(d: Download): string {
 function Card({ label, children, friends = false }: { label: string; children: ReactNode; friends?: boolean }) {
   return (
     <section
+      // A width and not a flex basis: the row is as wide as its cards ask, and a basis is not asked for, so every card came out narrower than its words.
       // Screensaver.tsx: a click here wakes it on Friends.
       data-saver-friends={friends ? '' : undefined}
-      className="k-card kryo-radius grid min-w-0 content-start gap-[0.7vmin] border border-border bg-card/90 px-[1.8vmin] py-[1.5vmin]" style={{ flex: `0 1 ${SIZE.card}` }}>
+      className="k-card kryo-radius grid min-w-0 content-start gap-[0.7vmin] border border-border bg-card/90 px-[1.8vmin] py-[1.5vmin]" style={{ width: SIZE.card }}>
       <h3 className="k-eyebrow m-0 truncate uppercase tracking-[0.25em] text-muted-foreground" style={{ fontSize: SIZE.label }}>
         {label}
       </h3>

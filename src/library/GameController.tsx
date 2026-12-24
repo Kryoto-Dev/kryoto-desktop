@@ -215,7 +215,7 @@ export function GameController({ game, onGeneral }: { game: LibraryGame; onGener
 
   return (
     <div className="grid gap-6">
-      <Section title="Controller" hint="What your controller does while this game runs. Changes save straight away.">
+      <Section title="Controller" hint="What your controller does while this game runs. This page saves as you change it.">
         <div className="grid gap-3">
           <Check checked={!view.own} onChange={(follow) => save(follow ? null : all)} label="Use the shared default" />
           <Segmented<PadMode>
@@ -332,10 +332,10 @@ export function GameController({ game, onGeneral }: { game: LibraryGame; onGener
               {REMAPPABLE.map((c) => (
                 <div key={c} className="flex items-center gap-3 px-2 py-1">
                   <PadBadge family={family} control={c} label={padLabel(family, c).long} />
-                  <span className="min-w-0 grow truncate text-xs text-foreground">{padLabel(family, c).long}</span>
+                  <span className="min-w-0 grow text-xs leading-tight text-foreground">{padLabel(family, c).long}</span>
                   <Dropdown<PadControl>
                     size="sm"
-                    className="w-32 shrink-0"
+                    className="w-36 shrink-0"
                     label={`${padLabel(family, c).long} acts as`}
                     value={actsAs(p.remap, c)}
                     emphasis={actsAs(p.remap, c) !== c}
@@ -399,10 +399,10 @@ export function GameController({ game, onGeneral }: { game: LibraryGame; onGener
               {BINDABLE.map((c) => (
                 <div key={c} className="flex items-center gap-3 px-2 py-1">
                   <PadBadge family={family} control={c} label={padLabel(family, c).long} />
-                  <span className="min-w-0 grow truncate text-xs text-foreground">{padLabel(family, c).long}</span>
+                  <span className="min-w-0 grow text-xs leading-tight text-foreground">{padLabel(family, c).long}</span>
                   <Dropdown
                     size="sm"
-                    className="w-32 shrink-0"
+                    className="w-36 shrink-0"
                     label={`${padLabel(family, c).long} presses`}
                     value={p.binds[c] ?? ''}
                     onChange={(v) => {
@@ -435,7 +435,7 @@ function StickRow({ title, value, onChange }: { title: string; value: StickUse; 
   return (
     <div className="flex items-center gap-3">
       <span className="min-w-0 grow text-xs text-foreground">{title}</span>
-      <Dropdown<StickUse> size="sm" className="w-32 shrink-0" label={title} value={value} onChange={onChange} options={STICKS} />
+      <Dropdown<StickUse> size="sm" className="w-36 shrink-0" label={title} value={value} onChange={onChange} options={STICKS} />
     </div>
   )
 }

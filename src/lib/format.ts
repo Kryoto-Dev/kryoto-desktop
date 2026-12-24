@@ -1,3 +1,7 @@
+const titles = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
+/** Titles in the order people read them: "11" before "101", capitals and accents beside their plain letters. */
+export const byTitle = (a: { title: string }, b: { title: string }) => titles.compare(a.title, b.title)
+
 /** Steam's wording for time played and when. */
 
 export function formatPlaytime(seconds: number): string {

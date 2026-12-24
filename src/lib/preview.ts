@@ -28,8 +28,10 @@ const remoteConsent = { signedIn: true, enabled: false, decided: false }
 export const previewBus = {
   on(event: string, fn: Handler) {
     if (!listeners.has(event)) listeners.set(event, new Set())
-    listeners.get(event)!.add(fn)
-    return () => listeners.get(event)?.delete(fn)
+    // Its own entry per call, as the app's: the same function listened with twice (StrictMode mounts twice) is not taken off by the first one's stop.
+    const own: Handler = (payload) => fn(payload)
+    listeners.get(event)!.add(own)
+    return () => listeners.get(event)?.delete(own)
   },
   emit(event: string, payload: unknown) {
     listeners.get(event)?.forEach((fn) => fn(payload))

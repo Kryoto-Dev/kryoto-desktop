@@ -5,7 +5,7 @@ import { openSettingsSection } from '@/lib/window'
 import { Button, Check, Label, MenuButton, Segmented } from '@/ui'
 import { useI18n } from '@/i18n'
 import { capsulesFor, type LibraryGame } from '@/lib/library'
-import { formatLastPlayed, formatPlaytime } from '@/lib/format'
+import { byTitle, formatLastPlayed, formatPlaytime } from '@/lib/format'
 import { formatBytes, isActive, isWorking, progressOf, type Download } from '@/lib/downloads'
 import { useHideAdult } from '@/lib/adult'
 import { STATUSES, STATUS_LABEL, isPlayStatus, useAdultFlags, type SavedEntry, type SavedStatus } from '@/hooks/useSaved'
@@ -148,7 +148,7 @@ export const LibraryHome = memo(function LibraryHome({
     () =>
       awayListed
         .filter((e) => inFilter(e.status, filter))
-        .sort((a, b) => (awaySort === 'added' ? b.updatedAt.localeCompare(a.updatedAt) : 0) || a.title.localeCompare(b.title, undefined, { sensitivity: 'base' })),
+        .sort((a, b) => (awaySort === 'added' ? b.updatedAt.localeCompare(a.updatedAt) : 0) || byTitle(a, b)),
     [awayListed, filter, awaySort],
   )
   const { sizes, measuring } = useDiskSizes(shown, sort === 'size')
@@ -163,12 +163,12 @@ export const LibraryHome = memo(function LibraryHome({
   const orderBy = settledSizes.current
   const sorted = useMemo(() => {
     const list = shown.slice()
-    if (sort === 'alpha' || (sort === 'size' && !Object.keys(orderBy).length)) list.sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }))
+    if (sort === 'alpha' || (sort === 'size' && !Object.keys(orderBy).length)) list.sort(byTitle)
     if (sort === 'recent') list.sort((a, b) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0))
     if (sort === 'playtime') list.sort((a, b) => b.playtimeSeconds - a.playtimeSeconds)
     if (sort === 'added') list.sort((a, b) => b.addedAt - a.addedAt)
     // Heaviest first; a game not measured yet, or with no folder, goes last.
-    if (sort === 'size') list.sort((a, b) => (orderBy[b.id]?.bytes ?? 0) - (orderBy[a.id]?.bytes ?? 0) || a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }))
+    if (sort === 'size') list.sort((a, b) => (orderBy[b.id]?.bytes ?? 0) - (orderBy[a.id]?.bytes ?? 0) || byTitle(a, b))
     return list
   }, [shown, sort, orderBy])
   // A status picked is what they came for: its games come first, without the Continue and Recent rows.

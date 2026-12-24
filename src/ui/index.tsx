@@ -88,6 +88,22 @@ type ButtonProps = Omit<React.ComponentProps<'button'>, 'onClick'> & {
   busyLabel?: ReactNode
 }
 
+/** A button's look, also for a link that is drawn as one: a button inside a link is two stops for the keyboard. */
+export function buttonCls(variant: NonNullable<ButtonProps['variant']> = 'outline', size: NonNullable<ButtonProps['size']> = 'md', className?: string) {
+  return cn(
+    'k-btn kryo-pill kryo-press inline-flex shrink-0 items-center justify-center gap-2 font-bold uppercase tracking-wider disabled:opacity-40',
+    `k-btn--${variant} k-btn--${size}`,
+    size === 'sm' && 'h-7 px-3 text-[10px]',
+    size === 'md' && 'h-9 px-4 text-[11px]',
+    size === 'lg' && 'h-12 px-8 text-sm tracking-[0.2em]',
+    variant === 'primary' && 'bg-primary text-primary-foreground hover:opacity-90',
+    variant === 'outline' && 'border border-border text-muted-foreground hover:border-foreground hover:text-foreground',
+    variant === 'ghost' && 'text-muted-foreground hover:bg-secondary hover:text-foreground',
+    variant === 'danger' && 'border border-destructive/50 text-destructive hover:bg-destructive hover:text-destructive-foreground',
+    className,
+  )
+}
+
 /** How long work runs before its button shows the matrix. */
 const BUSY_AFTER_MS = 120
 
@@ -136,23 +152,8 @@ export function Button({ variant = 'outline', size = 'md', className, busy = fal
       disabled={disabled || working}
       aria-busy={working || undefined}
       onClick={press}
-      className={cn(
-        'k-btn kryo-pill kryo-press inline-flex shrink-0 items-center justify-center gap-2 font-bold uppercase tracking-wider disabled:opacity-40',
-        `k-btn--${variant} k-btn--${size}`,
-        working && 'disabled:opacity-100',
-        // The mark takes the icon's place, beside the words.
-        visible && '[&>svg]:hidden',
-        size === 'sm' && 'h-7 px-3 text-[10px]',
-        size === 'md' && 'h-9 px-4 text-[11px]',
-        size === 'lg' && 'h-12 px-8 text-sm tracking-[0.2em]',
-        variant === 'primary' && 'bg-primary text-primary-foreground hover:opacity-90',
-        variant === 'outline' &&
-          'border border-border text-muted-foreground hover:border-foreground hover:text-foreground',
-        variant === 'ghost' && 'text-muted-foreground hover:bg-secondary hover:text-foreground',
-        variant === 'danger' &&
-          'border border-destructive/50 text-destructive hover:bg-destructive hover:text-destructive-foreground',
-        className,
-      )}
+      // The mark takes the icon's place, beside the words.
+      className={buttonCls(variant, size, cn(working && 'disabled:opacity-100', visible && '[&>svg]:hidden', className))}
     >
       {visible ? <Busy className="size-3 shrink-0" /> : null}
       {visible && busyLabel ? busyLabel : children}
@@ -711,7 +712,7 @@ export function Segmented<T extends string>({
   label?: string
 }) {
   return (
-    <div role="radiogroup" aria-label={label ?? options.map(o => o.label).join(' or ')} className="k-seg kryo-pill relative inline-flex w-fit flex-wrap gap-1 border border-border p-1">
+    <div role="radiogroup" aria-label={label ?? options.map(o => o.label).join(' or ')} className="k-seg relative inline-flex kryo-choices w-fit flex-wrap gap-1 border border-border p-1">
       <SlideInk of="seg" />
       {options.map((o) => (
         <button
