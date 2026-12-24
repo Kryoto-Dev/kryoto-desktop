@@ -58,6 +58,7 @@ mod logging;
 mod net;
 mod menus;
 mod moving;
+mod put_in;
 mod online;
 mod online_fix;
 mod steam_check;

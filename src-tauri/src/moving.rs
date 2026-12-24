@@ -19,6 +19,8 @@ use serde::{Deserialize, Serialize};
 
 /// In the top folder of a copy that is not finished: the folder it copies.
 pub const PARTIAL: &str = ".kryoto-moving.json";
+/// Beside it, a line for every file this copy wrote: what may go from it again.
+const WROTE: &str = ".kryoto-moving.files";
 const PART: &str = "kryoto-part";
 /// Files from this size on are flushed to the disk before they count as copied.
 const SYNC_FROM: u64 = 1024 * 1024;
@@ -47,22 +49,75 @@ pub fn copy(from: &Path, dest: &Path, progress: &mut dyn FnMut(u64)) -> std::io:
     // The game's own marker goes last: until then no scan of the library
     // folder can take the copy for an installed game.
     let mut last = Vec::new();
-    let mut copied = copy_level(from, dest, progress, &mut last)?;
+    std::fs::create_dir_all(dest)?;
+    let mut list = std::fs::OpenOptions::new().create(true).append(true).open(dest.join(WROTE))?;
+    let mut wrote = |to: &Path| {
+        if let (Ok(rel), Some(stamp)) = (to.strip_prefix(dest), kryoto_repair::community::stamp(to)) {
+            if let Ok(line) = serde_json::to_string(&(rel, stamp)) {
+                let _ = writeln!(list, "{line}");
+            }
+        }
+    };
+    let mut copied = copy_level(from, dest, progress, &mut last, &mut wrote)?;
     for (a, b) in last {
-        copied |= copy_file(&a, &b, progress)?;
+        if copy_file(&a, &b, progress)? {
+            wrote(&b);
+            copied = true;
+        }
     }
+    drop_deleted(from, dest)?;
     Ok(copied)
+}
+
+/// The files this copy wrote, with how they were then: the last word on each.
+fn wrote(dest: &Path) -> std::collections::BTreeMap<PathBuf, kryoto_repair::community::Stamp> {
+    let text = std::fs::read_to_string(dest.join(WROTE)).unwrap_or_default();
+    text.lines().filter_map(|l| serde_json::from_str(l).ok()).collect()
+}
+
+/// A file deleted from the game since it was copied (a mod taken out while the
+/// move was stopped, a save) would come back with the move: the copy of it goes.
+/// Only one this copy wrote itself, and as it wrote it.
+fn drop_deleted(from: &Path, dest: &Path) -> std::io::Result<()> {
+    let gone = |path: &Path| matches!(std::fs::symlink_metadata(path), Err(e) if e.kind() == std::io::ErrorKind::NotFound);
+    let deleted: Vec<PathBuf> = wrote(dest)
+        .into_iter()
+        .filter(|(rel, then)| gone(&from.join(rel)) && kryoto_repair::community::stamp(&dest.join(rel)).is_some_and(|now| now == *then))
+        .map(|(rel, _)| rel)
+        .collect();
+    // A drive that went away has none of its files either.
+    std::fs::read_dir(from)?;
+    for rel in deleted {
+        let path = dest.join(&rel);
+        #[cfg(windows)]
+        let _ = writable(&path);
+        std::fs::remove_file(&path)?;
+        for dir in rel.ancestors().skip(1).take_while(|d| !d.as_os_str().is_empty() && gone(&from.join(d))) {
+            if std::fs::remove_dir(dest.join(dir)).is_err() {
+                break;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The small files of the copy, which were not flushed one by one, on the disk
+/// too: the original goes next.
+pub fn settle(dest: &Path) -> std::io::Result<()> {
+    let small = wrote(dest).into_iter().filter(|(_, s)| s.size < SYNC_FROM).map(|(rel, _)| dest.join(rel)).collect();
+    crate::library::flush_all(small).map_err(std::io::Error::other)
 }
 
 /// The copy is whole: it is a game folder like any other from here on.
 pub fn finish(dest: &Path) -> std::io::Result<()> {
+    let _ = std::fs::remove_file(dest.join(WROTE));
     match std::fs::remove_file(dest.join(PARTIAL)) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
         _ => Ok(()),
     }
 }
 
-fn copy_level(from: &Path, to: &Path, progress: &mut dyn FnMut(u64), last: &mut Vec<(PathBuf, PathBuf)>) -> std::io::Result<bool> {
+fn copy_level(from: &Path, to: &Path, progress: &mut dyn FnMut(u64), last: &mut Vec<(PathBuf, PathBuf)>, wrote: &mut dyn FnMut(&Path)) -> std::io::Result<bool> {
     let mut copied = false;
     std::fs::create_dir_all(to)?;
     for entry in std::fs::read_dir(from)? {
@@ -81,12 +136,13 @@ fn copy_level(from: &Path, to: &Path, progress: &mut dyn FnMut(u64), last: &mut 
             continue;
         }
         if kind.is_dir() {
-            copied |= copy_level(&entry.path(), &target, progress, last)?;
+            copied |= copy_level(&entry.path(), &target, progress, last, wrote)?;
         } else if kind.is_file() {
             if entry.file_name() == crate::library::MARKER {
                 last.push((entry.path(), target));
-            } else {
-                copied |= copy_file(&entry.path(), &target, progress)?;
+            } else if copy_file(&entry.path(), &target, progress)? {
+                wrote(&target);
+                copied = true;
             }
         }
     }
@@ -208,6 +264,42 @@ mod tests {
 
     fn walkdir(dir: &Path) -> Vec<PathBuf> {
         std::fs::read_dir(dir).unwrap().flat_map(|e| { let p = e.unwrap().path(); if p.is_dir() { walkdir(&p) } else { vec![p] } }).collect()
+    }
+
+    /// A move stopped partway, and files deleted from the game before it went on:
+    /// they do not come back with it. What the copy did not write itself stays.
+    #[test]
+    fn a_file_deleted_while_a_move_was_stopped_does_not_come_back() {
+        let root = root("deleted");
+        let (from, dest) = game(&root);
+        std::fs::create_dir_all(from.join("mods")).unwrap();
+        std::fs::write(from.join("mods/loader.dll"), "mod").unwrap();
+        mark(&from, &dest).unwrap();
+        copy(&from, &dest, &mut |_| {}).unwrap();
+        std::fs::remove_dir_all(from.join("mods")).unwrap();
+        std::fs::remove_file(from.join("data/pak03.bin")).unwrap();
+        std::fs::remove_file(from.join("data/pak04.bin")).unwrap();
+        // Not as the copy wrote it, and not written by it at all.
+        std::fs::write(dest.join("data/pak04.bin"), "somebody's").unwrap();
+        std::fs::write(dest.join("mine.txt"), "mine").unwrap();
+        copy(&from, &dest, &mut |_| {}).unwrap();
+        assert!(!dest.join("mods").exists() && !dest.join("data/pak03.bin").exists());
+        assert!(dest.join("data/pak04.bin").is_file() && dest.join("mine.txt").is_file());
+        assert_eq!(missing(&from, &dest).unwrap(), None);
+        settle(&dest).unwrap();
+        finish(&dest).unwrap();
+        for extra in ["data/pak04.bin", "mine.txt"] {
+            std::fs::remove_file(dest.join(extra)).unwrap();
+        }
+        assert_eq!(contents(&dest), contents(&from));
+        // The original out of reach is not a game with every file deleted.
+        mark(&from, &dest).unwrap();
+        std::fs::remove_file(dest.join("data/pak05.bin")).unwrap();
+        copy(&from, &dest, &mut |_| {}).unwrap();
+        std::fs::rename(&from, root.join("unplugged")).unwrap();
+        assert!(drop_deleted(&from, &dest).is_err());
+        assert!(dest.join("data/pak05.bin").is_file());
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// Not a test by itself: the copy the next test kills. Slow on purpose.
