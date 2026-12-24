@@ -8,6 +8,7 @@ import { adultBlur, useShowAdult } from '@/lib/adult'
 import { offerShotSrc } from '@/lib/screenshots'
 import { PictureThumb, PictureViewer } from '@/ui/PictureViewer'
 import { CommunityBuildInfo } from './CommunityBuildInfo'
+import { useT } from '@/i18n'
 
 /** src-tauri community_offer.rs `OfferState`. */
 type OfferState = {
@@ -29,37 +30,37 @@ type Progress = { id: string; stage: string; done: number; total: number }
 /** src-tauri community_update.rs `UpdateCheck`. */
 type UpdateCheck = { available: boolean; steamBuildId: string | null; kryotoBuildId: string | null; reason: string | null }
 
+/** Message keys. */
 const OFFER_STATE: Record<string, string> = {
-  offered: 'Offered, waiting for the upload.',
-  uploading: 'Uploading.',
-  review: 'Sent. Staff will look at it; you will get a notification either way.',
-  rejected_auto: 'kryo.to turned it away.',
-  approved: 'Accepted, and live on kryo.to, credited to you.',
-  rejected: 'Staff turned it down.',
-  withdrawn: 'Withdrawn.',
+  offered: 'library.offer.state.offered',
+  uploading: 'library.offer.state.uploading',
+  review: 'library.offer.state.review',
+  rejected_auto: 'library.offer.state.rejectedAuto',
+  approved: 'library.offer.state.approved',
+  rejected: 'library.offer.state.rejected',
+  withdrawn: 'mobile.requests.withdrawn',
 }
 
-function minutes(s: number) {
-  return `${Math.floor(s / 60)} min`
-}
+const minutes = (s: number) => Math.floor(s / 60)
 
 /** The screenshots that go with the offer, so whoever sends them has seen them. */
 function OfferShots({ game, shots }: { game: LibraryGame; shots: string[] }) {
+  const t = useT()
   const [open, setOpen] = useState<number | null>(null)
   const blur = adultBlur(game.nsfw, useShowAdult())
   return (
     <>
-      <ul aria-label="Screenshots sent with the offer" className="m-0 grid list-none grid-cols-3 gap-2 p-0">
+      <ul aria-label={t('library.screenshotsSentWithTheOffer')} className="m-0 grid list-none grid-cols-3 gap-2 p-0">
         {shots.map((path, i) => (
           <li key={path}>
-            <PictureThumb src={offerShotSrc(path)} label={`Open screenshot ${i + 1} of ${shots.length}`} onOpen={() => setOpen(i)} blur={blur} className="kryo-radius aspect-video border border-border bg-muted" />
+            <PictureThumb src={offerShotSrc(path)} label={t('library.openScreenshotIOfCount', { i: i + 1, count: shots.length })} onOpen={() => setOpen(i)} blur={blur} className="kryo-radius aspect-video border border-border bg-muted" />
           </li>
         ))}
       </ul>
       {open !== null ? (
         <PictureViewer
           title={game.title}
-          pictures={shots.map((path, i) => ({ src: offerShotSrc(path), alt: `${game.title}, screenshot ${i + 1}`, adult: game.nsfw }))}
+          pictures={shots.map((path, i) => ({ src: offerShotSrc(path), alt: t('library.titleScreenshotI', { title: game.title, i: i + 1 }), adult: game.nsfw }))}
           index={open}
           onIndex={setOpen}
           onClose={() => setOpen(null)}
@@ -80,6 +81,7 @@ function OfferShots({ game, shots }: { game: LibraryGame; shots: string[] }) {
  *     does anything (community_offer.rs).
  */
 export function CommunityOfferCard({ game, running = false }: { game: LibraryGame; running?: boolean }) {
+  const t = useT()
   const [state, setState] = useState<OfferState | null>(null)
   const [works, setWorks] = useState(false)
   const [version, setVersion] = useState(false)
@@ -161,13 +163,14 @@ export function CommunityOfferCard({ game, running = false }: { game: LibraryGam
     return (
       <Card className="grid gap-3">
         <div className="flex items-center justify-between gap-2">
-          <Label>Your copy can be updated</Label>
+          <Label>{t('library.yourCopyCanBeUpdated')}</Label>
           <Download className="size-4 text-primary" aria-hidden />
         </div>
         <p className="text-xs leading-relaxed text-muted-foreground">
-          Steam has a newer build{check.steamBuildId ? <> ({check.steamBuildId})</> : null} than Kryoto&apos;s
-          {check.kryotoBuildId ? <> ({check.kryotoBuildId})</> : null}. Try it: Kryoto updates this copy from Steam, keeps its
-          emulator, and lets you undo it. If it works, you can offer it to everyone.
+          {check.steamBuildId && check.kryotoBuildId
+            ? t('library.offer.steamNewerBuilds', { steam: check.steamBuildId, kryoto: check.kryotoBuildId })
+            : t('library.offer.steamNewer')}{' '}
+          {t('library.offer.tryItHow')}
         </p>
         <CommunityBuildInfo />
         {progress ? (
@@ -177,7 +180,7 @@ export function CommunityOfferCard({ game, running = false }: { game: LibraryGam
           </div>
         ) : null}
         <Button variant="primary" disabled={busy || running} onClick={() => tryUpdate()}>
-          <Download className="size-3.5" /> {busy ? 'Updating…' : 'Try it'}
+          <Download className="size-3.5" /> {busy ? t('library.updating') : t('library.tryIt')}
         </Button>
         {error ? <p className="text-[11px] text-destructive">{error}</p> : null}
       </Card>
@@ -193,7 +196,7 @@ export function CommunityOfferCard({ game, running = false }: { game: LibraryGam
     const here = () => shown.current === id
     setError(null)
     try {
-      const path = await pickPath({ title: 'Choose a screenshot of the game running', extensions: ['png', 'jpg', 'jpeg'] })
+      const path = await pickPath({ title: t('library.chooseAScreenshotOfThe'), extensions: ['png', 'jpg', 'jpeg'] })
       if (typeof path !== 'string' || !path) return
       const next = await call<OfferState>('community_offer_add_shot', { id, path })
       if (here()) setState(next)
@@ -248,19 +251,24 @@ export function CommunityOfferCard({ game, running = false }: { game: LibraryGam
   return (
     <Card className="grid gap-3">
       <div className="flex items-center justify-between gap-2">
-        <Label>Your copy is newer than Kryoto&apos;s</Label>
+        <Label>{t('library.yourCopyIsNewerThan')}</Label>
         <CloudUpload className="size-4 text-primary" aria-hidden />
       </div>
       <p className="text-xs leading-relaxed text-muted-foreground">
-        It is {state.toVersion || 'a newer build'}
-        {state.kryotoVersion ? <>; kryo.to has {state.kryotoVersion}</> : null}. You can offer it, so everyone gets it. It is opt-in, and
-        Kryoto checks every file first.
+        {state.toVersion && state.kryotoVersion
+          ? t('library.offer.yoursAndKryotos', { yours: state.toVersion, kryoto: state.kryotoVersion })
+          : state.toVersion
+            ? t('library.offer.yours', { yours: state.toVersion })
+            : state.kryotoVersion
+              ? t('library.offer.newerThan', { kryoto: state.kryotoVersion })
+              : t('library.offer.newer')}{' '}
+        {t('library.offer.canOffer')}
       </p>
       <CommunityBuildInfo />
 
       {sent ? (
         <div className="grid gap-1.5">
-          <p className="text-xs text-foreground">{OFFER_STATE[state.offerState ?? ''] ?? 'Sent.'}</p>
+          <p className="text-xs text-foreground">{OFFER_STATE[state.offerState ?? ''] ? t(OFFER_STATE[state.offerState ?? '']!) : t('mobile.notify.sent')}</p>
           {shots}
           {state.reasons.length ? (
             <ul className="grid list-disc gap-1 pl-4 text-[11px] text-destructive">
@@ -270,12 +278,12 @@ export function CommunityOfferCard({ game, running = false }: { game: LibraryGam
           {bar}
           {unfinished && !busy ? (
             <Button variant="primary" onClick={() => send()}>
-              <CloudUpload className="size-3.5" /> Send the upload again
+              <CloudUpload className="size-3.5" /> {t('library.sendTheUploadAgain')}
             </Button>
           ) : null}
           {unfinished || state.offerState === 'review' ? (
             <Button variant="outline" onClick={() => cancel()}>
-              {busy ? 'Cancel the upload' : 'Withdraw the offer'}
+              {busy ? t('library.cancelTheUpload') : t('library.withdrawTheOffer')}
             </Button>
           ) : null}
         </div>
@@ -285,21 +293,21 @@ export function CommunityOfferCard({ game, running = false }: { game: LibraryGam
             <li className="flex items-start gap-2">
               <CheckIcon className={played && cleanExit ? 'mt-0.5 size-3.5 text-success' : 'mt-0.5 size-3.5 text-muted-foreground'} aria-hidden />
               <span>
-                Play it for {minutes(state.needSeconds)}: {minutes(state.playedSeconds)} so far
-                {!cleanExit ? <span className="text-destructive">, and it last ended with an error (code {state.exitCode})</span> : null}.
+                {t('library.offer.playItFor', { need: minutes(state.needSeconds), played: minutes(state.playedSeconds) })}
+                {!cleanExit ? <span className="text-destructive"> {t('library.offer.endedWithError', { code: String(state.exitCode) })}</span> : null}
               </span>
             </li>
             <li className="flex items-start gap-2">
               <Camera className={hasShot ? 'mt-0.5 size-3.5 text-success' : 'mt-0.5 size-3.5 text-muted-foreground'} aria-hidden />
               <span className="grid gap-1">
                 {hasShot
-                  ? `${state.shots.length} screenshot${state.shots.length === 1 ? '' : 's'} of it running.`
+                  ? t('library.offer.shots', { count: state.shots.length })
                   : state.autoShots
-                    ? 'A screenshot of it running: Kryoto takes one while you play.'
-                    : 'A screenshot of it running, taken while you play.'}
+                    ? t('library.aScreenshotOfItRunning')
+                    : t('library.aScreenshotOfItRunning2')}
                 {!state.autoShots || (!hasShot && played) ? (
                   <Button size="sm" variant="outline" className="justify-self-start" onClick={() => addShot()}>
-                    <ImagePlus className="size-3.5" /> Add a screenshot
+                    <ImagePlus className="size-3.5" /> {t('library.addAScreenshot')}
                   </Button>
                 ) : null}
               </span>
@@ -307,8 +315,8 @@ export function CommunityOfferCard({ game, running = false }: { game: LibraryGam
           </ul>
           {shots}
           <div className="grid gap-1.5">
-            <Check checked={works} onChange={setWorks} label="The game works on this build" />
-            <Check checked={version} onChange={setVersion} label={`It really is ${state.toVersion || 'the newer build'}`} />
+            <Check checked={works} onChange={setWorks} label={t('library.theGameWorksOnThis')} />
+            <Check checked={version} onChange={setVersion} label={state.toVersion ? t('library.offer.itReallyIs', { version: state.toVersion }) : t('library.offer.itReallyIsNewer')} />
           </div>
           {state.reasons.length ? (
             <ul className="grid list-disc gap-1 pl-4 text-[11px] text-destructive">
@@ -317,11 +325,11 @@ export function CommunityOfferCard({ game, running = false }: { game: LibraryGam
           ) : null}
           {bar}
           <Button variant="primary" disabled={busy || running || !played || !cleanExit || !hasShot || !works || !version} onClick={() => send()}>
-            <CloudUpload className="size-3.5" /> {busy ? 'Offering…' : 'Offer it to Kryoto'}
+            <CloudUpload className="size-3.5" /> {busy ? t('library.offering') : t('library.offerItToKryoto')}
           </Button>
           {busy ? (
             <Button variant="outline" onClick={() => cancel()}>
-              Cancel the upload
+              {t('library.cancelTheUpload')}
             </Button>
           ) : null}
         </>
