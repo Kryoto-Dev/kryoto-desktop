@@ -341,7 +341,6 @@
   "game.properties.kUsername": "K// username",
   "game.properties.keepMyFilesAsThey": "Keep my files as they are",
   "game.properties.keepMyFilesHint": "For a game you changed, like a mod or an online fix: Kryoto stops offering updates and asking to repair it, and Play always starts what is in the folder. Turn it off to get updates again.",
-  "game.properties.kryoToGame": "kryo.to/game/...",
   "game.properties.languageBuild": "Written into the game's emulator files each time it starts. These are the languages this build has.",
   "game.properties.languageWritten": "Written into the game's emulator files each time it starts. It only changes if the game has that language.",
   "game.properties.launchHint": "Same as Steam's box: extra arguments like <args></args>, or <line></line> to set environment variables and wrap the game.",

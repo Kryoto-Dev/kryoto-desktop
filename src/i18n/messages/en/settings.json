@@ -53,7 +53,6 @@
   "settings.compat.giveGamesFullSpeedInstall": "Give games full speed (install GameMode first)",
   "settings.compat.installedOnThisComputer": "Installed on this computer",
   "settings.compat.noProtonOrWineOn": "No Proton or Wine on this computer yet.",
-  "settings.compat.none": "No Proton or Wine found. Get Proton in Settings, Compatibility, then reopen this.",
   "settings.compat.noneFound": "No Proton or Wine found. Get Proton in Settings, Running games, then reopen this.",
   "settings.compat.pathToProtonOrWine": "Path to Proton or Wine",
   "settings.compat.protonHint": "Proton runs Windows games on Linux. Kryoto gets it for you, like Steam does.",
