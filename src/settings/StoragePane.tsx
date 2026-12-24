@@ -221,7 +221,7 @@ export function StoragePane({ onChanged }: { onChanged: () => void }) {
   const pickedGames = folder?.games.filter((g) => picked.has(g.id)) ?? []
 
   return (
-    <div className="grid gap-5">
+    <div className="grid grid-cols-1 gap-5">
       {data.unfinished?.map((note) => (
         <p key={note} role="status" className="text-[11px] text-warning">
           {note}
@@ -297,7 +297,7 @@ export function StoragePane({ onChanged }: { onChanged: () => void }) {
       {folder ? (
         <>
           <section className="grid gap-3">
-            <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start justify-between gap-3 max-sm:flex-wrap">
               <div className="grid min-w-0 gap-1">
                 <p className="kryo-ascii-art select-text truncate text-[11px] text-foreground">{folder.path}</p>
                 <Caption>
@@ -329,19 +329,19 @@ export function StoragePane({ onChanged }: { onChanged: () => void }) {
               </div>
             </div>
             <DriveBar f={folder} gamesBytes={gamesBytes} />
-            <dl className="grid grid-cols-3 gap-x-6 gap-y-1 text-[10px] uppercase tracking-wider text-muted-foreground">
+            <dl className="grid grid-cols-3 gap-x-6 gap-y-1 max-sm:grid-cols-1 text-[10px] uppercase tracking-wider text-muted-foreground">
               <Legend tone="games" label={t('settings.storage.kryotoGames')} value={measuring ? '...' : formatBytes(gamesBytes)} />
               <Legend tone="other" label={t('settings.storage.other')} value={measuring ? '...' : formatBytes(Math.max(0, folder.total - folder.free - gamesBytes))} />
               <Legend tone="free" label={t('settings.storage.free')} value={formatBytes(folder.free)} />
             </dl>
           </section>
 
-          <section className="grid gap-2">
-            <div className="flex items-center justify-between gap-3">
+          <section className="grid grid-cols-1 gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <Caption>
                 {t('settings.storage.count', { count: folder.games.length })}
               </Caption>
-              <div className="flex items-center gap-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
                 {others.length ? (
                   <>
                     <Dropdown
@@ -695,17 +695,17 @@ function GameTable({
   const found = words ? sorted.filter((g) => g.title.toLowerCase().includes(words)) : sorted
   const shown = words || all ? found : found.slice(0, ROWS)
   return (
-    <div className="grid gap-2">
+    <div className="grid grid-cols-1 gap-2">
       {games.length > ROWS ? <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('settings.storage.searchCountGames', { count: games.length })} aria-label={t('settings.storage.searchThese')} className={inputCls} /> : null}
       <div className="kryo-radius overflow-hidden border border-border">
-      <div className="grid grid-cols-[28px_1fr_110px_96px] gap-3 border-b border-border bg-card px-3 py-2 text-[10px] uppercase tracking-wider text-muted-foreground">
+      <div className="grid grid-cols-[28px_minmax(0,1fr)_110px_96px] gap-3 border-b max-sm:grid-cols-[28px_minmax(0,1fr)_72px_60px] border-border bg-card px-3 py-2 text-[10px] uppercase tracking-wider text-muted-foreground">
         <span />
         <span>{t('shell.sites.name')}</span>
         <span>{t('common.sortLastPlayed')}</span>
         <span className="text-right">{t('game.page.size')}</span>
       </div>
       {shown.map((g) => (
-        <div key={g.id} className="grid grid-cols-[28px_1fr_110px_96px] items-center gap-3 border-b border-border px-3 py-2 last:border-b-0">
+        <div key={g.id} className="grid grid-cols-[28px_minmax(0,1fr)_110px_96px] items-center gap-3 border-b max-sm:grid-cols-[28px_minmax(0,1fr)_72px_60px] border-border px-3 py-2 last:border-b-0">
           {onToggle && !g.blocked ? (
             <Check checked={!!picked?.has(g.id)} onChange={() => onToggle(g.id)} label={<span className="sr-only">{t('settings.storage.selectTitle', { title: g.title })}</span>} />
           ) : onRemove ? (

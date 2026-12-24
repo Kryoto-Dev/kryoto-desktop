@@ -249,7 +249,7 @@ export function Modal({
           {children}
         </div>
         {footer ? (
-          <footer className="k-dialog__foot flex items-center justify-end gap-2 border-t border-border bg-background/40 px-5 py-3">
+          <footer className="k-dialog__foot flex flex-wrap items-center justify-end gap-2 border-t border-border bg-background/40 px-5 py-3">
             {footer}
           </footer>
         ) : null}
@@ -274,8 +274,8 @@ export function Panes<T extends string>({
   // window (or a big text size) left the row as tall as the tab list, so the
   // dialog cut off the bottom of both and nothing could reach it (Properties, 2026-11-21).
   return (
-    <div className="-m-5 grid h-[calc(100%+2.5rem)] min-h-0 grid-cols-[minmax(0,180px)_minmax(0,1fr)] grid-rows-[minmax(0,1fr)]">
-      <nav aria-label="Sections" className="k-rail relative grid min-h-0 content-start gap-1 overflow-y-auto border-r border-border p-3">
+    <div className="-m-5 grid h-[calc(100%+2.5rem)] min-h-0 grid-cols-[minmax(0,180px)_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] max-sm:grid-cols-1 max-sm:grid-rows-[auto_minmax(0,1fr)]">
+      <nav aria-label="Sections" className="k-rail relative grid min-h-0 content-start gap-1 overflow-y-auto border-r border-border p-3 max-sm:flex max-sm:flex-wrap max-sm:border-b max-sm:border-r-0">
         <SlideInk of="rail" />
         {tabs.map(([id, label]) => (
           <button
@@ -294,7 +294,7 @@ export function Panes<T extends string>({
           </button>
         ))}
       </nav>
-      <div key={current} className="kryo-tab-pane grid min-h-0 content-start gap-6 overflow-auto p-5">{children}</div>
+      <div key={current} className="kryo-tab-pane grid min-h-0 grid-cols-1 content-start gap-6 overflow-auto p-5">{children}</div>
     </div>
   )
 }
@@ -312,7 +312,7 @@ export function Section({ title, children, hint, anchor }: {
 }) {
   const small = useContext(GroupHeadings)
   return (
-    <section id={anchorId(anchor ?? anchorOf(title))} className="k-section grid gap-2.5">
+    <section id={anchorId(anchor ?? anchorOf(title))} className="k-section grid grid-cols-1 gap-2.5">
       {small ? (
         <span className="k-choices__label k-eyebrow text-[10px] uppercase tracking-[0.2em] text-muted-foreground">{title}</span>
       ) : (
@@ -906,7 +906,7 @@ export function AsciiBar({
       aria-valuemax={100}
       className={cn('k-progress inline-flex max-w-full items-baseline gap-2 text-xs leading-none', className)}
     >
-      <PixelBar at={fraction} cells={cells} />
+      <PixelBar at={fraction} cells={cells} className="shrink!" />
       {showPct ? (
         <span className="w-12 text-right tabular-nums text-muted-foreground">
           {fraction === null ? '···' : `${(fraction * 100).toFixed(fraction >= 0.995 ? 0 : 1)}%`}

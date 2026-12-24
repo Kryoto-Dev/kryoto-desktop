@@ -298,7 +298,7 @@ export function ControllerPane() {
             : t('settings.controller.buttonsLinux')
         }
       >
-        <div className="grid gap-x-6 gap-y-1 sm:grid-cols-2">
+        <div className="grid gap-x-6 gap-y-1 lg:grid-cols-2">
           {REMAPPABLE.map((c) => {
             const job = actsAs(prefs.remap, c)
             const lit = pressed.has(c) || focus === c

@@ -113,7 +113,7 @@ export function SettingsPage({
 
   return (
     // A narrow window (under 768 px): the rail keeps its icons, each named on hover and to screen readers.
-    <div className="grid min-h-0 grow grid-cols-[232px_1fr] max-md:grid-cols-[52px_1fr]">
+    <div className="grid min-h-0 grow grid-cols-[232px_minmax(0,1fr)] max-md:grid-cols-[52px_minmax(0,1fr)]">
       <nav aria-label={t('shell.menu.settings')} className="relative flex min-h-0 flex-col gap-5 overflow-auto border-r border-border bg-card/40 p-3 max-md:gap-3 max-md:p-1.5">
         <SlideInk of="rail" />
         <ProfileLink username={guest ? null : account.username} className="flex items-center gap-2.5 px-2 pt-2 focus-visible:outline-2 focus-visible:outline-primary">
@@ -306,7 +306,7 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
   return (
     <div className="min-h-0 overflow-auto">
       {/* The controller page is wider: the drawing and its labels need the room. */}
-      <div className={cn('mx-auto grid gap-7 px-8 py-8', section === 'devices' && account.controller ? 'max-w-5xl' : 'max-w-3xl')}>
+      <div className={cn('mx-auto grid grid-cols-1 gap-7 px-8 py-8 max-sm:px-4', section === 'devices' && account.controller ? 'max-w-5xl' : 'max-w-3xl')}>
         <header className="flex items-center justify-between gap-4">
           <h1 className="text-xl font-bold text-foreground">{title[section]}</h1>
           <span className="flex items-center gap-5">
@@ -316,7 +316,7 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
           </span>
         </header>
 
-        <div className={cn('grid gap-7', settled ? 'kryo-tab-pane' : 'opacity-0')}>
+        <div className={cn('grid grid-cols-1 gap-7', settled ? 'kryo-tab-pane' : 'opacity-0')}>
         {section === 'storage' ? (
           <>
             <StoragePane onChanged={() => void settingsApi.get().then((v) => setS((cur) => (cur ? { ...cur, libraryDir: v.libraryDir, libraryFolders: v.libraryFolders } : v)))} />

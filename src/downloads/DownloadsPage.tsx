@@ -103,7 +103,7 @@ export function DownloadsPage({
   }
 
   return (
-    <div className="grid min-h-0 grow content-start gap-8 overflow-auto p-6">
+    <div className="grid min-h-0 grow grid-cols-1 content-start gap-8 overflow-auto p-6 max-sm:p-4">
       {error ? <div role="alert" className="flex items-center gap-3 text-xs text-destructive"><p>{error}</p><Button size="sm" onClick={onRetry}>{t('chat.setup.retry')}</Button></div> : null}
       {listError ? <p role="alert" className="text-xs text-destructive">{listError}</p> : null}
       {/* Already downloaded (a browser, a mirror): installed from the file instead. A drop on this page does the same. */}
@@ -198,7 +198,7 @@ function Updates({ games, updates, onOpenGame, onError }: { games: LibraryGame[]
       {games.map((g) => {
         const u = updates.get(g.id)!
         return (
-          <div key={g.id} className="kryo-radius grid grid-cols-[96px_1fr_auto] items-center gap-4 border border-border bg-card p-3">
+          <div key={g.id} className="kryo-radius grid grid-cols-[96px_minmax(0,1fr)_auto] items-center max-sm:grid-cols-[96px_minmax(0,1fr)] max-sm:[&>:last-child]:col-span-2 max-sm:[&>:last-child]:justify-self-end gap-4 border border-border bg-card p-3">
             <button type="button" onClick={() => onOpenGame(g.id)} aria-label={t('downloads.openGame', { title: g.title })} title={t('downloads.openGame', { title: g.title })} className="kryo-radius block w-full transition-opacity hover:opacity-85">
               <Art adult={g.nsfw} src={capsulesFor(g)[0]} fallback={capsulesFor(g).slice(1)} title={g.title} where="downloads" className="kryo-radius aspect-[460/215] w-full object-cover" />
             </button>
@@ -690,11 +690,11 @@ function Current({ d, update, open }: { d: Dl; update: boolean; open: (() => voi
   // The same figure as the rail and the bottom bar, so all three agree and it never runs back to nothing between phases.
   const fraction = d.kdn ? (d.extractTotal ? progressOf(d) : null) : resolving || (extracting && !d.extractTotal) || (!extracting && !d.total) ? null : progressOf(d)
   return (
-    <section className="kryo-radius kryo-in grid grid-cols-[260px_1fr] gap-6 border border-border bg-card p-5">
+    <section className="kryo-radius kryo-in grid grid-cols-[260px_minmax(0,1fr)] gap-6 max-md:grid-cols-[150px_minmax(0,1fr)] max-sm:grid-cols-1 border border-border bg-card p-5">
       <Banner d={d} open={open} />
-      <div className="grid content-start gap-4">
-        <div className="flex items-start justify-between gap-4">
-          <div className="grid gap-1">
+      <div className="grid min-w-0 grid-cols-1 content-start gap-4">
+        <div className="flex items-start justify-between gap-4 max-md:flex-wrap">
+          <div className="grid min-w-0 gap-1">
             <Caption className="flex items-center gap-2">
               <StatusGlyph d={d} className="size-3" />
               {update ? `${t('updates.fact')} · ` : ''}
@@ -736,7 +736,7 @@ function Current({ d, update, open }: { d: Dl; update: boolean; open: (() => voi
               {t('downloads.page.gettingAddress', { host: d.mirror?.host ?? t('downloads.page.theMirror') })}
             </p>
           ) : (
-            <dl className="grid grid-cols-[repeat(4,minmax(0,11rem))] gap-x-6">
+            <dl className="grid grid-cols-[repeat(4,minmax(0,11rem))] gap-x-6 max-lg:grid-cols-2 max-lg:gap-y-4">
               {extracting ? (
                 <>
                   <Stat label={t('downloads.page.speed')} value={unpackRate > 0 ? formatSpeed(unpackRate, bits) : '...'} />
@@ -772,7 +772,7 @@ function Current({ d, update, open }: { d: Dl; update: boolean; open: (() => voi
             </p>
           ) : !extracting && !resolving && d.kdn ? (
             /* As Steam draws them: what comes in, and what goes on the disk. */
-            <dl className="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-2 text-[10px] uppercase tracking-wider text-muted-foreground">
+            <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 text-[10px] uppercase tracking-wider text-muted-foreground">
               <dt>{t('kdn.network')}</dt>
               <dd className="m-0 min-w-0 overflow-hidden"><AsciiSpark samples={samples} width={48} /></dd>
               <dt>{t('kdn.disk')}</dt>
@@ -828,14 +828,14 @@ function Row({
               ? phaseOf(t, d)
               : t('downloads.page.queued')
   return (
-    <div className="kryo-radius grid grid-cols-[150px_1fr_auto] items-center gap-4 border border-border bg-card p-3">
+    <div className="kryo-radius grid grid-cols-[150px_minmax(0,1fr)_auto] items-center gap-4 max-md:grid-cols-[96px_minmax(0,1fr)] border border-border bg-card p-3">
       <Banner d={d} open={open} />
       <div className="grid min-w-0 gap-1.5">
         <span className="flex min-w-0 items-center gap-2">
           <b className="truncate text-sm text-foreground">{d.meta.title}</b>
           <BranchTag branch={d.meta.steamBranch} title={d.meta.title} />
         </span>
-        <span className="flex items-center gap-2 text-[10px] uppercase tracking-wider text-muted-foreground">
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] uppercase tracking-wider text-muted-foreground">
           <StatusGlyph d={d} className="size-2.5" />
           {update ? `${t('updates.fact')} · ` : ''}
           {status}
@@ -866,7 +866,7 @@ function Row({
           </span>
         ) : null}
       </div>
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2 max-md:col-span-2 max-md:flex-wrap max-md:justify-end">
         {queue && !(queue.first && queue.last) ? (
           <div className="flex items-center gap-1">
             {!queue.first ? (

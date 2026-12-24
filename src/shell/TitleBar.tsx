@@ -28,7 +28,7 @@ import type { Inbox, News } from '@/hooks/useInbox'
  * loses room and not features. There is no menu bar: what it held lives in
  * the tabs, the account menu and the Library (owner, 2026-11-06).
  */
-export const FOLD = { tabIcons: 1, addIcon: 2, address: 3, news: 4, kryos: 5, fullscreen: 6, profile: 7, labels: 8 }
+export const FOLD = { tabIcons: 1, addIcon: 2, address: 3, news: 4, kryos: 5, fullscreen: 6, profile: 7, labels: 8, name: 9, site: 10 }
 
 /**
  * How far the row has to fold to fit, measured and not guessed from the window:
@@ -57,7 +57,7 @@ export function useRowFold(content: string, rev = 0) {
   useLayoutEffect(() => {
     // The navigation takes what is left, so it is where the row runs out.
     const nav = row.current?.querySelector('nav')
-    if (nav && nav.scrollWidth > nav.clientWidth && fold < FOLD.labels) setFold(fold + 1)
+    if (nav && nav.scrollWidth > nav.clientWidth && fold < FOLD.site) setFold(fold + 1)
   }, [fold, width, content, rev])
   return { row, fold }
 }
@@ -234,7 +234,7 @@ export function TitleBar({
         <div className="kryo-pill flex h-7 items-center gap-1 border border-border pl-0.5 pr-1 text-[11px] text-foreground">
           <ProfileLink username={account.guest ? null : account.username} className="kryo-pill inline-flex min-w-0 items-center gap-2 hover:text-primary focus-visible:outline-2 focus-visible:outline-primary">
               <Face url={account.avatarUrl} name={initial} className="size-6 text-[10px]" />
-              <span className="max-w-40 truncate"><TeamName username={account.guest ? null : account.username}>{account.displayName || account.username}</TeamName></span>
+              <span className={fold >= FOLD.name ? 'sr-only' : 'max-w-40 truncate'}><TeamName username={account.guest ? null : account.username}>{account.displayName || account.username}</TeamName></span>
           </ProfileLink>
           <MenuButton native="account" label={t('shell.accountMenu')} align="right" items={accountMenu} className="kryo-pill grid place-items-center p-1 text-muted-foreground hover:text-foreground" trigger={<span className="relative inline-flex"><ChevronDown className="size-3" aria-hidden />{newSettings ? <NewDot className="absolute -right-1 -top-1" /> : null}</span>} />
         </div>

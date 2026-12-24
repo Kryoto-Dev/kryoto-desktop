@@ -44,6 +44,8 @@ import {
   Search as SearchIcon,
   Power,
   Pin,
+  RotateCw,
+  ShieldBan,
   MessagesSquare,
 } from '@/ui/pixel-icons'
 import { ACTION_FAILED_EVENT, Button, ContextMenu, Modal, type MenuEntry } from '@/ui'
@@ -1549,6 +1551,13 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   )
   const folded: MenuEntry[] = [
     ...(fold >= FOLD.fullscreen ? [{ label: t('shell.fullScreen'), hint: 'F11', onSelect: () => void toggleFullscreen() }] : []),
+    // The address went too: what its row did is here.
+    ...(fold >= FOLD.site
+      ? [
+          { label: t('shell.webView.reload'), icon: <RotateCw />, onSelect: () => web.reload() },
+          { label: settings?.blockAds ?? true ? t('shell.webView.adblockOn') : t('shell.webView.adblockOff'), icon: <ShieldBan />, onSelect: () => setOverlay({ kind: 'adblock' }) },
+        ]
+      : []),
   ]
   const foldedProfile: MenuEntry[] =
     fold >= FOLD.profile
@@ -2148,6 +2157,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
                 onAdblock={() => setOverlay({ kind: 'adblock' })}
                 compact={fold >= FOLD.addIcon}
                 narrow={fold >= FOLD.address}
+                bare={fold >= FOLD.site}
               />
             }
           />
@@ -2395,7 +2405,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
           <div className="grid justify-items-center gap-5 py-4 text-center">
             <LogoMotion scene={SCENES.all} stage={{ W: 150, H: 50, S: 3, s: 2 }} unit={2} title="kryo.to" className="-my-2" />
             <p className="text-[10px] uppercase tracking-[0.3em] text-muted-foreground">Kryoto Desktop {__APP_VERSION__}</p>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap justify-center gap-2">
               <Button size="sm" onClick={() => { setOverlay(null); openWeb('/changelog') }}>
                 {t('shell.about.changelog')}
               </Button>
