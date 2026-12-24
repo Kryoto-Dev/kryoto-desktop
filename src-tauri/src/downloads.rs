@@ -8610,7 +8610,7 @@ mod tests {
     /// archive or, once that is used up, from what lies beside the game.
     #[tokio::test(flavor = "multi_thread")]
     async fn an_archive_cut_off_going_in_is_finished() {
-        let (app, data) = crate::put_in::tests::app("put-in-archive");
+        let (app, _data) = crate::put_in::tests::app("put-in-archive");
         let h = app.handle();
         let tmp = tempfile::tempdir().unwrap();
         let (game, staging, archive) = (tmp.path().join("Half"), tmp.path().join(".Half.installing"), tmp.path().join("half.zip"));
@@ -8720,7 +8720,6 @@ mod tests {
         } else {
             eprintln!("no folder that tells names apart here: the case part did not run");
         }
-        let _ = std::fs::remove_dir_all(data);
     }
 
     /// "Start the game" needs a game that is really there; a failed download
