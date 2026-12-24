@@ -391,7 +391,8 @@
   gap: 2px;
   padding: 2px;
   border: 0;
-  border-radius: var(--shelf-radius-pill);
+  /* Half of one row: a pill while the choices fit on one, and round corners the choices sit inside when they take two. */
+  border-radius: min(var(--shelf-radius-pill), 20px);
   background: var(--muted);
   box-shadow: inset 0 0 0 1px var(--border-control);
 }

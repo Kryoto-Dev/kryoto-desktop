@@ -2,6 +2,7 @@ import { useEffect, useMemo } from 'react'
 import { ArrowUpRight, Play, Power } from '@/ui/pixel-icons'
 import { AsciiBar, Button, Caption } from '@/ui'
 import { Box } from '@/boot/Boot'
+import { byTitle } from '@/lib/format'
 import { DIRECT_DOWNLOAD, explainUpdateError, updateFraction, updates, useUpdates } from '@/lib/updates'
 import { exitApp, openExternal, setStoreVisible } from '@/lib/window'
 import { useLibrary } from '@/hooks/useLibrary'
@@ -32,7 +33,7 @@ export function RequiredUpdate({ required }: { required: RequiredState }) {
   }, [])
 
   const games = useMemo(
-    () => lib.games.filter((g) => !g.hidden).sort((a, b) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0) || a.title.localeCompare(b.title)),
+    () => lib.games.filter((g) => !g.hidden).sort((a, b) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0) || byTitle(a, b)),
     [lib.games],
   )
   const working = state.status === 'downloading' || state.status === 'ready'

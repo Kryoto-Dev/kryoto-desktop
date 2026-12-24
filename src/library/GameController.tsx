@@ -334,10 +334,10 @@ export function GameController({ game, onGeneral }: { game: LibraryGame; onGener
               {REMAPPABLE.map((c) => (
                 <div key={c} className="flex items-center gap-3 px-2 py-1">
                   <PadBadge family={family} control={c} label={padLabel(family, c).long} />
-                  <span className="min-w-0 grow truncate text-xs text-foreground">{padLabel(family, c).long}</span>
+                  <span className="min-w-0 grow text-xs leading-tight text-foreground">{padLabel(family, c).long}</span>
                   <Dropdown<PadControl>
                     size="sm"
-                    className="w-32 shrink-0"
+                    className="w-36 shrink-0"
                     label={t('game.controller.actsAs', { button: padLabel(family, c).long })}
                     value={actsAs(p.remap, c)}
                     emphasis={actsAs(p.remap, c) !== c}
@@ -401,10 +401,10 @@ export function GameController({ game, onGeneral }: { game: LibraryGame; onGener
               {BINDABLE.map((c) => (
                 <div key={c} className="flex items-center gap-3 px-2 py-1">
                   <PadBadge family={family} control={c} label={padLabel(family, c).long} />
-                  <span className="min-w-0 grow truncate text-xs text-foreground">{padLabel(family, c).long}</span>
+                  <span className="min-w-0 grow text-xs leading-tight text-foreground">{padLabel(family, c).long}</span>
                   <Dropdown
                     size="sm"
-                    className="w-32 shrink-0"
+                    className="w-36 shrink-0"
                     label={t('game.controller.presses', { button: padLabel(family, c).long })}
                     value={p.binds[c] ?? ''}
                     onChange={(v) => {
@@ -438,7 +438,7 @@ function StickRow({ title, value, onChange }: { title: string; value: StickUse; 
   return (
     <div className="flex items-center gap-3">
       <span className="min-w-0 grow text-xs text-foreground">{title}</span>
-      <Dropdown<StickUse> size="sm" className="w-32 shrink-0" label={title} value={value} onChange={onChange} options={STICKS.map((s) => ({ ...s, label: s.value === 'wasd' ? s.label : t(s.label) }))} />
+      <Dropdown<StickUse> size="sm" className="w-36 shrink-0" label={title} value={value} onChange={onChange} options={STICKS.map((s) => ({ ...s, label: s.value === 'wasd' ? s.label : t(s.label) }))} />
     </div>
   )
 }

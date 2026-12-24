@@ -824,7 +824,7 @@ function Row({
           ? t('bigpicture.setup.failed')
           : d.status === 'paused'
             ? t('downloads.preloads.paused')
-            : d.status === 'resolving'
+            : isWorking(d)
               ? phaseOf(t, d)
               : t('downloads.page.queued')
   return (

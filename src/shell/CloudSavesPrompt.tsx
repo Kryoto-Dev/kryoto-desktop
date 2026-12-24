@@ -53,7 +53,7 @@ export function CloudSavesPrompt() {
         <p>
           {conflict
             ? t('shell.cloudSaves.conflictBody', { machine: from })
-            : t('shell.cloudSaves.newerBody', { machine: from })}
+            : sentence(t('shell.cloudSaves.newerBody', { machine: from }), !prompt.cloud.machine)}
         </p>
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
           <dt className="text-[10px] uppercase tracking-wider">{t('shell.cloudSaves.yourAccount')}</dt>
@@ -65,11 +65,14 @@ export function CloudSavesPrompt() {
             {prompt.local.changedAt ? t('shell.cloudSaves.changed', { ago: formatAgo(t, prompt.local.changedAt) }) : t('shell.cloudSaves.noSavesYet')} · {t('shell.cloudSaves.files', { count: prompt.local.files })} · {formatBytes(prompt.local.bytes)}
           </dd>
         </dl>
-        <p className="text-[11px]">{t('shell.cloudSaves.decideLaterHint')}</p>
+        <p className="text-[11px]">{t(conflict ? 'shell.cloudSaves.decideLaterHint' : 'shell.cloudSaves.notNowHint')}</p>
       </div>
     </Modal>
   )
 }
+
+/** "another PC" may start the sentence; a PC's own name keeps its letters. */
+const sentence = (text: string, capital: boolean) => (capital ? text.charAt(0).toUpperCase() + text.slice(1) : text)
 
 /** One side of the Steam id question: where, how much, how recent. */
 function folderLine(t: ReturnType<typeof useI18n>['t'], f: IdFolder): string {

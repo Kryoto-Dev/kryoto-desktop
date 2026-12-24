@@ -82,6 +82,7 @@ export const GamePage = memo(function GamePage({
   onPlayVr,
   onStop,
   gearItems,
+  onProperties,
   onStorePage,
   onWeb,
   onGetUpdate,
@@ -115,6 +116,7 @@ export const GamePage = memo(function GamePage({
   onPlayVr?: () => void
   onStop: () => void
   gearItems: MenuEntry[]
+  onProperties: () => void
   onStorePage: (() => void) | null
   /** Opens a kryo.to page (a path) in the Store view. */
   onWeb?: (path: string) => void
@@ -631,7 +633,9 @@ export const GamePage = memo(function GamePage({
             </summary>
             <div className="mt-2 grid gap-2">
               <CommandLine text={command || '...'} />
-              <p className="text-[11px] text-muted-foreground">{t('game.page.changeItUnderManageProperties')}</p>
+              <Button size="sm" variant="ghost" className="w-fit" onClick={onProperties}>
+                {t('game.page.changeItInProperties')}
+              </Button>
             </div>
           </details>
         </Card>

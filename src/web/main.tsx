@@ -16,7 +16,7 @@ import { watchImageStates } from '@/lib/image-states'
 import { OPEN_STORE_EVENT } from '@/lib/window'
 import { I18nProvider, useI18n, type WebLanguage } from '@/i18n'
 import { LANGUAGE_COOKIE, languageInfo } from '@/i18n/languages'
-import { Busy, Button, Label } from '@/ui'
+import { Busy, Button, buttonCls, Label } from '@/ui'
 import { API_BASE, api, startSignIn, waitForToken, type DeviceStart } from './api'
 import { createBackend } from './backend'
 import { callElsewhere, EMBEDDED, EXPECTED_USER, fromSite, holdEngineLock, setEngineInCall, toSite } from './embed'
@@ -96,10 +96,8 @@ function SignIn({ onToken, expired }: { onToken: (t: string) => void; expired: b
             <code className="kryo-radius border border-border bg-background p-3 text-center font-mono text-2xl tracking-[0.3em]">
               {started.user_code}
             </code>
-            <a href={started.verification_uri_complete} target="_blank" rel="noreferrer" className="inline-flex">
-              <Button variant="primary">
-                {t('chat.web.openToApprove')} <ArrowUpRight className="size-3" aria-hidden />
-              </Button>
+            <a href={started.verification_uri_complete} target="_blank" rel="noreferrer" className={buttonCls('primary', 'md', 'justify-self-start')}>
+              {t('chat.web.openToApprove')} <ArrowUpRight className="size-3" aria-hidden />
             </a>
             <p className="text-xs text-muted-foreground">{t('chat.web.waitingApprove')}</p>
           </div>
@@ -250,10 +248,8 @@ function Chat({ me, token, onSignedOut }: { me: Me; token: string; onSignedOut: 
           <Lock className="size-3" aria-hidden /> {t('chat.web.title')}
         </span>
         <div className="flex items-center gap-2">
-          <a href={API_BASE} className="inline-flex">
-            <Button size="sm" variant="ghost">
-              kryo.to <ArrowUpRight className="size-3" aria-hidden />
-            </Button>
+          <a href={API_BASE} className={buttonCls('ghost', 'sm')}>
+            kryo.to <ArrowUpRight className="size-3" aria-hidden />
           </a>
           <Button
             size="sm"

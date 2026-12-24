@@ -1,4 +1,5 @@
 import { Fragment, memo, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { byTitle } from '@/lib/format'
 import { artSrc, reportArt } from '@/lib/art'
 import { coverFor } from '@/lib/game-artwork'
 import { iconsFor } from '@/lib/game-icon'
@@ -148,7 +149,7 @@ export const Sidebar = memo(function Sidebar({
     () =>
       games
         .filter((g) => matches(g.title))
-        .sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' })),
+        .sort(byTitle),
     [games, q],
   )
   const secretGames = useMemo(() => list.filter((g) => g.hidden), [list])
@@ -189,7 +190,7 @@ export const Sidebar = memo(function Sidebar({
         ? []
         : shelved
             .filter((e) => (shelf === 'saved' ? isPlayStatus(e.status) : e.status === shelf) && matches(e.title))
-            .sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' })),
+            .sort(byTitle),
     [shelved, shelf, q],
   )
   const ordered = useMemo(

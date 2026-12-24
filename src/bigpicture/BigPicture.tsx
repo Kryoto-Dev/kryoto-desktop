@@ -4,6 +4,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { Download, Play, Square } from '@/ui/pixel-icons'
 import { Matrix } from '@/ui'
 import { CornerMark } from '@/ui/ascii/KryoMark'
+import { byTitle } from '@/lib/format'
 import { Art } from '@/library/Art'
 import { PadBadge } from '@/controller/PadArtView'
 import { usePadStore } from '@/hooks/usePads'
@@ -17,6 +18,7 @@ import { startsUpdate, updateButton, UpdateFill, UpdatePill } from '@/library/Up
 import type { GameUpdate } from '@/lib/game-updates'
 import { useT } from '@/i18n'
 import { play } from '@/lib/sound'
+import { move, type Dir } from '@/lib/pad-nav'
 import { dialogCount } from '@/ui/dialog-focus'
 import { BigPictureIntro } from './BigPictureIntro'
 import { Screensaver } from './Screensaver'
@@ -34,6 +36,8 @@ import { Screensaver } from './Screensaver'
  */
 
 type Tab = 'library' | 'recent' | 'hidden'
+
+const ARROWS: Record<string, Dir | undefined> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' }
 
 const TAB_LABEL: Record<Tab, string> = { library: 'Library', recent: 'Recently played', hidden: 'Hidden' }
 
@@ -103,7 +107,7 @@ export function BigPicture({
   const recent = useMemo(() => inView.filter((g) => g.lastPlayed).sort((a, b) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0)), [inView])
   const shown = useMemo(() => {
     if (tab === 'recent') return recent
-    return (tab === 'hidden' ? secret : inView).slice().sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }))
+    return (tab === 'hidden' ? secret : inView).slice().sort(byTitle)
   }, [tab, inView, secret, recent])
   const hero = recent[0] ?? shown[0] ?? null
 
@@ -169,7 +173,17 @@ export function BigPicture({
       leave()
     }
     const key = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || introOn.current) return
+      if (introOn.current) return
+      // The arrow keys move as the d-pad does; Enter presses. A menu, a dialog or a field keeps its own.
+      const dir = ARROWS[e.key]
+      if (dir) {
+        if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || dialogCount()) return
+        if (e.target instanceof Element && e.target.closest('[role="menu"], [role="listbox"], input, textarea, select')) return
+        e.preventDefault()
+        move(dir)
+        return
+      }
+      if (e.key !== 'Escape') return
       if (e.target instanceof Element && e.target.closest('[role="menu"], [role="listbox"]')) return
       e.preventDefault()
       if (open) setOpen(null)

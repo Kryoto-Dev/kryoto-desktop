@@ -154,7 +154,7 @@ export function RoomPane({
             <ArrowLeft className="size-4" />
           </IconButton>
         ) : null}
-        <Globe className="size-4 text-muted-foreground" aria-hidden />
+        <Globe className="size-4 shrink-0 text-muted-foreground" aria-hidden />
         <div className="grid">
           <b className="text-sm text-foreground">{t('friends.room.title')}</b>
           <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
