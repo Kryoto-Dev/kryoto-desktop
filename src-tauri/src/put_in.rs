@@ -334,21 +334,33 @@ pub(crate) mod tests {
         assert_eq!((newer.id.as_str(), newer.going_in), ("a", None));
     }
 
+    /// A test app's folders, gone with the test, a failed one too.
+    pub(crate) struct Data([PathBuf; 2]);
+
+    impl Drop for Data {
+        fn drop(&mut self) {
+            for dir in &self.0 {
+                let _ = std::fs::remove_dir_all(dir);
+            }
+        }
+    }
+
     /// Its own app data folder, and kryo.to nowhere.
-    pub(crate) fn app(name: &str) -> (tauri::App<tauri::test::MockRuntime>, PathBuf) {
+    pub(crate) fn app(name: &str) -> (tauri::App<tauri::test::MockRuntime>, Data) {
         use tauri::Manager;
         let mut context = tauri::test::mock_context(tauri::test::noop_assets());
         context.config_mut().identifier = format!("to.kryo.test.{name}.{}", std::process::id());
         let app = tauri::test::mock_builder().manage(downloads::Downloads::new()).manage(library::Running::default()).build(context).unwrap();
         let data = app.path().app_data_dir().unwrap();
+        let made = Data([data.clone(), app.path().app_local_data_dir().unwrap()]);
         let settings = crate::settings::Settings { catalog_endpoint: "http://127.0.0.1:9".into(), ..Default::default() };
         put_file(&data.join("settings.json"), &serde_json::to_string(&settings).unwrap());
-        (app, data)
+        (app, made)
     }
 
     #[test]
     fn play_waits_until_the_update_is_finished_and_says_how() {
-        let (app, data) = app("put-in-play");
+        let (app, _data) = app("put-in-play");
         let h = app.handle();
         let game = LibraryGame { id: "half".into(), title: "Half".into(), slug: Some("half".into()), install_dir: "Z:/none".into(), ..Default::default() };
         library::update(h, |games| {
@@ -374,7 +386,6 @@ pub(crate) mod tests {
         // The whole build in: the mark is gone with it.
         library::upsert_installed(h, LibraryGame { version: Some("2".into()), going_in: None, ..game.clone() }).unwrap();
         assert!(now().going_in.is_none() && can_launch(h, &now()).is_ok());
-        let _ = std::fs::remove_dir_all(data);
     }
 
     #[test]
