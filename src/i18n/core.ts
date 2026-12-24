@@ -201,6 +201,9 @@ function valueText(language: string, value: Vars[string]): string {
   return RIGHT_TO_LEFT.test(language) && LEFT_TO_RIGHT.test(value) ? `\u2068${value}\u2069` : value
 }
 
+/** The K// in an Arabic or Hebrew sentence keeps its slashes behind it: before a word of theirs it was drawn "//K". */
+const ownText = (language: string, text: string) => (RIGHT_TO_LEFT.test(language) ? text.replaceAll('K//', 'K//\u200e') : text)
+
 function render(nodes: Node[], language: string, vars: Vars, count: number | null): Part[] {
   const out: Part[] = []
   const push = (part: Part) => {
@@ -209,7 +212,7 @@ function render(nodes: Node[], language: string, vars: Vars, count: number | nul
     else if (part !== '') out.push(part)
   }
   for (const node of nodes) {
-    if (node.kind === 'text') push(node.text)
+    if (node.kind === 'text') push(ownText(language, node.text))
     else if (node.kind === 'var') push(valueText(language, vars[node.name]))
     else if (node.kind === 'hash') push(count === null ? '#' : formatNumber(language, count))
     else if (node.kind === 'tag') out.push({ tag: node.name, children: render(node.children, language, vars, count) })
