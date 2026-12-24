@@ -186,8 +186,8 @@ export function formatNumber(language: string, n: number): string {
 
 /** Languages read from right to left (this file imports nothing; languages.ts has the same list). */
 const RIGHT_TO_LEFT = /^(ar|he|fa|ur|ps|yi|dv|sd|ug|ckb)(-|$)/
-/** Letters read from left to right: Latin with its accents, Greek, Cyrillic. */
-const LEFT_TO_RIGHT_LETTER = /[A-Za-z\u00c0-\u024f\u0370-\u052f]/
+/** What makes a value read from left to right: Latin with its accents, Greek, Cyrillic, and money ("$120" was drawn "120$"). */
+const LEFT_TO_RIGHT = /[A-Za-z\u00c0-\u024f\u0370-\u052f$\u00a3\u20ac]/
 
 /**
  * A size, a name or a game's title in an Arabic or Hebrew sentence stands apart
@@ -198,7 +198,7 @@ const LEFT_TO_RIGHT_LETTER = /[A-Za-z\u00c0-\u024f\u0370-\u052f]/
 function valueText(language: string, value: Vars[string]): string {
   if (value === null || value === undefined) return ''
   if (typeof value === 'number') return formatNumber(language, value)
-  return RIGHT_TO_LEFT.test(language) && LEFT_TO_RIGHT_LETTER.test(value) ? `\u2068${value}\u2069` : value
+  return RIGHT_TO_LEFT.test(language) && LEFT_TO_RIGHT.test(value) ? `\u2068${value}\u2069` : value
 }
 
 function render(nodes: Node[], language: string, vars: Vars, count: number | null): Part[] {
