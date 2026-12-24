@@ -330,7 +330,7 @@ export function GameController({ game, onGeneral }: { game: LibraryGame; onGener
                 </Button>
               </p>
             ) : null}
-            <div className="grid gap-x-6 gap-y-1 sm:grid-cols-2">
+            <div className="grid gap-x-6 gap-y-1 lg:grid-cols-2">
               {REMAPPABLE.map((c) => (
                 <div key={c} className="flex items-center gap-3 px-2 py-1">
                   <PadBadge family={family} control={c} label={padLabel(family, c).long} />
@@ -383,7 +383,7 @@ export function GameController({ game, onGeneral }: { game: LibraryGame; onGener
           </Section>
           <Section title={t('game.controller.sticks')}>
             <div className="grid gap-3">
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-3 lg:grid-cols-2">
                 <StickRow title={t('game.controller.leftStick')} value={p.leftStick} onChange={(leftStick) => change({ leftStick })} />
                 <StickRow title={t('game.controller.rightStick')} value={p.rightStick} onChange={(rightStick) => change({ rightStick })} />
               </div>
@@ -397,7 +397,7 @@ export function GameController({ game, onGeneral }: { game: LibraryGame; onGener
             </div>
           </Section>
           <Section title={t('game.controller.buttons')}>
-            <div className="grid gap-x-6 gap-y-1 sm:grid-cols-2">
+            <div className="grid gap-x-6 gap-y-1 lg:grid-cols-2">
               {BINDABLE.map((c) => (
                 <div key={c} className="flex items-center gap-3 px-2 py-1">
                   <PadBadge family={family} control={c} label={padLabel(family, c).long} />

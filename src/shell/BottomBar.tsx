@@ -107,7 +107,7 @@ export function BottomBar({
               </>
             )}
             {/* A fixed width: the whole group is centred, so a figure changing length would slide it. */}
-            <span className="w-32 text-left tabular-nums">
+            <span className="w-32 text-left tabular-nums max-sm:w-auto">
               {Math.round(progressOf(active) * 100)}%
               {active.status === 'downloading' && active.speed ? ` · ${formatSpeed(active.speed, bits)}` : ''}
             </span>
@@ -128,7 +128,7 @@ export function BottomBar({
             ))}
             <button type="button" className={`${chip} px-2 ${siteActive === '' ? 'bg-secondary text-foreground' : ''}`} aria-label={t('shell.sites.title')} title={t('shell.sites.title')} onClick={onSites}>
               <Pin className="size-3" aria-hidden />
-              {sites.length ? null : t('shell.sites.short')}
+              {sites.length ? null : <span className="max-md:sr-only">{t('shell.sites.short')}</span>}
             </button>
           </nav>
         ) : null}
