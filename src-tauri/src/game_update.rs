@@ -315,6 +315,9 @@ pub fn restore(journal: &mut Journal) -> Result<(), String> {
             failed.push(rel.clone());
         }
     }
+    // The copies go once the journal says so (`step_back`): the files first. Also
+    // when some failed, since the next try may find these right and in use.
+    let flushed = crate::library::flush_all(written);
     if !failed.is_empty() {
         return Err(format!(
             "{} file(s) could not be put back ({}{}). The copies are in {}.",
@@ -324,8 +327,7 @@ pub fn restore(journal: &mut Journal) -> Result<(), String> {
             files_dir.display()
         ));
     }
-    // The copies go once this says so (`step_back`): the files first.
-    crate::library::flush_all(written)?;
+    flushed?;
     journal.state = State::RolledBack;
     journal.save()
 }

@@ -211,6 +211,9 @@ pub enum Way {
     Kdn(KdnRelease),
     /// It is on KDN, but not for this account now (`Access::Refused`).
     Refused(Option<downloads::Locked>),
+    /// It is on KDN, and kryo.to or the storage behind it is in trouble for
+    /// now: what it said. Worth asking again.
+    Busy(String),
     /// Not a KDN release, as far as this app can tell.
     Archive,
 }
@@ -219,8 +222,28 @@ pub enum Way {
 pub async fn release_of_row<R: Runtime>(app: &AppHandle<R>, client: &reqwest::Client, row: &downloads::Download) -> Option<KdnRelease> {
     match way_of_row(app, client, row).await {
         Way::Kdn(kdn) => Some(kdn),
-        Way::Refused(_) | Way::Archive => None,
+        Way::Refused(_) | Way::Busy(_) | Way::Archive => None,
     }
+}
+
+/// Wait before kryo.to is asked again for a release that is only on KDN
+/// (`Way::Busy`), telling the player. Err: asked often enough, or stopped.
+pub async fn wait_while_busy<R: Runtime>(app: &AppHandle<R>, id: &str, flag: &AtomicU8, failures: u32, trouble: &str) -> Result<(), String> {
+    let trouble = trouble.trim_end_matches('.');
+    if failures >= downloads::MAX_FAILURES {
+        return Err(format!("Kryoto's storage could not be reached ({trouble}). What arrived is kept: press Retry to carry on."));
+    }
+    let wait = downloads::backoff(failures);
+    downloads::edit_row(app, id, |d| d.notice = Some(format!("Connection trouble ({trouble}). Trying again in {wait} s.")));
+    downloads::emit_pub(app, true);
+    for _ in 0..wait * 4 {
+        if flag.load(Ordering::SeqCst) != RUN {
+            return Err(downloads::STOPPED.into());
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    downloads::edit_row(app, id, |d| d.notice = None);
+    Ok(())
 }
 
 /// The KDN release a row downloads: as kryo.to lists it and hands it out now
@@ -266,7 +289,7 @@ async fn way_now<R: Runtime>(app: &AppHandle<R>, client: &reqwest::Client, row: 
             crate::logging::warn("kdn", &format!("{slug}: {e}"));
             match row.kdn.clone().filter(|k| k.manifest_id == listed.manifest_id) {
                 Some(kdn) => Way::Kdn(kdn),
-                None => Way::Refused(None),
+                None => Way::Busy(e),
             }
         }
     }

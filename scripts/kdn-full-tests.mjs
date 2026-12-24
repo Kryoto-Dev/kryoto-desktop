@@ -652,9 +652,16 @@ test('kill-swap', 'killed in the middle of 4,000 changed files going into the ga
     const [old, now] = [a, b].map((build) => [...source(build)].filter(([rel, hash]) => left.get(rel) === hash).length)
     if (old && now) mixes.push(`${now} new and ${old} old`)
     await app.start()
-    await sleep(1500)
     if ((await app.game(slug)).kdnManifest === second.manifest) break
-    same(dir, [a], MINE)
+    // The app puts thousands of files back as it starts.
+    for (const end = Date.now() + 60_000; ; await sleep(1000)) {
+      try {
+        same(dir, [a], MINE)
+        break
+      } catch (e) {
+        if (Date.now() > end) throw e
+      }
+    }
     await app.resume(id)
   }
   await app.installed(id)
@@ -709,6 +716,44 @@ trouble('net-expired', 'every link runs out in the middle of an update', () => s
   await store('rate?mbit=0')
 })
 trouble('api-429', "Mocha's API answers 429 twice", () => store('failapi?count=2&status=429'))
+
+/** Two minutes as on 24 December 2026: Mocha's API answers 520, then the Worker 500 "internal". */
+async function outage() {
+  await store('failapi?count=1000000&status=520')
+  const asked = async () => Object.values((await stats()).api).reduce((a, b) => a + b, 0)
+  const before = await asked()
+  for (const end = Date.now() + 60_000; (await asked()) === before && Date.now() < end; ) await sleep(100)
+  await sleep(60_000)
+  await store('failworker?count=1000000')
+  await store('failapi?count=0')
+  await sleep(60_000)
+  await store('failworker?count=0')
+}
+test('outage-publish', 'the store gives errors for two minutes while Forge uploads', async () => {
+  const slug = `${PREFIX}-outage`
+  const dir = path.join(WORK, 'games', 'o1')
+  write(dir, { 'Game.exe': noise('outage', 90 * MB), 'data/small.bin': noise('outage small', 1000) })
+  const over = outage()
+  const [sent] = await publish([{ slug, version: '1.0', dir }]).finally(() => over)
+  // Its last step too: one pack is three calls, so the fourth is the manifest's.
+  await store('failapi?every=4&status=520')
+  write(dir, { 'data/later.bin': noise('outage later', MB) })
+  await publish([{ slug, version: '1.1', dir }]).finally(() => store('failapi?count=0'))
+  const app = await App.new('outage-publish')
+  await app.installed(await app.install(slug))
+  same(app.folder(slug), [dir])
+  await app.quit()
+  return { note: `published in ${sent.seconds.toFixed(0)} s` }
+})
+test('outage-update', 'the store gives errors for two minutes as an update starts', async () => {
+  const app = await withV1('outage-update')
+  const over = outage()
+  const id = await app.install(g.small)
+  await app.installed(id).finally(() => over)
+  same(app.folder(g.small), [g.v2], MINE)
+  app.clean()
+  await app.quit()
+})
 
 test('net-dead', 'the storage never answers again: the update fails, the game stays', async () => {
   const app = await withV1('net-dead')
