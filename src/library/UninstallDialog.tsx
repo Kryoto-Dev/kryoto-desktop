@@ -6,6 +6,8 @@ import { formatBytes } from '@/lib/downloads'
 import { launcherName } from '@/lib/launchers'
 import { gameLogs, isWindowsHost, library, type LibraryGame, type UninstallPlan } from '@/lib/library'
 import { screenshots } from '@/lib/screenshots'
+import { useT } from '@/i18n'
+import { type Translator } from '@/i18n/core'
 
 /** What the dialog needs of a game: a Library row, or a row of Settings > Storage. */
 export type UninstallTarget = Pick<LibraryGame, 'id' | 'title' | 'installDir'> & { launcher?: string | null }
@@ -13,14 +15,15 @@ export type UninstallTarget = Pick<LibraryGame, 'id' | 'title' | 'installDir'> &
 /** How far deleting a game's files has got (library.rs `DeleteProgress`). */
 type DeleteProgress = { id: string; removed: number; total: number; done: boolean }
 
-const BIN = isWindowsHost() ? 'Recycle Bin' : 'Trash'
+/** The words for where deleted files go: the Recycle Bin here, the Trash on Linux. */
+const binWords = (key: string) => `library.uninstall.${key}${isWindowsHost() ? 'Bin' : 'Trash'}`
 
 /** The start of library.rs's answer when the Recycle Bin would not take it after all. */
 const BIN_REFUSED = 'Could not move it to the'
 
 /** "1,284 files, 12.4 GB": what goes. */
-function amount(files: number, bytes: number): string {
-  return `${files.toLocaleString()} file${files === 1 ? '' : 's'}, ${formatBytes(bytes)}`
+function amount(t: Translator['t'], files: number, bytes: number): string {
+  return t('library.uninstall.files', { count: files, size: formatBytes(bytes) })
 }
 
 /**
@@ -44,6 +47,7 @@ export function UninstallDialog({
   /** After the last one: whether files were deleted, and the games that went. */
   onDone: (deleted: boolean, gone: string[]) => void
 }) {
+  const t = useT()
   const one = games.length === 1 ? games[0]! : null
   // Another launcher's game is only ever taken off the list.
   const keeper = one ? launcherName(one.launcher) : null
@@ -147,7 +151,7 @@ export function UninstallDialog({
         gone.push(g.id)
         if (deleteShots && shots[g.id]) {
           await screenshots.forgetGame(g.id).catch((e: unknown) => {
-            throw new Error(`${g.title} is uninstalled, but its screenshots did not go: ${errorText(e)}`)
+            throw new Error(t('library.uninstall.screenshotsStayed', { title: g.title, error: errorText(e) }))
           })
         }
       }
@@ -161,47 +165,49 @@ export function UninstallDialog({
     }
   }
 
-  const label = one ? one.title : `${games.length} games`
+  const label = one ? one.title : t('library.uninstall.gamesCount', { count: games.length })
   const working = games.find((g) => g.id === current)
   const onePlan = one ? plans[one.id] : undefined
-  const button = keeper || (one && onePlan && onePlan.kind !== 'delete') || !deleteFiles ? 'Remove from Library' : allForGood || forGood.length ? 'Delete for good' : 'Uninstall'
+  const button = keeper || (one && onePlan && onePlan.kind !== 'delete') || !deleteFiles ? t('game.menu.removeFromLibrary') : allForGood || forGood.length ? t('library.deleteForGood') : t('game.menu.uninstall')
   return (
     <Modal
-      title={keeper || onePlan?.kind === 'listOnly' ? `Remove ${label}` : `Uninstall ${label}`}
+      title={keeper || onePlan?.kind === 'listOnly' ? t('library.uninstall.removeTitle', { title: label }) : t('library.uninstall.uninstallTitle', { title: label })}
       onClose={busy ? () => {} : onClose}
       footer={
         <>
           <Button variant="ghost" disabled={busy} onClick={onClose}>
-            Cancel
+            {t('common.cancel')}
           </Button>
           <Button variant="danger" disabled={busy || !planned} onClick={() => void uninstall()}>
             <Trash2 className="size-3.5" />
-            {busy ? 'Uninstalling' : button}
+            {busy ? t('library.uninstalling') : button}
           </Button>
         </>
       }
     >
       {keeper ? (
-        <p className="text-xs text-muted-foreground">{`It stays installed in ${keeper}. Only its place in your Kryoto Library goes.`}</p>
+        <p className="text-xs text-muted-foreground">{t('library.itStaysInstalledInKeeper', { keeper })}</p>
       ) : !planned ? (
         <div className="grid gap-1.5" role="status">
-          <Caption>Checking what would be deleted</Caption>
+          <Caption>{t('library.checkingWhatWouldBeDeleted')}</Caption>
           <AsciiBar fraction={null} cells={24} showPct={false} />
         </div>
       ) : one && onePlan ? (
         <OnePlan plan={onePlan} deleteFiles={deleteFiles} setDeleteFiles={setDeleteFiles} busy={busy} forGood={forGood.includes(one.id)} />
       ) : (
         <>
-          {anyDelete ? <Check checked={deleteFiles} disabled={busy} onChange={setDeleteFiles} label="Delete the games' files" /> : null}
+          {anyDelete ? <Check checked={deleteFiles} disabled={busy} onChange={setDeleteFiles} label={t('library.deleteTheGamesFiles')} /> : null}
           <ul className="grid gap-1 text-[11px] text-muted-foreground">
             {ours.map((g) => {
               const p = plans[g.id]!
               const what =
                 p.kind === 'delete'
-                  ? `${formatBytes(p.bytes)}${p.bin && !forGood.includes(g.id) ? '' : ', deleted for good'}`
+                  ? p.bin && !forGood.includes(g.id)
+                    ? formatBytes(p.bytes)
+                    : t('library.uninstall.sizeForGood', { size: formatBytes(p.bytes) })
                   : p.kind === 'listOnly'
-                    ? 'only leaves the Library'
-                    : 'nothing deleted'
+                    ? t('library.onlyLeavesTheLibrary')
+                    : t('library.nothingDeleted')
               return (
                 <li key={g.id} className="grid min-w-0" title={p.reason ?? p.folder ?? g.installDir}>
                   <span className="truncate">
@@ -213,7 +219,7 @@ export function UninstallDialog({
             })}
           </ul>
           {deleteFiles && ours.some((g) => deleting(g.id) && !plans[g.id]!.bin) ? (
-            <p className="text-xs text-warning">Some are too big for the {BIN}: those are deleted for good.</p>
+            <p className="text-xs text-warning">{t(binWords('someTooBig'))}</p>
           ) : null}
         </>
       )}
@@ -222,7 +228,7 @@ export function UninstallDialog({
           checked={deletePrefix}
           disabled={busy}
           onChange={setDeletePrefix}
-          label="Also delete its Wine prefix (its settings, and any saves it keeps there)"
+          label={t('library.alsoDeleteItsWinePrefix')}
         />
       ) : null}
       {shotTotal ? (
@@ -231,28 +237,28 @@ export function UninstallDialog({
             checked={deleteShots}
             disabled={busy}
             onChange={setDeleteShots}
-            label={`Also delete ${one ? 'its' : 'their'} ${shotTotal} screenshot${shotTotal === 1 ? '' : 's'}`}
+            label={t(one ? 'library.uninstall.alsoItsScreenshots' : 'library.uninstall.alsoTheirScreenshots', { count: shotTotal })}
           />
           <p className="select-text break-words text-[11px] text-muted-foreground">
             {deleteShots
-              ? `${one ? 'Its folder goes' : 'Their folders go'} to the ${BIN}.`
+              ? t(binWords(one ? 'itsFolderTo' : 'theirFoldersTo'))
               : one && shots[one.id]
-                ? `They stay in ${shots[one.id]!.folder}, and under Library, Screenshots.`
-                : 'They stay in the screenshots folder, and under Library, Screenshots.'}
+                ? t('library.uninstall.shotsStayIn', { folder: shots[one.id]!.folder })
+                : t('library.theyStayInTheScreenshots')}
           </p>
         </div>
       ) : null}
       {keeper || !planned ? null : (
         <p className="text-xs leading-relaxed text-muted-foreground">
-          Kryoto only deletes files it installed. Saves outside the game's folder stay. Play time is forgotten either way.
+          {t('library.kryotoOnlyDeletesFilesIt')}
         </p>
       )}
       {busy && working && deleting(working.id) ? (
         <div className="kryo-radius grid gap-1.5 border border-border p-3" role="status">
           <Caption>
-            Deleting {working.title}
+            {t('library.uninstall.deletingTitle', { title: working.title })}
             {progress && progress.id === working.id && progress.total
-              ? ` · ${formatBytes(progress.removed)} of ${formatBytes(progress.total)}`
+              ? ` · ${t('library.uninstall.doneOfTotal', { done: formatBytes(progress.removed), total: formatBytes(progress.total) })}`
               : ''}
           </Caption>
           <AsciiBar
@@ -264,7 +270,7 @@ export function UninstallDialog({
       {error ? (
         <p className="text-xs text-destructive">
           {error}
-          {forGood.length ? ` Press Delete for good to delete it without the ${BIN}.` : ''}
+          {forGood.length ? ` ${t(binWords('pressForGood'))}` : ''}
         </p>
       ) : null}
     </Modal>
@@ -285,31 +291,32 @@ function OnePlan({
   busy: boolean
   forGood: boolean
 }) {
+  const t = useT()
   if (plan.kind === 'listOnly') return <p className="text-xs text-muted-foreground">{plan.reason}</p>
   if (plan.kind === 'refused') {
     return (
       <div className="kryo-radius grid gap-1.5 border border-warning/50 bg-warning/10 p-3 text-xs">
         <p className="select-text break-words text-foreground">{plan.reason}</p>
-        <p className="text-muted-foreground">Nothing will be deleted. You can still remove it from the Library only.</p>
+        <p className="text-muted-foreground">{t('library.nothingWillBeDeletedYou')}</p>
       </div>
     )
   }
   return (
     <>
-      <Check checked={deleteFiles} disabled={busy} onChange={setDeleteFiles} label="Delete the game's files" />
+      <Check checked={deleteFiles} disabled={busy} onChange={setDeleteFiles} label={t('library.deleteTheGamesFiles2')} />
       {deleteFiles ? (
         <div className="grid gap-1 text-[11px] text-muted-foreground">
           <p className="kryo-ascii-art select-text break-all text-foreground">{plan.folder}</p>
           <p>
-            {plan.whole ? `This whole folder goes: ${amount(plan.files, plan.bytes)}.` : `${amount(plan.files, plan.bytes)} Kryoto installed go from it.`}
+            {plan.whole ? t('library.uninstall.wholeFolder', { files: amount(t, plan.files, plan.bytes) }) : t('library.uninstall.filesGo', { files: amount(t, plan.files, plan.bytes) })}
           </p>
           {plan.keptFiles ? (
-            <p>{`Kept there: ${amount(plan.keptFiles, plan.keptBytes)} Kryoto did not install, such as saves, settings and mods.`}</p>
+            <p>{t('library.uninstall.keptThere', { files: amount(t, plan.keptFiles, plan.keptBytes) })}</p>
           ) : null}
           {plan.bin && !forGood ? (
-            <p>{`They go to the ${BIN}, so you can get them back.`}</p>
+            <p>{t(binWords('theyGoTo'))}</p>
           ) : (
-            <p className="text-warning">{`${plan.binNote ?? `The ${BIN} did not take them.`} They will be deleted for good.`}</p>
+            <p className="text-warning">{`${plan.binNote ?? t(binWords('didNotTake'))} ${t('library.uninstall.forGoodNote')}`}</p>
           )}
         </div>
       ) : null}
