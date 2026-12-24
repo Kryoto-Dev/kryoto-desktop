@@ -8,12 +8,16 @@ import { fetchReleases, type KryoRelease, type ReleaseSource } from '@/lib/libra
 import { openExternal } from '@/lib/window'
 import { cn } from '@/lib/utils'
 import { CommunityBuildInfo, isCommunityRelease } from './CommunityBuildInfo'
+import { useT, T, useI18n } from '@/i18n'
+import { DEFAULT_LANGUAGE } from '@/i18n/languages'
+import { type Translator, intlLocale } from '@/i18n/core'
 
 /** Our own copy of a release, through the Store's sheet. `releaseId` is null for the current one. */
 export type GetOurs = (releaseId: string | null) => void
 
 /** A game's releases from kryo.to, newest first. */
 export function useReleases(slug: string | null) {
+  const t = useT()
   const [releases, setReleases] = useState<KryoRelease[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
@@ -23,7 +27,7 @@ export function useReleases(slug: string | null) {
     let cancelled = false
     fetchReleases(slug)
       .then((r) => !cancelled && setReleases(r))
-      .catch((e) => !cancelled && setError(isOnline() ? errorText(e) : 'This PC is offline. Versions come from kryo.to.'))
+      .catch((e) => !cancelled && setError(isOnline() ? errorText(e) : t('library.thisPcIsOfflineVersions')))
     return () => {
       cancelled = true
     }
@@ -41,13 +45,14 @@ function sourceLabel(source: ReleaseSource): string {
   return source.kind === 'ours' ? 'kryo.to' : source.host
 }
 
-function sourceHint(source: ReleaseSource): string {
-  if (source.kind === 'ours') return 'fastest'
-  return source.page ? 'opens its page' : 'direct'
+function sourceHint(t: Translator['t'], source: ReleaseSource): string {
+  if (source.kind === 'ours') return t('library.versions.fastest')
+  return t(source.page ? 'library.opensItsPage' : 'library.versions.direct')
 }
 
 /** The menu of ways to get one release: ours, the mirrors Kryoto fetches, then the rest in a browser. */
 export function sourceItems(
+  t: Translator['t'],
   slug: string,
   title: string,
   release: KryoRelease,
@@ -55,11 +60,11 @@ export function sourceItems(
   onError: (e: string) => void,
   onStarted?: () => void,
 ): MenuEntry[] {
-  const items: MenuEntry[] = [{ heading: `Build ${release.version || '?'}` }]
+  const items: MenuEntry[] = [{ heading: t('library.versions.build', { version: release.version || '?' }) }]
   for (const s of release.sources) {
     items.push({
       label: sourceLabel(s),
-      hint: sourceHint(s),
+      hint: sourceHint(t, s),
       icon: s.kind === 'ours' ? <ShieldCheck /> : s.page ? <Globe /> : <HardDrive />,
       onSelect: () =>
         void getRelease(slug, title, release, s, onOurs)
@@ -69,12 +74,12 @@ export function sourceItems(
   }
   // Only hosts Kryoto truly cannot fetch from itself (MEGA, torrents).
   if (release.elsewhere.length) {
-    items.push({ separator: true }, { heading: 'Opens in your browser' })
+    items.push({ separator: true }, { heading: t('library.opensInYourBrowser') })
     for (const m of release.elsewhere) {
-      items.push({ label: m.host, hint: 'browser', icon: <ArrowUpRight />, onSelect: () => void openExternal(m.url) })
+      items.push({ label: m.host, hint: t('library.versions.browser'), icon: <ArrowUpRight />, onSelect: () => void openExternal(m.url) })
     }
   }
-  if (!release.sources.length && !release.elsewhere.length) items.push({ label: 'No downloads for this build', disabled: true, onSelect: () => {} })
+  if (!release.sources.length && !release.elsewhere.length) items.push({ label: t('library.noDownloadsForThisBuild'), disabled: true, onSelect: () => {} })
   return items
 }
 
@@ -115,6 +120,7 @@ export function SourceSplitButton({
   /** The action's label. */
   children: React.ReactNode
 }) {
+  const t = useT()
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement | null>(null)
   useDismiss(open, ref, () => setOpen(false))
@@ -133,13 +139,13 @@ export function SourceSplitButton({
       <Button variant={variant} size={size} onClick={act} disabled={disabled} className={cn(split && 'rounded-r-none')}>
         <Download className={icon} />
         {children}
-        {first && first.kind === 'mirror' ? <span className="text-[10px] font-normal normal-case tracking-normal opacity-80">from {first.host}</span> : null}
+        {first && first.kind === 'mirror' ? <span className="text-[10px] font-normal normal-case tracking-normal opacity-80">{t('downloads.page.fromHost', { host: first.host })}</span> : null}
       </Button>
       {split ? (
         <Button
           variant={variant}
           size={size}
-          aria-label="Download from"
+          aria-label={t('library.downloadFrom')}
           aria-expanded={open}
           disabled={disabled}
           onClick={() => setOpen((o) => !o)}
@@ -154,7 +160,7 @@ export function SourceSplitButton({
       ) : null}
       {open && release ? (
         <Floating role="menu" anchor={() => ref.current?.getBoundingClientRect()} align={align} className={cn(MENU_PANEL, 'min-w-64')}>
-          <MenuList onDone={() => setOpen(false)} items={sourceItems(slug, title, release, onOurs, onError, onStarted)} />
+          <MenuList onDone={() => setOpen(false)} items={sourceItems(t, slug, title, release, onOurs, onError, onStarted)} />
         </Floating>
       ) : null}
     </div>
@@ -164,10 +170,10 @@ export function SourceSplitButton({
 /**
  * What the download action is called, everywhere one is offered: "Update"
  * when the game is on this PC and kryo.to's current build is not the one
- * here, otherwise "Install". The same words as Steam's library.
+ * here, otherwise "Install". The same words as Steam's library. A message key.
  */
-export function installLabel(installed: string | null | undefined, latest: string | null | undefined): 'Install' | 'Update' {
-  return installed && latest && latest !== installed ? 'Update' : 'Install'
+export function installLabel(installed: string | null | undefined, latest: string | null | undefined): 'boot.runtimes.install' | 'updates.fact' {
+  return installed && latest && latest !== installed ? 'updates.fact' : 'boot.runtimes.install'
 }
 
 /** Install a game not on this PC: the current build, from our copy or a mirror. */
@@ -184,11 +190,12 @@ export function InstallButton({
   onError: (e: string) => void
   disabled?: boolean
 }) {
+  const t = useT()
   const { releases } = useReleases(slug)
   const current = releases?.find((r) => r.primary) ?? null
   return (
     <SourceSplitButton slug={slug} title={title} release={current} onOurs={onOurs} onError={onError} disabled={disabled}>
-      Install
+      {t('boot.runtimes.install')}
       {current?.downloadSize ? ` · ${current.downloadSize}` : ''}
     </SourceSplitButton>
   )
@@ -221,30 +228,31 @@ export function VersionsList({
   onOurs: GetOurs
   onError: (e: string) => void
 }) {
+  const { t, language } = useI18n()
   const { releases, error } = useReleases(slug)
 
   if (error) return <p className="text-xs text-destructive">{error}</p>
   if (!releases) return <AsciiBar fraction={null} cells={16} showPct={false} className="text-muted-foreground" />
-  if (!releases.length) return <p className="text-xs text-muted-foreground">kryo.to lists no builds for this game.</p>
+  if (!releases.length) return <p className="text-xs text-muted-foreground">{t('library.kryoToListsNoBuilds')}</p>
 
   const following = !pinned || pinned !== installed
   return (
     <div className="grid gap-4">
       {onPin && installed ? (
         <div className="kryo-radius grid gap-2 border border-border bg-background/40 p-3">
-          <Caption>Updates</Caption>
+          <Caption>{t('updates.setting')}</Caption>
           <label className="flex cursor-pointer items-start gap-2.5 text-xs text-foreground">
             <input type="radio" className="mt-0.5 accent-primary" checked={following} onChange={() => onPin(null)} />
             <span>
-              Follow the current build
-              <span className="block text-[11px] text-muted-foreground">Offer each new build kryo.to puts up.</span>
+              {t('library.versions.follow')}
+              <span className="block text-[11px] text-muted-foreground">{t('library.offerEachNewBuildKryo')}</span>
             </span>
           </label>
           <label className="flex cursor-pointer items-start gap-2.5 text-xs text-foreground">
             <input type="radio" className="mt-0.5 accent-primary" checked={!following} onChange={() => onPin(installed)} />
             <span>
-              Keep build <b className="font-mono">{installed}</b>
-              <span className="block text-[11px] text-muted-foreground">No update prompts while it is the one installed. Mods and saves that need this build stay safe.</span>
+              <T k="library.versions.keep" vars={{ version: installed }} tags={{ b: (c) => <b className="font-mono">{c}</b> }} />
+              <span className="block text-[11px] text-muted-foreground">{t('library.noUpdatePromptsWhileIt')}</span>
             </span>
           </label>
         </div>
@@ -264,12 +272,12 @@ export function VersionsList({
                 <span className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
                   <b className="font-mono text-sm text-foreground">{r.version || '?'}</b>
                   {r.label ? <span className="text-[11px] text-primary">{r.label}</span> : null}
-                  {r.primary ? <Tag tone="primary">Current</Tag> : null}
-                  {here ? <Tag tone="primary">{pinned === r.version ? <><Lock className="size-3" /> Kept</> : 'Installed'}</Tag> : null}
-                  {r.archived ? <Tag>Mirrors only</Tag> : null}
+                  {r.primary ? <Tag tone="primary">{t('mobile.game.current')}</Tag> : null}
+                  {here ? <Tag tone="primary">{pinned === r.version ? <><Lock className="size-3" /> {t('library.kept')}</> : t('library.addons.installed')}</Tag> : null}
+                  {r.archived ? <Tag>{t('library.mirrorsOnly')}</Tag> : null}
                 </span>
                 <span className="truncate text-[11px] text-muted-foreground">
-                  {[r.source, r.downloadSize, r.createdAt ? new Date(r.createdAt).toLocaleDateString() : null, sourcesText(r)].filter(Boolean).join(' · ')}
+                  {[r.source, r.downloadSize, r.createdAt ? new Date(r.createdAt).toLocaleDateString(language === DEFAULT_LANGUAGE ? undefined : intlLocale(language)) : null, sourcesText(t, r)].filter(Boolean).join(' · ')}
                 </span>
                 {isCommunityRelease(r) ? <CommunityBuildInfo /> : null}
               </div>
@@ -284,21 +292,21 @@ export function VersionsList({
                 variant={here ? 'outline' : 'primary'}
                 align="right"
               >
-                {here ? 'Reinstall' : installed ? (r.primary ? installLabel(installed, r.version) : 'Switch') : 'Install'}
+                {here ? t('game.page.reinstall') : installed ? (r.primary ? t(installLabel(installed, r.version)) : t('game.repair.switch')) : t('boot.runtimes.install')}
               </SourceSplitButton>
             </li>
           )
         })}
       </ul>
       <p className="text-[11px] leading-relaxed text-muted-foreground">
-        A build other than the current one is kept once installed. Switching installs over the game&apos;s folder; your saves live elsewhere and stay.
+        {t('library.aBuildOtherThanThe')}
       </p>
     </div>
   )
 }
 
-function sourcesText(r: KryoRelease): string {
+function sourcesText(t: Translator['t'], r: KryoRelease): string {
   const n = r.sources.filter((s) => s.kind === 'mirror').length
   const ours = r.sources.some((s) => s.kind === 'ours')
-  return [ours ? 'our copy' : null, n ? `${n} mirror${n === 1 ? '' : 's'}` : null].filter(Boolean).join(' + ')
+  return [ours ? t('library.versions.ourCopy') : null, n ? t('library.versions.mirrors', { count: n }) : null].filter(Boolean).join(' + ')
 }

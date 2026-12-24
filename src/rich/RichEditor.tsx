@@ -794,7 +794,7 @@ export function EmojiButton({
       ...(frequent.length ? [{ id: 'frequent', label: tr('chat.emoji.frequent'), rank: null, locked: false, items: frequent }] : []),
       ...EMOJI_GROUPS.map((g): PickSection => ({ id: g.id, label: g.label, rank: null, locked: false, items: EMOJI.filter((e) => e.group === g.id).map((e) => ours(e)) })),
       ...usable.map((g) => rankSection(g, false)),
-      ...(withStandard && table ? table.standardGroups().map((g): PickSection => ({ id: g.id, label: g.label, rank: null, locked: false, items: g.emoji.map(std) })) : []),
+      ...(withStandard && table ? table.standardGroups().map((g): PickSection => ({ id: g.id, label: tr(`chat.emoji.${g.id}`), rank: null, locked: false, items: g.emoji.map(std) })) : []),
       // Sets above your rank last, so everybody's emoji are not behind them.
       ...locked.map((g) => rankSection(g, true)),
     ].filter((s) => s.items.length)

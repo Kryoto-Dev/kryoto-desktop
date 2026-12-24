@@ -18,6 +18,22 @@ const english = {}
 for (const f of readdirSync(enDir).filter((n) => n.endsWith('.json'))) Object.assign(english, JSON.parse(readFileSync(join(enDir, f), 'utf8')))
 
 const USES = [/\bt\(\s*'([\w.-]+)'/g, /\bt\(\s*"([\w.-]+)"/g, /<T\s+k="([\w.-]+)"/g, /\bparts\(\s*'([\w.-]+)'/g]
+/** The first part of every key: a quoted `area.name` anywhere in the source (a table of labels, a ternary) is one too. */
+const AREAS = [...new Set(Object.keys(english).map((k) => k.split('.')[0]))].join('|')
+const QUOTED = new RegExp(`['"]((?:${AREAS})(?:\\.[A-Za-z0-9_]+)+)['"]`, 'g')
+/** Look like a key and are none: a kind of notification, a site's address. */
+const NOT_KEYS = new Set(['game.writeup', 'chat.kryo.to'])
+/** Every key a line of code could ask for. */
+function keysOf(source, asks) {
+  const keys = new Set()
+  if (asks) for (const pattern of USES) for (const m of source.matchAll(pattern)) keys.add(m[1])
+  for (const m of source.matchAll(QUOTED)) keys.add(m[1])
+  // t(shared ? 'one.key' : 'another.key', …)
+  for (const call of source.matchAll(/\bt\(([^()`]*?\?[^()`]*?)[,)]/g)) for (const m of call[1].matchAll(/[?:]\s*'([\w.-]+\.[\w.-]+)'/g)) keys.add(m[1])
+  // `area.name.${this ? 'one' : 'another'}`
+  for (const m of source.matchAll(new RegExp(`\`((?:${AREAS})\\.[\\w.]*)\\$\\{([^{}\`]*)\\}([\\w.]*)\``, 'g'))) for (const w of m[2].matchAll(/[?:]\s*'([\w.]+)'/g)) keys.add(m[1] + w[1] + m[3])
+  return keys
+}
 const problems = []
 function walk(dir) {
   for (const name of readdirSync(dir)) {
@@ -26,11 +42,9 @@ function walk(dir) {
     if (statSync(file).isDirectory()) walk(file)
     else if (/\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name)) {
       const source = readFileSync(file, 'utf8')
-      if (!/from '@\/i18n'|from '\.\/index'|useI18n|useT\(/.test(source)) continue
-      for (const pattern of USES) {
-        for (const m of source.matchAll(pattern)) {
-          if (/^[a-z]/i.test(m[1]) && m[1].includes('.') && english[m[1]] === undefined) problems.push(`${relative(root, file)}: t('${m[1]}') is not in src/i18n/messages/en/ (add it in kryo.to's messages/apps/en/, then pnpm sync:i18n there)`)
-        }
+      const asks = /from '@\/i18n'|from '\.\/index'|useI18n|useT\(/.test(source)
+      for (const key of keysOf(source, asks)) {
+        if (/^[a-z]/i.test(key) && key.includes('.') && !NOT_KEYS.has(key) && english[key] === undefined) problems.push(`${relative(root, file)}: t('${key}') is not in src/i18n/messages/en/ (add it in kryo.to's messages/apps/en/, then pnpm sync:i18n there)`)
       }
     }
   }
