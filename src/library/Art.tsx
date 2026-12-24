@@ -270,7 +270,7 @@ export function GameBanner({
         ) : mark.status === 'loading' ? (
           <div className="h-14" />
         ) : (
-          <h1 className="max-w-3xl text-4xl font-bold leading-tight text-foreground drop-shadow-[0_4px_20px_rgba(0,0,0,0.8)]">{title}</h1>
+          <h1 className="max-w-3xl text-4xl font-bold leading-tight text-foreground [overflow-wrap:anywhere] drop-shadow-[0_4px_20px_rgba(0,0,0,0.8)]">{title}</h1>
         )}
         {design === 'shelf' && subtitle && !pending ? <p className="k-hero__sub m-0 max-w-3xl text-sm text-muted-foreground">{subtitle}</p> : null}
         {design === 'shelf' && chips?.length && !pending ? (

@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { containDialog } from './dialog-focus'
+import { containDialog, floatOpened } from './dialog-focus'
 import { Check as CheckIcon, ChevronDown, Copy, X } from '@/ui/pixel-icons'
 import { cn } from '@/lib/utils'
 import { isTauri, isWeb } from '@/lib/bridge'
@@ -354,7 +354,7 @@ export function MenuList({ items, onDone, autoFocus = true }: { items: MenuEntry
               item.onSelect()
             }}
             className={cn(
-              'k-menu__item flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs transition-colors disabled:opacity-40',
+              'k-menu__item flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs transition-colors disabled:opacity-40 focus-visible:-outline-offset-2',
               item.danger && 'k-menu__item--danger',
               item.danger
                 ? 'text-destructive hover:bg-destructive hover:text-destructive-foreground focus:bg-destructive focus:text-destructive-foreground'
@@ -503,6 +503,7 @@ export function Floating({
 
 /** Close on a click elsewhere or Escape. A press in a `Floating` panel belongs to whatever opened it. */
 export function useDismiss(open: boolean, ref: React.RefObject<HTMLElement | null>, close: () => void) {
+  useEffect(() => (open ? floatOpened() : undefined), [open])
   useEffect(() => {
     if (!open) return
     const onDown = (e: PointerEvent) => {
@@ -686,7 +687,7 @@ export function Check({
       <span
         className={cn(
           'k-check__box grid size-4 shrink-0 place-items-center border transition-colors',
-          checked ? 'border-primary bg-primary text-primary-foreground' : 'border-border',
+          checked ? 'border-primary bg-primary text-primary-foreground' : 'border-muted-foreground/60',
         )}
         style={{ borderRadius: 'min(var(--kryo-radius), 5px)' }}
       >

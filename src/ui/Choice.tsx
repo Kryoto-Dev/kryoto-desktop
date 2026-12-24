@@ -90,7 +90,7 @@ export function Choice({
         aria-hidden
         className={cn(
           'k-choice__mark kryo-radius flex size-5 shrink-0 items-center justify-center border',
-          selected ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-background text-transparent',
+          selected ? 'border-primary bg-primary text-primary-foreground' : 'border-muted-foreground/60 bg-background text-transparent',
         )}
       >
         <CheckIcon className="size-3" />
@@ -125,7 +125,7 @@ export function SwitchRow({ checked, onChange, label, hint, anchor, disabled = f
         data-checked={checked || undefined}
         className={cn(
           'k-check__box mt-px grid size-4 shrink-0 place-items-center border transition-colors',
-          checked ? 'border-primary bg-primary text-primary-foreground' : 'border-border',
+          checked ? 'border-primary bg-primary text-primary-foreground' : 'border-muted-foreground/60',
         )}
         style={{ borderRadius: 'min(var(--kryo-radius), 5px)' }}
       >

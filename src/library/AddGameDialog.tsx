@@ -260,8 +260,8 @@ export function GameSearch({
     setSearching(true)
     let cancelled = false
     const t = window.setTimeout(() => {
-      void searchCatalog(q)
-        .then((h) => !cancelled && setHits(withoutAdult(h, hideAdult)))
+      void searchCatalog(q, 12)
+        .then((h) => !cancelled && setHits(withoutAdult(h, hideAdult).slice(0, 6)))
         .catch(() => !cancelled && setSearchError(true))
         .finally(() => !cancelled && setSearching(false))
     }, 180)

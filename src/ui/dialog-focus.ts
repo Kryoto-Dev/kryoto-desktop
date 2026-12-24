@@ -7,13 +7,31 @@ const previousInert = new Map<HTMLElement, boolean>()
 const watchers = new Set<() => void>()
 let previousOverflow = ''
 
+/** What the keyboard was on last. A field with `autoFocus` takes the focus before `containDialog` runs, so the active element is that field by then, not what opened the dialog. */
+let left: HTMLElement | null = null
+if (typeof document !== 'undefined') document.addEventListener('focusout', (e) => { left = e.target instanceof HTMLElement ? e.target : null })
+
 /** How many dialogs are open now. */
 export const dialogCount = () => stack.length
+
+let floats = 0
+/** How many menus, lists and pickers are open now: on Android, Back closes these too (Kryoto Mobile's App.tsx). */
+export const floatCount = () => floats
+
+/** One opened. Returns how to say it closed; `watchDialogs` hears both. */
+export function floatOpened() {
+  floats += 1
+  watchers.forEach(watcher => watcher())
+  return () => {
+    floats -= 1
+    watchers.forEach(watcher => watcher())
+  }
+}
 
 /** Whether this one is on top: keys are its own only then. */
 export const isTopDialog = (overlay: HTMLElement | null) => !!overlay && stack.at(-1) === overlay
 
-/** Told whenever a dialog opens or closes. Returns how to stop. */
+/** Told whenever a dialog (or a menu, list or picker) opens or closes. Returns how to stop. */
 export function watchDialogs(watcher: () => void) {
   watchers.add(watcher)
   return () => {
@@ -33,7 +51,8 @@ function isolate() {
 }
 
 export function containDialog(overlay: HTMLElement, dialog: HTMLElement, close: () => void) {
-  const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  const active = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  const trigger = active && dialog.contains(active) ? left : active
   if (!stack.length) previousOverflow = document.body.style.overflow
   stack.push(overlay)
   watchers.forEach(watcher => watcher())
