@@ -185,7 +185,7 @@
   "chat.setup.chatOn": "Chat on {place}",
   "chat.setup.choosePassphrase": "Choose a passphrase (8+ characters)",
   "chat.setup.connectedNow": "Connected now",
-  "chat.setup.enableBody": "{place} signs in to chat with the account you are signed in to in the Store, and makes its own encryption keys. Your messages are end-to-end encrypted: only the people in a conversation can read them, not Kryoto.",
+  "chat.setup.enableBody": "{place} signs in to chat with your kryo.to account, and makes its own encryption keys. Your messages are end-to-end encrypted: only the people in a conversation can read them, not Kryoto.",
   "chat.setup.enableKeys": "The keys stay on {place}, protected by the device's own account (or a passphrase, where the system keeps no secrets).",
   "chat.setup.enableTitle": "Turn on chat on {place}?",
   "chat.setup.forgetIt": "Forget it and chat on {place} has to start over.",

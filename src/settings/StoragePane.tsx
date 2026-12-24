@@ -5,7 +5,7 @@ import { AsciiBar, Button, Caption, Check, Dropdown, IconButton, inputCls, Secti
 import { call, errorText, isTauri, on } from '@/lib/bridge'
 import { formatBytes } from '@/lib/downloads'
 import { isWindowsHost, library } from '@/lib/library'
-import { formatLastPlayed } from '@/lib/format'
+import { byTitle, formatLastPlayed } from '@/lib/format'
 import { launcherName } from '@/lib/launchers'
 import { settingsApi } from '@/lib/settings'
 import { openLibrary } from '@/lib/window'
@@ -673,7 +673,7 @@ function GameTable({
   if (settled) order.current = sizes
   const ranked = order.current
   const sorted = useMemo(
-    () => games.slice().sort((a, b) => (ranked[b.id]?.bytes ?? 0) - (ranked[a.id]?.bytes ?? 0) || a.title.localeCompare(b.title)),
+    () => games.slice().sort((a, b) => (ranked[b.id]?.bytes ?? 0) - (ranked[a.id]?.bytes ?? 0) || byTitle(a, b)),
     [games, ranked],
   )
   if (!games.length) return <p className="kryo-radius border border-dashed border-border p-4 text-center text-xs text-muted-foreground">No games in this folder.</p>

@@ -11,6 +11,7 @@ import { logWarn } from '@/lib/log'
 import { usePromptTurn, useQuiet } from '@/lib/prompts'
 import { markSeen } from '@/ui/FeatureNotice'
 import { cn } from '@/lib/utils'
+import { Picture } from '@/ui/Picture'
 
 /**
  * Games Kryoto installed that the library has lost (suggestion #58): every
@@ -65,18 +66,7 @@ export function FoundGamesDialog({ games, title, onClose }: { games: FoundGame[]
         {games.map((g) => (
           <li key={g.installDir} className={cn('kryo-radius flex items-center gap-3 border border-border p-2', !picked.has(g.installDir) && 'opacity-50')}>
             <Check checked={picked.has(g.installDir)} onChange={() => toggle(g.installDir)} label={<span className="sr-only">Add {g.title} back</span>} />
-            {g.cover ? (
-              <img
-                decoding="async"
-                src={artSrc(g.cover) ?? undefined}
-                alt=""
-                className={cn('h-12 w-8 shrink-0 bg-secondary object-cover', adultBlur(g.nsfw, showAdult))}
-                style={{ borderRadius: 'min(var(--kryo-radius), 4px)' }}
-                onError={(e) => (e.currentTarget.style.visibility = 'hidden')}
-              />
-            ) : (
-              <span className="h-12 w-8 shrink-0 bg-secondary" style={{ borderRadius: 'min(var(--kryo-radius), 4px)' }} />
-            )}
+            <Picture src={artSrc(g.cover)} blur={adultBlur(g.nsfw, showAdult)} cells={false} className="h-12 w-8 shrink-0" style={{ borderRadius: 'min(var(--kryo-radius), 4px)' }} fallback={<></>} />
             <span className="grid min-w-0 grow">
               <span className="truncate text-sm text-foreground">{g.title}</span>
               <span className="truncate text-[11px] text-muted-foreground" title={g.installDir}>

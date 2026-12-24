@@ -26,7 +26,7 @@ export function saverTitles(games: readonly TitleSource[], adult: { show: boolea
   return games
     .filter((g) => !g.hidden && (adultOk || !g.nsfw) && g.title.trim())
     .slice()
-    .sort((a, b) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0) || a.title.localeCompare(b.title))
+    .sort((a, b) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0) || a.title.localeCompare(b.title, undefined, { numeric: true }))
     .slice(0, MAX_TITLES)
     .map((g) => g.title.trim())
 }

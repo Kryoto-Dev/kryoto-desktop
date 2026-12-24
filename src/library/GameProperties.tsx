@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useT } from '@/i18n'
 import { useSettings } from '@/lib/settings'
 import { GameParts, useGameParts } from './GameParts'
@@ -82,6 +82,7 @@ export function GameProperties({
   const [tab, setTab] = useState<Tab>(startTab)
   const { on: padsOn } = usePadStore()
   const [draft, setDraft] = useState<LibraryGame>(game)
+  const opened = useRef(draft)
   const usualUpdates = !!useSettings()?.autoUpdateGames
   const [preview, setPreview] = useState('')
   const [size, setSize] = useState<number | null>(null)
@@ -134,6 +135,8 @@ export function GameProperties({
   const t = useT()
   /** DLC and languages ticked anew in Installed files; null: as they are. */
   const [parts, setParts] = useState<ReadonlySet<string> | null>(null)
+
+  const touched = draft !== opened.current || !!parts
 
   async function save() {
     setBusy(true)
@@ -221,13 +224,26 @@ export function GameProperties({
       fill
       footer={
         <>
-          {error ? <p className="grow text-xs text-destructive">{kdnText(t, error)}</p> : <span className="grow" />}
-          <Button variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button variant="primary" disabled={busy || artBusy} onClick={() => save()}>
-            Save
-          </Button>
+          {error ? (
+            <p className="grow text-xs text-destructive">{kdnText(t, error)}</p>
+          ) : (
+            <p className="grow text-xs text-muted-foreground">{tab === 'controller' && touched ? 'You have changes on the other pages.' : null}</p>
+          )}
+          {/* The controller page saves by itself: with nothing else changed there is nothing to save or cancel. */}
+          {tab === 'controller' && !touched ? (
+            <Button variant="primary" onClick={onClose}>
+              Done
+            </Button>
+          ) : (
+            <>
+              <Button variant="ghost" onClick={onClose}>
+                Cancel
+              </Button>
+              <Button variant="primary" disabled={busy || artBusy} onClick={() => save()}>
+                Save
+              </Button>
+            </>
+          )}
         </>
       }
     >

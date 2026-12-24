@@ -47,7 +47,7 @@ const FOCUSABLE = [
   '[role="option"]',
 ].join(',')
 
-type Dir = 'up' | 'down' | 'left' | 'right'
+export type Dir = 'up' | 'down' | 'left' | 'right'
 const DPAD: Partial<Record<PadControl, Dir>> = { dpup: 'up', dpdown: 'down', dpleft: 'left', dpright: 'right' }
 
 function shown(el: HTMLElement): boolean {
@@ -92,8 +92,8 @@ function nearest(from: DOMRect | null, dir: Dir, list: HTMLElement[]): HTMLEleme
   return best
 }
 
-/** Move the selection; false when there is nothing that way. */
-function move(dir: Dir): boolean {
+/** Move the selection; false when there is nothing that way. Big Picture's arrow keys use it too. */
+export function move(dir: Dir): boolean {
   const list = [...scope().querySelectorAll<HTMLElement>(FOCUSABLE)].filter(shown)
   const current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null
   const target = nearest(current && list.includes(current) ? current.getBoundingClientRect() : null, dir, list.filter((e) => e !== current))
