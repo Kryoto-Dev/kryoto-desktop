@@ -16,6 +16,7 @@ use crate::launch::LaunchEntry;
 use crate::library::{self, LibraryGame};
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
@@ -930,6 +931,16 @@ pub fn has_open_row<R: Runtime>(app: &AppHandle<R>, slug: &str) -> bool {
     list.iter().any(|d| d.slug.as_deref() == Some(slug) && !matches!(d.status, Status::Installed | Status::Canceled))
 }
 
+/// Every row as it is now.
+pub(crate) fn rows<R: Runtime>(app: &AppHandle<R>) -> Vec<Download> {
+    app.state::<Downloads>().list.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+#[cfg(test)]
+pub(crate) fn rows_for_test<R: Runtime>(app: &AppHandle<R>, rows: Vec<Download>) {
+    *app.state::<Downloads>().list.lock().unwrap() = rows;
+}
+
 pub fn snapshot<R: Runtime>(app: &AppHandle<R>, id: &str) -> Option<Download> {
     edit(app, id, |_| {})
 }
@@ -1807,7 +1818,8 @@ fn installed_build_in<'a>(games: &'a [LibraryGame], d: &Download) -> Option<&'a 
         (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
         _ => true,
     };
-    games.iter().find(|g| g.slug.as_deref() == Some(slug) && g.version.as_deref() == Some(version) && same_file(g))
+    // Half of one build and half of another is neither.
+    games.iter().find(|g| g.slug.as_deref() == Some(slug) && g.going_in.is_none() && g.version.as_deref() == Some(version) && same_file(g))
 }
 
 /// A row reused for a new Download press takes the new request whole: the
@@ -2862,6 +2874,15 @@ async fn run<R: Runtime>(app: &AppHandle<R>, id: &str, flag: &Arc<AtomicU8>) -> 
         if already_installed(app, id, &client, &endpoint).await {
             return Ok(());
         }
+    }
+
+    // Cut off while it went in, with its archive used up unpacking it: what is
+    // left of it lies beside the game, and nothing needs to be fetched.
+    if half_in(app, id, &settings).is_some() {
+        return match install(app, id, &settings, flag).await {
+            Err(_) if flag.load(Ordering::SeqCst) != RUN => settle_stopped(app, id, flag),
+            done => done,
+        };
     }
 
     // The player's own archive: nothing to fetch. Checked where it is, then
@@ -5002,7 +5023,7 @@ fn waiting_order<R: Runtime>(app: &AppHandle<R>, active: Option<&str>) -> Vec<St
 }
 
 /// Mark a stopped download queued again and start its task.
-fn requeue<R: Runtime>(app: &AppHandle<R>, id: &str) -> Result<(), String> {
+pub(crate) fn requeue<R: Runtime>(app: &AppHandle<R>, id: &str) -> Result<(), String> {
     // Resume, Retry and Move to now, from here, the phone or Remote: a
     // version kryo.to no longer allows (required.rs) carries nothing on.
     crate::required::refuse()?;
@@ -6882,6 +6903,27 @@ pub(crate) fn set_repair_aside<R: Runtime>(app: &AppHandle<R>, dest: &Path, exis
     Ok((repair_lock, achievements_back))
 }
 
+/// What the installed release's record lists (community_offer.rs), as paths in
+/// `dest` as they were then, without what an add-on or Kryoto itself put there.
+fn old_files(game: &LibraryGame, dest: &Path) -> std::collections::BTreeMap<String, kryoto_repair::community::Stamp> {
+    let root = Path::new(&game.install_dir);
+    let Some(record) = crate::community_offer::read_json::<crate::community_offer::ReleaseRecord>(&root.join(crate::community_offer::RELEASE_RECORD)).filter(|r| r.unpacked) else {
+        return Default::default();
+    };
+    let (ours, _) = crate::release_files::kryoto_changes(game, root);
+    record.files.iter().filter(|(rel, _)| !ours.contains(&crate::release_files::key(rel))).filter_map(|(rel, s)| Some((from_root(root, dest, rel)?, *s))).collect()
+}
+
+/// What an archive put-in that was cut off goes on from (`put_in::Note`).
+fn half_in<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate::settings::Settings) -> Option<crate::put_in::Note> {
+    let item = snapshot(app, id)?;
+    let staging = PathBuf::from(item.staging.as_ref()?);
+    let games = library::load(app).ok()?;
+    let game = item.slug.as_ref().and_then(|slug| games.iter().find(|g| g.slug.as_deref() == Some(slug.as_str())));
+    let title = if is_placeholder(&item.meta.title, item.slug.as_deref()) { title_from_file(&item.file_name) } else { item.meta.title.clone() };
+    crate::put_in::Note::of(&item, &staging, &install_dest(&games, settings, &item, &title), game)
+}
+
 /// Unpack into the library folder, find the exe, and list the game.
 async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate::settings::Settings, flag: &Arc<AtomicU8>) -> Result<(), String> {
     if flag.load(Ordering::SeqCst) != RUN {
@@ -6890,14 +6932,18 @@ async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate::set
     edit(app, id, |d| d.unpack_started_at = Some(now()));
     set_status(app, id, Status::Extracting, None);
     let item = edit(app, id, |_| {}).ok_or("The download is gone.")?;
+    let half = half_in(app, id, settings);
     let archive = PathBuf::from(&item.archive_path);
     let title = if is_placeholder(&item.meta.title, item.slug.as_deref()) {
         title_from_file(&item.file_name)
     } else {
         item.meta.title.clone()
     };
-    let games = library::load(app).unwrap_or_default();
+    let games = library::load(app)?;
     let existing = item.slug.as_ref().and_then(|slug| games.iter().find(|g| g.slug.as_deref() == Some(slug.as_str())).cloned());
+    // Over an installed game: nothing else changes its folder meanwhile, a
+    // Move, Uninstall or add-on included, until it is saved (dropped below).
+    let busy = existing.as_ref().map(|g| crate::busy::enter(&g.id, "being updated")).transpose()?;
     // A running game's files are in use: the merge would stop halfway through,
     // over a game with no way back. The archive stays, so Retry is quick.
     if let Some(game) = existing.as_ref().filter(|g| library::is_running(app, &g.id)) {
@@ -6908,14 +6954,16 @@ async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate::set
     // (game_update.rs). No folder chosen, no copies, as before.
     let from_version = existing.as_ref().and_then(|g| g.version.clone());
     let from_manifest = existing.as_ref().and_then(|g| g.kdn_manifest.clone());
+    let mark = crate::put_in::Mark::on(app, existing.as_ref(), item.sha256.clone().or_else(|| item.meta.version.clone()).unwrap_or_default());
     let update_backup = existing
         .as_ref()
-        .filter(|_| !settings.update_backup_dir.trim().is_empty())
+        // Half put in already: a copy of that mix is nothing to go back to.
+        .filter(|_| !settings.update_backup_dir.trim().is_empty() && !mark.stood())
         .map(|_| (PathBuf::from(settings.update_backup_dir.trim()), crate::game_update::data_dir(app)));
     let dest = install_dest(&games, settings, &item, &title);
-    // Over an installed game: nothing else changes its folder meanwhile, a
-    // Move, Uninstall or add-on included, until it is saved (dropped below).
-    let busy = existing.as_ref().map(|g| crate::busy::enter(&g.id, "being updated")).transpose()?;
+    if let Some(game) = &existing {
+        crate::addons::finish_cut_off(app, game)?;
+    }
     let (repair_lock, achievements_back) = set_repair_aside(app, &dest, existing.as_ref())?;
     let parent = dest.parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from(&settings.library_dir));
     let staging = parent.join(format!(".{}.installing", plain_name(&title, item.slug.as_deref())));
@@ -6937,7 +6985,7 @@ async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate::set
     // first run read is still on the row, and the bar keeps its end.
     let unpacked = seven_z_info.as_ref().map(|i| i.unpacked).or(item.extract_total.filter(|_| crate::hatchzip::resumes(&archive)));
     let largest_dict = seven_z_info.as_ref().and_then(|i| i.largest_dictionary);
-    let archive_entries = seven_z_info.map(|i| i.entries);
+    let archive_entries = seven_z_info.map(|i| i.entries).or_else(|| half.as_ref().and_then(|n| n.listed.clone()));
     let archive_len = std::fs::metadata(&archive).map(|m| m.len()).unwrap_or(0);
     // Unpacking in place (hatchzip.rs): asked for in Settings > Storage, or
     // forced when the drive has room for the game only by eating the archive.
@@ -6983,14 +7031,22 @@ async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate::set
     // unpack wrote (relative to the folder it went into), and the add-on files
     // it wrote over.
     type Unpacked = (Vec<String>, Option<crate::game_update::Journal>, Vec<String>, Vec<String>);
-    crate::unpack_watch::start(app, id, flag, archive.clone(), staging.clone());
+    if half.is_none() {
+        crate::unpack_watch::start(app, id, flag, archive.clone(), staging.clone());
+    }
+    if let Some(slug) = item.slug.as_deref().filter(|_| mark.stood()) {
+        crate::game_update::forget_unfinished(&crate::game_update::data_dir(app), slug);
+    }
+    let (listed, row) = (archive_entries.clone(), id.to_string());
+    // The files of the build before, for the ones whose name only changes case.
+    let was = existing.as_ref().map(|g| old_files(g, &dest)).unwrap_or_default();
     let (gone_app, gone_item) = (app.clone(), item.clone());
     let damaged = tauri::async_runtime::spawn_blocking(move || -> Result<Unpacked, String> {
         let (title, parent) = (title_clone, parent_clone);
         // An unpack HatchZip left half done carries on from where it got to;
         // what it had already written is part of that.
         let resuming = hatchzip.is_some() && crate::hatchzip::resumes(&archive);
-        if !resuming && staging_clone.exists() {
+        if !resuming && half.is_none() && staging_clone.exists() {
             // If antivirus holds a leftover file in `.Title.installing`, move
             // the folder aside so HatchZip never fails with `already exists`.
             if std::fs::remove_dir_all(&staging_clone).is_err() && staging_clone.exists() {
@@ -7007,8 +7063,7 @@ async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate::set
                 let _ = std::fs::set_permissions(&placed, std::fs::Permissions::from_mode(0o755));
             }
             let over_addons = shipped(&staging_clone, &dest_clone);
-            move_tree(&staging_clone, &dest_clone).map_err(|e| format!("Installing into {} failed: {e}", dest_clone.display()))?;
-            let _ = std::fs::remove_dir_all(&staging_clone);
+            crate::put_in::merge(&mark, &staging_clone, &dest_clone).map_err(|e| format!("Installing into {} failed: {e}", dest_clone.display()))?;
             return Ok((Vec::new(), None, vec![safe_name(&name)], over_addons));
         }
         let progress = |done: u64, total: Option<u64>| {
@@ -7020,6 +7075,7 @@ async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate::set
         };
         let gone = || tauri::async_runtime::block_on(taken_off_site(&gone_app, &gone_item));
         let unpacked = match hatchzip.as_deref() {
+            _ if half.is_some() => Ok(half.iter().flat_map(|n| n.damaged.clone()).collect()),
             Some(tool) => match extract_in_place(tool, &archive, &staging_clone, &parent, &title, room_needed, unpacked, largest_dict, orig_archive_size, resuming, &gone, &progress, &stop) {
                 // No gain (a solid 7z): 7-Zip, with the room check it skipped.
                 Ok(None) => crate::storage::check_room_beside(&parent, unpacked.unwrap_or(archive_len), archive_len, &title)
@@ -7047,6 +7103,9 @@ async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate::set
             return Err(STOPPED.into());
         }
         let damaged = unpacked?;
+        if half.is_none() {
+            drop_links_out(&staging_clone)?;
+        }
         // Cancelled as the last file came out: nothing has reached the game's
         // folder yet, so it stops here too.
         if stop.load(Ordering::SeqCst) == CANCEL {
@@ -7057,10 +7116,18 @@ async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate::set
         // archive that wraps everything in one folder does not end up nested
         // a level down, and an update overwrites the files it ships while
         // leaving saves and settings the game wrote next to itself.
-        let top = single_child_dir(&staging_clone).unwrap_or_else(|| staging_clone.clone());
+        let top = match &half {
+            Some(n) => n.top_in(&staging_clone),
+            None => single_child_dir(&staging_clone).unwrap_or_else(|| staging_clone.clone()),
+        };
+        let (staged, over_addons) = match &half {
+            Some(n) => (n.files.iter().map(|(rel, _)| rel.clone()).collect(), n.over_addons.clone()),
+            None => (staged_files(&top), shipped(&top, &dest_clone)),
+        };
+        let recased = kryoto_depot::diff::recased(&dest_clone, was.keys().map(String::as_str), staged.iter().map(String::as_str));
         let journal = match &update_backup {
             Some((root, data)) => {
-                let mut j = crate::game_update::prepare(crate::game_update::Prepare {
+                let p = crate::game_update::Prepare {
                     slug: &journal_slug,
                     title: &title,
                     staging: &top,
@@ -7068,8 +7135,8 @@ async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate::set
                     backup_root: root,
                     from_version: from_version.clone(),
                     to_version: to_version.clone(),
-                })?;
-                j.from_manifest = from_manifest.clone();
+                };
+                let mut j = crate::game_update::prepare_with(p, &recased, from_manifest.clone())?;
                 j.before = before;
                 j.previous = crate::game_update::remember(data, &j);
                 let _ = j.save();
@@ -7077,12 +7144,25 @@ async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate::set
             }
             None => None,
         };
-        let staged = staged_files(&top);
-        let over_addons = shipped(&top, &dest_clone);
-        if let Err(e) = move_tree(&top, &dest_clone) {
+        // Unpacked in place, the archive is used up: these files are the only copy.
+        if half.is_none() && !archive.is_file() {
+            let size = |rel: &String| std::fs::metadata(top.join(rel)).map_or(0, |m| m.len());
+            crate::put_in::Note {
+                row,
+                dest: dest_clone.clone(),
+                top: top.strip_prefix(&staging_clone).map(|t| t.to_string_lossy().into_owned()).unwrap_or_default(),
+                files: staged.iter().map(|rel| (rel.clone(), size(rel))).collect(),
+                over_addons: over_addons.clone(),
+                damaged: damaged.clone(),
+                listed,
+            }
+            .write(&staging_clone)?;
+        }
+        if let Err(e) = crate::put_in::merge(&mark, &top, &dest_clone) {
             return Err(match journal {
                 Some(mut j) => match crate::game_update::restore(&mut j) {
                     Ok(()) => {
+                        mark.back();
                         if let Some((_, data)) = &update_backup {
                             crate::game_update::step_back(data, &j);
                         }
@@ -7093,7 +7173,8 @@ async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate::set
                 None => format!("Installing into {} failed: {e}", dest_clone.display()),
             });
         }
-        let _ = std::fs::remove_dir_all(&staging_clone);
+        let mine = |rel: &str| journal.is_none() && was.get(rel).is_some_and(|then| kryoto_repair::community::stamp(&dest_clone.join(rel)).is_some_and(|now| now != *then));
+        crate::put_in::drop_files(&dest_clone, &recased, &mine, &crate::safe_delete::trash);
         Ok((damaged, journal, staged, over_addons))
     })
     .await
@@ -7126,6 +7207,8 @@ async fn install<R: Runtime>(app: &AppHandle<R>, id: &str, settings: &crate::set
     // Installed before (an update, a repair, a reinstall over it): no new shortcut.
     let first_install = library::load(app).map(|games| !games.iter().any(|g| g.slug.is_some() && g.slug == item.slug && !g.install_dir.is_empty())).unwrap_or(false);
     let game = library::upsert_installed(app, installed_entry(&item, &title, &root, executable))?;
+    // Only now: until the library says so, a crash is carried on from there.
+    let _ = tauri::async_runtime::spawn_blocking(move || std::fs::remove_dir_all(staging)).await;
     if first_install && journal.is_none() {
         crate::shortcuts::after_install(app, &game);
     }
@@ -7569,14 +7652,50 @@ fn unpacked_size(archive: &Path) -> Option<u64> {
 pub(crate) fn single_child_dir(dir: &Path) -> Option<PathBuf> {
     let items: Vec<_> = std::fs::read_dir(dir).ok()?.flatten().collect();
     match items.as_slice() {
-        [only] if only.path().is_dir() => Some(only.path()),
+        // Not a link to one: what is in there is not the archive's.
+        [only] if only.file_type().is_ok_and(|t| t.is_dir()) => Some(only.path()),
         _ => None,
+    }
+}
+
+/// Links (symbolic links, junctions) an archive brought that lead out of the
+/// folder that goes into the game. No unpacker here writes through one, but
+/// Windows' own tar.exe leaves it standing; in the game's folder, the next
+/// update would write to wherever it leads. One inside the game stays: Linux
+/// builds have them (`libfoo.so -> libfoo.so.1`).
+pub(crate) fn drop_links_out(staging: &Path) -> Result<(), String> {
+    let top = single_child_dir(staging).unwrap_or_else(|| staging.to_path_buf());
+    let links: Vec<PathBuf> = walkdir::WalkDir::new(&top).min_depth(1).follow_links(false).into_iter().filter_map(Result::ok).filter(|e| e.path_is_symlink()).map(|e| e.into_path()).collect();
+    for link in links.iter().filter(|l| !leads_inside(&top, l)) {
+        crate::logging::warn("install", &format!("{} leads out of the game's folder and was left out", link.display()));
+        // A link to a folder is a folder to Windows.
+        std::fs::remove_file(link).or_else(|_| std::fs::remove_dir(link)).map_err(|e| format!("{} leads out of the game's folder and could not be removed: {e}", link.display()))?;
+    }
+    Ok(())
+}
+
+fn leads_inside(top: &Path, link: &Path) -> bool {
+    let (Ok(to), Some(at)) = (std::fs::read_link(link), link.parent().and_then(|p| p.strip_prefix(top).ok())) else { return false };
+    let (mut depth, mut went_down) = (at.components().count(), false);
+    for c in to.components() {
+        match c {
+            Component::CurDir => {}
+            Component::Normal(_) => (depth, went_down) = (depth + 1, true),
+            // Back up from a folder that may be a link itself is anywhere.
+            Component::ParentDir if depth > 0 && !went_down => depth -= 1,
+            _ => return false,
+        }
+    }
+    // As the disk follows it, when what it names is there.
+    match (dunce::canonicalize(link), dunce::canonicalize(top)) {
+        (Ok(to), Ok(top)) => to.starts_with(top),
+        _ => true,
     }
 }
 
 /// Every file an unpack wrote under `top`, `/`-separated: what is merged into
 /// the game's folder, and all of it the release record may list.
-fn staged_files(top: &Path) -> Vec<String> {
+pub(crate) fn staged_files(top: &Path) -> Vec<String> {
     walkdir::WalkDir::new(top)
         .follow_links(false)
         .into_iter()
@@ -7592,30 +7711,75 @@ pub(crate) fn from_root(dest: &Path, root: &Path, rel: &str) -> Option<String> {
     Some(dest.join(rel).strip_prefix(root).ok()?.to_string_lossy().replace('\\', "/"))
 }
 
-/// Move everything under `from` into `to`, replacing files that are there and
-/// keeping the ones that are not.
+#[cfg(test)]
 pub fn move_tree(from: &Path, to: &Path) -> std::io::Result<()> {
+    move_tree_noting(from, to, &Cell::new(false))
+}
+
+/// Kryoto's own records at the top of a staging folder: they say what is in it
+/// until the game's library entry does, so they never go into the game.
+pub(crate) const STAYS: [&str; 2] = [kryoto_depot::install::PROGRESS_FILE, crate::put_in::NOTE];
+
+/// Move everything under `from` into `to`, replacing files that are there and
+/// keeping the ones that are not. `touched` is set as soon as anything in `to`
+/// may be another file than it was: until then a failure has changed nothing.
+pub(crate) fn move_tree_noting(from: &Path, to: &Path, touched: &Cell<bool>) -> std::io::Result<()> {
+    move_all(from, to, touched, true)
+}
+
+fn move_all(from: &Path, to: &Path, touched: &Cell<bool>, top: bool) -> std::io::Result<()> {
     std::fs::create_dir_all(to)?;
     for entry in std::fs::read_dir(from)? {
         let entry = entry?;
+        if top && entry.file_name().to_str().is_some_and(|n| STAYS.contains(&n)) {
+            continue;
+        }
         let target = to.join(entry.file_name());
         if entry.file_type()?.is_dir() {
             if target.is_dir() {
-                move_tree(&entry.path(), &target)?;
+                move_all(&entry.path(), &target, touched, false)?;
             } else {
                 if target.exists() {
                     std::fs::remove_file(&target)?;
+                    touched.set(true);
                 }
-                std::fs::rename(entry.path(), &target)?;
+                match std::fs::rename(entry.path(), &target) {
+                    Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => move_all(&entry.path(), &target, touched, false)?,
+                    done => done?,
+                }
+                touched.set(true);
             }
         } else {
-            if target.exists() {
-                std::fs::remove_file(&target)?;
-            }
-            std::fs::rename(entry.path(), &target)?;
+            move_over(&entry.path(), &target, touched)?;
         }
     }
     Ok(())
+}
+
+/// A file over the one that is there, in one step: deleted first, a crash or a
+/// refusal in between left the game without either. Into a folder that is a link
+/// to another drive it is copied, since nothing can be renamed there.
+fn move_over(from: &Path, to: &Path, touched: &Cell<bool>) -> std::io::Result<()> {
+    match std::fs::rename(from, to) {
+        Ok(()) => {
+            touched.set(true);
+            Ok(())
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => {
+            touched.set(true);
+            // The link itself is replaced, as a rename does, never what it leads to.
+            if std::fs::symlink_metadata(to).is_ok_and(|m| m.is_symlink()) {
+                std::fs::remove_file(to)?;
+            }
+            std::fs::copy(from, to).and_then(|_| std::fs::remove_file(from))
+        }
+        Err(e) if !to.exists() => Err(e),
+        Err(_) => {
+            std::fs::remove_file(to)?;
+            touched.set(true);
+            std::fs::rename(from, to)
+        }
+    }
 }
 
 /// Reject archive entries that would land outside the install folder.
@@ -8376,6 +8540,192 @@ pub fn download_remove(app: AppHandle, state: State<'_, Downloads>, id: String) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A link in an archive never sends a file outside the game: not while it
+    /// unpacks, not when it goes in, and not with the update after it.
+    #[test]
+    fn a_link_in_an_archive_never_leads_a_file_out_of_the_game() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (outside, staging, game) = (tmp.path().join("outside"), tmp.path().join(".Game.installing"), tmp.path().join("Library/Game"));
+        for d in [&outside, &staging.join("Game/lib"), &game] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        std::fs::write(staging.join("Game/game.exe"), "new").unwrap();
+        std::fs::write(staging.join("Game/lib/real.txt"), "new").unwrap();
+        let link = |to: &str, at: &str, dir: bool| {
+            let at = staging.join("Game").join(at);
+            #[cfg(unix)]
+            return {
+                let _ = dir;
+                std::os::unix::fs::symlink(to, at).is_ok()
+            };
+            #[cfg(windows)]
+            return if dir { std::os::windows::fs::symlink_dir(to, at) } else { std::os::windows::fs::symlink_file(to, at) }.is_ok();
+        };
+        // Not every account may make them on Windows; a junction any can.
+        let can = link(if cfg!(windows) { "lib\\real.txt" } else { "lib/real.txt" }, "inside.txt", false);
+        if can {
+            assert!(link(&outside.to_string_lossy(), "absolute", true) && link("../../outside", "out", true) && link("../beside", "beside", true) && link("lib/../../../outside", "round", true));
+        }
+        #[cfg(windows)]
+        assert!(std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(staging.join("Game").join("junction")).arg(&outside).output().unwrap().status.success());
+        drop_links_out(&staging).unwrap();
+        for gone in ["absolute", "out", "beside", "round", "junction"] {
+            assert!(std::fs::symlink_metadata(staging.join("Game").join(gone)).is_err(), "{gone}");
+        }
+        assert_eq!(can, staging.join("Game/inside.txt").is_file(), "one inside the game stays");
+        move_tree(&staging.join("Game"), &game).unwrap();
+        assert_eq!(can, std::fs::read_link(game.join("inside.txt")).is_ok());
+        // The next update has a file where each of them led.
+        for d in ["absolute", "out", "round", "junction"] {
+            std::fs::create_dir_all(staging.join("Game").join(d)).unwrap();
+            std::fs::write(staging.join("Game").join(d).join("evil.txt"), "x").unwrap();
+        }
+        move_tree(&staging.join("Game"), &game).unwrap();
+        assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
+
+        // Nothing but a link to a folder: that folder is not the build.
+        std::fs::write(outside.join("diary.txt"), "mine").unwrap();
+        let only = tmp.path().join(".Only.installing");
+        std::fs::create_dir_all(&only).unwrap();
+        #[cfg(windows)]
+        assert!(std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(only.join("Game")).arg(&outside).output().unwrap().status.success());
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&outside, only.join("Game")).unwrap();
+        drop_links_out(&only).unwrap();
+        assert!(single_child_dir(&only).is_none() && std::fs::read_dir(&only).unwrap().count() == 0);
+        assert!(outside.join("diary.txt").is_file());
+
+        // From an archive, by whatever unpacks it on this PC.
+        let archive = tmp.path().join("links.zip");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&archive).unwrap());
+        zip.start_file("Game/game.exe", zip::write::SimpleFileOptions::default()).unwrap();
+        zip.add_symlink("Game/out", "../../outside", zip::write::SimpleFileOptions::default()).unwrap();
+        zip.finish().unwrap();
+        for tar in [false, true] {
+            let out = tmp.path().join(format!(".Out{tar}.installing"));
+            std::fs::create_dir_all(&out).unwrap();
+            let done = if tar { extract_with_tar(&archive, &out, &|_, _| {}, &AtomicU8::new(RUN)) } else { extract(&archive, &out, &|_, _| {}) };
+            drop_links_out(&out).unwrap();
+            assert!(!out.join("Game/out/..").join("outside").exists() && std::fs::symlink_metadata(out.join("Game/out")).map_or(true, |m| !m.is_symlink()), "{tar}: {done:?}");
+        }
+    }
+
+    /// An archive's put-in, cut off halfway with no backup folder: the game is
+    /// marked, and Retry (what the next start presses) finishes it, from the
+    /// archive or, once that is used up, from what lies beside the game.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_archive_cut_off_going_in_is_finished() {
+        let (app, data) = crate::put_in::tests::app("put-in-archive");
+        let h = app.handle();
+        let tmp = tempfile::tempdir().unwrap();
+        let (game, staging, archive) = (tmp.path().join("Half"), tmp.path().join(".Half.installing"), tmp.path().join("half.zip"));
+        let read = |rel: &str| std::fs::read_to_string(game.join(rel)).unwrap_or_default();
+        let old = |blocked: bool| {
+            let _ = std::fs::remove_dir_all(&game);
+            std::fs::create_dir_all(&game).unwrap();
+            for f in ["a.pak", "half.exe", "z.pak"] {
+                std::fs::write(game.join(f), "old").unwrap();
+            }
+            std::fs::write(game.join("mine.sav"), "mine").unwrap();
+            if blocked {
+                std::fs::remove_file(game.join("z.pak")).unwrap();
+                std::fs::create_dir_all(game.join("z.pak/in-the-way")).unwrap();
+            }
+        };
+        library::update(h, |games| {
+            games.push(LibraryGame { id: "half".into(), title: "Half".into(), slug: Some("half".into()), version: Some("1".into()), install_dir: game.to_string_lossy().into_owned(), executable: "half.exe".into(), ..Default::default() });
+            Ok(())
+        })
+        .unwrap();
+        let entry = || library::load(h).unwrap().remove(0);
+        let settings = crate::settings::Settings { library_dir: tmp.path().to_string_lossy().into_owned(), delete_archives: false, extract_in_place: false, ..Default::default() };
+        let flag = Arc::new(AtomicU8::new(RUN));
+        let row = Download {
+            id: "r".into(),
+            slug: Some("half".into()),
+            meta: CatalogMeta { title: "Half".into(), version: Some("2".into()), executable: "half.exe".into(), ..Default::default() },
+            archive_path: archive.to_string_lossy().into_owned(),
+            file_name: "half.zip".into(),
+            ..Default::default()
+        };
+        {
+            use std::io::Write;
+            let mut zip = zip::ZipWriter::new(std::fs::File::create(&archive).unwrap());
+            for f in ["a.pak", "half.exe", "z.pak"] {
+                zip.start_file(f, zip::write::SimpleFileOptions::default()).unwrap();
+                zip.write_all(b"new").unwrap();
+            }
+            zip.finish().unwrap();
+        }
+
+        old(true);
+        rows_for_test(h, vec![row.clone()]);
+        assert!(install(h, "r", &settings, &flag).await.is_err());
+        if cfg!(windows) {
+            assert_eq!((read("a.pak").as_str(), entry().going_in.as_deref()), ("new", Some("2")));
+        }
+        assert_eq!(entry().version.as_deref(), Some("1"));
+        std::fs::remove_dir_all(game.join("z.pak")).unwrap();
+        install(h, "r", &settings, &flag).await.unwrap();
+        assert_eq!(["a.pak", "half.exe", "z.pak", "mine.sav"].map(read), ["new", "new", "new", "mine"]);
+        assert_eq!((entry().going_in, entry().version.as_deref()), (None, Some("2")));
+        assert!(!staging.exists());
+
+        // The archive is used up, and half of what it held had gone in.
+        std::fs::remove_file(&archive).unwrap();
+        old(false);
+        std::fs::write(game.join("a.pak"), "new").unwrap();
+        std::fs::create_dir_all(&staging).unwrap();
+        for f in ["half.exe", "z.pak"] {
+            std::fs::write(staging.join(f), "new").unwrap();
+        }
+        let files = ["a.pak", "half.exe", "z.pak"].map(|f| (f.to_string(), 3)).to_vec();
+        crate::put_in::Note { row: "r".into(), dest: game.clone(), top: String::new(), files, over_addons: vec![], damaged: vec![], listed: None }.write(&staging).unwrap();
+        crate::put_in::put(h, "half", Some("3".into())).unwrap();
+        rows_for_test(h, vec![Download { staging: Some(staging.to_string_lossy().into_owned()), meta: CatalogMeta { version: Some("3".into()), ..row.meta.clone() }, ..row.clone() }]);
+        assert!(half_in(h, "r", &settings).is_some());
+        install(h, "r", &settings, &flag).await.unwrap();
+        assert_eq!(["a.pak", "half.exe", "z.pak", "mine.sav"].map(read), ["new", "new", "new", "mine"]);
+        assert_eq!((entry().going_in, entry().version.as_deref()), (None, Some("3")));
+        assert!(!staging.exists() && !game.join(crate::put_in::NOTE).exists());
+
+        // A build that only changes a name's case, where the disk tells the two
+        // apart (Linux; a folder set so on Windows): the old one goes.
+        std::fs::remove_dir_all(&game).unwrap();
+        std::fs::create_dir_all(&game).unwrap();
+        #[cfg(windows)]
+        let apart = std::process::Command::new("fsutil").args(["file", "setCaseSensitiveInfo"]).arg(&game).arg("enable").output().is_ok_and(|o| o.status.success());
+        #[cfg(not(windows))]
+        let apart = cfg!(target_os = "linux");
+        if apart {
+            use std::io::Write;
+            std::fs::create_dir_all(game.join("Data")).unwrap();
+            std::fs::write(game.join("Data/x.pak"), "old").unwrap();
+            std::fs::write(game.join("half.exe"), "old").unwrap();
+            let record = crate::community_offer::ReleaseRecord { files: kryoto_repair::community::stamp_tree(&game), unpacked: true, ..Default::default() };
+            std::fs::write(game.join(crate::community_offer::RELEASE_RECORD), serde_json::to_vec(&record).unwrap()).unwrap();
+            let real = dunce::canonicalize(&game).unwrap().to_string_lossy().into_owned();
+            library::update(h, |games| {
+                games[0].install_dir = real.clone();
+                Ok(())
+            })
+            .unwrap();
+            let mut zip = zip::ZipWriter::new(std::fs::File::create(&archive).unwrap());
+            for f in ["data/x.pak", "half.exe"] {
+                zip.start_file(f, zip::write::SimpleFileOptions::default()).unwrap();
+                zip.write_all(b"new").unwrap();
+            }
+            zip.finish().unwrap();
+            rows_for_test(h, vec![Download { meta: CatalogMeta { version: Some("4".into()), ..row.meta.clone() }, ..row }]);
+            install(h, "r", &settings, &flag).await.unwrap();
+            assert_eq!((read("data/x.pak").as_str(), read("half.exe").as_str()), ("new", "new"));
+            assert!(!game.join("Data").exists(), "the old name is gone");
+        } else {
+            eprintln!("no folder that tells names apart here: the case part did not run");
+        }
+        let _ = std::fs::remove_dir_all(data);
+    }
 
     /// "Start the game" needs a game that is really there; a failed download
     /// still lets the PC sleep or shut down, and a stop never sets anything off.

@@ -312,7 +312,7 @@ export function BigPicture({
       {/* What each button does here, named the way this pad prints it. Narrow (a small
           window, or a large text size) it drops the shoulder buttons: the tabs above show them. */}
       <footer className="flex items-center gap-8 border-t border-border bg-card/60 px-12 py-4 text-sm text-muted-foreground">
-        {hint(confirmOf(family), open ? (running.has(open.id) ? 'Stop' : openUpdate && startsUpdate(openUpdate) ? updateButton(t, openUpdate) : 'Play') : 'Open')}
+        {hint(confirmOf(family), open ? (running.has(open.id) ? t('game.menu.stop') : openUpdate && startsUpdate(openUpdate) ? updateButton(t, openUpdate) : t('game.menu.play')) : t('shots.cloud.open'))}
         {hint(backOf(family), open ? 'Back' : 'Leave Big Picture')}
         {open ? null : (
           <span className="hidden items-center gap-2 whitespace-nowrap lg:flex">
@@ -372,7 +372,7 @@ function Detail({ game, running, onPlay, update, onUpdate, onStop, family, onCon
               </>
             ) : (
               <>
-                <Play className="size-6" /> {under ? t('updates.playWithout') : 'Play'}
+                <Play className="size-6" /> {under ? t('updates.playWithout') : t('game.menu.play')}
               </>
             )}
           </button>

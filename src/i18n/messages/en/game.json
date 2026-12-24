@@ -85,5 +85,7 @@
   "game.notes.willStamp": "Marked with {build}. Kept on this PC only.",
   "game.notes.willStampAccount": "Marked with {build}. Synced to your account.",
   "game.notes.willSync": "Synced to your account.",
-  "game.notes.write": "Write a note"
+  "game.notes.write": "Write a note",
+  "game.vr.hint": "starts SteamVR first",
+  "game.vr.play": "Play in VR"
 }

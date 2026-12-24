@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState } from 'react'
-import { useT } from '@/i18n'
+import { T, useT } from '@/i18n'
 import { useDesign } from '@/lib/design'
 import { gameContext } from './context'
 import { ChevronDown, CircleHelp, Download, FolderOpen, Glasses, Globe, History, NotebookPen, Pause, Play, Settings2, Square, X } from '@/ui/pixel-icons'
@@ -15,6 +15,7 @@ import { useLivePlaytime } from '@/hooks/useLivePlaytime'
 import { byline, GameBanner } from '@/library/Art'
 import { formatLastPlayed, formatPlaytime } from '@/lib/format'
 import { errorText, isTauri } from '@/lib/bridge'
+import { kdnText } from '@/lib/kdn-text'
 import { cn } from '@/lib/utils'
 import { AddonsCard } from '@/library/AddonsCard'
 import { AntivirusCard } from '@/library/AntivirusCard'
@@ -297,6 +298,8 @@ export const GamePage = memo(function GamePage({
   const problem = error ?? (missing ? `Kryoto cannot find ${game.title} in its folder any more.` : null)
   // Left over from a repair: the player may simply want the files as they are.
   const repairStuck = !!error && /a repair was interrupted/i.test(error)
+  // An update cut off halfway: finished in Downloads, or by installing it again.
+  const half = error ? /stopped halfway, .* (Downloads|Reinstall) to finish it/.exec(error)?.[1] : undefined
 
   // The download, update and problem notices: under the art in Classic, inside the floating card on Shelf (reference Shelf-Game: the Get panel).
   const notices = (
@@ -324,7 +327,7 @@ export const GamePage = memo(function GamePage({
       {problem ? (
         <Banner tone="bad">
           <span className="grow text-xs">
-            {problem}
+            {kdnText(t, problem)}
             {folderGone ? <span className="block text-muted-foreground">Moved it? Point Kryoto at the game&apos;s .exe where it is now: your play time and settings stay. Or download it again.</span> : null}
             {repairStuck ? <span className="block text-muted-foreground">Changed the game yourself? Keep your files and Play works again. You can undo that on this page.</span> : null}
           </span>
@@ -343,6 +346,10 @@ export const GamePage = memo(function GamePage({
                 </Button>
               ) : null}
             </>
+          ) : half ? (
+            <Button size="sm" variant="primary" disabled={running} onClick={half === 'Downloads' ? onDownloads : onGetUpdate}>
+              {half === 'Downloads' ? t('updates.showDownloads') : 'Reinstall'}
+            </Button>
           ) : game.keepFiles ? null : (
             <>
               {repairStuck ? <Button size="sm" variant="primary" disabled={running} onClick={() => keepFiles(true)}>Keep my files</Button> : null}
@@ -435,7 +442,7 @@ export const GamePage = memo(function GamePage({
               ) : (
                 <>
                   {vr === 'vr_only' ? <Glasses className="size-4" /> : <Play className="size-4 fill-current" />}
-                  {vr === 'vr_only' ? 'Play in VR' : 'Play'}
+                  {vr === 'vr_only' ? t('game.vr.play') : t('game.menu.play')}
                 </>
               )}
             </Button>
@@ -470,14 +477,14 @@ export const GamePage = memo(function GamePage({
                             ]
                           : []),
                         ...(ownCopy && !update ? [{ label: t('updates.getOurs'), icon: <Download />, onSelect: () => void onUpdate?.() }] : []),
-                        ...(choice ? [{ heading: 'Play as' }] : []),
+                        ...(choice ? [{ heading: t('game.menu.playAs') }] : []),
                         ...(choice ? ways : []).map((w) => ({
                           label: w.label,
                           icon: w.vr ? <Glasses /> : <Play />,
                           hint: target === w.entry ? 'default' : w.args || undefined,
                           onSelect: () => onPlayEntry(w.entry),
                         })),
-                        ...(offerVr ? [{ label: 'Play in VR', icon: <Glasses />, hint: 'starts SteamVR first', onSelect: () => onPlayVr?.() }] : []),
+                        ...(offerVr ? [{ label: t('game.vr.play'), icon: <Glasses />, hint: t('game.vr.hint'), onSelect: () => onPlayVr?.() }] : []),
                       ]}
                     />
                   </Floating>
@@ -674,14 +681,12 @@ function UndoUpdate({ slug, version, running, onDone }: { slug: string; version:
         {backup.parts ? (
           t('kdn.parts.undone')
         ) : (
-          <>
-            Updated to <b className="text-foreground">{backup.to_version}</b>. If it does not run right, the files it replaced are backed up.
-          </>
+          <T k="updates.undo.body" vars={{ version: backup.to_version }} tags={{ b: (c) => <b className="text-foreground">{c}</b> }} />
         )}
         {error ? <span className="block text-destructive">{error}</span> : null}
       </span>
       <Button size="sm" variant="outline" disabled={busy || running} onClick={() => undo()}>
-        {busy ? 'Putting it back' : backup.parts ? t('common.undo') : `Undo update${backup.from_version ? ` (back to ${backup.from_version})` : ''}`}
+        {busy ? t('updates.undo.busy') : backup.parts ? t('common.undo') : backup.from_version ? t('updates.undo.backTo', { version: backup.from_version }) : t('updates.undo.button')}
       </Button>
     </Banner>
   )

@@ -8,6 +8,7 @@ import { useLeave } from '@/ui/leave'
 import { ChevronLeft, ChevronRight, Expand, RotateCcw, Shrink, X } from '@/ui/pixel-icons'
 import { adultBlur, useShowAdult } from '@/lib/adult'
 import { isTauri } from '@/lib/bridge'
+import { useT } from '@/i18n'
 import { fitted, isReady, knownSize, letGo, namedSize, preload, realSize, type Size } from '@/lib/pictures'
 import { cn } from '@/lib/utils'
 
@@ -65,6 +66,7 @@ export function PictureViewer({
   /** Under the picture: what can be done with it. */
   footer?: ReactNode
 }) {
+  const t = useT()
   const overlay = useRef<HTMLDivElement>(null)
   const track = useRef<HTMLDivElement>(null)
   const pan = useRef<HTMLDivElement>(null)
@@ -149,17 +151,17 @@ export function PictureViewer({
           {name}
         </p>
         {count > 1 ? (
-          <span aria-live="polite" className="shrink-0 text-xs tabular-nums text-white/60">
-            {`${at + 1} of ${count}`}
+          <span dir="auto" aria-live="polite" className="shrink-0 text-xs tabular-nums text-white/60">
+            {t('viewer.count', { at: at + 1, count })}
           </span>
         ) : null}
         <span className="grow" />
         {canZoom ? (
-          <button type="button" onClick={() => setZoom((z) => !z)} aria-pressed={zoom} aria-label={zoom ? 'Fit the picture to the screen' : 'Show the picture at its real size'} title={zoom ? 'Fit to the screen' : 'Real size'} className={BAR_BUTTON}>
+          <button type="button" onClick={() => setZoom((z) => !z)} aria-pressed={zoom} aria-label={zoom ? t('viewer.fitPicture') : t('viewer.showRealSize')} title={zoom ? t('viewer.fit') : t('viewer.realSize')} className={BAR_BUTTON}>
             {zoom ? <Shrink className="size-4" aria-hidden /> : <Expand className="size-4" aria-hidden />}
           </button>
         ) : null}
-        <button type="button" onClick={onClose} aria-label="Close" title="Close" className={BAR_BUTTON}>
+        <button type="button" onClick={onClose} aria-label={t('viewer.close')} title={t('viewer.close')} className={BAR_BUTTON}>
           <X className="size-5" aria-hidden />
         </button>
       </header>
@@ -202,10 +204,10 @@ export function PictureViewer({
         </div>
         {count > 1 ? (
           <>
-            <button type="button" aria-label="Previous picture" title="Previous" onClick={() => step(-1)} className={cn(ARROW, 'left-3')}>
+            <button type="button" aria-label={t('viewer.previousPicture')} title={t('viewer.previous')} onClick={() => step(-1)} className={cn(ARROW, 'left-3')}>
               <ChevronLeft className="size-5" aria-hidden />
             </button>
-            <button type="button" aria-label="Next picture" title="Next" onClick={() => step(1)} className={cn(ARROW, 'right-3')}>
+            <button type="button" aria-label={t('viewer.nextPicture')} title={t('viewer.next')} onClick={() => step(1)} className={cn(ARROW, 'right-3')}>
               <ChevronRight className="size-5" aria-hidden />
             </button>
           </>
@@ -243,6 +245,7 @@ function Slide({
   onClose: () => void
   pan: React.RefObject<HTMLDivElement | null>
 }) {
+  const t = useT()
   const { src, preview } = picture
   const [, repaint] = useReducer((n: number) => n + 1, 0)
   const [failed, setFailed] = useState(false)
@@ -325,7 +328,7 @@ function Slide({
     return (
       <div className="absolute inset-0 grid place-items-center p-6" onClick={outside}>
         <div role="status" className="grid justify-items-center gap-3 text-center text-sm">
-          This picture did not load.
+          {t('viewer.failed')}
           <button
             type="button"
             onClick={() => {
@@ -336,7 +339,7 @@ function Slide({
             className="kryo-pill inline-flex h-9 items-center gap-2 border border-white/40 px-4 text-xs transition-colors hover:border-white/90 focus-visible:outline-2 focus-visible:outline-white/90"
           >
             <RotateCcw className="size-3.5" aria-hidden />
-            Try again
+            {t('viewer.tryAgain')}
           </button>
         </div>
       </div>
@@ -368,7 +371,7 @@ function Slide({
             type="button"
             onClick={press}
             aria-pressed={!!big}
-            aria-label={`${picture.alt}. ${big ? 'Fit the picture to the screen' : 'Show the picture at its real size'}`}
+            aria-label={`${picture.alt}. ${big ? t('viewer.fitPicture') : t('viewer.showRealSize')}`}
             style={box}
             className={cn('kryo-square relative block overflow-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white/90', big ? 'cursor-grab active:cursor-grabbing' : 'cursor-zoom-in')}
           >
@@ -389,7 +392,7 @@ function Slide({
       {blurred ? (
         <span className="absolute inset-0 grid place-items-center">
           <Button size="sm" variant="primary" onClick={onReveal}>
-            Show adult picture
+            {t('viewer.showAdult')}
           </Button>
         </span>
       ) : null}

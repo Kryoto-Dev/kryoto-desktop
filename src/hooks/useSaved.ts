@@ -37,7 +37,7 @@ export const STATUSES = Object.keys(STATUS_LABEL) as SavedStatus[]
 export const isPlayStatus = (status: SavedStatus) => status !== 'notinterested'
 
 const PREVIEW: SavedEntry[] = [
-  { slug: 'captain-hardcore', status: 'playing', title: 'Captain Hardcore', cover: '', updatedAt: '' },
+  location.search.includes('shots') ? { slug: 'hollow-knight', status: 'playing', title: 'Hollow Knight', cover: '', updatedAt: '' } : { slug: 'captain-hardcore', status: 'playing', title: 'Captain Hardcore', cover: '', updatedAt: '' },
   { slug: 'hades-ii', status: 'plan', title: 'Hades II', cover: 'https://cdn.cloudflare.steamstatic.com/steam/apps/1145350/library_600x900.jpg', updatedAt: '' },
   { slug: 'celeste', status: 'favorite', title: 'Celeste', cover: '', updatedAt: '' },
 ]

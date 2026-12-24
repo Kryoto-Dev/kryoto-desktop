@@ -202,6 +202,12 @@ fn remove_own(dir: &Path) {
 
 // ---- Running -----------------------------------------------------------------
 
+/// The library's game whose files are in `dir`, or in a folder of it.
+fn installed_in<'a>(games: &'a [crate::library::LibraryGame], dir: &Path) -> Option<&'a crate::library::LibraryGame> {
+    let dir = dir.to_string_lossy();
+    games.iter().find(|g| Path::new(&g.install_dir).ancestors().any(|a| !a.as_os_str().is_empty() && crate::settings::same_path(&a.to_string_lossy(), &dir)))
+}
+
 /// Ask kryo.to for Steam's current build and run DepotDownloader for it.
 async fn begin<R: Runtime>(app: &AppHandle<R>, slug: &str) -> Result<(), String> {
     if running(slug) {
@@ -221,6 +227,10 @@ async fn begin<R: Runtime>(app: &AppHandle<R>, slug: &str) -> Result<(), String>
         .map(|p| PathBuf::from(&p.dir))
         .unwrap_or_else(|| Path::new(&settings.library_dir).join(crate::downloads::plain_name(&title, Some(slug))));
     if known.is_none() {
+        // Steam's files go straight into the folder: never over a game that is there.
+        if let Some(game) = installed_in(&crate::library::load(app)?, &dir) {
+            return Err(format!("{} is already installed in {}. Uninstall it or move it to another folder, then preload.", game.title, dir.display()));
+        }
         if let Some(size) = build.size {
             crate::storage::check_room(dir.parent().unwrap_or(&dir), size, &title)?;
         }
@@ -506,6 +516,16 @@ pub fn installed<R: Runtime>(app: &AppHandle<R>, slug: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A demo or an earlier build under the same name is not written over.
+    #[test]
+    fn a_preload_sees_the_game_already_in_its_folder() {
+        let at = |dir: &str| crate::library::LibraryGame { title: "Coming Soon".into(), install_dir: dir.into(), ..Default::default() };
+        let dir = Path::new("lib/Coming Soon");
+        assert!(installed_in(&[at("lib/Coming Soon")], dir).is_some());
+        assert!(installed_in(&[at("lib/Coming Soon/bin/win64")], dir).is_some());
+        assert!(installed_in(&[at("lib/Coming Soon 2"), at("lib"), at("")], dir).is_none());
+    }
 
     #[test]
     fn only_a_folder_the_preload_made_is_ever_deleted() {

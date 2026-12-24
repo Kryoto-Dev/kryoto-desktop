@@ -148,7 +148,7 @@ impl Journal {
 
     pub fn save(&self) -> Result<(), String> {
         let text = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
-        std::fs::write(self.path(), text).map_err(|e| format!("Writing the update journal failed: {}", crate::logging::why(&e)))
+        write_whole(&self.path(), text.as_bytes()).map_err(|e| format!("Writing the update journal failed: {}", crate::logging::why(&e)))
     }
 
     pub fn load(dir: &Path) -> Option<Journal> {
@@ -156,8 +156,18 @@ impl Journal {
     }
 }
 
+/// The old one or the new one, never half of either, and on the disk: what is
+/// written here is what a start after a power cut goes by.
+fn write_whole(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let tmp = path.with_extension("json.tmp");
+    crate::library::write_synced(&tmp, bytes)?;
+    std::fs::rename(&tmp, path)
+}
+
 /// Every file under `root`, as `/`-separated paths relative to it.
 fn files(root: &Path) -> Vec<String> {
+    // Kryoto's own records at its top never go into the game (`move_tree`).
+    let stays = |rel: &str| crate::downloads::STAYS.contains(&rel);
     let mut out = Vec::new();
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
@@ -169,6 +179,9 @@ fn files(root: &Path) -> Vec<String> {
                 Ok(_) => {
                     if let Ok(rel) = path.strip_prefix(root) {
                         out.push(rel.to_string_lossy().replace('\\', "/"));
+                        if out.last().is_some_and(|rel| stays(rel)) {
+                            out.pop();
+                        }
                     }
                 }
                 Err(_) => {}
@@ -245,6 +258,11 @@ pub fn prepare_with(p: Prepare, removed: &[String], from_manifest: Option<String
             format!("Backing up {rel} failed, so the update was not applied: {e}")
         })?;
     }
+    // On the disk before the first original is written over.
+    crate::library::flush_all(replaced.iter().map(|rel| files_dir.join(rel)).collect()).map_err(|e| {
+        let _ = std::fs::remove_dir_all(&dir);
+        format!("Backing up {} failed, so the update was not applied: {e}", p.title)
+    })?;
     let journal = Journal {
         slug: p.slug.to_string(),
         title: p.title.to_string(),
@@ -303,6 +321,8 @@ pub fn restore(journal: &mut Journal) -> Result<(), String> {
             files_dir.display()
         ));
     }
+    // The copies go once this says so (`step_back`): the files first.
+    crate::library::flush_all(journal.replaced.iter().map(|rel| dest.join(rel)).collect())?;
     journal.state = State::RolledBack;
     journal.save()
 }
@@ -369,7 +389,7 @@ pub fn remember(data_dir: &Path, journal: &Journal) -> Option<String> {
 fn write_index(data_dir: &Path, index: &std::collections::BTreeMap<String, String>) {
     if let Ok(text) = serde_json::to_string_pretty(index) {
         let _ = std::fs::create_dir_all(data_dir);
-        let _ = std::fs::write(index_path(data_dir), text);
+        let _ = write_whole(&index_path(data_dir), text.as_bytes());
     }
 }
 
@@ -414,6 +434,16 @@ pub fn forget(data_dir: &Path, slug: &str) {
     }
 }
 
+/// A put-in that was cut off is about to be finished instead of taken back
+/// (put_in.rs), so its journal must never be rolled back over the new build:
+/// one still at "applying", or on a drive that is not connected now.
+pub fn forget_unfinished(data_dir: &Path, slug: &str) {
+    let Some(dir) = read_index(data_dir).get(slug).cloned() else { return };
+    if Journal::load(Path::new(&dir)).is_none_or(|j| j.state == State::Applying) {
+        forget(data_dir, slug);
+    }
+}
+
 /// The newest journal for a game, if its copies are still where they were.
 pub fn latest(data_dir: &Path, slug: &str) -> Option<Journal> {
     let dir = read_index(data_dir).get(slug)?.clone();
@@ -452,13 +482,23 @@ pub fn recover_on_start<R: Runtime>(app: &AppHandle<R>) {
     let data = data_dir(app);
     let app = app.clone();
     std::thread::spawn(move || {
-        let games = crate::library::load(&app).unwrap_or_default();
-        for found in interrupted(&data) {
+        let library = crate::library::load(&app);
+        let cut_off = interrupted(&data);
+        let put_back: Vec<String> = cut_off.iter().map(|j| j.slug.clone()).collect();
+        for found in cut_off {
+            let games = library.as_deref().unwrap_or_default();
             let id = games.iter().find(|g| g.slug.as_deref() == Some(found.slug.as_str())).map_or_else(|| found.slug.clone(), |g| g.id.clone());
             let (app, data) = (app.clone(), data.clone());
             crate::busy::when_free(id, PathBuf::from(&found.dest), "being put back as it was", move || put_back_on_start(&app, &data, &found));
         }
-        crate::addons::recover_on_start(&app, &games);
+        // A library that could not be read does not say which games are gone.
+        match library {
+            Ok(games) => {
+                crate::addons::recover_on_start(&app, &games);
+                crate::put_in::finish_on_start(&app, &games, &put_back);
+            }
+            Err(e) => crate::logging::warn("addons", &format!("the library could not be read, so cut-off add-ons wait: {e}")),
+        }
     });
 }
 
@@ -469,9 +509,21 @@ fn put_back_on_start<R: Runtime>(app: &AppHandle<R>, data: &Path, found: &Journa
             library_back(games, &j, Path::new(&j.dest));
             Ok(())
         });
+        // A community update's record is of the build that just left.
+        if let Some(g) = crate::library::load(app).ok().and_then(|games| games.into_iter().find(|g| g.slug.as_deref() == Some(j.slug.as_str()))) {
+            crate::community_offer::update_undone(Path::new(&g.install_dir), j.to_version.as_deref());
+        }
         // Its add-ons' copies of the files it wrote over are back too.
         crate::addons::update_undone(app, &j);
         step_back(data, &j);
+    } else {
+        // Some of it is back and some is not: not to be played as it is.
+        let _ = crate::library::update(app, |games| {
+            if let Some(g) = games.iter_mut().find(|g| g.slug.as_deref() == Some(j.slug.as_str())) {
+                g.going_in = Some(j.from_version.clone().unwrap_or_default());
+            }
+            Ok(())
+        });
     }
     let (title, body) = match &res {
         Ok(()) => (
@@ -537,6 +589,7 @@ fn place_now(j: &Journal, install: &Path, top: PathBuf) -> PathBuf {
 fn library_back(games: &mut [crate::library::LibraryGame], j: &Journal, dest: &Path) {
     let Some(g) = games.iter_mut().find(|g| g.slug.as_deref() == Some(j.slug.as_str())) else { return };
     g.version = j.from_version.clone();
+    g.going_in = None;
     if let Some(before) = &j.before {
         before.put_back(g, dest);
     }

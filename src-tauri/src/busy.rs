@@ -36,6 +36,13 @@ pub fn enter(id: &str, doing: &'static str) -> Result<Busy, String> {
     Ok(Busy { id: id.to_string() })
 }
 
+/// What is being done to a game now ("being moved"), if anything. Play asks
+/// once it has marked the game as starting: a change enters the set first and
+/// then looks whether the game runs, so one of the two always sees the other.
+pub fn doing(id: &str) -> Option<&'static str> {
+    BUSY.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(held, _)| held == id).map(|(_, doing)| *doing)
+}
+
 impl Busy {
     /// The game this guard holds, for a callee that is handed it.
     pub fn id(&self) -> &str {
@@ -121,6 +128,7 @@ mod tests {
     fn a_second_change_is_refused_with_what_the_first_is_doing() {
         let moving = enter("busy-test-a", "being moved").unwrap();
         assert_eq!(moving.id(), "busy-test-a");
+        assert_eq!((doing("busy-test-a"), doing("busy-test-b")), (Some("being moved"), None));
         assert_eq!(
             enter("busy-test-a", "being uninstalled").err().unwrap(),
             "This game is being moved. Wait for that to finish, then try again."

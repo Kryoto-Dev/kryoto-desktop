@@ -13,9 +13,30 @@ export type Size = { width: number; height: number }
 const TOKEN = { full: '1920x1080', thumb: '600x338' } as const
 const STEAM_SHOT = /(\/ss_[0-9a-f]{40})(?:\.\d{2,4}x\d{2,4})?(\.(?:jpe?g|png|webp))(?=[?#]|$)/i
 
-/** The same screenshot at another of Steam's sizes; any other address comes back unchanged. */
+/** A picture on Kryoto's own filehost, its signed address in two halves. */
+const OWN_SHOT = /^https:\/\/dl\.kryo\.to\/d\/(([A-Za-z0-9_-]+)\.[A-Za-z0-9_-]+)(?=[?#]|$)/
+
+/**
+ * The 640 px copy kryo.to makes of a picture people uploaded (a 2 to 5 MB PNG
+ * as it is), for the kinds it makes one of; null for the rest. Same rule as
+ * kryo.to's lib/small-picture.ts. An older kryo.to answers 404: the picture as
+ * uploaded is `or`.
+ */
+function ownSmall(url: string): string | null {
+  const m = OWN_SHOT.exec(url)
+  if (!m) return null
+  try {
+    const says = JSON.parse(atob(m[2]!.replace(/-/g, '+').replace(/_/g, '/'))) as Record<string, unknown>
+    const still = typeof says.k === 'string' && /^[a-z0-9]{2}\/[A-Za-z0-9]{16}\.(?:png|jpe?g|webp|avif)$/.test(says.k)
+    return still && says.d === 'inline' && !says.p && !says.ip && !says.ih ? `https://kryo.to/api/media/small/640/${m[1]}.webp` : null
+  } catch {
+    return null
+  }
+}
+
+/** The same screenshot at another size; an address with only one comes back unchanged. */
 export function shotAt(url: string, size: keyof typeof TOKEN): string {
-  return url.replace(STEAM_SHOT, `$1.${TOKEN[size]}$2`)
+  return (size === 'thumb' ? ownSmall(url) : null) ?? url.replace(STEAM_SHOT, `$1.${TOKEN[size]}$2`)
 }
 
 /** The size a Steam address names, also inside an address that wraps it (the app's image cache, kryo.to's image proxy). */
