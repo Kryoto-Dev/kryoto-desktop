@@ -180,10 +180,11 @@ export type Settings = {
 
 export type PetMascot = 'telly' | 'kubi' | 'yuki' | 'blip'
 export type PetSize = 'normal' | 'small' | 'tiny'
+/** `label` is a message's key. */
 export const PET_SIZES: { id: PetSize; label: string; scale: number }[] = [
-  { id: 'normal', label: 'Normal', scale: 1 },
-  { id: 'small', label: 'Small', scale: 0.75 },
-  { id: 'tiny', label: 'Tiny', scale: 0.5 },
+  { id: 'normal', label: 'settings.page.petNormal', scale: 1 },
+  { id: 'small', label: 'settings.page.petSmall', scale: 0.75 },
+  { id: 'tiny', label: 'settings.page.petTiny', scale: 0.5 },
 ]
 export const PET_MASCOTS: { id: PetMascot; label: string }[] = [
   { id: 'telly', label: 'Telly' },

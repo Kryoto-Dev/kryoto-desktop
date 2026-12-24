@@ -56,6 +56,7 @@ import { SlideInk } from '@/ui/SlideInk'
  */
 
 import { isWebSection, WEB_SECTIONS as WEB, type SettingsSection } from '@/settings/sections'
+import { T, useT } from '@/i18n'
 export { isWebSection, type SettingsSection }
 
 type RailItem = { id: SettingsSection; label: string; icon: React.ReactNode }
@@ -78,6 +79,7 @@ export function SettingsPage({
   onSignOut: () => void
   onSignIn: () => void
 }) {
+  const t = useT()
   const guest = !!account.guest
   const railSection = section
   const fresh = useNewSettings(guest)
@@ -87,52 +89,52 @@ export function SettingsPage({
     if (id && fresh.includes(railSection)) markSeen(id)
   }, [railSection, fresh])
   const kryo: RailItem[] = [
-    { id: 'profile', label: 'Profile', icon: <User /> },
-    { id: 'appearance', label: 'Appearance', icon: <Palette /> },
-    { id: 'notifications', label: 'Notifications', icon: <Bell /> },
-    { id: 'security', label: 'Security', icon: <Shield /> },
+    { id: 'profile', label: t('shell.menu.profile'), icon: <User /> },
+    { id: 'appearance', label: t('settings.page.appearance'), icon: <Palette /> },
+    { id: 'notifications', label: t('shell.menu.notifications'), icon: <Bell /> },
+    { id: 'security', label: t('settings.page.security'), icon: <Shield /> },
     // Donations and Kryos, not help: help is Support, in the account menu.
-    { id: 'support', label: 'Kryos and perks', icon: <Heart /> },
+    { id: 'support', label: t('shell.menu.perks'), icon: <Heart /> },
   ]
   const desktop: RailItem[] = [
-    { id: 'general', label: 'General', icon: <SlidersHorizontal /> },
-    { id: 'display', label: 'Display & sound', icon: <Monitor /> },
-    { id: 'storage', label: 'Storage', icon: <HardDrive /> },
-    { id: 'downloads', label: 'Downloads', icon: <Download /> },
+    { id: 'general', label: t('shell.settings.general'), icon: <SlidersHorizontal /> },
+    { id: 'display', label: t('shell.settings.display'), icon: <Monitor /> },
+    { id: 'storage', label: t('shell.settings.storage'), icon: <HardDrive /> },
+    { id: 'downloads', label: t('shell.footer.downloads'), icon: <Download /> },
     // Saves and achievements can be kept on this PC, so Cloud is for guests too.
-    { id: 'cloud' as const, label: 'Cloud', icon: <Cloud /> },
+    { id: 'cloud' as const, label: t('shell.settings.cloud'), icon: <Cloud /> },
     // Behind kryo.to's `chat` feature flag.
-    ...(account.chat && !guest ? [{ id: 'chat' as const, label: 'Chat & calls', icon: <MessageCircle /> }] : []),
-    { id: isWindowsHost() ? ('runtimes' as const) : ('compat' as const), label: 'Running games', icon: <Package /> },
-    { id: 'devices', label: 'Devices', icon: <Smartphone /> },
-    { id: 'logs', label: 'Troubleshooting', icon: <ScrollText /> },
+    ...(account.chat && !guest ? [{ id: 'chat' as const, label: t('chat.settings.title'), icon: <MessageCircle /> }] : []),
+    { id: isWindowsHost() ? ('runtimes' as const) : ('compat' as const), label: t('shell.settings.runningGames'), icon: <Package /> },
+    { id: 'devices', label: t('shell.settings.devices'), icon: <Smartphone /> },
+    { id: 'logs', label: t('shell.settings.troubleshooting'), icon: <ScrollText /> },
   ]
   const name = account.displayName || account.username
 
   return (
     // A narrow window (under 768 px): the rail keeps its icons, each named on hover and to screen readers.
     <div className="grid min-h-0 grow grid-cols-[232px_1fr] max-md:grid-cols-[52px_1fr]">
-      <nav aria-label="Settings" className="relative flex min-h-0 flex-col gap-5 overflow-auto border-r border-border bg-card/40 p-3 max-md:gap-3 max-md:p-1.5">
+      <nav aria-label={t('shell.menu.settings')} className="relative flex min-h-0 flex-col gap-5 overflow-auto border-r border-border bg-card/40 p-3 max-md:gap-3 max-md:p-1.5">
         <SlideInk of="rail" />
         <ProfileLink username={guest ? null : account.username} className="flex items-center gap-2.5 px-2 pt-2 focus-visible:outline-2 focus-visible:outline-primary">
           <Face url={account.avatarUrl} name={name} className="size-9 text-xs" />
           <span className="grid min-w-0 max-md:hidden">
             <b className="truncate text-xs text-foreground"><TeamName username={account.guest ? null : account.username}>{name}</TeamName></b>
-            <span className="truncate text-[10px] text-muted-foreground">{guest ? 'No account' : <TeamName username={account.username}>@{account.username}</TeamName>}</span>
+            <span className="truncate text-[10px] text-muted-foreground">{guest ? t('settings.page.noAccount') : <TeamName username={account.username}>@{account.username}</TeamName>}</span>
           </span>
         </ProfileLink>
-        {guest ? null : <Rail title="kryo.to account" items={kryo} current={railSection} onSection={onSection} fresh={fresh} />}
+        {guest ? null : <Rail title={t('settings.page.kryoToAccount')} items={kryo} current={railSection} onSection={onSection} fresh={fresh} />}
         <Rail title="Kryoto Desktop" items={desktop} current={railSection} onSection={onSection} fresh={fresh} />
         <div className="mt-auto px-1 max-md:px-0">
           {guest ? (
             <Button variant="primary" size="sm" className="w-full" onClick={onSignIn}>
               <LogIn className="size-3 md:hidden" aria-hidden />
-              <span className="max-md:sr-only">Sign in to kryo.to</span>
+              <span className="max-md:sr-only">{t('shell.menu.signInSite')}</span>
             </Button>
           ) : (
             <Button variant="ghost" size="sm" className="w-full justify-start" onClick={onSignOut}>
               <LogOut className="size-3" />
-              <span className="max-md:sr-only">Sign out</span>
+              <span className="max-md:sr-only">{t('chat.web.signOut')}</span>
             </Button>
           )}
         </div>
@@ -178,6 +180,7 @@ function Rail({ title, items, current, onSection, fresh = [] }: { title: string;
  * returns to its page when it is next shown (Shell follows its history).
  */
 function WebPane({ fragment, page }: { fragment: string; page: BrowserPageState }) {
+  const t = useT()
   const slot = useRef<HTMLDivElement | null>(null)
   const [ready, setReady] = useState(false)
 
@@ -208,7 +211,7 @@ function WebPane({ fragment, page }: { fragment: string; page: BrowserPageState 
   return (
     <div ref={slot} className="relative grid min-h-0 place-content-center justify-items-center gap-3 bg-background">
       {!isTauri() ? (
-        <p className="max-w-sm text-center text-xs text-muted-foreground">kryo.to&apos;s settings open here in the app.</p>
+        <p className="max-w-sm text-center text-xs text-muted-foreground">{t('settings.page.siteSettingsHere')}</p>
       ) : page.error ? (
         <p className="max-w-sm text-center text-xs text-destructive">{page.error.message}</p>
       ) : !ready || page.loading ? (
@@ -220,6 +223,7 @@ function WebPane({ fragment, page }: { fragment: string; page: BrowserPageState 
 
 /** The app's own settings. Each change is saved straight away. */
 function DesktopPane({ section, account, reveal }: { section: SettingsSection; account: Account; reveal: { anchor: string; at: number } | null }) {
+  const t = useT()
   const stored = useSettings()
   const ready = !!stored
   const [s, setS] = useState<Settings | null>(stored)
@@ -273,16 +277,16 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
 
   if (!s) return <div className="grid place-items-center"><AsciiBar fraction={null} cells={16} showPct={false} /></div>
   const title: Record<string, string> = {
-    general: 'General',
-    display: 'Display & sound',
-    storage: 'Storage',
-    downloads: 'Downloads',
-    cloud: 'Cloud',
-    chat: 'Chat & calls',
-    runtimes: 'Running games',
-    devices: 'Devices',
-    compat: 'Running games',
-    logs: 'Troubleshooting',
+    general: t('shell.settings.general'),
+    display: t('shell.settings.display'),
+    storage: t('shell.settings.storage'),
+    downloads: t('shell.footer.downloads'),
+    cloud: t('shell.settings.cloud'),
+    chat: t('chat.settings.title'),
+    runtimes: t('shell.settings.runningGames'),
+    devices: t('shell.settings.devices'),
+    compat: t('shell.settings.runningGames'),
+    logs: t('shell.settings.troubleshooting'),
   }
 
   const applyEndpoint = () => {
@@ -307,7 +311,7 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
           <h1 className="text-xl font-bold text-foreground">{title[section]}</h1>
           <span className="flex items-center gap-5">
             <span className={cn('text-[10px] uppercase tracking-wider', state === 'saved' || state === 'saving' || state === 'idle' ? 'text-muted-foreground' : 'text-destructive')}>
-              {state === 'saving' ? 'Saving' : state === 'saved' ? 'Saved' : state === 'idle' ? '' : state}
+              {state === 'saving' ? t('bigpicture.setup.saving') : state === 'saved' ? t('settings.page.saved') : state === 'idle' ? '' : state}
             </span>
           </span>
         </header>
@@ -316,7 +320,7 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
         {section === 'storage' ? (
           <>
             <StoragePane onChanged={() => void settingsApi.get().then((v) => setS((cur) => (cur ? { ...cur, libraryDir: v.libraryDir, libraryFolders: v.libraryFolders } : v)))} />
-            <Section title="Bring games in" anchor="find-games" hint="Find games Kryoto installed that your library lost, or bring them over from Steam, Epic Games, GOG, Playnite, Lutris and Hydra with Bridge.">
+            <Section title={t('settings.page.bringGamesIn')} anchor="find-games" hint={t('settings.page.bringGamesInHint')}>
               <span className="flex flex-wrap items-center gap-2">
                 <FindGamesButton />
                 <span id={anchorId('bridge')}>
@@ -327,7 +331,7 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
             </Section>
             {!isWindowsHost() ? <LeftoverPrefixes /> : null}
             {isWindowsHost() ? (
-              <Section title="Windows Security" anchor="defender">
+              <Section title={t('settings.page.windowsSecurity')} anchor="defender">
                 <DefenderSection />
               </Section>
             ) : null}
@@ -336,13 +340,13 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
         {section === 'downloads' ? (
           <>
             <GameUpdatesSection settings={s} set={set} />
-            <Section title="Installing" hint="Updates always go where the game already is.">
+            <Section title={t('settings.page.installing')} anchor="installing" hint={t('settings.page.installingHint')}>
               {s.libraryFolders.length ? (
                 <div id={anchorId('ask-folder')}>
                   <Check
                     checked={s.askInstallFolder}
                     onChange={(v) => set('askInstallFolder', v)}
-                    label={<span className="flex items-center gap-2">Ask where to install <NewHere id="ask-folder" /></span>}
+                    label={<span className="flex items-center gap-2">{t('settings.page.askWhereToInstall')} <NewHere id="ask-folder" /></span>}
                   />
                 </div>
               ) : null}
@@ -350,20 +354,20 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
                 <Check
                   checked={s.autoShortcut !== false}
                   onChange={(v) => set('autoShortcut', v)}
-                  label={isWindowsHost() ? 'Put a shortcut on the desktop when a game is installed' : 'Add a desktop and menu shortcut when a game is installed'}
+                  label={isWindowsHost() ? t('settings.page.shortcutWindows') : t('settings.page.shortcutLinux')}
                 />
               </div>
               <div id={anchorId('install-ready')}>
-                <Check checked={s.notifyDownloads} onChange={(v) => set('notifyDownloads', v)} label="Tell me when a game is ready to play" />
+                <Check checked={s.notifyDownloads} onChange={(v) => set('notifyDownloads', v)} label={t('settings.page.tellMeWhenAGame')} />
               </div>
             </Section>
-            <Section title="Speed" hint="Internet plans are sold in megabits a second: 100 Mbps is about 12 MB/s.">
+            <Section title={t('downloads.page.speed')} anchor="speed" hint={t('settings.page.speedHint')}>
               <div id={anchorId('speed-limit')} className="flex flex-wrap items-center gap-3">
-                <span className="w-20 text-xs text-muted-foreground">Limit</span>
+                <span className="w-20 text-xs text-muted-foreground">{t('settings.page.limit')}</span>
                 <Segmented
-                  label="Download speed limit" value={String(s.speedLimitMb)}
+                  label={t('settings.page.downloadSpeedLimit')} value={String(s.speedLimitMb)}
                   options={[
-                    { value: '0', label: 'None' },
+                    { value: '0', label: t('kdn.parts.none') },
                     { value: '5', label: '5 MB/s' },
                     { value: '10', label: '10 MB/s' },
                     { value: '25', label: '25 MB/s' },
@@ -373,9 +377,9 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
                 />
               </div>
               <div id={anchorId('speed-shown-in')} className="flex flex-wrap items-center gap-3">
-                <span className="w-20 text-xs text-muted-foreground">Shown in</span>
+                <span className="w-20 text-xs text-muted-foreground">{t('settings.page.shownIn')}</span>
                 <Segmented
-                  label="Speed shown in" value={s.speedInBits ? 'bits' : 'bytes'}
+                  label={t('settings.page.speedShownIn')} value={s.speedInBits ? 'bits' : 'bytes'}
                   options={[
                     { value: 'bytes', label: 'MB/s' },
                     { value: 'bits', label: 'Mbps' },
@@ -384,29 +388,29 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
                 />
               </div>
               <div id={anchorId('connections')} className="flex flex-wrap items-center gap-3">
-                <span className="w-20 text-xs text-muted-foreground">Connections</span>
+                <span className="w-20 text-xs text-muted-foreground">{t('settings.page.connections')}</span>
                 <Segmented
-                  label="Download connections" value={String(s.connections)}
+                  label={t('settings.page.downloadConnections')} value={String(s.connections)}
                   options={['1', '4', '8', '16', '32'].map((v) => ({ value: v, label: v }))}
                   onChange={(v) => set('connections', Number(v))}
                 />
               </div>
-              <p className="text-[11px] leading-relaxed text-muted-foreground">At most this many: Kryoto uses fewer on a hard disk, and where a host allows fewer.</p>
+              <p className="text-[11px] leading-relaxed text-muted-foreground">{t('settings.page.connectionsHint')}</p>
             </Section>
             <DownloadTimesSection s={s} set={set} />
             <DownloadOrderSection settings={s} set={set} />
-            <Section title="Archives" anchor="unpacking" hint="Only for games that come as an archive, from a mirror or Kryoto's file host. The others install as they download and need none of this.">
+            <Section title={t('settings.page.archives')} anchor="unpacking" hint={t('settings.page.archivesHint')}>
               <div id={anchorId('download-folder')} className="grid gap-1.5">
-                <span className="text-xs text-foreground">Where archives download</span>
+                <span className="text-xs text-foreground">{t('settings.page.whereArchivesDownload')}</span>
                 <DownloadFolder value={s.downloadDir} onChange={(v) => set('downloadDir', v)} />
               </div>
               <div id={anchorId('delete-archives')}>
-                <Check checked={s.deleteArchives} onChange={(v) => set('deleteArchives', v)} label="Delete the archive once a game is installed" />
+                <Check checked={s.deleteArchives} onChange={(v) => set('deleteArchives', v)} label={t('settings.page.deleteTheArchiveOnceA')} />
               </div>
-              <Check checked={s.extractInPlace} onChange={(v) => set('extractInPlace', v)} label="Always save space while unpacking (HatchZip)" />
-              <p className="text-[11px] leading-relaxed text-muted-foreground">Kryoto does this by itself when a drive is short of room. The archive is deleted as it is unpacked.</p>
+              <Check checked={s.extractInPlace} onChange={(v) => set('extractInPlace', v)} label={t('settings.page.saveSpace')} />
+              <p className="text-[11px] leading-relaxed text-muted-foreground">{t('settings.page.saveSpaceHint')}</p>
               <details className="group">
-                <summary className="w-fit cursor-pointer list-none text-[10px] uppercase tracking-wider text-muted-foreground transition-colors hover:text-foreground">How it works</summary>
+                <summary className="w-fit cursor-pointer list-none text-[10px] uppercase tracking-wider text-muted-foreground transition-colors hover:text-foreground">{t('settings.page.howItWorks')}</summary>
                 <HatchZipExplainer className="pt-3" />
               </details>
             </Section>
@@ -418,38 +422,40 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
             Running games (lib/settings-links.ts FROM_GENERAL keeps the old links). */}
         {section === 'general' ? (
           <WithGroupHeadings>
-            <ChoiceGroup label="Open on" anchor="open-on">
-              <Choice selected={s.startPage === 'library'} label="Library" hint="Your games, ready to play." onSelect={() => set('startPage', 'library')} />
-              <Choice selected={s.startPage === 'store'} label="Store" hint="kryo.to's home page." onSelect={() => set('startPage', 'store')} />
+            <ChoiceGroup label={t('settings.page.openOn')} anchor="open-on">
+              <Choice selected={s.startPage === 'library'} label={t('shell.tab.library')} hint={t('settings.page.yourGamesReadyToPlay')} onSelect={() => set('startPage', 'library')} />
+              <Choice selected={s.startPage === 'store'} label={t('shell.tab.store')} hint={t('settings.page.kryoTosHomePage')} onSelect={() => set('startPage', 'store')} />
             </ChoiceGroup>
-            <SwitchList label="Starting and closing">
-              <SwitchRow checked={s.startWithSystem} onChange={(v) => set('startWithSystem', v)} label={`Start with ${isWindowsHost() ? 'Windows' : 'my computer'}`} hint="Kryoto starts in the tray when you sign in, so downloads and updates carry on." />
-              <SwitchRow checked={s.closeToTray} onChange={(v) => set('closeToTray', v)} label="Keep running in the tray" hint="Closing the window leaves Kryoto in the tray. Quit from the tray icon's menu." />
+            <SwitchList label={t('settings.page.startingAndClosing')} anchor="starting-and-closing">
+              <SwitchRow checked={s.startWithSystem} onChange={(v) => set('startWithSystem', v)} label={t(isWindowsHost() ? 'settings.page.startWithWindows' : 'settings.page.startWithComputer')} hint={t('settings.page.startWithHint')} />
+              <SwitchRow checked={s.closeToTray} onChange={(v) => set('closeToTray', v)} label={t('settings.page.keepRunningInTheTray')} hint={t('settings.page.keepRunningHint')} />
             </SwitchList>
-            <SwitchList label="Browsing and sharing">
+            <SwitchList label={t('settings.page.browsingAndSharing')}>
               <SwitchRow
                 checked={s.blockAds}
                 onChange={(v) => set('blockAds', v)}
-                label="Block ads on other sites"
-                hint="Sites you open from the Store's address bar load without their ad servers. kryo.to itself is never filtered, and its ads open in your own browser."
+                anchor="built-in-browser"
+                label={t('settings.page.blockAdsOnOtherSites')}
+                hint={t('settings.page.blockAdsHint')}
               />
               <SwitchRow
                 checked={s.sharePlaytime}
                 onChange={(v) => set('sharePlaytime', v)}
-                label="Share my play time and Desktop activity"
-                hint="Anonymous totals of Desktop players online, playing or idle. Signed-in play time counts toward community statistics; the play-time board only shows public profiles. Games kryo.to does not list are never shared."
+                anchor="play-time-and-activity"
+                label={t('settings.page.sharePlayTime')}
+                hint={t('settings.page.sharePlayTimeHint')}
               />
             </SwitchList>
             <SitesSettings />
             {account.looking && !account.guest ? (
-              <Section title="Show me to others playing the same game" anchor="same-game" hint="Who sees you in Playing now and Played on a game's page. Anonymous and private profiles never show, nor games you hid. The same setting as on kryo.to's Friends page.">
+              <Section title={t('library.players.showMe')} anchor="same-game" hint={t('settings.page.sameGameHint')}>
                 <SameGameSetting />
               </Section>
             ) : null}
-            <Section title="Setup" hint={`Where games go, ${isWindowsHost() ? 'Windows Security' : 'Proton for Windows games'} and the extras, one step at a time.`}>
+            <Section title={t('settings.page.setup')} anchor="setup" hint={t(isWindowsHost() ? 'settings.page.setupWindows' : 'settings.page.setupLinux')}>
               <Button className="w-fit" onClick={openSetup}>
                 <Wand2 className="size-3.5" />
-                Open setup
+                {t('settings.page.openSetup')}
               </Button>
             </Section>
           </WithGroupHeadings>
@@ -464,13 +470,13 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
             <ScreensaverSection bigPicture={!!account.controller} />
             {/* kryo.to's Mascot choice (Appearance), for the pet on the desktop: Off is its "hide". */}
             <div className="grid gap-3">
-              <ChoiceGroup label="Desktop pet" anchor="desktop-pet">
+              <ChoiceGroup label={t('settings.page.desktopPet')} anchor="desktop-pet">
                 {PET_MASCOTS.map((m) => (
                   <Choice
                     key={m.id}
                     selected={s.pet && s.petMascot === m.id}
                     label={m.label}
-                    hint={PET_HINTS[m.id]}
+                    hint={t(PET_HINTS[m.id])}
                     icon={
                       <Suspense fallback={<span className="inline-block size-5 shrink-0" />}>
                         <MascotIcon mascot={m.id} />
@@ -479,14 +485,14 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
                     onSelect={() => patch({ pet: true, petMascot: m.id })}
                   />
                 ))}
-                <Choice selected={!s.pet} label="Off" onSelect={() => set('pet', false)} />
+                <Choice selected={!s.pet} label={t('game.properties.off')} onSelect={() => set('pet', false)} />
               </ChoiceGroup>
-              <p className="text-[11px] leading-relaxed text-muted-foreground">Drag it anywhere; right-click it to switch or hide it. It steps aside while a game runs.</p>
+              <p className="text-[11px] leading-relaxed text-muted-foreground">{t('settings.page.petHint')}</p>
               <PetDesktopNote />
               {s.pet ? (
-                <ChoiceGroup label="Size">
+                <ChoiceGroup label={t('game.page.size')}>
                   {PET_SIZES.map((z) => (
-                    <Choice key={z.id} selected={(s.petSize ?? 'normal') === z.id} label={z.label} onSelect={() => set('petSize', z.id)} />
+                    <Choice key={z.id} selected={(s.petSize ?? 'normal') === z.id} label={t(z.label)} onSelect={() => set('petSize', z.id)} />
                   ))}
                 </ChoiceGroup>
               ) : null}
@@ -499,26 +505,26 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
         {/* What a game is told as it starts, beside how it is run. */}
         {section === 'compat' || section === 'runtimes' ? (
           <>
-            <Section title="While a game runs">
-              <Check checked={s.minimizeOnPlay} onChange={(v) => set('minimizeOnPlay', v)} label="Minimize Kryoto while a game runs" />
+            <Section title={t('kdn.playing.title')} anchor="while-a-game-runs">
+              <Check checked={s.minimizeOnPlay} onChange={(v) => set('minimizeOnPlay', v)} label={t('settings.page.minimizeKryotoWhileAGame')} />
             </Section>
-            <Section title="Kryoto Overlay" hint={isWindowsHost() ? COMPANION_WHERE : undefined}>
+            <Section title={t('settings.page.kryotoOverlay')} anchor="kryoto-overlay" hint={isWindowsHost() ? t(COMPANION_WHERE) : undefined}>
               {isWindowsHost() ? (
                 <>
-                  <Check checked={!!s.companion} onChange={(v) => set('companion', v)} label="Open the Kryoto Overlay with Ctrl+Shift+Tab" />
+                  <Check checked={!!s.companion} onChange={(v) => set('companion', v)} label={t('settings.page.overlayOpen')} />
                   {s.companion ? <OverlayNoticesSection s={s} patch={patch} /> : null}
                 </>
               ) : (
-                <p className="text-xs text-muted-foreground">The Kryoto Overlay is on Windows for now: on Linux, whether a window may stay above a game is up to each desktop.</p>
+                <p className="text-xs text-muted-foreground">{t('settings.page.overlayLinux')}</p>
               )}
             </Section>
             <ScreenshotsSection s={s} patch={patch} onSaved={synced} />
             <PlayerNameSection s={s} patch={patch} />
-            <Section title="Game language" hint="The language games start in, when they have it, in games built with gbe_fork or RUNE (most of the catalog). Set it per game under Properties. Game's own leaves each game's files as they are now.">
+            <Section title={t('settings.page.gameLanguage')} anchor="game-language" hint={t('settings.page.gameLanguageHint')}>
               <Dropdown
-                label="Game language"
+                label={t('settings.page.gameLanguage')}
                 value={s.gameLanguage}
-                options={[{ value: '', label: "Game's own" }, ...GAME_LANGUAGES]}
+                options={[{ value: '', label: t('game.properties.gamesOwn') }, ...GAME_LANGUAGES]}
                 onChange={(gameLanguage) => patch({ gameLanguage })}
               />
             </Section>
@@ -532,7 +538,7 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
             <details id={anchorId('patchbay')} className="group grid">
               <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 text-[10px] uppercase tracking-wider text-muted-foreground transition-colors hover:text-foreground">
                 <ChevronDown className="size-3 transition-transform group-open:rotate-180" aria-hidden />
-                Patchbay: your own servers
+                {t('settings.page.patchbayYourOwnServers')}
               </summary>
               <div className="grid gap-4 pt-5">
                 <PatchbayPane s={s} onSaved={synced} />
@@ -543,12 +549,12 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
         {section === 'devices' ? (
           <>
             <div id={anchorId('phone')} className="grid gap-7">
-              <h2 className="text-sm font-bold text-foreground">Phone</h2>
+              <h2 className="text-sm font-bold text-foreground">{t('settings.page.phone')}</h2>
               <PhonePane />
             </div>
             {account.controller ? (
               <div id={anchorId('controller')} className="grid gap-7 border-t border-border pt-7">
-                <h2 className="text-sm font-bold text-foreground">Controller</h2>
+                <h2 className="text-sm font-bold text-foreground">{t('game.menu.controller')}</h2>
                 <ControllerWelcome onBigPicture={openBigPicture} />
                 <ControllerPane />
               </div>
@@ -564,10 +570,10 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
         {section === 'logs' ? (
           <>
             <LogsPane sendReports={s.sendReports} onSendReports={(v) => set('sendReports', v)} />
-          <Section title="kryo.to endpoint" hint="Blank uses production. For local testing, use http://localhost:3000.">
+          <Section title={t('settings.page.kryoToEndpoint')} anchor="kryo-to-endpoint" hint={t('settings.page.endpointHint')}>
             <div className="grid gap-3">
               <label className="grid gap-1.5 text-[10px] uppercase tracking-wider text-muted-foreground">
-                Site origin
+                {t('settings.page.siteOrigin')}
                 <input
                   className={inputCls}
                   type="url"
@@ -578,8 +584,7 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
                 />
               </label>
               <p className="text-[10px] leading-relaxed text-muted-foreground">
-                This changes the Store, catalog requests and download metadata. Sign in separately on the selected site.
-                HTTP is allowed on localhost only.
+                {t('settings.page.endpointWarning')}
               </p>
               <Button
                 variant="primary"
@@ -587,7 +592,7 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
                 onClick={applyEndpoint}
                 disabled={state === 'saving' || endpointDraft.trim() === s.catalogEndpoint}
               >
-                Apply endpoint
+                {t('settings.page.applyEndpoint')}
               </Button>
             </div>
           </Section>
@@ -607,6 +612,7 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
  * emulator files as it starts (src-tauri player_name.rs).
  */
 function PlayerNameSection({ s, patch }: { s: Settings; patch: (p: Partial<Settings>) => void }) {
+  const t = useT()
   const [account, setAccount] = useState<string | null>(null)
   /** Custom picked just now: the name field takes the cursor (not when Settings opens on it). */
   const [picked, setPicked] = useState(false)
@@ -615,16 +621,17 @@ function PlayerNameSection({ s, patch }: { s: Settings; patch: (p: Partial<Setti
   }, [])
   return (
     <Section
-      title="In-game name"
-      hint="What games and other players call you, in games built with gbe_fork or RUNE (most of the catalog). Set it per game under Properties. Kryoto Online games use your Steam name."
+      title={t('game.properties.inGameName')}
+      anchor="in-game-name"
+      hint={t('settings.page.inGameNameHint')}
     >
       <div className="grid gap-2">
         <Segmented
           value={s.playerNameMode}
           options={[
-            { value: 'account', label: 'K// username' },
-            { value: 'custom', label: 'Custom' },
-            { value: 'build', label: "Game's own" },
+            { value: 'account', label: t('game.properties.kUsername') },
+            { value: 'custom', label: t('game.properties.custom') },
+            { value: 'build', label: t('game.properties.gamesOwn') },
           ]}
           onChange={(v) => {
             setPicked(v === 'custom')
@@ -637,25 +644,26 @@ function PlayerNameSection({ s, patch }: { s: Settings; patch: (p: Partial<Setti
             autoFocus={picked}
             value={s.playerName}
             maxLength={PLAYER_NAME_MAX}
-            placeholder="Your name in games"
-            aria-label="Your name in games"
+            placeholder={t('settings.page.yourNameInGames')}
+            aria-label={t('settings.page.yourNameInGames')}
             spellCheck={false}
             onChange={(e) => patch({ playerName: e.target.value })}
           />
         ) : s.playerNameMode === 'account' ? (
-          <Caption>{account ? `Games call you ${account}.` : 'Sign in to kryo.to to use your username.'}</Caption>
+          <Caption>{account ? t('settings.page.gamesCallYou', { name: account }) : t('settings.page.signInForName')}</Caption>
         ) : null}
       </div>
     </Section>
   )
 }
 
-const DISPLAY_NAME: Record<DisplayMode, string> = { auto: 'Automatic', compatible: 'Compatible', full: 'Full' }
+/** Message keys, as in DISPLAY_HINT and PET_HINTS. */
+const DISPLAY_NAME: Record<DisplayMode, string> = { auto: 'updates.automatic', compatible: 'settings.page.compatible', full: 'settings.page.full' }
 
 const DISPLAY_HINT: Record<DisplayMode, string> = {
-  auto: 'Drawn on your graphics card, with the DMA-BUF renderer off: smooth on almost every machine. The renderer made pages stutter as they opened.',
-  compatible: 'Draws on anything, a little slower. Use it when pages are blank, flicker or are drawn in the wrong place.',
-  full: 'Turns the DMA-BUF renderer on too. Faster on a few machines; on most it makes pages stutter or draw blank.',
+  auto: 'settings.graphics.autoHint',
+  compatible: 'settings.graphics.compatibleHint',
+  full: 'settings.graphics.fullHint',
 }
 
 /**
@@ -663,6 +671,7 @@ const DISPLAY_HINT: Record<DisplayMode, string> = {
  * only there; takes effect on the next start.
  */
 function GraphicsSection({ s, set }: { s: Settings; set: <K extends keyof Settings>(k: K, v: Settings[K]) => void }) {
+  const t = useT()
   const state = useDisplayState()
   const [picked, setPicked] = useState<DisplayMode | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -677,36 +686,37 @@ function GraphicsSection({ s, set }: { s: Settings; set: <K extends keyof Settin
   }
   return (
     <div className="grid gap-3">
-      <ChoiceGroup label="Graphics" anchor="graphics">
+      <ChoiceGroup label={t('settings.page.graphics')} anchor="graphics">
         {(['auto', 'compatible', 'full'] as const).map((m) => (
-          <Choice key={m} selected={mode === m} label={DISPLAY_NAME[m]} hint={DISPLAY_HINT[m]} onSelect={() => choose(m)} />
+          <Choice key={m} selected={mode === m} label={t(DISPLAY_NAME[m])} hint={t(DISPLAY_HINT[m])} onSelect={() => choose(m)} />
         ))}
       </ChoiceGroup>
       <p className="text-[11px] text-muted-foreground">
-        {state.healed ? 'The last start did not draw its window, so Kryoto switched to Compatible. ' : ''}
-        Now: {state.reason}.{picked && picked !== state.mode ? ' Restart Kryoto to use the new setting.' : ''}
+        {state.healed ? `${t('settings.graphics.healed')} ` : ''}
+        {t('settings.graphics.now', { reason: state.reason })}
+        {picked && picked !== state.mode ? ` ${t('settings.graphics.restart')}` : ''}
       </p>
       {/* report-A: Mesa's software renderer, whatever the mode asked for. */}
       {state.drawing === 'cpu' ? (
         <p className="text-[11px] text-foreground">
-          Drawing on the CPU: the graphics driver is not in use.{state.renderer ? ` WebGL's renderer is ${state.renderer}.` : ''}
+          {t('settings.graphics.cpu')}
+          {state.renderer ? ` ${t('settings.graphics.webgl', { renderer: state.renderer })}` : ''}
         </p>
       ) : null}
       {/* KB-0377: a window that turns black cannot reach this page. Said
           plainly when WebGL did not get the driver on Automatic and NVIDIA. */}
       <p className={state.mayStayBlack ? 'text-[11px] text-foreground' : 'text-[11px] text-muted-foreground'}>
-        {state.mayStayBlack ? 'WebGL could not use the NVIDIA driver, so the window may stay black until something moves. ' : ''}
-        Window black or flickering? The tray icon&apos;s menu has Start in compatible graphics, or start Kryoto with{' '}
-        <code className="select-text">--safe-graphics</code>.
+        {state.mayStayBlack ? `${t('settings.graphics.mayStayBlack')} ` : ''}
+        <T k="settings.graphics.blackHint" tags={{ flag: () => <code className="select-text">--safe-graphics</code> }} />
       </p>
       {error ? <p className="text-[11px] text-destructive">{error}</p> : null}
       {/* report-A: a moving wall costs the processor on every frame. */}
-      <SwitchList label="Motion" className="mt-4">
+      <SwitchList label={t('settings.page.motion')} className="mt-4">
         <SwitchRow
           checked={stillBackgrounds(s, state)}
           onChange={(v) => set('stillBackgrounds', v)}
-          label="Still backgrounds"
-          hint="The welcome screen's covers and the Store's animations hold still. On by itself while drawing on the CPU."
+          label={t('settings.page.stillBackgrounds')}
+          hint={t('settings.graphics.stillHint')}
         />
       </SwitchList>
     </div>
@@ -718,12 +728,13 @@ function GraphicsSection({ s, set }: { s: Settings; set: <K extends keyof Settin
  * Add a game. Linked to as `storage#bridge`.
  */
 function BridgeButton() {
+  const t = useT()
   const [open, setOpen] = useState(false)
   return (
     <>
       <Button size="sm" onClick={() => setOpen(true)}>
         <FolderInput className="size-3" />
-        Open Bridge
+        {t('shell.toast.openBridge')}
       </Button>
       {open ? <Bridge onClose={() => setOpen(false)} /> : null}
     </>
@@ -732,10 +743,10 @@ function BridgeButton() {
 
 /** kryo.to's words for each mascot (lib/mascot/bus.ts `MASCOT_OPTIONS`). */
 const PET_HINTS: Record<PetMascot, string> = {
-  telly: 'A little Teletext TV.',
-  kubi: 'A soft cube.',
-  yuki: 'An arctic fox kit.',
-  blip: 'A round little slime.',
+  telly: 'settings.page.aLittleTeletextTv',
+  kubi: 'settings.page.aSoftCube',
+  yuki: 'settings.page.anArcticFoxKit',
+  blip: 'settings.page.aRoundLittleSlime',
 }
 
 /** The mascots' faces need the pixel engine: loaded with the choices, not with the window. */

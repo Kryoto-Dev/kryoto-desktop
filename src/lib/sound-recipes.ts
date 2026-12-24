@@ -39,7 +39,7 @@ export type Voice = {
 }
 
 export type Recipe = {
-  /** What it is for, for the preview page and Settings. */
+  /** What it is for, for the preview page and Settings: a message's key. */
   label: string
   voices: Voice[]
   /** A small room around it: how much of it is heard (0 to 1), and how big (1 is a small room). */
@@ -77,22 +77,22 @@ const G2 = 98, A2 = 110, C3 = 130.81, D3 = 146.83, E3 = 164.81, G3 = 196, A3 = 2
 
 export const SOUNDS = {
   ready: {
-    label: 'A game is ready to play',
+    label: 'settings.sounds.name.ready',
     voices: [...bar(G3, 0, 0.11, 0.3), ...bar(D4, 0.12, 0.1, 0.5), body(G2, 0, 0.8, 0.035)],
     room: { mix: 0.22 },
   },
   downloadStart: {
-    label: 'A download starts',
+    label: 'settings.sounds.name.downloadStart',
     voices: [...bar(E3, 0, 0.1, 0.2), ...bar(B3, 0.08, 0.08, 0.26)],
     room: { mix: 0.14 },
   },
   downloadFailed: {
-    label: 'A download fails',
+    label: 'settings.sounds.name.downloadFailed',
     voices: [...bar(C4, 0, 0.09, 0.24), ...bar(A3, 0.16, 0.1, 0.36), body(A2, 0.16, 0.5, 0.03)],
     room: { mix: 0.16 },
   },
   achievement: {
-    label: 'An achievement unlocks',
+    label: 'settings.sounds.name.achievement',
     voices: [
       ...bar(G3, 0, 0.09, 0.24),
       ...bar(B3, 0.09, 0.09, 0.24),
@@ -104,52 +104,52 @@ export const SOUNDS = {
     room: { mix: 0.26, size: 1.2 },
   },
   screenshot: {
-    label: 'A screenshot is saved',
+    label: 'settings.sounds.name.screenshot',
     // A shutter: the mallet's knock alone, twice, quick and quiet.
     voices: [...bar(D4, 0, 0.06, 0.05), ...bar(G4, 0.05, 0.05, 0.06)],
     room: { mix: 0.08 },
   },
   notify: {
-    label: 'A notification',
+    label: 'settings.sounds.name.notify',
     voices: [...bar(D4, 0, 0.09, 0.24), ...bar(G4, 0.1, 0.07, 0.34)],
     room: { mix: 0.16 },
   },
   message: {
-    label: 'A chat message',
+    label: 'settings.sounds.name.message',
     voices: [...bar(B3, 0, 0.08, 0.18), ...bar(E4, 0.08, 0.07, 0.24)],
     room: { mix: 0.12 },
   },
   error: {
-    label: 'Something went wrong',
+    label: 'settings.sounds.name.error',
     voices: [...bar(E3, 0, 0.12, 0.12), ...bar(E3, 0.16, 0.11, 0.2), body(82.41, 0, 0.4, 0.03)],
     room: { mix: 0.1 },
   },
 
   // ---- Calls (they ring whatever the everyday switch says; calls.ts) ----------
   ring: {
-    label: 'Someone is calling (repeats)',
+    label: 'settings.sounds.name.ring',
     voices: [...bar(G3, 0, 0.09, 0.2), ...bar(E3, 0.14, 0.09, 0.2), ...bar(G3, 0.28, 0.09, 0.2), ...bar(C4, 0.42, 0.09, 0.4), body(C3, 0.42, 0.5, 0.025)],
     room: { mix: 0.18 },
   },
   calling: {
-    label: 'Calling someone (repeats)',
+    label: 'settings.sounds.name.calling',
     voices: [...bar(G3, 0, 0.06, 0.28), ...bar(B3, 0.22, 0.06, 0.34)],
     room: { mix: 0.14 },
   },
   callJoin: {
-    label: 'A call connects',
+    label: 'settings.sounds.name.callJoin',
     voices: [...bar(G3, 0, 0.08, 0.18), ...bar(D4, 0.09, 0.08, 0.3)],
     room: { mix: 0.14 },
   },
   callEnd: {
-    label: 'A call ends',
+    label: 'settings.sounds.name.callEnd',
     voices: [...bar(D4, 0, 0.075, 0.18), ...bar(G3, 0.1, 0.08, 0.34)],
     room: { mix: 0.14 },
   },
 
   // ---- Big Picture -----------------------------------------------------------
   bpIntro: {
-    label: 'Big Picture opens',
+    label: 'settings.sounds.name.bpIntro',
     voices: [
       // Played so the chord lands as the mark lights (BigPictureIntro.tsx).
       // The cases start their spiral in: a low swell and air, rising.
@@ -167,25 +167,25 @@ export const SOUNDS = {
     room: { mix: 0.28, size: 1.3 },
   },
   bpMove: {
-    label: 'Big Picture: move',
+    label: 'settings.sounds.name.bpMove',
     voices: [...bar(G3, 0, 0.05, 0.05)],
   },
   bpSelect: {
-    label: 'Big Picture: open',
+    label: 'settings.sounds.name.bpSelect',
     voices: [...bar(B3, 0, 0.08, 0.12), ...bar(E4, 0.06, 0.07, 0.18)],
     room: { mix: 0.1 },
   },
   bpBack: {
-    label: 'Big Picture: back',
+    label: 'settings.sounds.name.bpBack',
     voices: [...bar(E4, 0, 0.07, 0.12), ...bar(B3, 0.06, 0.07, 0.16)],
     room: { mix: 0.1 },
   },
   bpTab: {
-    label: 'Big Picture: switch row',
+    label: 'settings.sounds.name.bpTab',
     voices: [...bar(A3, 0, 0.06, 0.07), ...bar(D4, 0.05, 0.055, 0.09)],
   },
   bpLaunch: {
-    label: 'Big Picture: play a game',
+    label: 'settings.sounds.name.bpLaunch',
     voices: [
       { wave: 'sine', freq: 82.41, freqEnd: G3, at: 0, dur: 0.4, gain: 0.05, attack: 0.08, release: 0.15 },
       { wave: 'noise', at: 0, dur: 0.38, gain: 0.018, attack: 0.2, release: 0.15, filter: { type: 'lowpass', freq: 220, freqEnd: 900 } },
@@ -197,7 +197,7 @@ export const SOUNDS = {
     room: { mix: 0.22, size: 1.2 },
   },
   bpExit: {
-    label: 'Big Picture closes',
+    label: 'settings.sounds.name.bpExit',
     voices: [
       ...bar(D4, 0, 0.065, 0.14),
       ...bar(G3, 0.1, 0.07, 0.34),

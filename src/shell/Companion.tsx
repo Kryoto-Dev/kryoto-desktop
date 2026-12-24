@@ -20,9 +20,8 @@ import type { LibraryGame } from '@/lib/library'
 import type { PinnedSite } from '@/lib/sites'
 import { OverlaySites } from '@/shell/OverlaySites'
 
-/** The words of the overlay's notice, the same in Settings. */
-export const COMPANION_WHERE =
-  'Ctrl+Shift+Tab shows and hides the Kryoto Overlay over a game you started from Kryoto, in borderless or windowed mode, and in Kryoto itself. It cannot appear over a game in exclusive fullscreen: switch the game to Borderless (or Windowed) in its own display settings. In other programs the key stays theirs.'
+/** The words of the overlay's notice, the same in Settings: a message's key. */
+export const COMPANION_WHERE = 'settings.page.overlayHint'
 
 const SEEN = 'companion-panel'
 
@@ -81,8 +80,9 @@ function Clock() {
 }
 
 function Session({ since }: { since: number | undefined }) {
+  const t = useT()
   const now = useNow(1000)
-  return <>{since ? formatTook((now - since) / 1000) : 'Just started'}</>
+  return <>{since ? formatTook(t, (now - since) / 1000) : 'Just started'}</>
 }
 
 /**
@@ -200,7 +200,7 @@ export function CompanionOverlay({
         ) : null}
         {fresh ? (
           <div role="note" className="kryo-radius grid gap-2 border border-border p-3 text-[11px] leading-relaxed text-muted-foreground">
-            <p>{COMPANION_WHERE}</p>
+            <p>{t(COMPANION_WHERE)}</p>
             <Button size="sm" className="w-fit" onClick={() => markSeen(SEEN)}>
               Got it
             </Button>
@@ -260,6 +260,7 @@ function Cover({ game, className, small = false }: { game: LibraryGame; classNam
 }
 
 function NowPlaying({ game, since, onOpen, onStop, onInvite }: { game: LibraryGame; since: number | undefined; onOpen: () => void; onStop: () => Promise<unknown>; onInvite: (() => void) | null }) {
+  const t = useT()
   return (
     <Card className="grid gap-4">
       <div className="flex items-center gap-4">
@@ -272,7 +273,7 @@ function NowPlaying({ game, since, onOpen, onStop, onInvite }: { game: LibraryGa
           <p className="text-xs tabular-nums text-muted-foreground">
             This session: <Session since={since} />
           </p>
-          <p className="text-xs tabular-nums text-muted-foreground">Before it: {formatPlaytime(game.playtimeSeconds)}</p>
+          <p className="text-xs tabular-nums text-muted-foreground">Before it: {formatPlaytime(t, game.playtimeSeconds)}</p>
         </div>
       </div>
       <div className="flex flex-wrap gap-2">
@@ -292,6 +293,7 @@ function NowPlaying({ game, since, onOpen, onStop, onInvite }: { game: LibraryGa
 }
 
 function Recent({ games, running, skip, onOpen, onPlay }: { games: LibraryGame[]; running: Set<string>; skip?: string; onOpen: (id: string) => void; onPlay: (game: LibraryGame) => void }) {
+  const t = useT()
   const list = useMemo(
     () =>
       games
@@ -310,7 +312,7 @@ function Recent({ games, running, skip, onOpen, onPlay }: { games: LibraryGame[]
             <Cover game={g} small className="h-12 w-8" />
             <button type="button" onClick={() => onOpen(g.id)} className="kryo-square grid min-w-0 grow gap-0.5 text-left">
               <span className="truncate text-xs font-bold text-foreground">{g.title}</span>
-              <span className="truncate text-[11px] text-muted-foreground">{running.has(g.id) ? 'Running' : formatPlaytime(g.playtimeSeconds)}</span>
+              <span className="truncate text-[11px] text-muted-foreground">{running.has(g.id) ? 'Running' : formatPlaytime(t, g.playtimeSeconds)}</span>
             </button>
             {running.has(g.id) ? null : (
               <IconButton label={`Play ${g.title}`} onClick={() => onPlay(g)}>
@@ -461,11 +463,12 @@ function Sound() {
 }
 
 function Queue({ list, bits }: { list: Download[]; bits: boolean }) {
+  const t = useT()
   if (!list.length) return <EmptyState scene="tray" title="No downloads" body="What you download shows here while it runs." />
   return (
     <ul className="grid gap-3">
       {list.map((d) => {
-        const eta = formatEta(d)
+        const eta = formatEta(t, d)
         const unknown = d.status === 'resolving' || (d.status === 'extracting' && !d.extractTotal)
         return (
           <li key={d.id}>
@@ -474,7 +477,7 @@ function Queue({ list, bits }: { list: Download[]; bits: boolean }) {
                 <span className="grid min-w-0 gap-1">
                   <b className="truncate text-sm text-foreground">{d.meta.title}</b>
                   <span className="text-[11px] tabular-nums text-muted-foreground">
-                    {d.status === 'paused' ? 'Paused' : isWorking(d) ? phaseOf(d) : 'Queued'}
+                    {d.status === 'paused' ? 'Paused' : isWorking(d) ? phaseOf(t, d) : 'Queued'}
                     {d.status === 'downloading' && d.speed > 0 ? ` · ${formatSpeed(d.speed, bits)}` : ''}
                     {eta ? ` · ${eta}` : ''}
                   </span>

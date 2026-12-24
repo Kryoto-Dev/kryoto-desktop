@@ -26,6 +26,8 @@ import {
 } from '@/lib/pad'
 import { PAD_FAMILIES, type PadControl, type PadFamily } from '@/lib/pad-art'
 import { cn } from '@/lib/utils'
+import { T, useT } from '@/i18n'
+import type { Translator } from '@/i18n/core'
 
 
 /**
@@ -36,14 +38,16 @@ import { cn } from '@/lib/utils'
  * here, one button at a time (PadSetup).
  */
 
+/** Message keys. */
 const MATCHED: Record<PadInfo['model']['matched'], string> = {
-  ids: 'recognized by its USB ids',
-  name: 'recognized by its name',
-  maker: 'recognized by its maker',
-  fallback: 'not recognized, drawn as a universal pad',
+  ids: 'settings.controller.recognizedByItsUsbIds',
+  name: 'settings.controller.recognizedByItsName',
+  maker: 'settings.controller.recognizedByItsMaker',
+  fallback: 'settings.controller.notRecognizedDrawnAsA',
 }
 
 export function ControllerPane() {
+  const t = useT()
   const { pads, config, requested, startError } = usePadStore()
   const known = useMemo(() => {
     // Plugged in first, then the ones seen before.
@@ -52,10 +56,10 @@ export function ControllerPane() {
       // Previous Windows versions saved this inactive WGI alias. Keep its
       // settings on disk, but do not offer a dead interface to configure.
       if (guid.slice(8, 24) === '3810000034140000' && guid.slice(28, 30) === '77') continue
-      if (!list.some((k) => k.guid === guid)) list.push({ guid, pad: null, name: prefs.name || 'Controller' })
+      if (!list.some((k) => k.guid === guid)) list.push({ guid, pad: null, name: prefs.name || t('game.menu.controller') })
     }
     return list
-  }, [pads, config])
+  }, [pads, config, t])
 
   const [chosen, setChosen] = useState<string | null>(null)
   const [setup, setSetup] = useState(false)
@@ -109,7 +113,7 @@ export function ControllerPane() {
   const [failed, setFailed] = useState<string | null>(null)
   const save = (next: PadConfig) => {
     setFailed(null)
-    void savePadConfig(next).catch((e: unknown) => setFailed(`Not saved: ${errorText(e)}`))
+    void savePadConfig(next).catch((e: unknown) => setFailed(t('game.controller.notSaved', { reason: errorText(e) })))
   }
   const setPrefs = (patch: Partial<PadPrefs>) => {
     if (!config || !current) return
@@ -133,14 +137,14 @@ export function ControllerPane() {
   const forgetSetup = () => {
     if (!pad) return
     setFailed(null)
-    void padApi.saveSetup(pad.guid, pad.name, null).then((c) => savePadConfig(c)).catch((e: unknown) => setFailed(`Not saved: ${errorText(e)}`))
+    void padApi.saveSetup(pad.guid, pad.name, null).then((c) => savePadConfig(c)).catch((e: unknown) => setFailed(t('game.controller.notSaved', { reason: errorText(e) })))
   }
   const setPair = (key: string, one: boolean) => {
     setFailed(null)
     setFollow(one ? 'pair' : 'half')
     void padApi.joycons(key, one).then((c) => savePadConfig(c)).catch((e: unknown) => {
       setFollow(null)
-      setFailed(`Not saved: ${errorText(e)}`)
+      setFailed(t('game.controller.notSaved', { reason: errorText(e) }))
     })
   }
 
@@ -154,10 +158,10 @@ export function ControllerPane() {
       <div className="grid gap-3">
         {startError ? (
           <p role="alert" className="text-xs text-destructive">
-            Controllers could not start: {startError}
+            {t('settings.controller.couldNotStart', { reason: startError })}
           </p>
         ) : known.length ? (
-          <div role="tablist" aria-label="Controllers" className="flex flex-wrap gap-2">
+          <div role="tablist" aria-label={t('settings.controller.controllers')} className="flex flex-wrap gap-2">
             {known.map((k) => (
               <button
                 key={k.guid}
@@ -178,14 +182,14 @@ export function ControllerPane() {
                     {k.pad.battery}%
                   </span>
                 ) : null}
-                {!k.pad ? <span className="text-muted-foreground">Not connected</span> : null}
+                {!k.pad ? <span className="text-muted-foreground">{t('settings.controller.notConnected')}</span> : null}
               </button>
             ))}
           </div>
         ) : (
           <p className="flex items-center gap-2 text-xs text-muted-foreground">
             <Gamepad2 className="size-4" aria-hidden />
-            Plug in a controller, or connect one over Bluetooth. Recognized controllers are ready immediately; others get a guided setup.
+            {t('settings.controller.plugIn')}
           </p>
         )}
 
@@ -193,13 +197,13 @@ export function ControllerPane() {
           <div className="kryo-radius flex flex-wrap items-center gap-4 border border-primary/50 bg-primary/5 p-4">
             <Matrix state="wait" className="size-5 text-primary" />
             <div className="min-w-0 grow">
-              <p className="text-sm font-bold text-foreground">Kryoto does not know this controller&apos;s buttons yet</p>
+              <p className="text-sm font-bold text-foreground">{t('settings.controller.unknown')}</p>
               <p className="mt-0.5 text-xs text-muted-foreground">
-                Set it up once: press each button when it asks. About a minute, and then Kryoto and your games read it right.
+                {t('settings.controller.setUpOnce')}
               </p>
             </div>
             <Button variant="primary" size="sm" onClick={() => setSetup(true)}>
-              Set up controller
+              {t('settings.controller.setUpController')}
             </Button>
           </div>
         ) : null}
@@ -218,36 +222,41 @@ export function ControllerPane() {
             focus={focus}
             onHover={setHover}
             names={name}
-            callouts={callouts(family, prefs.remap, !!current)}
+            callouts={callouts(t, family, prefs.remap, !!current)}
             className={cn('max-w-[960px]', (!current?.pad || unknown) && 'opacity-60')}
           />
           <p className="min-h-4 text-center text-xs text-muted-foreground" aria-live="polite">
             {focus ? (
               <>
-                <b className="text-foreground">{padLabel(family, focus).long}</b>
-                {REMAPPABLE.includes(focus) && actsAs(prefs.remap, focus) !== focus
-                  ? `, acts as ${padLabel(family, actsAs(prefs.remap, focus)).long} in games`
-                  : null}
+                {REMAPPABLE.includes(focus) && actsAs(prefs.remap, focus) !== focus ? (
+                  <T
+                    k="settings.controller.actsAsInGames"
+                    vars={{ button: padLabel(family, focus).long, other: padLabel(family, actsAs(prefs.remap, focus)).long }}
+                    tags={{ b: (c) => <b className="text-foreground">{c}</b> }}
+                  />
+                ) : (
+                  <b className="text-foreground">{padLabel(family, focus).long}</b>
+                )}
               </>
             ) : unknown ? (
-              'Set it up first: until then Kryoto cannot tell its buttons apart.'
+              t('settings.controller.setUpFirst')
             ) : current?.pad ? (
-              `${current.pad.name}, ${current.pad.custom ? 'set up here' : MATCHED[current.pad.model.matched]}. Press a button to find it.`
+              t('settings.controller.pressToFind', { name: current.pad.name, how: t(current.pad.custom ? 'settings.controller.setUpHere' : MATCHED[current.pad.model.matched]) })
             ) : current ? (
-              'Not connected. Its settings are kept for when it is back.'
+              t('settings.controller.keptFor')
             ) : (
-              'How each kind of controller is drawn and named.'
+              t('settings.controller.eachKind')
             )}
           </p>
           {pad && !unknown ? (
             <p className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
-              <span>Buttons not right?</span>
+              <span>{t('settings.controller.buttonsNotRight')}</span>
               <button type="button" className="font-bold text-foreground underline-offset-2 hover:underline" onClick={() => setSetup(true)}>
-                Set up this controller again
+                {t('settings.controller.setUpThisControllerAgain')}
               </button>
               {pad.custom ? (
                 <button type="button" className="underline-offset-2 hover:text-foreground hover:underline" onClick={forgetSetup}>
-                  Use the standard setup
+                  {t('settings.controller.useTheStandardSetup')}
                 </button>
               ) : null}
             </p>
@@ -256,36 +265,37 @@ export function ControllerPane() {
       </div>
       {setup && pad ? <PadSetup pad={pad} family={family} onClose={() => setSetup(false)} /> : null}
 
-      <Section title="Layout" hint="Which buttons this controller has printed on it. Picked from the controller itself; change it if a pad pretends to be another (many PC pads say they are Xbox ones).">
+      <Section title={t('game.controller.layout')} anchor="layout" hint={t('settings.controller.layoutHint')}>
         {current ? (
           <Segmented<PadFamily | 'auto'>
-            label="Layout"
+            label={t('game.controller.layout')}
             value={prefs.family ?? 'auto'}
             options={[
-              { value: 'auto', label: `Auto (${FAMILY_NAMES[current.pad?.model.family ?? familyOf(null, prefs)]})` },
+              { value: 'auto', label: t('settings.controller.auto', { name: FAMILY_NAMES[current.pad?.model.family ?? familyOf(null, prefs)] }) },
               ...PAD_FAMILIES.map((f) => ({ value: f, label: FAMILY_NAMES[f] })),
             ]}
             onChange={(v) => setPrefs({ family: v === 'auto' ? null : v })}
           />
         ) : (
-          <Segmented<PadFamily> label="Layout" value={preview} options={PAD_FAMILIES.map((f) => ({ value: f, label: FAMILY_NAMES[f] }))} onChange={setPreview} />
+          <Segmented<PadFamily> label={t('game.controller.layout')} value={preview} options={PAD_FAMILIES.map((f) => ({ value: f, label: FAMILY_NAMES[f] }))} onChange={setPreview} />
         )}
         {current?.pad ? (
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" disabled={!current.pad.rumble} onClick={() => current.pad && void padApi.rumble(current.pad.id).catch((e: unknown) => setFailed(`It did not rumble: ${errorText(e)}`))} title={current.pad.rumble ? undefined : 'This controller cannot rumble.'}>
+            <Button size="sm" disabled={!current.pad.rumble} onClick={() => current.pad && void padApi.rumble(current.pad.id).catch((e: unknown) => setFailed(t('settings.controller.noRumble', { reason: errorText(e) })))} title={current.pad.rumble ? undefined : t('settings.controller.thisControllerCannotRumble')}>
               <Vibrate className="size-3.5" />
-              Test rumble
+              {t('settings.controller.testRumble')}
             </Button>
           </div>
         ) : null}
       </Section>
 
       <Section
-        title="Buttons"
+        title={t('game.controller.buttons')}
+        anchor="buttons"
         hint={
           windows
-            ? 'Give a button another job and the button that had it takes over the old one. Games get it through the virtual Xbox controller (below).'
-            : 'Give a button another job and the button that had it takes over the old one. SDL games, Wine and Proton all follow this.'
+            ? t('settings.controller.buttonsWindows')
+            : t('settings.controller.buttonsLinux')
         }
       >
         <div className="grid gap-x-6 gap-y-1 sm:grid-cols-2">
@@ -306,13 +316,13 @@ export function ControllerPane() {
                   <Dropdown<PadControl>
                     size="sm"
                     className="w-32 shrink-0"
-                    label={`${padLabel(family, c).long} acts as`}
+                    label={t('game.controller.actsAs', { button: padLabel(family, c).long })}
                     value={job}
                     emphasis={job !== c}
                     onChange={(v) => setPrefs({ remap: assign(prefs.remap, c, v) })}
                     options={REMAPPABLE.map((j) => ({
                       value: j,
-                      label: j === c ? `${padLabel(family, j).short} (own)` : `as ${padLabel(family, j).short}`,
+                      label: j === c ? t('game.controller.ownButton', { button: padLabel(family, j).short }) : t('game.controller.asButton', { button: padLabel(family, j).short }),
                     }))}
                   />
                 )}
@@ -324,13 +334,13 @@ export function ControllerPane() {
           <div className="flex flex-wrap items-center gap-3">
             <Button size="sm" variant="ghost" onClick={() => setPrefs({ remap: {} })}>
               <RotateCcw className="size-3.5" />
-              Reset all buttons
+              {t('game.controller.resetAllButtons')}
             </Button>
             {!windows && current.pad && !prefs.sdl ? (
               <span className="flex flex-wrap items-center gap-2 text-[11px] text-warning">
-                Set this controller up first, so games can be given these changes.
+                {t('settings.controller.setUpForGames')}
                 <Button size="sm" onClick={() => setSetup(true)}>
-                  Set up controller
+                  {t('settings.controller.setUpController')}
                 </Button>
               </span>
             ) : null}
@@ -340,54 +350,55 @@ export function ControllerPane() {
 
       {config ? (
         <Section
-          title="In games"
+          title={t('settings.controller.inGames')}
+          anchor="in-games"
           hint={
             windows
-              ? 'While a game from your library runs, a controller that is not an Xbox one plays as a virtual Xbox controller, with its setup and button changes, rumble included. Every game that supports Xbox controllers then works with it.'
-              : 'Games get this controller’s setup and button changes: SDL games read them, and so do Wine and Proton.'
+              ? t('settings.controller.inGamesWindows')
+              : t('settings.controller.inGamesLinux')
           }
         >
           {windows ? (
             <>
-              <Check checked={config.virtualPad} onChange={(v) => setFlag('virtualPad', v)} label="Play as an Xbox controller in games" />
+              <Check checked={config.virtualPad} onChange={(v) => setFlag('virtualPad', v)} label={t('settings.controller.playAsAnXboxController')} />
               {config.virtualPad ? (
                 driver ? (
                   <p className="flex items-center gap-2 text-xs text-muted-foreground">
                     <Matrix state="success" className="size-3.5 text-success" />
-                    The virtual-controller driver is installed.
+                    {t('settings.controller.driverInstalled')}
                   </p>
                 ) : driver === false ? (
                   <div className="kryo-radius flex flex-wrap items-center gap-3 border border-border p-3">
                     <Matrix state="unavailable" className="size-3.5 text-warning" />
                     <p className="min-w-0 grow text-xs text-muted-foreground">
-                      Install ViGEmBus once to play as a virtual Xbox controller. Kryoto checks automatically after installation; you can also press Check again.
+                      {t('settings.controller.driverHow')}
                     </p>
                     <Button size="sm" onClick={() => void openExternal(VIRTUAL_DRIVER_URL)}>
-                      Get the driver
+                      {t('settings.controller.getTheDriver')}
                     </Button>
                     <Button size="sm" variant="ghost" onClick={checkDriver}>
-                      Check again
+                      {t('settings.runtimes.checkAgain')}
                     </Button>
                   </div>
                 ) : null
               ) : null}
               {pad?.xinput ? (
-                <p className="text-[11px] text-muted-foreground">This is an Xbox controller: games read it as it is, so it does not need the virtual one.</p>
+                <p className="text-[11px] text-muted-foreground">{t('settings.controller.isXbox')}</p>
               ) : null}
             </>
           ) : (
-            <Check checked={config.games} onChange={(v) => setFlag('games', v)} label="Give games my setup and button changes" />
+            <Check checked={config.games} onChange={(v) => setFlag('games', v)} label={t('settings.controller.giveGamesMySetupAnd')} />
           )}
         </Section>
       ) : null}
 
       {config ? (
-        <Section title="Using a controller">
-          <Check checked={config.navigate} onChange={(v) => setFlag('navigate', v)} label="Move around Kryoto with a controller" />
+        <Section title={t('settings.controller.usingAController')} anchor="using-a-controller">
+          <Check checked={config.navigate} onChange={(v) => setFlag('navigate', v)} label={t('settings.controller.moveAroundKryotoWithA')} />
           {config.navigate ? (
-            <Check checked={config.haptics} onChange={(v) => setFlag('haptics', v)} label="Feel it in the controller as the selection moves (a light rumble)" />
+            <Check checked={config.haptics} onChange={(v) => setFlag('haptics', v)} label={t('settings.controller.feelIt')} />
           ) : null}
-          <Check checked={config.notify} onChange={(v) => setFlag('notify', v)} label="Show a notification when a controller connects" />
+          <Check checked={config.notify} onChange={(v) => setFlag('notify', v)} label={t('settings.controller.showANotificationWhenA')} />
           {config.navigate ? <NavLegend family={family} /> : null}
         </Section>
       ) : null}
@@ -401,16 +412,17 @@ export function ControllerPane() {
  * controller; on the pair, the way back to two. Kept for that pair.
  */
 function JoyConPair({ pair, onChoose }: { pair: PadPair; onChoose: (key: string, one: boolean) => void }) {
+  const t = useT()
   if (pair.combined) {
     return (
       <div className="kryo-radius flex flex-wrap items-center gap-4 border border-border p-4">
         <Gamepad2 className="size-6 shrink-0 text-success" aria-hidden />
         <div className="min-w-0 grow">
-          <p className="text-sm font-bold text-foreground">Two Joy-Cons, one controller</p>
+          <p className="text-sm font-bold text-foreground">{t('settings.controller.twoJoyConsOneController')}</p>
           <p className="mt-0.5 text-xs text-muted-foreground">{pair.reach}</p>
         </div>
         <Button size="sm" onClick={() => onChoose(pair.key, false)}>
-          Use as two controllers
+          {t('settings.controller.useAsTwoControllers')}
         </Button>
       </div>
     )
@@ -422,19 +434,19 @@ function JoyConPair({ pair, onChoose }: { pair: PadPair; onChoose: (key: string,
     <div className={cn('kryo-radius flex flex-wrap items-center gap-4 border p-4', pair.keptApart ? 'border-border' : 'border-primary/50 bg-primary/5')}>
       <Gamepad2 className={cn('size-6 shrink-0', pair.keptApart ? 'text-muted-foreground' : 'text-primary')} aria-hidden />
       <div className="min-w-0 grow">
-        <p className="text-sm font-bold text-foreground">{pair.keptApart ? 'Two Joy-Cons, kept as two controllers' : 'Use these two Joy-Cons as one controller?'}</p>
+        <p className="text-sm font-bold text-foreground">{pair.keptApart ? t('settings.controller.twoJoyConsKeptAs') : t('settings.controller.useTheseTwoJoyCons')}</p>
         <p className="mt-0.5 text-xs text-muted-foreground">
-          {pair.keptApart ? 'One player each, held sideways. ' : 'The left and the right Joy-Con together, held like a full controller. '}
+          {pair.keptApart ? `${t('settings.controller.eachSideways')} ` : `${t('settings.controller.together')} `}
           {pair.reach}
         </p>
       </div>
       <div className="flex flex-wrap gap-2">
         <Button variant={pair.keptApart ? undefined : 'primary'} size="sm" onClick={() => onChoose(pair.key, true)}>
-          Use as one controller
+          {t('settings.controller.useAsOneController')}
         </Button>
         {pair.keptApart ? null : (
           <Button size="sm" variant="ghost" onClick={() => onChoose(pair.key, false)}>
-            Keep as two
+            {t('settings.controller.keepAsTwo')}
           </Button>
         )}
       </div>
@@ -452,17 +464,18 @@ const CALLOUTS: PadControl[] = [
  * The names beside the drawing: what is printed on each control, and, when a
  * remap gives it another job in games, that job after an arrow.
  */
-function callouts(family: PadFamily, remap: PadPrefs['remap'], remaps: boolean): Callout[] {
-  const own: Partial<Record<PadControl, string>> = { leftstick: 'Left stick', rightstick: 'Right stick', dpup: 'D-pad', guide: 'Home' }
+function callouts(t: Translator['t'], family: PadFamily, remap: PadPrefs['remap'], remaps: boolean): Callout[] {
+  const own: Partial<Record<PadControl, string>> = { leftstick: 'game.controller.leftStick', rightstick: 'game.controller.rightStick', dpup: 'settings.controller.dPad', guide: 'Home' }
   return CALLOUTS.filter((c) => c !== 'touchpad' || family === 'playstation').map((c) => {
     const job = remaps ? actsAs(remap, c) : c
-    const label = own[c] ?? padLabel(family, c).short
+    const label = own[c] ? (c === 'guide' ? own[c] : t(own[c])) : padLabel(family, c).short
     return job === c ? { control: c, label } : { control: c, label: `${label} > ${padLabel(family, job).short}`, changed: true }
   })
 }
 
 /** The navigation controls, with this pad's own names on them. */
 function NavLegend({ family }: { family: PadFamily }) {
+  const t = useT()
   const row = (controls: PadControl[], what: string) => (
     <li className="flex items-center gap-2">
       <span className="flex gap-1">
@@ -475,16 +488,16 @@ function NavLegend({ family }: { family: PadFamily }) {
   )
   return (
     <div className="grid gap-2 pt-1">
-      <Caption>In Kryoto</Caption>
+      <Caption>{t('settings.controller.inKryoto')}</Caption>
       <ul className="grid gap-2 sm:grid-cols-2">
-        {row(['dpup', 'dpdown'], 'Move (or the left stick)')}
-        {row([confirmOf(family)], 'Select')}
-        {row([backOf(family)], 'Back, or close a menu')}
-        {row(['leftshoulder', 'rightshoulder'], 'Previous or next page')}
-        {row(['rightstick'], 'Scroll (move the right stick)')}
+        {row(['dpup', 'dpdown'], t('settings.controller.moveOrTheLeftStick'))}
+        {row([confirmOf(family)], t('bigpicture.hints.select'))}
+        {row([backOf(family)], t('settings.controller.backOrCloseAMenu'))}
+        {row(['leftshoulder', 'rightshoulder'], t('settings.controller.previousOrNextPage'))}
+        {row(['rightstick'], t('settings.controller.scrollMoveTheRightStick'))}
       </ul>
       <p className="text-[11px] text-muted-foreground">
-        On this page the controller is yours to try out; hold {padLabel(family, backOf(family)).short} to leave.
+        {t('settings.controller.tryOut', { button: padLabel(family, backOf(family)).short })}
       </p>
     </div>
   )
