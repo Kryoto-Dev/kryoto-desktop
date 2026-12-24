@@ -13,7 +13,7 @@ import { SiteButton } from '@/shell/SitePage'
 import { FLUXER_ID, useSiteState, type PinnedSite } from '@/lib/sites'
 
 const chip =
-  'kryo-pill flex h-7 items-center gap-2 px-3 text-[10px] uppercase tracking-wider text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground'
+  'kryo-pill flex h-7 items-center gap-2 px-3 text-[10px] uppercase tracking-wider text-muted-foreground transition-colors max-sm:px-2 hover:bg-secondary hover:text-foreground'
 
 /**
  * The footer: Add a Game and Install from a file, the download in progress drawn as the site's ASCII

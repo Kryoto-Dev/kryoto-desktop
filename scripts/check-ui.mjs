@@ -1952,7 +1952,7 @@ try {
       return [...out]
     }
     const found = []
-    const walk = async (language, width) => {
+    const walk = async (language, width, design) => {
       const words = language === 'en' ? english : { ...english, ...read(`drafts/${language}.json`) }
       const pc = await browser.newPage({ viewport: { width, height: 1400 }, reducedMotion: 'reduce' })
       pc.on('pageerror', e => failures.push(e.message))
@@ -1965,7 +1965,7 @@ try {
         localStorage.setItem('kryoto.language.offered', JSON.stringify(['en', lang]))
         localStorage.setItem('kryoto.language.machine', JSON.stringify([lang]))
       }, language)
-      const look = async name => { await pc.waitForTimeout(350); for (const what of await pc.evaluate(past)) found.push(`${language} ${width} ${name}: ${what}`) }
+      const look = async name => { await pc.waitForTimeout(350); for (const what of await pc.evaluate(past)) found.push(`${language} ${width} ${design ?? 'new'} ${name}: ${what}`) }
       const go = async place => {
         await pc.evaluate(async to => {
           const url = performance.getEntriesByType('resource').map(r => r.name).find(u => u.includes('/src/lib/app-links.ts'))
@@ -1976,6 +1976,13 @@ try {
       try {
         await pc.goto(base)
         await pc.getByRole('button', { name: words['shell.accountMenu'], exact: true }).waitFor()
+        if (design) {
+          await pc.evaluate(async design => {
+            const url = performance.getEntriesByType('resource').map(r => r.name).find(u => u.includes('/src/lib/settings.ts'))
+            await (await import(url)).settingsApi.change(s => ({ ...s, design }))
+          }, design)
+          await pc.waitForFunction(d => document.documentElement.dataset.design === d, design)
+        }
         for (const place of ['library', 'downloads', 'friends', 'screenshots', ...['general', 'display', 'devices', 'storage', 'downloads', 'sounds', 'chat', 'runtimes', 'phone', 'controller', 'compat', 'logs', 'cloud', 'patchbay'].map(s => `settings/${s}`)]) {
           await go(place)
           await look(place)
@@ -1995,6 +2002,8 @@ try {
       } finally { await pc.close() }
     }
     await Promise.all(['en', 'de', 'ar'].flatMap(language => [420, 667].map(width => walk(language, width))))
+    // Classic's capitals are the widest words of all.
+    await walk('de', 420, 'classic')
     assert.deepEqual(found, [])
   })
   assert.deepEqual(failures, [])

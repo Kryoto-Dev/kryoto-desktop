@@ -906,7 +906,7 @@ export function AsciiBar({
       aria-valuemax={100}
       className={cn('k-progress inline-flex max-w-full items-baseline gap-2 text-xs leading-none', className)}
     >
-      <PixelBar at={fraction} cells={cells} />
+      <PixelBar at={fraction} cells={cells} className="shrink!" />
       {showPct ? (
         <span className="w-12 text-right tabular-nums text-muted-foreground">
           {fraction === null ? '···' : `${(fraction * 100).toFixed(fraction >= 0.995 ? 0 : 1)}%`}
