@@ -9,7 +9,7 @@
  */
 
 /** The label every "this game has a problem" entry in the app uses. */
-export const PROBLEM_LABEL = 'Problem with this game?'
+export const PROBLEM_LABEL = 'game.page.problem'
 
 /** kryo.to's help for `slug`, with the game filled in. */
 export function problemPath(slug: string): string {

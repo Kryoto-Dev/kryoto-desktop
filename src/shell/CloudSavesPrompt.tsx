@@ -58,11 +58,11 @@ export function CloudSavesPrompt() {
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
           <dt className="text-[10px] uppercase tracking-wider">{t('shell.cloudSaves.yourAccount')}</dt>
           <dd className="m-0 text-foreground">
-            {from}, {formatAgo(prompt.cloud.createdAt)} · {t('shell.cloudSaves.files', { count: prompt.cloud.files })} · {formatBytes(prompt.cloud.size)}
+            {from}, {formatAgo(t, prompt.cloud.createdAt)} · {t('shell.cloudSaves.files', { count: prompt.cloud.files })} · {formatBytes(prompt.cloud.size)}
           </dd>
           <dt className="text-[10px] uppercase tracking-wider">{t('shell.cloudSaves.thisPc')}</dt>
           <dd className="m-0 text-foreground">
-            {prompt.local.changedAt ? t('shell.cloudSaves.changed', { ago: formatAgo(prompt.local.changedAt) }) : t('shell.cloudSaves.noSavesYet')} · {t('shell.cloudSaves.files', { count: prompt.local.files })} · {formatBytes(prompt.local.bytes)}
+            {prompt.local.changedAt ? t('shell.cloudSaves.changed', { ago: formatAgo(t, prompt.local.changedAt) }) : t('shell.cloudSaves.noSavesYet')} · {t('shell.cloudSaves.files', { count: prompt.local.files })} · {formatBytes(prompt.local.bytes)}
           </dd>
         </dl>
         <p className="text-[11px]">{t('shell.cloudSaves.decideLaterHint')}</p>
@@ -73,7 +73,7 @@ export function CloudSavesPrompt() {
 
 /** One side of the Steam id question: where, how much, how recent. */
 function folderLine(t: ReturnType<typeof useI18n>['t'], f: IdFolder): string {
-  return `${f.changedAt ? t('shell.cloudSaves.changed', { ago: formatAgo(f.changedAt) }) : t('shell.cloudSaves.noSavesYet')} · ${t('shell.cloudSaves.files', { count: f.files })} · ${formatBytes(f.bytes)}`
+  return `${f.changedAt ? t('shell.cloudSaves.changed', { ago: formatAgo(t, f.changedAt) }) : t('shell.cloudSaves.noSavesYet')} · ${t('shell.cloudSaves.files', { count: f.files })} · ${formatBytes(f.bytes)}`
 }
 
 /**

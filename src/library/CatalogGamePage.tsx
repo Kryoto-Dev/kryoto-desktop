@@ -15,6 +15,7 @@ import type { SavedStatus } from '@/hooks/useSaved'
 import { InstallButton, VersionsList, type GetOurs } from '@/library/Versions'
 import { VrTag } from '@/library/VrTag'
 import { PlayersHere } from '@/library/PlayersHere'
+import { useT } from '@/i18n'
 
 /**
  * A kryo.to game that is on one of your lists but not on this PC, opened in
@@ -60,6 +61,7 @@ export function CatalogGamePage({
   /** Opens a chat with this account on the Friends page. */
   onChat?: (username: string) => void
 }) {
+  const t = useT()
   const [game, setGame] = useState<CatalogGame | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [versions, setVersions] = useState(false)
@@ -122,7 +124,7 @@ export function CatalogGamePage({
       <div className="k-action kryo-radius relative z-10 mx-6 -mt-2 flex flex-wrap items-center gap-6 border border-border bg-card/90 p-4 backdrop-blur">
         {going ? (
           <button type="button" onClick={onDownloads} className="kryo-square grid min-w-56 gap-1.5 text-left" title="Open Downloads">
-            <Caption>{going.status === 'paused' ? 'Paused' : phaseOf(going)}</Caption>
+            <Caption>{going.status === 'paused' ? 'Paused' : phaseOf(t, going)}</Caption>
             <span className="flex items-center gap-3 text-sm text-foreground">
               <AsciiBar fraction={progressOf(going)} cells={shelf ? 32 : 18} />
             </span>

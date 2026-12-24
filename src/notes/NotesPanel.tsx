@@ -60,7 +60,7 @@ export function NotesPanel({ current, games, className }: { current: LibraryGame
   }, [load])
   useEffect(() => onNotesChanged((b) => (b === book || b.startsWith('*')) && load()), [book, load])
 
-  const title = book === GLOBAL_NOTES ? t('game.notes.global') : game ? titleWithBranch(game.title, game.steamBranch) : (data?.title ?? t('game.notes.removedGame'))
+  const title = book === GLOBAL_NOTES ? t('game.notes.global') : game ? titleWithBranch(t, game.title, game.steamBranch) : (data?.title ?? t('game.notes.removedGame'))
   const options = [
     { value: GLOBAL_NOTES, label: t('game.notes.global') },
     ...(current ? [{ value: current.id, label: current.title }] : []),
@@ -136,7 +136,7 @@ function Switcher({ games, skip, onPick }: { games: LibraryGame[]; skip: string[
       .filter((g) => g.lastPlayed && !skip.includes(g.id))
       .sort((a, b) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0))
       .slice(0, RECENT)
-      .map((g) => ({ id: g.id, title: titleWithBranch(g.title, g.steamBranch) }))
+      .map((g) => ({ id: g.id, title: titleWithBranch(t, g.title, g.steamBranch) }))
     const more = shelves
       .filter((s) => !skip.includes(s.id) && !recent.some((r) => r.id === s.id))
       .map((s) => ({ id: s.id, title: games.find((g) => g.id === s.id)?.title ?? s.title ?? t('game.notes.removedGame') }))

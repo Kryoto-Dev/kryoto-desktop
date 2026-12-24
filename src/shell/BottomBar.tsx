@@ -96,12 +96,12 @@ export function BottomBar({
               active.status === 'downloading' ? (
                 <NameProgress name={active.meta.title} progress={progressOf(active)} moving={isWorking(active)} maxChars={24} className="text-foreground" />
               ) : (
-                <span className="max-w-40 truncate text-foreground">{phaseOf(active)}</span>
+                <span className="max-w-40 truncate text-foreground">{phaseOf(t, active)}</span>
               )
             ) : (
               <>
                 <span className="max-w-40 truncate text-foreground">
-                  {active.status === 'downloading' ? active.meta.title : phaseOf(active)}
+                  {active.status === 'downloading' ? active.meta.title : phaseOf(t, active)}
                 </span>
                 <PixelBar at={progressOf(active)} cells={16} className="text-[11px] text-foreground" />
               </>

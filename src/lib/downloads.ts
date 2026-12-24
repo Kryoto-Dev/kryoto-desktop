@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react'
 import { call, on } from '@/lib/bridge'
 import type { LaunchEntry } from '@/lib/library'
+import type { Translator } from '@/i18n/core'
 import type { ArchiveLook } from '@/lib/from-file'
+
+type Tr = Translator['t']
 
 /** Mirrors `src-tauri/src/downloads.rs`. */
 export type DownloadStatus =
@@ -188,11 +191,11 @@ export function formatMinute(minute: number): string {
 }
 
 /** What the download is doing, in one word, for labels. */
-export function phaseOf(d: Download): string {
-  if (d.status === 'resolving') return d.mirror ? `Asking ${d.mirror.host}` : 'Starting'
-  if (d.status === 'verifying') return d.fromFile ? 'Checking the file' : 'Checking'
-  if (d.status === 'extracting') return d.addon ? 'Applying' : 'Installing'
-  return 'Downloading'
+export function phaseOf(t: Tr, d: Download): string {
+  if (d.status === 'resolving') return d.mirror ? t('downloads.phase.asking', { host: d.mirror.host }) : t('downloads.phase.starting')
+  if (d.status === 'verifying') return d.fromFile ? t('downloads.phase.checkingFile') : t('downloads.phase.checking')
+  if (d.status === 'extracting') return d.addon ? t('downloads.phase.applying') : t('downloads.phase.installing')
+  return t('downloads.phase.downloading')
 }
 
 /** The "When downloads finish" choice, kept current by its event. */
@@ -272,9 +275,17 @@ export function formatSpeed(bytesPerSec: number | null | undefined, bits = false
   return `${(b / 1e3).toFixed(0)} kbps`
 }
 
-export function formatEta(d: Download): string | null {
-  if (d.status !== 'downloading' || !d.speed || !d.total) return null
-  return formatLeft((d.total - d.received) / d.speed)
+const etaOf = (d: Download) => (d.status !== 'downloading' || !d.speed || !d.total ? null : (d.total - d.received) / d.speed)
+
+export function formatEta(t: Tr, d: Download): string | null {
+  const s = etaOf(d)
+  return s === null ? null : formatLeft(t, s)
+}
+
+/** The same without its "left", for a place whose label already says so. */
+export function formatEtaTime(t: Tr, d: Download): string | null {
+  const s = etaOf(d)
+  return s === null ? null : t(`downloads.time.${spanOf(s).unit}`, { count: spanOf(s).count })
 }
 
 /** A moment (seconds since 1970) as a clock time, with the day when it was not today. */
@@ -285,18 +296,23 @@ export function formatClock(seconds: number): string {
 }
 
 /** How long something took, in seconds, said briefly ("2 h 5 min"). */
-export function formatTook(seconds: number): string {
+export function formatTook(t: Tr, seconds: number): string {
   const s = Math.max(0, Math.round(seconds))
-  if (s < 60) return `${s} s`
+  if (s < 60) return t('downloads.took.seconds', { count: s })
   const m = Math.round(s / 60)
-  if (m < 60) return `${m} min`
-  return `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`
+  if (m < 60) return t('downloads.time.minutes', { count: m })
+  return m % 60 ? t('downloads.took.hoursMinutes', { hours: Math.floor(m / 60), minutes: m % 60 }) : t('downloads.time.hours', { count: Math.floor(m / 60) })
 }
 
 /** Seconds still to go, said the way the Downloads page says it. */
-export function formatLeft(seconds: number): string {
+export function formatLeft(t: Tr, seconds: number): string {
+  const { unit, count } = spanOf(seconds)
+  return t(`downloads.left.${unit}`, { count })
+}
+
+function spanOf(seconds: number): { unit: 'seconds' | 'minutes' | 'hours'; count: string } {
   const s = Math.max(0, seconds)
-  if (s < 60) return `${Math.ceil(s)}s left`
-  if (s < 3600) return `${Math.ceil(s / 60)} min left`
-  return `${(s / 3600).toFixed(1)} h left`
+  if (s < 60) return { unit: 'seconds', count: String(Math.ceil(s)) }
+  if (s < 3600) return { unit: 'minutes', count: String(Math.ceil(s / 60)) }
+  return { unit: 'hours', count: (s / 3600).toFixed(1) }
 }

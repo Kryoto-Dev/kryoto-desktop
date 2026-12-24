@@ -11,6 +11,7 @@ import { logWarn } from '@/lib/log'
 import { usePromptTurn, useQuiet } from '@/lib/prompts'
 import { markSeen } from '@/ui/FeatureNotice'
 import { cn } from '@/lib/utils'
+import { useT } from '@/i18n'
 
 /**
  * Games Kryoto installed that the library has lost (suggestion #58): every
@@ -20,6 +21,7 @@ import { cn } from '@/lib/utils'
  * itself and asks, as Myth suggested. Never on a timer: D: is a hard disk.
  */
 export function FoundGamesDialog({ games, title, onClose }: { games: FoundGame[]; title: string; onClose: (added: number) => void }) {
+  const t = useT()
   const showAdult = useShowAdult()
   const [picked, setPicked] = useState<Set<string>>(() => new Set(games.map((g) => g.installDir)))
   const [busy, setBusy] = useState(false)
@@ -80,7 +82,7 @@ export function FoundGamesDialog({ games, title, onClose }: { games: FoundGame[]
             <span className="grid min-w-0 grow">
               <span className="truncate text-sm text-foreground">{g.title}</span>
               <span className="truncate text-[11px] text-muted-foreground" title={g.installDir}>
-                {[g.moved ? 'Moved here' : null, g.playtimeSeconds ? formatPlaytime(g.playtimeSeconds) : null, g.installDir].filter(Boolean).join(' · ')}
+                {[g.moved ? 'Moved here' : null, g.playtimeSeconds ? formatPlaytime(t, g.playtimeSeconds) : null, g.installDir].filter(Boolean).join(' · ')}
               </span>
             </span>
           </li>

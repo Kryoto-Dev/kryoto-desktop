@@ -2,6 +2,8 @@ import { Folder, Gamepad2, GitBranch } from '@/ui/pixel-icons'
 import { launcherName } from '@/lib/launchers'
 import { cn } from '@/lib/utils'
 import type { LibraryGame } from '@/lib/library'
+import { useT } from '@/i18n'
+import type { Translator } from '@/i18n/core'
 
 /**
  * A Steam branch's name the way people say it: `public-beta` is "Public beta",
@@ -29,9 +31,9 @@ export function branchLabel(branch: string | null | undefined, title?: string | 
 }
 
 /** The name with its branch, for plain-text places: "GoreBox (Public beta branch)". */
-export function titleWithBranch(title: string, branch: string | null | undefined): string {
+export function titleWithBranch(t: Translator['t'], title: string, branch: string | null | undefined): string {
   const label = branchLabel(branch, title)
-  return label ? `${title} (${label} branch)` : title
+  return label ? t('game.branch.title', { title, branch: label }) : title
 }
 
 /**
@@ -70,6 +72,7 @@ export function BranchTag({
   copy?: string | null
   className?: string
 }) {
+  const t = useT()
   const keeper = launcherName(launcher)
   const label = keeper ?? branchLabel(branch, title)
   const pill = 'kryo-pill inline-flex max-w-full shrink-0 items-center gap-1 border px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider'
@@ -78,16 +81,16 @@ export function BranchTag({
     <>
       {label ? (
         <span
-          title={keeper ? `Starts through ${keeper}` : `Steam's ${branch?.trim()} branch: a different build from the main game`}
+          title={keeper ? t('game.branch.throughLauncher', { launcher: keeper }) : t('game.branch.steamBranch', { branch: branch?.trim() ?? '' })}
           className={cn(pill, keeper ? 'border-border bg-background/80 text-muted-foreground' : 'border-foreground/50 bg-background/90 text-foreground', className)}
         >
           {keeper ? <Gamepad2 className="size-3 shrink-0" aria-hidden /> : <GitBranch className="size-3 shrink-0" aria-hidden />}
           {keeper ? label : <span className="truncate">{label}</span>}
-          {keeper ? null : <span className="sr-only"> branch</span>}
+          {keeper ? null : <span className="sr-only"> {t('game.branch.word')}</span>}
         </span>
       ) : null}
       {copy ? (
-        <span title={`Another copy of this game is in your Library. This one is in the folder ${copy}.`} className={cn(pill, 'max-w-40 border-foreground/50 bg-background/90 text-foreground', className)}>
+        <span title={t('game.branch.anotherCopy', { copy })} className={cn(pill, 'max-w-40 border-foreground/50 bg-background/90 text-foreground', className)}>
           <Folder className="size-3 shrink-0" aria-hidden />
           <span className="truncate normal-case tracking-normal">{copy}</span>
         </span>

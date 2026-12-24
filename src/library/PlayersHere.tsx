@@ -11,6 +11,7 @@ import { ProfileLink, TeamName } from '@/ui/TeamName'
 import { Face } from '@/ui/Face'
 import { agoText, hoursText, sinceText } from '@/lib/players-text'
 import { REPORT_REASONS, type ReportReason } from '@/friends/ReportDialog'
+import { T, useT } from '@/i18n'
 
 /**
  * Playing now, Played and Find players on a game's Library page (suggestion
@@ -53,8 +54,6 @@ type Data = {
   mine: { post: LookingPost | null; canPost: boolean; why: string | null } | null
 }
 
-/** kryo.to's words before a post goes up (lib/looking.ts `LOOKING_CONSENT`). */
-export const LOOKING_CONSENT = 'This posts your name and this game on kryo.to and in our Fluxer.'
 export const LOOKING_NOTE_MAX = 140
 
 const playersPath = (slug: string, cursor?: string) =>
@@ -71,6 +70,7 @@ export function PlayersHere({
   /** Opens a chat with this account on the Friends page (`kryoto://chat/<username>`). */
   onChat?: (username: string) => void
 }) {
+  const t = useT()
   const account = useAccount()
   const signedIn = !!account && !account.guest
   const [data, setData] = useState<Data | null>(null)
@@ -137,20 +137,20 @@ export function PlayersHere({
   const addFriend = (p: Player) =>
     void act(
       () => friendAction({ kind: 'request', username: p.username }),
-      (r) => (r.status === 'friends' ? `You and ${p.displayName || p.username} are friends now.` : 'Friend request sent.'),
+      (r) => (r.status === 'friends' ? t('friends.addFriend.friendsNow', { name: p.displayName || p.username }) : t('library.players.requestSent')),
     )
 
   const post = async () => {
     const ok = await act(
       () => accountFetch({ method: 'POST', path: `/api/games/${encodeURIComponent(slug)}/looking`, body: { note: note.trim() || undefined, showFluxer } }),
-      'Your post is up for two hours.',
+      t('library.players.postUp'),
     )
     if (ok) {
       setComposing(false)
       setNote('')
     }
   }
-  const withdraw = () => void act(() => accountFetch({ method: 'DELETE', path: `/api/games/${encodeURIComponent(slug)}/looking` }), 'Taken down.')
+  const withdraw = () => void act(() => accountFetch({ method: 'DELETE', path: `/api/games/${encodeURIComponent(slug)}/looking` }), t('library.players.takenDown'))
 
   if (!data) return null
   const { counts } = data
@@ -162,11 +162,11 @@ export function PlayersHere({
       <Card className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
         <Users className="size-3.5" aria-hidden />
         <span>
-          {data.online ? `${counts.playingNow} playing now · ` : ''}
-          {counts.players.toLocaleString('en')} {counts.players === 1 ? 'player' : 'players'}
-          {data.online && data.postCount ? ` · ${data.postCount} looking to play` : ''}
+          {data.online ? `${t('library.players.countPlaying', { count: counts.playingNow })} · ` : ''}
+          {t('library.players.countPlayers', { count: counts.players })}
+          {data.online && data.postCount ? ` · ${t('library.players.countLooking', { count: data.postCount })}` : ''}
         </span>
-        <span>Sign in to see who.</span>
+        <span>{t('library.players.signIn')}</span>
       </Card>
     )
   }
@@ -181,17 +181,17 @@ export function PlayersHere({
         <span className="truncate font-bold text-foreground">
           <TeamName username={p.username}>{nameOf(p)}</TeamName>
         </span>
-        {p.friend ? <span className="text-[10px] uppercase tracking-wider text-primary">friend</span> : null}
+        {p.friend ? <span className="text-[10px] uppercase tracking-wider text-primary">{t('library.players.friend')}</span> : null}
       </ProfileLink>
       {detail ? <span className="font-mono tabular-nums text-muted-foreground">{detail}</span> : null}
       <span className="flex gap-1.5">
         {p.canMessage && onChat ? (
-          <Button size="sm" variant="ghost" aria-label={`Message ${nameOf(p)}`} title={`Message ${nameOf(p)}`} onClick={() => onChat(p.username)}>
+          <Button size="sm" variant="ghost" aria-label={t('library.players.message', { name: nameOf(p) })} title={t('library.players.message', { name: nameOf(p) })} onClick={() => onChat(p.username)}>
             <MessageSquare className="size-3" aria-hidden />
           </Button>
         ) : null}
         {p.canAddFriend ? (
-          <Button size="sm" variant="ghost" disabled={busy} aria-label={`Add ${nameOf(p)} as a friend`} title={`Add ${nameOf(p)} as a friend`} onClick={() => addFriend(p)}>
+          <Button size="sm" variant="ghost" disabled={busy} aria-label={t('library.players.addFriend', { name: nameOf(p) })} title={t('library.players.addFriend', { name: nameOf(p) })} onClick={() => addFriend(p)}>
             <UserPlus className="size-3" aria-hidden />
           </Button>
         ) : null}
@@ -201,26 +201,26 @@ export function PlayersHere({
 
   return (
     <Card className="grid gap-4">
-      <Label>Players</Label>
+      <Label>{t('library.players.players')}</Label>
       {data.online && data.playingNow ? (
         <div>
           <Caption className="mb-1 flex items-center gap-1.5">
-            <Matrix state="connect" className="size-3" /> Playing now · {counts.playingNow}
+            <Matrix state="connect" className="size-3" /> {t('library.players.playingNow', { count: counts.playingNow })}
           </Caption>
           {data.playingNow.people.length ? (
             <ul className="divide-y divide-border border-y border-border">
-              {data.playingNow.people.map((p) => row(p, p.since && now ? `for ${sinceText(p.since, now)}` : ''))}
+              {data.playingNow.people.map((p) => row(p, p.since && now ? t('library.players.forTime', { time: sinceText(t, p.since, now) }) : ''))}
             </ul>
           ) : (
-            <p className="text-xs text-muted-foreground">{counts.playingNow ? 'Nobody you can see is playing right now.' : 'Nobody is playing right now.'}</p>
+            <p className="text-xs text-muted-foreground">{counts.playingNow ? t('library.players.nobodyYouSee') : t('library.players.nobody')}</p>
           )}
-          {data.playingNow.more ? <p className="mt-1 text-[10px] text-muted-foreground">and {data.playingNow.more} more</p> : null}
+          {data.playingNow.more ? <p className="mt-1 text-[10px] text-muted-foreground">{t('library.players.andMore', { count: data.playingNow.more })}</p> : null}
         </div>
       ) : null}
 
       {data.online ? (
         <div>
-          <Caption className="mb-1">Looking to play</Caption>
+          <Caption className="mb-1">{t('friends.page.lookingToPlay')}</Caption>
           {data.posts.length ? (
             <ul className="divide-y divide-border border-y border-border">
               {data.posts.map((lp) => (
@@ -232,15 +232,15 @@ export function PlayersHere({
                         <TeamName username={lp.person.username}>{nameOf(lp.person)}</TeamName>
                       </span>
                     </ProfileLink>
-                    <span className="text-muted-foreground">{now ? agoText(lp.createdAt, now) : ''}</span>
+                    <span className="text-muted-foreground">{now ? agoText(t, lp.createdAt, now) : ''}</span>
                     {lp.mine ? null : (
                       <span className="flex gap-1.5">
                         {onChat ? (
-                          <Button size="sm" variant="ghost" aria-label="Message on Kryoto" title="Message on Kryoto" onClick={() => onChat(lp.person.username)}>
+                          <Button size="sm" variant="ghost" aria-label={t('library.players.messageHere')} title={t('library.players.messageHere')} onClick={() => onChat(lp.person.username)}>
                             <MessageSquare className="size-3" aria-hidden />
                           </Button>
                         ) : null}
-                        <Button size="sm" variant="ghost" aria-label="Report this post" title="Report this post" onClick={() => setReporting(lp.id)}>
+                        <Button size="sm" variant="ghost" aria-label={t('library.players.reportPost')} title={t('library.players.reportPost')} onClick={() => setReporting(lp.id)}>
                           <Flag className="size-3" aria-hidden />
                         </Button>
                       </span>
@@ -252,37 +252,37 @@ export function PlayersHere({
               ))}
             </ul>
           ) : (
-            <p className="text-xs text-muted-foreground">Nobody is looking for players right now.</p>
+            <p className="text-xs text-muted-foreground">{t('library.players.nobodyLooking')}</p>
           )}
 
           {mine?.post && mine.post.game.slug === slug ? (
             <p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-              Your post is up until {new Date(mine.post.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.
+              {t('library.players.postUntil', { time: new Date(mine.post.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) })}
               <Button size="sm" variant="ghost" disabled={busy} onClick={withdraw}>
-                Take it down
+                {t('library.players.takeItDown')}
               </Button>
             </p>
           ) : composing ? (
             <div className="kryo-radius mt-2 grid gap-2 border border-border p-3 text-xs">
-              <Caption>Note (optional)</Caption>
-              <RichTextarea value={note} onValueChange={setNote} maxLength={LOOKING_NOTE_MAX} rows={1} placeholder="Need two more for a run tonight" aria-label="Note" className="kryo-radius block w-full resize-none border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-foreground" />
-              <Check checked={showFluxer} onChange={setShowFluxer} label="Show my Fluxer name, when my Fluxer is linked to kryo.to" />
-              <p className="text-muted-foreground">{LOOKING_CONSENT} It comes down by itself after two hours.</p>
+              <Caption>{t('library.players.noteOptional')}</Caption>
+              <RichTextarea value={note} onValueChange={setNote} maxLength={LOOKING_NOTE_MAX} rows={1} placeholder={t('library.players.notePlaceholder')} aria-label={t('library.players.note')} className="kryo-radius block w-full resize-none border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-foreground" />
+              <Check checked={showFluxer} onChange={setShowFluxer} label={t('library.players.showFluxer')} />
+              <p className="text-muted-foreground">{t('library.players.consent')}</p>
               <span className="flex flex-wrap gap-2">
                 <Button size="sm" variant="primary" busy={busy} onClick={() => void post()}>
-                  Post it
+                  {t('library.players.postIt')}
                 </Button>
                 <Button size="sm" variant="ghost" onClick={() => setComposing(false)}>
-                  Cancel
+                  {t('common.cancel')}
                 </Button>
               </span>
             </div>
           ) : mine?.canPost ? (
             <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
               <Button size="sm" variant="primary" onClick={() => setComposing(true)}>
-                <Users className="size-3" aria-hidden /> Find players
+                <Users className="size-3" aria-hidden /> {t('library.players.findPlayers')}
               </Button>
-              {mine.post ? <span className="text-muted-foreground">This takes down your post on {mine.post.game.title}.</span> : null}
+              {mine.post ? <span className="text-muted-foreground">{t('library.players.takesDown', { title: mine.post.game.title })}</span> : null}
             </div>
           ) : mine?.why ? (
             <p className="mt-2 text-xs text-muted-foreground">{mine.why}</p>
@@ -292,13 +292,13 @@ export function PlayersHere({
 
       {data.played?.people.length ? (
         <div>
-          <Caption className="mb-1">Played · {counts.players.toLocaleString('en')}</Caption>
+          <Caption className="mb-1">{t('library.players.played', { count: counts.players })}</Caption>
           <ul className="divide-y divide-border border-y border-border">
-            {data.played.people.map((p) => row(p, `${p.hours != null ? hoursText(p.hours) : ''}${p.lastPlayedAt && now ? `, ${agoText(p.lastPlayedAt, now)}` : ''}`))}
+            {data.played.people.map((p) => row(p, `${p.hours != null ? hoursText(t, p.hours) : ''}${p.lastPlayedAt && now ? `, ${agoText(t, p.lastPlayedAt, now)}` : ''}`))}
           </ul>
           {data.played.next ? (
             <Button size="sm" variant="ghost" className="mt-2 w-fit" busy={more} onClick={() => void morePlayed()}>
-              Show more
+              {t('library.players.showMore')}
             </Button>
           ) : null}
         </div>
@@ -307,23 +307,29 @@ export function PlayersHere({
       {said ? <p className={said.bad ? 'text-[11px] text-destructive' : 'text-[11px] text-muted-foreground'}>{said.text}</p> : null}
 
       <p className="text-[10px] text-muted-foreground">
-        Who shows here is up to each player:{' '}
-        <button type="button" className="text-foreground underline-offset-2 hover:underline" onClick={() => onWeb('/friends#privacy')}>
-          Show me to others playing the same game
-        </button>
-        , in Settings, General, or on kryo.to&apos;s Friends page.
+        <T
+          k="library.players.upToEach"
+          tags={{
+            link: (c) => (
+              <button type="button" className="text-foreground underline-offset-2 hover:underline" onClick={() => onWeb('/friends#privacy')}>
+                {c}
+              </button>
+            ),
+          }}
+        />
       </p>
 
-      {reporting ? <ReportPost id={reporting} onClose={() => setReporting(null)} onDone={() => { setReporting(null); setSaid({ text: 'Report sent. Staff will look at it.' }) }} /> : null}
+      {reporting ? <ReportPost id={reporting} onClose={() => setReporting(null)} onDone={() => { setReporting(null); setSaid({ text: t('library.players.reported') }) }} /> : null}
     </Card>
   )
 }
 
 type SameGameTo = 'everyone' | 'friends' | 'nobody'
+/** `label` is a message's key. */
 const SAME_GAME: { value: SameGameTo; label: string }[] = [
-  { value: 'everyone', label: 'Everyone' },
-  { value: 'friends', label: 'Friends' },
-  { value: 'nobody', label: 'Nobody' },
+  { value: 'everyone', label: 'library.players.everyone' },
+  { value: 'friends', label: 'friends.page.groupFriends' },
+  { value: 'nobody', label: 'library.players.nobodyChoice' },
 ]
 
 /**
@@ -332,6 +338,7 @@ const SAME_GAME: { value: SameGameTo; label: string }[] = [
  * Friends page's Privacy), read and saved through the Store's page.
  */
 export function SameGameSetting() {
+  const t = useT()
   const [value, setValue] = useState<SameGameTo | null>(null)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
@@ -360,7 +367,7 @@ export function SameGameSetting() {
   return (
     <div className="grid gap-2">
       {/* kryo.to's Friends page draws this same setting as a drop-down. */}
-      {value ? <Dropdown label="Show me to others playing the same game" value={value} options={SAME_GAME} onChange={(v) => void pick(v as SameGameTo)} /> : null}
+      {value ? <Dropdown label={t('library.players.showMe')} value={value} options={SAME_GAME.map((o) => ({ ...o, label: t(o.label) }))} onChange={(v) => void pick(v as SameGameTo)} /> : null}
       {error ? <p className="text-[11px] text-destructive">{error}</p> : null}
     </div>
   )
@@ -368,6 +375,7 @@ export function SameGameSetting() {
 
 /** Reporting a Find players post: it becomes a support ticket, like a comment report. */
 function ReportPost({ id, onClose, onDone }: { id: string; onClose: () => void; onDone: () => void }) {
+  const t = useT()
   const [reason, setReason] = useState<ReportReason>('spam')
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
@@ -386,23 +394,23 @@ function ReportPost({ id, onClose, onDone }: { id: string; onClose: () => void; 
   }
   return (
     <Modal
-      title="Report this post"
+      title={t('library.players.reportPost')}
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={onClose}>{t('common.cancel')}</Button>
           <Button variant="danger" busy={busy} onClick={() => void send()}>
-            Send report
+            {t('friends.report.send')}
           </Button>
         </>
       }
     >
-      <p className="text-xs text-muted-foreground">It goes to Kryoto staff as a support ticket. Whoever posted it is not told.</p>
+      <p className="text-xs text-muted-foreground">{t('library.players.reportIntro')}</p>
       <div className="grid gap-1.5">
-        <Caption>Why</Caption>
-        <Dropdown value={reason} onChange={setReason} options={[...REPORT_REASONS]} label="Reason" />
+        <Caption>{t('friends.report.why')}</Caption>
+        <Dropdown value={reason} onChange={setReason} options={[...REPORT_REASONS]} label={t('friends.report.reason')} />
       </div>
-      <RichTextarea value={note} onValueChange={setNote} maxLength={500} rows={2} placeholder="Anything staff should know (optional)" aria-label="Note for staff" className="kryo-radius block w-full resize-none border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-foreground" />
+      <RichTextarea value={note} onValueChange={setNote} maxLength={500} rows={2} placeholder={t('friends.report.notePlaceholder')} aria-label={t('friends.report.noteLabel')} className="kryo-radius block w-full resize-none border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-foreground" />
       {error ? <p className="text-[11px] text-destructive">{error}</p> : null}
     </Modal>
   )

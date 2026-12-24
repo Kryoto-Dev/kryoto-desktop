@@ -13,6 +13,12 @@ import { useDiskSizes } from '@/hooks/useDiskSizes'
 import { UninstallDialog } from '@/library/UninstallDialog'
 import { cn } from '@/lib/utils'
 import { anchorId } from '@/lib/setting-anchor'
+import { useI18n, useT } from '@/i18n'
+import type { Translator } from '@/i18n/core'
+
+type Tr = Translator['t']
+
+const movingLine = (t: Tr, title: string | undefined) => (title ? t('settings.storage.moving', { title }) : t('settings.storage.movingGame'))
 
 type StoredGame = {
   id: string
@@ -91,6 +97,7 @@ function Swatch({ tone }: { tone: 'games' | 'other' | 'free' }) {
  * are remembered, so only a game that moved or updated is walked again.
  */
 export function StoragePane({ onChanged }: { onChanged: () => void }) {
+  const t = useT()
   const [data, setData] = useState<Overview | null>(null)
   const [at, setAt] = useState(0)
   const [picked, setPicked] = useState<Set<string>>(new Set())
@@ -189,10 +196,10 @@ export function StoragePane({ onChanged }: { onChanged: () => void }) {
     setError(null)
     const slow = window.setTimeout(() => setSlowPicker(true), 15_000)
     try {
-      const dir = await pickPath({ directory: true, title: 'Add a library folder' })
+      const dir = await pickPath({ directory: true, title: t('downloads.page.addLibraryFolder') })
       if (typeof dir === 'string' && dir) await addPath(dir)
     } catch (e) {
-      setError(`The folder window did not open (${errorText(e)}). Type or paste the folder's path instead.`)
+      setError(t('settings.storage.windowDidNotOpen', { reason: errorText(e) }))
     } finally {
       window.clearTimeout(slow)
       setSlowPicker(false)
@@ -237,10 +244,10 @@ export function StoragePane({ onChanged }: { onChanged: () => void }) {
               <span className="max-w-52 truncate" title={f.path}>
                 {folderLabel(f, data.folders)}
               </span>
-              {f.isDefault ? <Star className="size-3 fill-current text-warning" aria-label="Default" /> : null}
+              {f.isDefault ? <Star className="size-3 fill-current text-warning" aria-label={t('downloads.folder.default')} /> : null}
             </span>
             <span className="text-[10px] tabular-nums text-muted-foreground">
-              {f.total ? `${formatBytes(f.free)} free of ${formatBytes(f.total)}` : 'Not available'}
+              {f.total ? t('boot.setup.folderFreeOf', { free: formatBytes(f.free), total: formatBytes(f.total) }) : t('settings.storage.notAvailable')}
             </span>
           </button>
         ))}
@@ -248,8 +255,8 @@ export function StoragePane({ onChanged }: { onChanged: () => void }) {
           type="button"
           onClick={() => void addFolder()}
           disabled={!!busy}
-          aria-label="Add a library folder"
-          title="Add a library folder"
+          aria-label={t('downloads.page.addLibraryFolder')}
+          title={t('downloads.page.addLibraryFolder')}
           className="kryo-radius grid min-w-16 place-items-center border border-dashed border-border text-muted-foreground transition-colors hover:border-foreground hover:text-foreground"
         >
           <Plus className="size-4" />
@@ -268,21 +275,21 @@ export function StoragePane({ onChanged }: { onChanged: () => void }) {
               value={typed}
               onChange={(e) => setTyped(e.target.value)}
               placeholder={isWindowsHost() ? 'D:\\Kryoto Games' : '/home/deck/Games'}
-              aria-label="The folder's path"
+              aria-label={t('settings.storage.path')}
               className={cn(inputCls, 'min-w-0 grow basis-64')}
             />
             <Button size="sm" type="submit" disabled={!typed.trim() || !!busy}>
               <Plus className="size-3" />
-              Add
+              {t('shell.previewReport.addFile')}
             </Button>
             <Button size="sm" variant="ghost" onClick={() => setAdding(false)}>
-              Cancel
+              {t('common.cancel')}
             </Button>
           </div>
           <span className="text-[11px] text-muted-foreground">
             {slowPicker
-              ? "No folder window? It may be behind Kryoto, or it cannot open here. Type or paste the folder's path instead."
-              : "Pick a folder in the window that opened, or type or paste its path here. A folder that does not exist yet is made."}
+              ? t('settings.storage.noWindow')
+              : t('settings.storage.pickInWindow')}
           </span>
         </form>
       ) : null}
@@ -294,7 +301,7 @@ export function StoragePane({ onChanged }: { onChanged: () => void }) {
               <div className="grid min-w-0 gap-1">
                 <p className="kryo-ascii-art select-text truncate text-[11px] text-foreground">{folder.path}</p>
                 <Caption>
-                  {folder.isDefault ? 'New games install here' : 'Library folder'}
+                  {folder.isDefault ? t('settings.storage.newGamesHere') : t('downloads.folder.radiogroup')}
                   {folder.exists ? '' : ' · missing'}
                 </Caption>
                 {folder.warning ? <p className="text-[11px] text-warning">{folder.warning}</p> : null}
@@ -303,15 +310,15 @@ export function StoragePane({ onChanged }: { onChanged: () => void }) {
                 {!folder.isDefault ? (
                   <Button size="sm" disabled={!!busy} onClick={() => run('default', () => call('storage_set_default', { path: folder.path }))}>
                     <Star className="size-3" />
-                    Make default
+                    {t('settings.storage.makeDefault')}
                   </Button>
                 ) : null}
-                <IconButton label="Open folder" className="size-7" onClick={() => void library.openFolder(folder.path, true)}>
+                <IconButton label={t('game.menu.openFolder')} className="size-7" onClick={() => void library.openFolder(folder.path, true)}>
                   <FolderOpen className="size-3.5" />
                 </IconButton>
                 {!folder.isDefault ? (
                   <IconButton
-                    label="Stop using this folder"
+                    label={t('settings.storage.stopUsing')}
                     className="size-7 hover:border-destructive hover:text-destructive"
                     disabled={!!busy}
                     onClick={() => void run('remove', () => call('storage_remove_folder', { path: folder.path }))}
@@ -323,23 +330,23 @@ export function StoragePane({ onChanged }: { onChanged: () => void }) {
             </div>
             <DriveBar f={folder} gamesBytes={gamesBytes} />
             <dl className="grid grid-cols-3 gap-x-6 gap-y-1 text-[10px] uppercase tracking-wider text-muted-foreground">
-              <Legend tone="games" label="Kryoto games" value={measuring ? '...' : formatBytes(gamesBytes)} />
-              <Legend tone="other" label="Other" value={measuring ? '...' : formatBytes(Math.max(0, folder.total - folder.free - gamesBytes))} />
-              <Legend tone="free" label="Free" value={formatBytes(folder.free)} />
+              <Legend tone="games" label={t('settings.storage.kryotoGames')} value={measuring ? '...' : formatBytes(gamesBytes)} />
+              <Legend tone="other" label={t('settings.storage.other')} value={measuring ? '...' : formatBytes(Math.max(0, folder.total - folder.free - gamesBytes))} />
+              <Legend tone="free" label={t('settings.storage.free')} value={formatBytes(folder.free)} />
             </dl>
           </section>
 
           <section className="grid gap-2">
             <div className="flex items-center justify-between gap-3">
               <Caption>
-                {folder.games.length} game{folder.games.length === 1 ? '' : 's'}
+                {t('settings.storage.count', { count: folder.games.length })}
               </Caption>
               <div className="flex items-center gap-2">
                 {others.length ? (
                   <>
                     <Dropdown
                       className="w-56"
-                      label="Move to"
+                      label={t('settings.storage.moveTo')}
                       value={target}
                       options={others.map((o) => ({ value: o.path, label: folderLabel(o, data.folders), hint: formatBytes(o.free) }))}
                       onChange={setTarget}
@@ -355,23 +362,23 @@ export function StoragePane({ onChanged }: { onChanged: () => void }) {
                       }
                     >
                       <FolderInput className="size-3" />
-                      Move
+                      {t('bigpicture.hints.move')}
                     </Button>
                   </>
                 ) : (
-                  <span className="text-[11px] text-muted-foreground">Add another folder to move games between drives.</span>
+                  <span className="text-[11px] text-muted-foreground">{t('settings.storage.addAnother')}</span>
                 )}
                 {/* The same dialog as everywhere else: asks first, keep or delete
                     the files, and shows them going (KB-0304, KB-0305). */}
                 <Button size="sm" variant="danger" disabled={!pickedGames.length || !!busy} onClick={() => setUninstalling(pickedGames)}>
                   <Trash2 className="size-3" />
-                  Uninstall
+                  {t('game.menu.uninstall')}
                 </Button>
               </div>
             </div>
             {moving ? (
               <div className="kryo-radius grid gap-1.5 border border-border p-3">
-                <Caption>Moving {data.folders.flatMap((f) => f.games).find((g) => g.id === moving.id)?.title ?? 'game'}</Caption>
+                <Caption>{movingLine(t, data.folders.flatMap((f) => f.games).find((g) => g.id === moving.id)?.title)}</Caption>
                 <AsciiBar fraction={moving.total ? moving.copied / moving.total : null} cells={36} />
               </div>
             ) : null}
@@ -429,11 +436,12 @@ function Elsewhere({
   moving: MoveProgress | null
   run: (label: string, job: () => Promise<unknown>) => Promise<void>
 }) {
+  const { t, language } = useI18n()
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [target, setTarget] = useState(() => folders.find((f) => f.isDefault)?.path ?? folders[0]?.path ?? '')
   const [asking, setAsking] = useState(false)
   const kept = all.filter((g) => g.launcher)
-  const keepers = [...new Set(kept.map((g) => launcherName(g.launcher) ?? 'another launcher'))]
+  const keepers = [...new Set(kept.map((g) => launcherName(g.launcher) ?? t('settings.storage.anotherLauncher')))]
   const games = all.filter((g) => !g.launcher)
   const movable = games.filter((g) => !g.blocked)
   const chosen = movable.filter((g) => picked.has(g.id))
@@ -455,9 +463,9 @@ function Elsewhere({
     })
   const keptLine = kept.length ? (
     <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
-      {kept.length} game{kept.length === 1 ? '' : 's'} from {keepers.join(' and ')} stay{kept.length === 1 ? 's' : ''} where {kept.length === 1 ? 'it is' : 'they are'}, and {kept.length === 1 ? 'is' : 'are'} in your Library.
+      {t('settings.storage.kept', { count: kept.length, launchers: new Intl.ListFormat(language).format(keepers) })}
       <Button size="sm" variant="ghost" onClick={openLibrary}>
-        Open Library
+        {t('settings.storage.openLibrary')}
       </Button>
     </p>
   ) : null
@@ -466,47 +474,50 @@ function Elsewhere({
     <section className="grid gap-2">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="grid gap-0.5">
-          <Caption>Added from elsewhere · {games.length}</Caption>
-          <span className="text-[11px] text-muted-foreground">Move them into a library folder to keep all your games together.</span>
+          <Caption>{t('settings.storage.elsewhere', { count: games.length })}</Caption>
+          <span className="text-[11px] text-muted-foreground">{t('settings.storage.elsewhereHint')}</span>
         </div>
         {movable.length ? (
           <div className="flex items-center gap-2">
             <Dropdown
               className="w-56"
-              label="Move into"
+              label={t('settings.storage.moveInto')}
               value={target}
               options={folders.map((o) => ({ value: o.path, label: folderLabel(o, folders), hint: formatBytes(o.free) }))}
               onChange={setTarget}
             />
             <Button size="sm" disabled={!chosen.length || !target || busy} onClick={() => setAsking(true)}>
               <FolderInput className="size-3" />
-              Move into Kryoto
+              {t('settings.storage.moveIntoKryoto')}
             </Button>
           </div>
         ) : null}
       </div>
       {asking && chosen.length ? (
-        <div role="alertdialog" aria-label="Move these games" className="kryo-radius grid gap-2 border border-warning/50 bg-warning/10 p-3 text-xs">
+        <div role="alertdialog" aria-label={t('settings.storage.moveThese')} className="kryo-radius grid gap-2 border border-warning/50 bg-warning/10 p-3 text-xs">
           <p className="text-foreground">
-            Move {chosen.length === 1 ? chosen[0]!.title : `${chosen.length} games`} ({formatBytes(bytes)}) into {target}? Each game's whole folder moves; its play time and settings stay.
-            {dest && dest.free < bytes ? ' That drive may not have room for all of them.' : ''}
+            {chosen.length === 1
+              ? t('settings.storage.moveOneInto', { title: chosen[0]!.title, size: formatBytes(bytes), folder: target })
+              : t('settings.storage.moveInto', { count: chosen.length, size: formatBytes(bytes), folder: target })}{' '}
+            {t('settings.storage.moveIntoHow')}
+            {dest && dest.free < bytes ? ` ${t('settings.storage.moveNoRoom')}` : ''}
           </p>
           <p className="text-muted-foreground">
-            {hydra ? 'Hydra will not find the games it had there any more. ' : ''}Shortcuts or other apps that point at the old folder will not either.
+            {t(hydra ? 'settings.storage.moveHydra' : 'settings.storage.moveShortcuts')}
           </p>
           <div className="flex gap-2">
             <Button size="sm" variant="primary" onClick={move}>
-              Move
+              {t('settings.storage.move')}
             </Button>
             <Button size="sm" variant="ghost" onClick={() => setAsking(false)}>
-              Cancel
+              {t('common.cancel')}
             </Button>
           </div>
         </div>
       ) : null}
       {moving && games.some((g) => g.id === moving.id) ? (
         <div className="kryo-radius grid gap-1.5 border border-border p-3">
-          <Caption>Moving {games.find((g) => g.id === moving.id)?.title ?? 'game'}</Caption>
+          <Caption>{movingLine(t, games.find((g) => g.id === moving.id)?.title)}</Caption>
           <AsciiBar fraction={moving.total ? moving.copied / moving.total : null} cells={36} />
         </div>
       ) : null}
@@ -526,14 +537,15 @@ function Elsewhere({
 
 /** Settings > Storage > Download folder: empty is inside the library folder. */
 export function DownloadFolder({ value, onChange }: { value: string; onChange: (dir: string) => void }) {
+  const t = useT()
   const [error, setError] = useState<string | null>(null)
   const choose = async () => {
     setError(null)
     try {
-      const dir = await pickPath({ directory: true, title: 'Download games to', defaultPath: value || undefined })
+      const dir = await pickPath({ directory: true, title: t('settings.storage.downloadGamesTo'), defaultPath: value || undefined })
       if (typeof dir === 'string' && dir) onChange(dir)
     } catch (e) {
-      setError(`The folder picker did not open: ${errorText(e)}`)
+      setError(t('settings.storage.pickerFailed', { reason: errorText(e) }))
     }
   }
   return (
@@ -541,17 +553,17 @@ export function DownloadFolder({ value, onChange }: { value: string; onChange: (
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" variant="outline" onClick={() => choose()}>
           <FolderOpen className="size-3" />
-          {value ? 'Change folder' : 'Choose a folder'}
+          {value ? t('settings.storage.changeFolder') : t('settings.storage.chooseAFolder')}
         </Button>
         {value ? (
           <>
             <span className="kryo-ascii-art min-w-0 select-text truncate text-[11px] text-foreground">{value}</span>
             <Button size="sm" variant="ghost" onClick={() => onChange('')}>
-              Use the library folder
+              {t('settings.storage.useLibraryFolder')}
             </Button>
           </>
         ) : (
-          <span className="text-[11px] text-muted-foreground">Downloads go inside the library folder each game installs to.</span>
+          <span className="text-[11px] text-muted-foreground">{t('settings.storage.insideLibrary')}</span>
         )}
       </div>
       {error ? <p className="text-[11px] text-destructive">{error}</p> : null}
@@ -567,6 +579,7 @@ type LeftoverPrefix = { id: string; path: string; bytes: number; modified: numbe
  * game's saves can live in its prefix.
  */
 export function LeftoverPrefixes() {
+  const t = useT()
   const [list, setList] = useState<LeftoverPrefix[] | null>(null)
   const [asking, setAsking] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -591,9 +604,9 @@ export function LeftoverPrefixes() {
   if (!list?.length && !error) return null
   return (
     <Section
-      title="Leftover Wine prefixes"
+      title={t('settings.storage.leftoverWinePrefixes')}
       anchor="leftover-prefixes"
-      hint="Left behind by games you uninstalled. Each holds that game's settings, and maybe saves it kept there. Your installed games are not listed."
+      hint={t('settings.storage.prefixesHint')}
     >
       <ul className="kryo-radius grid gap-px overflow-hidden border border-border bg-border">
         {(list ?? []).map((p) => (
@@ -603,26 +616,26 @@ export function LeftoverPrefixes() {
                 <b className="truncate text-xs text-foreground">{p.id}</b>
                 <span className="truncate text-[10px] text-muted-foreground" title={p.path}>
                   {formatBytes(p.bytes)}
-                  {p.modified ? ` · last used ${formatLastPlayed(p.modified)}` : ''}
+                  {p.modified ? ` · ${t('settings.storage.lastUsed', { when: formatLastPlayed(t, p.modified) })}` : ''}
                 </span>
               </span>
-              <IconButton label="Open folder" className="size-7" onClick={() => void library.openFolder(p.path)}>
+              <IconButton label={t('game.menu.openFolder')} className="size-7" onClick={() => void library.openFolder(p.path)}>
                 <FolderOpen className="size-3.5" />
               </IconButton>
               <Button size="sm" variant="ghost" disabled={busy} onClick={() => setAsking(p.id)}>
                 <Trash2 className="size-3" />
-                Delete
+                {t('chat.pane.delete')}
               </Button>
             </div>
             {asking === p.id ? (
-              <div role="alertdialog" aria-label={`Delete ${p.id}`} className="kryo-radius grid gap-2 border border-warning/50 bg-warning/10 p-3 text-xs">
-                <p className="text-foreground">Delete this prefix for good? Any saves the game kept in it go too.</p>
+              <div role="alertdialog" aria-label={t('settings.storage.deleteName', { name: p.id })} className="kryo-radius grid gap-2 border border-warning/50 bg-warning/10 p-3 text-xs">
+                <p className="text-foreground">{t('settings.storage.deletePrefix')}</p>
                 <div className="flex gap-2">
                   <Button size="sm" variant="danger" disabled={busy} onClick={() => remove(p.id)}>
-                    Delete
+                    {t('chat.pane.delete')}
                   </Button>
                   <Button size="sm" variant="ghost" disabled={busy} onClick={() => setAsking(null)}>
-                    Cancel
+                    {t('common.cancel')}
                   </Button>
                 </div>
               </div>
@@ -667,6 +680,7 @@ function GameTable({
   /** Off the Library, for a row that cannot be moved. */
   onRemove?: (game: StoredGame) => void
 }) {
+  const t = useT()
   const [query, setQuery] = useState('')
   const [all, setAll] = useState(false)
   const order = useRef(sizes)
@@ -676,26 +690,26 @@ function GameTable({
     () => games.slice().sort((a, b) => (ranked[b.id]?.bytes ?? 0) - (ranked[a.id]?.bytes ?? 0) || a.title.localeCompare(b.title)),
     [games, ranked],
   )
-  if (!games.length) return <p className="kryo-radius border border-dashed border-border p-4 text-center text-xs text-muted-foreground">No games in this folder.</p>
+  if (!games.length) return <p className="kryo-radius border border-dashed border-border p-4 text-center text-xs text-muted-foreground">{t('settings.storage.noGames')}</p>
   const words = query.trim().toLowerCase()
   const found = words ? sorted.filter((g) => g.title.toLowerCase().includes(words)) : sorted
   const shown = words || all ? found : found.slice(0, ROWS)
   return (
     <div className="grid gap-2">
-      {games.length > ROWS ? <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={`Search ${games.length} games`} aria-label="Search these games" className={inputCls} /> : null}
+      {games.length > ROWS ? <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('settings.storage.searchCountGames', { count: games.length })} aria-label={t('settings.storage.searchThese')} className={inputCls} /> : null}
       <div className="kryo-radius overflow-hidden border border-border">
       <div className="grid grid-cols-[28px_1fr_110px_96px] gap-3 border-b border-border bg-card px-3 py-2 text-[10px] uppercase tracking-wider text-muted-foreground">
         <span />
-        <span>Name</span>
-        <span>Last played</span>
-        <span className="text-right">Size</span>
+        <span>{t('shell.sites.name')}</span>
+        <span>{t('common.sortLastPlayed')}</span>
+        <span className="text-right">{t('game.page.size')}</span>
       </div>
       {shown.map((g) => (
         <div key={g.id} className="grid grid-cols-[28px_1fr_110px_96px] items-center gap-3 border-b border-border px-3 py-2 last:border-b-0">
           {onToggle && !g.blocked ? (
-            <Check checked={!!picked?.has(g.id)} onChange={() => onToggle(g.id)} label={<span className="sr-only">Select {g.title}</span>} />
+            <Check checked={!!picked?.has(g.id)} onChange={() => onToggle(g.id)} label={<span className="sr-only">{t('settings.storage.selectTitle', { title: g.title })}</span>} />
           ) : onRemove ? (
-            <IconButton label={`Remove ${g.title} from the Library`} className="size-6 border-0" onClick={() => onRemove(g)}>
+            <IconButton label={t('settings.storage.removeFromLibrary', { title: g.title })} className="size-6 border-0" onClick={() => onRemove(g)}>
               <Trash2 className="size-3" />
             </IconButton>
           ) : (
@@ -704,7 +718,7 @@ function GameTable({
           <span className="grid min-w-0">
             <span className="truncate text-xs text-foreground" title={g.folder}>
               {g.title}
-              {g.fromHydra ? <span className="ml-2 text-[10px] uppercase tracking-wider text-muted-foreground">From Hydra</span> : null}
+              {g.fromHydra ? <span className="ml-2 text-[10px] uppercase tracking-wider text-muted-foreground">{t('settings.storage.fromHydra')}</span> : null}
             </span>
             {showFolder ? (
               <span className="truncate text-[10px] text-muted-foreground" title={g.blocked ?? g.folder}>
@@ -712,15 +726,15 @@ function GameTable({
               </span>
             ) : null}
           </span>
-          <span className="text-[11px] text-muted-foreground">{formatLastPlayed(g.lastPlayed)}</span>
+          <span className="text-[11px] text-muted-foreground">{formatLastPlayed(t, g.lastPlayed)}</span>
           <span className="text-right text-[11px] tabular-nums text-foreground">{g.blocked ? '' : sizes[g.id] ? formatBytes(sizes[g.id]!.bytes) : '...'}</span>
         </div>
       ))}
-      {!shown.length ? <p className="p-4 text-center text-xs text-muted-foreground">No game called that.</p> : null}
+      {!shown.length ? <p className="p-4 text-center text-xs text-muted-foreground">{t('settings.storage.noGameCalled')}</p> : null}
       </div>
       {!words && found.length > ROWS ? (
         <Button size="sm" variant="ghost" className="w-fit" onClick={() => setAll(!all)} aria-expanded={all}>
-          {all ? 'Show fewer' : `Show all ${found.length}`}
+          {all ? t('shots.card.showFewer') : t('shots.cloud.showAll', { count: found.length })}
         </Button>
       ) : null}
     </div>

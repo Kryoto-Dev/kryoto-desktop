@@ -10,6 +10,7 @@ import { adultBlur, useShowAdult } from '@/lib/adult'
 import { formatLastPlayed, formatPlaytime } from '@/lib/format'
 import { bridge, type BridgeImported, type BridgeRow, type BridgeScan, type ExportList, type Launcher, type Sent } from '@/lib/launchers'
 import { cn } from '@/lib/utils'
+import { useT } from '@/i18n'
 
 /**
  * Bridge: Kryoto and the player's other launchers, on one screen, one step at
@@ -540,6 +541,7 @@ function Stage({
   hours: number
   error: string | null
 }) {
+  const t = useT()
   if (phase === 'reading') {
     return (
       <>
@@ -557,7 +559,7 @@ function Stage({
         <KryoMark mode="load" className="h-21" label={way === 'out' ? `Games moving from Kryoto's shelf to ${name}'s` : `Games moving from ${name}'s shelf to Kryoto's`} />
         <Words
           title={way === 'out' ? `Sending them to ${name}` : 'Bringing them in'}
-          text={way === 'out' ? 'Copying their pictures too.' : hours ? `${formatPlaytime(hours)} of play time comes with them.` : 'Adding them to your library.'}
+          text={way === 'out' ? 'Copying their pictures too.' : hours ? `${formatPlaytime(t, hours)} of play time comes with them.` : 'Adding them to your library.'}
         />
       </>
     )
@@ -623,7 +625,7 @@ function Stage({
           text={[
             came ? `${parts.join(', ')}.` : '',
             updated,
-            imported.seconds ? `${formatPlaytime(imported.seconds)} of play time came along.` : '',
+            imported.seconds ? `${formatPlaytime(t, imported.seconds)} of play time came along.` : '',
             came ? (imported.saves ? `Their saves are being kept as versions now, ${name}'s own backup too.` : 'Turn on save versions in Settings > Cloud to keep their saves.') : '',
             came ? 'Your own games stay on this PC: if Kryoto adds one later, it asks you once whether to link it.' : '',
           ]
@@ -665,6 +667,7 @@ function Cover({ url, blur }: { url: string | null; blur?: string }) {
 
 /** One game: its picture, its hours, and what it becomes. */
 function GameRow({ row, pick, name, showAdult, onPick }: { row: BridgeRow; pick: Pick; name: string; showAdult: boolean; onPick: (p: Pick) => void }) {
+  const t = useT()
   const match = row.options.find((o) => o.slug === pick) ?? null
   const stays = row.kind === 'stays'
   const options = stays
@@ -687,8 +690,8 @@ function GameRow({ row, pick, name, showAdult, onPick }: { row: BridgeRow; pick:
         <span className="truncate text-sm text-foreground">{row.title}</span>
         <span className="truncate text-[11px] text-muted-foreground">
           {[
-            row.playtimeSeconds ? formatPlaytime(row.playtimeSeconds) : 'Not played',
-            row.lastPlayed ? `last played ${formatLastPlayed(row.lastPlayed)}` : null,
+            row.playtimeSeconds ? formatPlaytime(t, row.playtimeSeconds) : 'Not played',
+            row.lastPlayed ? `last played ${formatLastPlayed(t, row.lastPlayed)}` : null,
             match && why ? why : null,
             row.joins ? (stays ? `${row.joins} is in your library already` : `joins ${row.joins} in your library`) : null,
           ]

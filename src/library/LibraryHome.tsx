@@ -3,7 +3,7 @@ import { gameContext } from './context'
 import { ChevronDown, ChevronLeft, ChevronRight, Download as DownloadIcon, HardDrive, Play, Square } from '@/ui/pixel-icons'
 import { openSettingsSection } from '@/lib/window'
 import { Button, Check, Label, MenuButton, Segmented } from '@/ui'
-import { useI18n } from '@/i18n'
+import { T, useI18n, useT } from '@/i18n'
 import { capsulesFor, type LibraryGame } from '@/lib/library'
 import { formatLastPlayed, formatPlaytime } from '@/lib/format'
 import { formatBytes, isActive, isWorking, progressOf, type Download } from '@/lib/downloads'
@@ -23,11 +23,12 @@ import type { GameUpdate } from '@/lib/game-updates'
 
 /** A small Stop for a game that is running, where a card or row has no room for the big one. */
 export function StopChip({ game, onStop, className }: { game: LibraryGame; onStop: (game: LibraryGame) => void; className?: string }) {
+  const t = useT()
   return (
     <button
       type="button"
-      aria-label={`Stop ${game.title}`}
-      title="Stop"
+      aria-label={t('library.sidebar.stopTitle', { title: game.title })}
+      title={t('game.menu.stop')}
       onClick={() => onStop(game)}
       className={cn(
         'kryo-pill grid size-7 place-items-center bg-background/90 text-foreground transition-colors hover:bg-foreground hover:text-background',
@@ -41,17 +42,19 @@ export function StopChip({ game, onStop, className }: { game: LibraryGame; onSto
 
 /** A game's time played, counting up while it runs. */
 function LivePlaytime({ game, running }: { game: LibraryGame; running: boolean }) {
-  return <>{formatPlaytime(useLivePlaytime(game, running))}</>
+  const t = useT()
+  return <>{formatPlaytime(t, useLivePlaytime(game, running))}</>
 }
 
 type Sort = 'alpha' | 'recent' | 'playtime' | 'added' | 'size'
 
+/** Each way to sort, as a message's key. */
 const SORTS: Record<Sort, string> = {
-  alpha: 'A to Z',
-  recent: 'Last played',
-  playtime: 'Hours played',
-  added: 'Recently added',
-  size: 'Size on disk',
+  alpha: 'common.sortAZ',
+  recent: 'common.sortLastPlayed',
+  playtime: 'library.home.hoursPlayed',
+  added: 'common.sortRecentlyAdded',
+  size: 'library.home.sizeOnDisk',
 }
 const isSort = (v: string): v is Sort => v in SORTS
 const isAwaySort = (v: string): v is 'alpha' | 'added' => v === 'alpha' || v === 'added'
@@ -140,10 +143,10 @@ export const LibraryHome = memo(function LibraryHome({
     const count = (f: Filter) =>
       (f === 'all' ? games.length : games.filter((g) => g.slug && statusOf.get(g.slug) === f).length) + awayListed.filter((e) => inFilter(e.status, f)).length
     return [
-      { value: 'all' as Filter, label: `All · ${count('all')}` },
-      ...used.map((st) => ({ value: st as Filter, label: `${STATUS_LABEL[st]} · ${count(st)}` })),
+      { value: 'all' as Filter, label: t('library.home.allCount', { count: count('all') }) },
+      ...used.map((st) => ({ value: st as Filter, label: `${t(STATUS_LABEL[st])} · ${count(st)}` })),
     ]
-  }, [games, statusOf, awayListed, used])
+  }, [games, statusOf, awayListed, used, t])
   const awayShown = useMemo(
     () =>
       awayListed
@@ -181,12 +184,12 @@ export const LibraryHome = memo(function LibraryHome({
       {saved.length ? (
         <div className="grid gap-3">
           <Segmented
-            label="Show games by status"
+            label={t('library.home.byStatus')}
             value={filter}
             options={filterOptions}
             onChange={setFilter}
           />
-          <Check checked={elsewhere} onChange={(on) => setNotHere(on ? 'on' : 'off')} label={away.length ? `Show games not on this PC (${away.length})` : 'Show games not on this PC'} />
+          <Check checked={elsewhere} onChange={(on) => setNotHere(on ? 'on' : 'off')} label={away.length ? t('library.home.showAwayCount', { count: away.length }) : t('library.home.showAway')} />
         </div>
       ) : null}
 
@@ -199,7 +202,7 @@ export const LibraryHome = memo(function LibraryHome({
           <div className="hero-side absolute inset-0" />
           <div className="relative flex h-full flex-col justify-end gap-3 p-7">
             <span className="text-[10px] uppercase tracking-[0.25em] text-foreground">
-              {running.has(last.id) ? 'Playing now' : handingOff.has(last.id) ? `Starting through ${launcherName(last.launcher ?? '')}. It can take a minute.` : `Continue · ${formatLastPlayed(last.lastPlayed)}`}
+              {running.has(last.id) ? t('friends.invitePicker.playing') : handingOff.has(last.id) ? t('library.home.startingThrough', { launcher: launcherName(last.launcher ?? '') ?? '' }) : t('library.home.continueWhen', { when: formatLastPlayed(t, last.lastPlayed) })}
             </span>
             <span className="flex gap-1.5 empty:hidden">
               <BranchTag branch={last.steamBranch} launcher={last.launcher} title={last.title} copy={copyLabel(last, games)} className="px-2 py-1 text-[10px]" />
@@ -211,7 +214,7 @@ export const LibraryHome = memo(function LibraryHome({
               {running.has(last.id) ? (
                 <Button variant="outline" size="lg" onClick={() => onStop(last)} className="border-foreground text-foreground">
                   <Square className="size-3.5 fill-current" />
-                  Stop
+                  {t('game.menu.stop')}
                 </Button>
               ) : (
                 <Button variant="primary" size="lg" busy={handingOff.has(last.id)} onClick={() => onPlay(last)} className="relative overflow-hidden tabular-nums">
@@ -222,11 +225,9 @@ export const LibraryHome = memo(function LibraryHome({
               )}
               <span className="text-[10px] uppercase tracking-wider text-foreground">
                 {last.playtimeSeconds || running.has(last.id) ? (
-                  <>
-                    <LivePlaytime game={last} running={running.has(last.id)} /> played
-                  </>
+                  <T k="library.home.timePlayed" tags={{ time: () => <LivePlaytime game={last} running={running.has(last.id)} /> }} />
                 ) : (
-                  'Not played yet'
+                  t('library.home.notPlayed')
                 )}
               </span>
             </div>
@@ -236,7 +237,7 @@ export const LibraryHome = memo(function LibraryHome({
 
       {filter === 'all' && recent.length > 1 ? (
         <section className="grid min-w-0 gap-3">
-          <Label>Recent</Label>
+          <Label>{t('shell.search.recent')}</Label>
           {/* Capped: with one or two recent games a `1fr` card filled the whole width at 460:215 and dwarfed the page (KB-0021).
               Room on every side (p-2, taken back by -m-2): a scroller cuts off what
               sticks out, so a lifted card's top and the controller's ring were cut. */}
@@ -257,7 +258,7 @@ export const LibraryHome = memo(function LibraryHome({
                     <BranchTag branch={g.steamBranch} launcher={g.launcher} title={g.title} copy={copyLabel(g, games)} />
                   </span>
                   <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
-                    {running.has(g.id) ? <>Running now · <LivePlaytime game={g} running /></> : g.playtimeSeconds ? `${formatLastPlayed(g.lastPlayed)} · ${formatPlaytime(g.playtimeSeconds)}` : formatLastPlayed(g.lastPlayed)}
+                    {running.has(g.id) ? <T k="library.home.runningTime" tags={{ time: () => <LivePlaytime game={g} running /> }} /> : g.playtimeSeconds ? `${formatLastPlayed(t, g.lastPlayed)} · ${formatPlaytime(t, g.playtimeSeconds)}` : formatLastPlayed(t, g.lastPlayed)}
                   </span>
                 </span>
               </button>
@@ -271,9 +272,9 @@ export const LibraryHome = memo(function LibraryHome({
       <section className="grid min-w-0 gap-3">
         <div className="flex items-center gap-3">
           <Label>
-            {elsewhere ? 'On this PC' : filter === 'all' ? 'All games' : STATUS_LABEL[filter]} · {shown.length}
+            {elsewhere ? t('shell.search.onThisPc') : filter === 'all' ? t('library.home.allGames') : t(STATUS_LABEL[filter])} · {shown.length}
           </Label>
-          {sort === 'size' && measuring > 0 ? <span className="text-[10px] uppercase tracking-wider text-muted-foreground">Measuring {measuring} more</span> : null}
+          {sort === 'size' && measuring > 0 ? <span className="text-[10px] uppercase tracking-wider text-muted-foreground">{t('library.home.measuring', { count: measuring })}</span> : null}
           <span className="h-px grow bg-border" />
           {/* The drives, their free space and the folders' tools, a press from the games on them (abraxas.777). */}
           <button
@@ -282,18 +283,18 @@ export const LibraryHome = memo(function LibraryHome({
             className="kryo-pill flex h-7 items-center gap-1.5 border border-border px-3 text-[10px] uppercase tracking-wider text-muted-foreground hover:text-foreground"
           >
             <HardDrive className="size-3" aria-hidden />
-            Storage
+            {t('shell.settings.storage')}
           </button>
           <MenuButton
             align="right"
             className="kryo-pill flex h-7 items-center gap-1.5 border border-border px-3 text-[10px] uppercase tracking-wider text-muted-foreground hover:text-foreground"
             trigger={
               <>
-                {SORTS[sort]}
+                {t(SORTS[sort])}
                 <ChevronDown className="size-3" />
               </>
             }
-            items={(Object.keys(SORTS) as Sort[]).map((s) => ({ label: SORTS[s], onSelect: () => setSort(s) }))}
+            items={(Object.keys(SORTS) as Sort[]).map((s) => ({ label: t(SORTS[s]), onSelect: () => setSort(s) }))}
           />
         </div>
         <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-4">
@@ -306,7 +307,7 @@ export const LibraryHome = memo(function LibraryHome({
               {...ctx(g)}
               className="kryo-radius group relative aspect-[2/3] overflow-hidden border border-border bg-card transition-[transform,border-color] duration-200 group-hover/lift:-translate-y-1 group-hover/lift:border-foreground/60 group-focus-within/lift:-translate-y-1 group-focus-within/lift:border-foreground/60"
             >
-              <button type="button" onClick={() => onOpen(g.id)} className="kryo-square absolute inset-0" aria-label={`Open ${g.title}`}>
+              <button type="button" onClick={() => onOpen(g.id)} className="kryo-square absolute inset-0" aria-label={t('downloads.openGame', { title: g.title })}>
                 <Art adult={g.nsfw} src={coverFor(g)} fallback={[g.header]} title={g.title} className="size-full object-cover" />
               </button>
               <span className="pointer-events-none absolute right-2 top-2 flex flex-col items-end gap-1">
@@ -323,11 +324,11 @@ export const LibraryHome = memo(function LibraryHome({
               {running.has(g.id) ? (
                 <span className="kryo-pill absolute left-2 top-2 flex items-center gap-1 bg-background/90 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-success">
                   <span className="kryo-blink size-1.5 rounded-full bg-success" />
-                  Running
+                  {t('shell.menu.running')}
                 </span>
               ) : handingOff.has(g.id) ? (
                 <span role="status" className="kryo-pill absolute left-2 top-2 bg-background/90 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-foreground">
-                  Starting through {launcherName(g.launcher ?? '')}
+                  {t('library.home.startingThroughShort', { launcher: launcherName(g.launcher ?? '') ?? '' })}
                 </span>
               ) : (
                 <UpdatePill update={updates.get(g.id)} className="absolute left-2 top-2" />
@@ -335,7 +336,7 @@ export const LibraryHome = memo(function LibraryHome({
               {running.has(g.id) ? (
                 <button
                   type="button"
-                  aria-label={`Stop ${g.title}`}
+                  aria-label={t('library.sidebar.stopTitle', { title: g.title })}
                   onClick={() => onStop(g)}
                   className="kryo-pill absolute bottom-3 right-3 grid size-11 min-h-[44px] min-w-[44px] place-items-center bg-secondary text-foreground shadow-lg shadow-black/50 transition-colors hover:bg-foreground hover:text-background"
                 >
@@ -344,7 +345,7 @@ export const LibraryHome = memo(function LibraryHome({
               ) : (
                 <button
                   type="button"
-                  aria-label={updates.has(g.id) ? `${updateState(t, updates.get(g.id)!)}: ${g.title}` : `Play ${g.title}`}
+                  aria-label={updates.has(g.id) ? `${updateState(t, updates.get(g.id)!)}: ${g.title}` : t('update.required.playTitle', { title: g.title })}
                   title={updates.has(g.id) ? updateButton(t, updates.get(g.id)!) : undefined}
                   onClick={() => onPlay(g)}
                   className="kryo-pill absolute bottom-3 right-3 grid size-11 min-h-[44px] min-w-[44px] translate-y-2 place-items-center bg-primary text-primary-foreground opacity-0 shadow-lg shadow-black/50 transition-all duration-200 group-hover/lift:translate-y-0 group-hover/lift:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100 focus-visible:translate-y-0 focus-visible:opacity-100 [@media(pointer:coarse)]:translate-y-0 [@media(pointer:coarse)]:opacity-100"
@@ -356,13 +357,13 @@ export const LibraryHome = memo(function LibraryHome({
             </div>
           ))}
         </div>
-        {shown.length === 0 ? <p className="text-xs text-muted-foreground">No {filter === 'all' ? '' : `${STATUS_LABEL[filter]} `}games on this PC.</p> : null}
+        {shown.length === 0 ? <p className="text-xs text-muted-foreground">{filter === 'all' ? t('library.home.noneHere') : t('library.home.noneHereIn', { list: t(STATUS_LABEL[filter]) })}</p> : null}
       </section>
 
       {elsewhere ? (
         <section className="grid min-w-0 gap-3">
           <div className="flex items-center gap-3">
-            <Label>Not on this PC · {awayShown.length}</Label>
+            <Label>{t('library.home.awayCount', { count: awayShown.length })}</Label>
             <span className="h-px grow bg-border" />
             <MenuButton
               align="right"
@@ -389,7 +390,7 @@ export const LibraryHome = memo(function LibraryHome({
                   {...gameContext(onSavedContext ? (x, y) => onSavedContext(e, x, y) : undefined)}
                   className="kryo-radius group relative aspect-[2/3] overflow-hidden border border-dashed border-border bg-card transition-[transform,border-color] duration-200 group-hover/lift:-translate-y-1 group-hover/lift:border-foreground/60 group-focus-within/lift:-translate-y-1 group-focus-within/lift:border-foreground/60"
                 >
-                  <button type="button" onClick={() => onCatalogGame?.(e.slug)} className="kryo-square absolute inset-0" aria-label={`Open ${e.title}`}>
+                  <button type="button" onClick={() => onCatalogGame?.(e.slug)} className="kryo-square absolute inset-0" aria-label={t('downloads.openGame', { title: e.title })}>
                     {/* The tall cover, like the cards of games on this PC; the wide one only when kryo.to has no tall one. */}
                     {/* On its way here: the cover thaws as the download does (the Downloads card's frost), moving only while it works. */}
                     <Art
@@ -404,18 +405,18 @@ export const LibraryHome = memo(function LibraryHome({
                   </button>
                   {filter === 'all' ? (
                     <span className="kryo-pill pointer-events-none absolute left-2 top-2 bg-background/90 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-foreground">
-                      {STATUS_LABEL[e.status]}
+                      {t(STATUS_LABEL[e.status])}
                     </span>
                   ) : null}
                   {download ? (
                     <span className="kryo-pill pointer-events-none absolute bottom-3 left-2 bg-background/90 px-2 py-0.5 text-[10px] font-bold tabular-nums text-foreground">
-                      {download.status === 'paused' ? 'Paused' : `Downloading ${Math.round(progressOf(download) * 100)}%`}
+                      {download.status === 'paused' ? t('downloads.preloads.paused') : t('library.home.downloadingPercent', { percent: Math.round(progressOf(download) * 100) })}
                     </span>
                   ) : onInstall ? (
                     <button
                       type="button"
-                      aria-label={`Install ${e.title}`}
-                      title="Install"
+                      aria-label={t('library.home.installTitle', { title: e.title })}
+                      title={t('boot.runtimes.install')}
                       onClick={() => onInstall(e.slug)}
                       className="kryo-pill absolute bottom-3 right-3 grid size-11 min-h-[44px] min-w-[44px] place-items-center bg-primary text-primary-foreground shadow-lg shadow-black/50 transition-colors hover:bg-foreground hover:text-background"
                     >
@@ -429,7 +430,7 @@ export const LibraryHome = memo(function LibraryHome({
           </div>
           {awayShown.length === 0 ? (
             <p className="text-xs text-muted-foreground">
-              Every {filter === 'all' ? '' : `${STATUS_LABEL[filter]} `}game on your kryo.to list is on this PC.
+              {filter === 'all' ? t('library.home.allHere') : t('library.home.allHereIn', { list: t(STATUS_LABEL[filter]) })}
             </p>
           ) : null}
         </section>
@@ -444,6 +445,7 @@ export const LibraryHome = memo(function LibraryHome({
  * mouse reaches every card. A controller's selection scrolls it by itself.
  */
 function SideScroller({ className, count, children }: { className: string; count: number; children: ReactNode }) {
+  const t = useT()
   const box = useRef<HTMLDivElement>(null)
   const [more, setMore] = useState({ left: false, right: false })
   useEffect(() => {
@@ -478,12 +480,12 @@ function SideScroller({ className, count, children }: { className: string; count
         {children}
       </div>
       {more.left ? (
-        <button type="button" aria-label="Scroll left" onClick={() => go(-1)} className={cn(arrow, 'left-1')}>
+        <button type="button" aria-label={t('library.home.scrollLeft')} onClick={() => go(-1)} className={cn(arrow, 'left-1')}>
           <ChevronLeft className="size-4" />
         </button>
       ) : null}
       {more.right ? (
-        <button type="button" aria-label="Scroll right" onClick={() => go(1)} className={cn(arrow, 'right-1')}>
+        <button type="button" aria-label={t('library.home.scrollRight')} onClick={() => go(1)} className={cn(arrow, 'right-1')}>
           <ChevronRight className="size-4" />
         </button>
       ) : null}

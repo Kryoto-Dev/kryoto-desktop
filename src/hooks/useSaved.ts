@@ -22,14 +22,15 @@ export type SavedEntry = {
   updatedAt: string
 }
 
+/** Each place's name, as a message's key: `t(STATUS_LABEL[status])`. */
 export const STATUS_LABEL: Record<SavedStatus, string> = {
-  playing: 'Playing',
-  plan: 'Plan to Play',
-  completed: 'Completed',
-  onhold: 'On Hold',
-  dropped: 'Dropped',
-  favorite: 'Favorite',
-  notinterested: 'Not interested',
+  playing: 'library.status.playing',
+  plan: 'library.status.plan',
+  completed: 'library.status.completed',
+  onhold: 'library.status.onhold',
+  dropped: 'library.status.dropped',
+  favorite: 'library.status.favorite',
+  notinterested: 'library.status.notinterested',
 }
 export const STATUSES = Object.keys(STATUS_LABEL) as SavedStatus[]
 

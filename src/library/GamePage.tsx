@@ -40,21 +40,22 @@ export function isMissingFolderError(error: string | null): boolean {
 
 /** A kryo.to game's place on the account's list, on the bar of its page. */
 export function ListStatusMenu({ status, onSet }: { status: SavedStatus | null | undefined; onSet: (status: SavedStatus | null) => void }) {
+  const t = useT()
   return (
     <MenuButton
       className="kryo-square grid gap-1 text-left"
       trigger={
         <>
-          <Caption>Library on kryo.to</Caption>
+          <Caption>{t('shell.menu.libraryOnSite')}</Caption>
           <span className="flex items-center gap-1 text-sm text-foreground">
-            {status ? STATUS_LABEL[status] : 'Add to library'}
+            {status ? t(STATUS_LABEL[status]) : t('game.menu.addToLibrary')}
             <ChevronDown className="size-3 text-muted-foreground" />
           </span>
         </>
       }
       items={[
-        ...STATUSES.map((st) => ({ label: STATUS_LABEL[st], checked: status === st, hint: status === st ? 'now' : undefined, onSelect: () => onSet(st) })),
-        ...(status ? [{ separator: true } as const, { label: 'Remove from library', onSelect: () => onSet(null) }] : []),
+        ...STATUSES.map((st) => ({ label: t(STATUS_LABEL[st]), checked: status === st, hint: status === st ? t('game.page.statusNow') : undefined, onSelect: () => onSet(st) })),
+        ...(status ? [{ separator: true } as const, { label: t('game.menu.removeFromSaved'), onSelect: () => onSet(null) }] : []),
       ]}
     />
   )
@@ -157,8 +158,8 @@ export const GamePage = memo(function GamePage({
   /** `locate`: the game moved, and only where it is changes (its play time stays). */
   async function changeExe(locate = false) {
     setExeError(null)
-    const picked = await pickPath({ title: `Choose what starts ${game.title}`, defaultPath: game.installDir, extensions: startFileTypes() }).catch((e: unknown) => {
-      setExeError(`The file picker did not open: ${errorText(e)}`)
+    const picked = await pickPath({ title: t('game.page.chooseWhatStartsTitle', { title: game.title }), defaultPath: game.installDir, extensions: startFileTypes() }).catch((e: unknown) => {
+      setExeError(t('game.page.pickerFailed', { reason: errorText(e) }))
       return null
     })
     if (typeof picked !== 'string') return
@@ -294,7 +295,7 @@ export const GamePage = memo(function GamePage({
   const newBuild = update ? (update.newUpload ? t('updates.newUpload', { version: game.version ?? '' }) : (update.version ?? download?.meta.version ?? null)) : null
   const menu = choice || !!update || ownCopy
   const folderGone = missing || isMissingFolderError(error)
-  const problem = error ?? (missing ? `Kryoto cannot find ${game.title} in its folder any more.` : null)
+  const problem = error ?? (missing ? t('game.page.cannotFind', { title: game.title }) : null)
   // Left over from a repair: the player may simply want the files as they are.
   const repairStuck = !!error && /a repair was interrupted/i.test(error)
 
@@ -305,10 +306,10 @@ export const GamePage = memo(function GamePage({
         <Banner>
           {/* In Shelf's card the caption says what it is; the 32-cell bar needs the width. */}
           {shelf ? null : <Download className="size-4 shrink-0" />}
-          <button type="button" onClick={onDownloads} className="kryo-square grid grow gap-1.5 text-left" title="Open Downloads">
+          <button type="button" onClick={onDownloads} className="kryo-square grid grow gap-1.5 text-left" title={t('game.page.openDownloads')}>
             <Caption>
-              {going.status === 'paused' ? 'Paused' : phaseOf(going)}
-              {going.meta.version ? ` build ${going.meta.version}` : ''}
+              {going.status === 'paused' ? t('downloads.preloads.paused') : phaseOf(t, going)}
+              {going.meta.version ? ` ${t('downloads.meta.build', { version: going.meta.version })}` : ''}
             </Caption>
             <AsciiBar fraction={progressOf(going)} cells={shelf ? 32 : 24} />
           </button>
@@ -325,8 +326,8 @@ export const GamePage = memo(function GamePage({
         <Banner tone="bad">
           <span className="grow text-xs">
             {problem}
-            {folderGone ? <span className="block text-muted-foreground">Moved it? Point Kryoto at the game&apos;s .exe where it is now: your play time and settings stay. Or download it again.</span> : null}
-            {repairStuck ? <span className="block text-muted-foreground">Changed the game yourself? Keep your files and Play works again. You can undo that on this page.</span> : null}
+            {folderGone ? <span className="block text-muted-foreground">{t('game.page.movedIt')}</span> : null}
+            {repairStuck ? <span className="block text-muted-foreground">{t('game.page.changedYourself')}</span> : null}
           </span>
           {/* A folder that has gone (moved, deleted, a drive unplugged) is not
               something Repair can fix: the game is found again, or fetched again. */}
@@ -334,36 +335,36 @@ export const GamePage = memo(function GamePage({
             <>
               <Button size="sm" variant="outline" disabled={running || exeBusy} onClick={() => changeExe(true)}>
                 <FolderOpen className="size-3" />
-                Locate
+                {t('game.page.locate')}
               </Button>
               {game.slug ? (
                 <Button size="sm" variant="primary" disabled={running} onClick={onGetUpdate}>
                   <Download className="size-3" />
-                  Reinstall
+                  {t('game.page.reinstall')}
                 </Button>
               ) : null}
             </>
           ) : game.keepFiles ? null : (
             <>
-              {repairStuck ? <Button size="sm" variant="primary" disabled={running} onClick={() => keepFiles(true)}>Keep my files</Button> : null}
+              {repairStuck ? <Button size="sm" variant="primary" disabled={running} onClick={() => keepFiles(true)}>{t('game.page.keepMyFiles')}</Button> : null}
               {/* A release the auto-fixer cannot fix offers its own notice, not Repair game (lib/autofix.ts). */}
               {catalog?.noAutofix ? (
                 <span className="block w-full text-xs text-muted-foreground">
                   {catalog.noAutofix.notice}
-                  {catalog.noAutofix.reason ? ` Why: ${catalog.noAutofix.reason}` : null}
+                  {catalog.noAutofix.reason ? ` ${t('game.page.whyReason', { reason: catalog.noAutofix.reason })}` : null}
                 </span>
               ) : (
-                <Button size="sm" variant="outline" disabled={running} onClick={onRepair}>Repair game</Button>
+                <Button size="sm" variant="outline" disabled={running} onClick={onRepair}>{t('game.page.repairGame')}</Button>
               )}
             </>
           )}
           {game.slug && onWeb && !folderGone ? (
             <Button size="sm" variant="ghost" onClick={() => onWeb(problemPath(game.slug!))}>
-              Get help
+              {t('game.page.getHelp')}
             </Button>
           ) : null}
           {error ? (
-            <IconButton label="Dismiss" onClick={onDismissError} className="size-7">
+            <IconButton label={t('shell.sites.dismiss')} onClick={onDismissError} className="size-7">
               <X className="size-3.5" />
             </IconButton>
           ) : null}
@@ -402,15 +403,15 @@ export const GamePage = memo(function GamePage({
           <div className="flex items-center gap-3">
             <Button variant="outline" size="lg" onClick={onStop} className="border-foreground text-foreground">
               <Square className="size-3.5 fill-current" />
-              Stop
+              {t('game.menu.stop')}
             </Button>
             <span className="grid gap-1">
               <span className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.25em] text-success">
                 <span className="kryo-blink size-2 rounded-full bg-success" />
-                Running
+                {t('shell.menu.running')}
               </span>
               {/* The screenshot key, where the game is running (library/Screenshots.tsx). */}
-              {isWindowsHost() && !game.launcher ? <span className="text-[10px] text-muted-foreground">{`${shotKey} takes a screenshot`}</span> : null}
+              {isWindowsHost() && !game.launcher ? <span className="text-[10px] text-muted-foreground">{t('game.page.takesScreenshot', { shortcut: shotKey })}</span> : null}
             </span>
           </div>
         ) : (
@@ -443,7 +444,7 @@ export const GamePage = memo(function GamePage({
               <>
                 <button
                   type="button"
-                  aria-label="Ways to play"
+                  aria-label={t('game.page.waysToPlay')}
                   aria-expanded={modesOpen}
                   onClick={() => setModesOpen((o) => !o)}
                   className="kryo-square grid w-11 place-items-center border-l border-primary-foreground/20 bg-primary text-primary-foreground transition-opacity hover:opacity-90"
@@ -486,9 +487,9 @@ export const GamePage = memo(function GamePage({
             ) : null}
             {handingOff && keptBy ? (
               <span role="status" className="ml-3 self-center text-[11px] leading-snug text-muted-foreground">
-                Starting through {keptBy}.
+                {t('game.page.startingThrough', { launcher: keptBy })}
                 <br />
-                It can take a minute.
+                {t('game.page.itCanTakeAMinute')}
               </span>
             ) : null}
           </div>
@@ -496,16 +497,16 @@ export const GamePage = memo(function GamePage({
 
         <dl className="flex flex-wrap gap-x-8 gap-y-3">
           {newBuild ? <Stat label={t('updates.fact')} value={newBuild} /> : null}
-          <Stat label="Last played" value={running ? 'Now' : formatLastPlayed(game.lastPlayed)} />
-          <Stat label="Play time" value={formatPlaytime(playtime)} />
-          {shelf && catalog?.size ? <Stat label="Size" value={catalog.size} /> : null}
+          <Stat label={t('common.sortLastPlayed')} value={running ? t('game.page.now') : formatLastPlayed(t, game.lastPlayed)} />
+          <Stat label={t('game.page.playTime')} value={formatPlaytime(t, playtime)} />
+          {shelf && catalog?.size ? <Stat label={t('game.page.size')} value={catalog.size} /> : null}
           {choice ? (
             <Stat
-              label="Starts as"
+              label={t('game.page.startsAs')}
               value={
                 target === 'ask'
-                  ? 'Asks each time'
-                  : ways.find((w) => w.entry === target)?.label ?? 'Play'
+                  ? t('game.page.asksEachTime')
+                  : ways.find((w) => w.entry === target)?.label ?? t('game.menu.play')
               }
             />
           ) : null}
@@ -518,19 +519,19 @@ export const GamePage = memo(function GamePage({
         <div className="ml-auto flex gap-2">
           {/* What you thought of it, on its kryo.to page: the Store opens with the editor. */}
           {onWeb && game.slug ? (
-            <IconButton label="Write it up" onClick={() => onWeb(`/game/${encodeURIComponent(game.slug!)}#write-up`)}>
+            <IconButton label={t('game.page.writeItUp')} onClick={() => onWeb(`/game/${encodeURIComponent(game.slug!)}#write-up`)}>
               <NotebookPen className="size-4" />
             </IconButton>
           ) : null}
           {onStorePage ? (
-            <IconButton label="Store page" onClick={onStorePage}>
+            <IconButton label={t('game.menu.storePage')} onClick={onStorePage}>
               <Globe className="size-4" />
             </IconButton>
           ) : null}
-          <IconButton label="Open folder" onClick={() => void library.openFolder(game.installDir)}>
+          <IconButton label={t('game.menu.openFolder')} onClick={() => void library.openFolder(game.installDir)}>
             <FolderOpen className="size-4" />
           </IconButton>
-          <MenuButton label="Manage" align="right" className={iconButtonCls} trigger={<Settings2 className="size-4" />} items={gearItems} />
+          <MenuButton label={t('game.page.manage')} align="right" className={iconButtonCls} trigger={<Settings2 className="size-4" />} items={gearItems} />
         </div>
         {shelf ? <div className="k-action__notices grid basis-full gap-3 empty:hidden">{notices}</div> : null}
       </div>
@@ -544,7 +545,7 @@ export const GamePage = memo(function GamePage({
         <div className="grid gap-4">
           {game.short ? (
             <Card>
-              <Label className="mb-3">About</Label>
+              <Label className="mb-3">{t('shell.about.title')}</Label>
               <p className="text-sm leading-relaxed text-muted-foreground">{game.short}</p>
               {game.slug && onWeb ? <LibraryWriteups slug={game.slug} onWeb={onWeb} /> : null}
             </Card>
@@ -561,46 +562,50 @@ export const GamePage = memo(function GamePage({
           {game.keepFiles ? null : <CommunityOfferCard game={game} running={running} />}
         </div>
         <Card className="grid gap-3">
-          <Label>Info</Label>
+          <Label>{t('game.page.info')}</Label>
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-xs">
-            {game.developer ? <Fact k="Developer" v={game.developer} /> : null}
-            {game.source ? <Fact k="Release" v={game.source} /> : null}
+            {game.developer ? <Fact k={t('game.page.developer')} v={game.developer} /> : null}
+            {game.source ? <Fact k={t('game.page.release')} v={game.source} /> : null}
             {game.version || game.unverified ? (
               <Fact
-                k="Build"
+                k={t('game.page.build')}
                 v={[
-                  kept ? `${game.version}, kept${latest && latest !== game.version ? ` (current is ${latest})` : ''}` : game.version,
+                  kept
+                    ? latest && latest !== game.version
+                      ? t('game.page.versionKeptBehind', { version: game.version ?? '', latest })
+                      : t('game.page.versionKept', { version: game.version ?? '' })
+                    : game.version,
                   // Installed from the player's own file that matched nothing kryo.to lists.
-                  game.unverified ? "from your own file, not verified against Kryoto's copy" : null,
+                  game.unverified ? t('game.page.unverified') : null,
                 ].filter(Boolean).join(', ')}
               />
             ) : null}
-            <Fact k="Folder" v={game.installDir} mono />
+            <Fact k={t('game.page.folder')} v={game.installDir} mono />
             {/* The file Play starts, changeable right here: a release can name
                 the wrong one, and the game then only starts from its folder. */}
             {game.launcher ? (
-              <Fact k="Starts in" v={launcherName(game.launcher) ?? ''} />
+              <Fact k={t('game.page.startsIn')} v={launcherName(game.launcher) ?? ''} />
             ) : (
               <>
-                <dt className="text-[10px] uppercase tracking-wider text-muted-foreground">Starts</dt>
+                <dt className="text-[10px] uppercase tracking-wider text-muted-foreground">{t('game.page.starts')}</dt>
                 <dd className="m-0 flex min-w-0 items-center gap-2">
-                  <span className="kryo-ascii-art min-w-0 select-text break-all text-[11px] text-foreground/90">{game.executable || 'None set'}</span>
+                  <span className="kryo-ascii-art min-w-0 select-text break-all text-[11px] text-foreground/90">{game.executable || t('game.page.noneSet')}</span>
                   {isTauri() ? (
                     <Button size="sm" variant="ghost" disabled={running || exeBusy} onClick={() => changeExe()}>
-                      Change
+                      {t('game.page.change')}
                     </Button>
                   ) : null}
                 </dd>
               </>
             )}
-            {game.launchOptions ? <Fact k="Options" v={game.launchOptions} mono /> : null}
+            {game.launchOptions ? <Fact k={t('game.page.options')} v={game.launchOptions} mono /> : null}
             {game.keepFiles ? (
               <>
-                <dt className="text-[10px] uppercase tracking-wider text-muted-foreground">Files</dt>
+                <dt className="text-[10px] uppercase tracking-wider text-muted-foreground">{t('shell.previewReport.files')}</dt>
                 <dd className="m-0 flex min-w-0 items-center gap-2">
-                  <span className="min-w-0 text-foreground/90">Your own, no updates</span>
+                  <span className="min-w-0 text-foreground/90">{t('game.page.yourOwnNoUpdates')}</span>
                   <Button size="sm" variant="ghost" disabled={running} onClick={() => keepFiles(false)}>
-                    Undo
+                    {t('common.undo')}
                   </Button>
                 </dd>
               </>
@@ -613,7 +618,7 @@ export const GamePage = memo(function GamePage({
           {game.slug && onWeb ? (
             <Button size="sm" variant="ghost" className="w-fit" onClick={() => onWeb(problemPath(game.slug!))}>
               <CircleHelp className="size-3" />
-              {PROBLEM_LABEL}
+              {t(PROBLEM_LABEL)}
             </Button>
           ) : null}
           {/* What Play starts, for when a game will not: there when it is
@@ -621,12 +626,12 @@ export const GamePage = memo(function GamePage({
               to play are in the bar above (the globe, and Play's own menu). */}
           <details className="group border-t border-border pt-3">
             <summary className="flex cursor-pointer list-none items-center justify-between text-[10px] uppercase tracking-wider text-muted-foreground transition-colors hover:text-foreground">
-              Launch command
+              {t('game.page.launchCommand')}
               <ChevronDown className="size-3 transition-transform group-open:rotate-180" />
             </summary>
             <div className="mt-2 grid gap-2">
               <CommandLine text={command || '...'} />
-              <p className="text-[11px] text-muted-foreground">Change it under Manage, Properties.</p>
+              <p className="text-[11px] text-muted-foreground">{t('game.page.changeItUnderManageProperties')}</p>
             </div>
           </details>
         </Card>
