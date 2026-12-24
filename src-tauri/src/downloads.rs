@@ -945,6 +945,12 @@ pub fn snapshot<R: Runtime>(app: &AppHandle<R>, id: &str) -> Option<Download> {
     edit(app, id, |_| {})
 }
 
+/// Every row's id, for the test that drives the queue (kdn_full.rs).
+#[cfg(test)]
+pub(crate) fn ids_for_test<R: Runtime>(app: &AppHandle<R>) -> Vec<String> {
+    app.state::<Downloads>().list.lock().map(|l| l.iter().map(|d| d.id.clone()).collect()).unwrap_or_default()
+}
+
 /// `edit`, for the modules that watch a row (unpack_watch.rs).
 pub fn edit_pub<R: Runtime>(app: &AppHandle<R>, id: &str, f: impl FnOnce(&mut Download)) {
     edit(app, id, f);
@@ -1674,7 +1680,7 @@ pub(crate) fn enqueue_parts<R: Runtime>(app: &AppHandle<R>, slug: String, game: 
 /// The answer to "which DLC and languages?" for a waiting download; none: the
 /// usual ones.
 #[tauri::command(async)]
-pub fn download_pick_parts(app: AppHandle, id: String, parts: Option<Vec<String>>) -> Result<(), String> {
+pub fn download_pick_parts<R: Runtime>(app: AppHandle<R>, id: String, parts: Option<Vec<String>>) -> Result<(), String> {
     edit(&app, &id, |d| {
         d.parts = parts;
         d.may_ask_parts = false;
@@ -2904,57 +2910,73 @@ async fn run<R: Runtime>(app: &AppHandle<R>, id: &str, flag: &Arc<AtomicU8>) -> 
     if item.mirror.is_none() && !is_dlc_link(&item.url) {
         let item = edit(app, id, |d| d.locked = None).ok_or("The download is gone.")?;
         let kdn_only = item.url.starts_with("kdn:");
-        match crate::kdn::way_of_row(app, &client, &item).await {
-            crate::kdn::Way::Kdn(kdn) => {
-                let ran = match item.addon_release {
-                    Some(_) => crate::kdn::run_addon(app, id, flag, &settings, kdn, turn).await,
-                    None => crate::kdn::run(app, id, flag, &settings, kdn, turn).await,
-                };
-                return match ran {
-                    Err(_) if flag.load(Ordering::SeqCst) != RUN => settle_stopped(app, id, flag),
-                    // Kryoto's storage is out of reach or keeps failing: the
-                    // release's archive from the mirrors instead, so KDN never
-                    // stands alone (plan, Q39). What KDN had written is cleared:
-                    // the archive unpacks into a folder of its own.
-                    Err(why) if !kdn_only && crate::kdn::storage_failure(id).is_some() => {
-                        let how = crate::kdn::take_storage_failure(id);
-                        crate::logging::warn("kdn", &format!("{why}; falling back to the mirrors for {id}"));
-                        if to_archive(app, id, &settings).await.is_err() {
-                            return Err(why);
-                        }
-                        edit(app, id, |d| d.notice = Some(if how == Some(crate::kdn::StorageFailure::Damaged) { DAMAGE_FALLBACK } else { STORAGE_FALLBACK }.into()));
-                        persist(app);
-                        let Some(again) = wait_for_turn(app, id, flag).await else {
-                            return settle_stopped(app, id, flag);
-                        };
-                        archive_from_sources(app, id, flag, &settings, client, again).await
+        let mut busy = 0;
+        loop {
+            match crate::kdn::way_of_row(app, &client, &item).await {
+                // In trouble for now: a mirror meanwhile, where there is one.
+                crate::kdn::Way::Busy(trouble) => {
+                    if !kdn_only && to_archive(app, id, &settings).await.is_ok() {
+                        break;
                     }
-                    done => {
-                        if done.is_ok() {
-                            if let Some(slug) = item.slug.as_deref().filter(|_| item.addon_release.is_none()) {
-                                crate::preload::installed(app, slug);
+                    busy += 1;
+                    match crate::kdn::wait_while_busy(app, id, flag, busy, &trouble).await {
+                        Err(_) if flag.load(Ordering::SeqCst) != RUN => return settle_stopped(app, id, flag),
+                        waited => waited?,
+                    }
+                    continue;
+                }
+                crate::kdn::Way::Kdn(kdn) => {
+                    let ran = match item.addon_release {
+                        Some(_) => crate::kdn::run_addon(app, id, flag, &settings, kdn, turn).await,
+                        None => crate::kdn::run(app, id, flag, &settings, kdn, turn).await,
+                    };
+                    return match ran {
+                        Err(_) if flag.load(Ordering::SeqCst) != RUN => settle_stopped(app, id, flag),
+                        // Kryoto's storage is out of reach or keeps failing: the
+                        // release's archive from the mirrors instead, so KDN never
+                        // stands alone (plan, Q39). What KDN had written is cleared:
+                        // the archive unpacks into a folder of its own.
+                        Err(why) if !kdn_only && crate::kdn::storage_failure(id).is_some() => {
+                            let how = crate::kdn::take_storage_failure(id);
+                            crate::logging::warn("kdn", &format!("{why}; falling back to the mirrors for {id}"));
+                            if to_archive(app, id, &settings).await.is_err() {
+                                return Err(why);
                             }
+                            edit(app, id, |d| d.notice = Some(if how == Some(crate::kdn::StorageFailure::Damaged) { DAMAGE_FALLBACK } else { STORAGE_FALLBACK }.into()));
+                            persist(app);
+                            let Some(again) = wait_for_turn(app, id, flag).await else {
+                                return settle_stopped(app, id, flag);
+                            };
+                            archive_from_sources(app, id, flag, &settings, client, again).await
                         }
-                        done
-                    }
-                };
+                        done => {
+                            if done.is_ok() {
+                                if let Some(slug) = item.slug.as_deref().filter(|_| item.addon_release.is_none()) {
+                                    crate::preload::installed(app, slug);
+                                }
+                            }
+                            done
+                        }
+                    };
+                }
+                crate::kdn::Way::Refused(locked) if kdn_only => {
+                    return Err(locked.map_or_else(|| NOT_HANDED_OUT.into(), |l| l.message));
+                }
+                // KDN is for supporters for now: the player's choice, not ours
+                // (plan, Q48). The row offers the mirrors (DownloadsPage.tsx).
+                crate::kdn::Way::Refused(Some(locked)) => {
+                    let why = locked.message.clone();
+                    edit(app, id, |d| d.locked = Some(locked));
+                    return Err(why);
+                }
+                // A guest, or KDN is not open here: a mirror, without a word (Q63).
+                crate::kdn::Way::Refused(None) => to_archive(app, id, &settings).await?,
+                crate::kdn::Way::Archive if kdn_only => return Err(NOT_HANDED_OUT.into()),
+                crate::kdn::Way::Archive if item.url.starts_with(RELEASE_URL) => to_archive(app, id, &settings).await?,
+                crate::kdn::Way::Archive if item.mint_at_turn => mint_link(app, id).await?,
+                crate::kdn::Way::Archive => {}
             }
-            crate::kdn::Way::Refused(locked) if kdn_only => {
-                return Err(locked.map_or_else(|| NOT_HANDED_OUT.into(), |l| l.message));
-            }
-            // KDN is for supporters for now: the player's choice, not ours
-            // (plan, Q48). The row offers the mirrors (DownloadsPage.tsx).
-            crate::kdn::Way::Refused(Some(locked)) => {
-                let why = locked.message.clone();
-                edit(app, id, |d| d.locked = Some(locked));
-                return Err(why);
-            }
-            // A guest, or KDN is not open here: a mirror, without a word (Q63).
-            crate::kdn::Way::Refused(None) => to_archive(app, id, &settings).await?,
-            crate::kdn::Way::Archive if kdn_only => return Err(NOT_HANDED_OUT.into()),
-            crate::kdn::Way::Archive if item.url.starts_with(RELEASE_URL) => to_archive(app, id, &settings).await?,
-            crate::kdn::Way::Archive if item.mint_at_turn => mint_link(app, id).await?,
-            crate::kdn::Way::Archive => {}
+            break;
         }
     }
     archive_from_sources(app, id, flag, &settings, client, turn).await
@@ -8368,7 +8390,7 @@ pub fn downloads_list(state: State<'_, Downloads>) -> Vec<Download> {
 }
 
 #[tauri::command]
-pub fn download_pause(app: AppHandle, state: State<'_, Downloads>, id: String) {
+pub fn download_pause<R: Runtime>(app: AppHandle<R>, state: State<'_, Downloads>, id: String) {
     if let Some(flag) = state.controls.lock().ok().and_then(|c| c.get(&id).cloned()) {
         flag.store(PAUSE, Ordering::SeqCst);
         stop_resolving(&app, &id);
@@ -8387,14 +8409,14 @@ fn pauses_without_worker(status: Status) -> bool {
 }
 
 /// A download stopped while its mirror's page was open: close the page.
-fn stop_resolving(app: &AppHandle, id: &str) {
+fn stop_resolving<R: Runtime>(app: &AppHandle<R>, id: &str) {
     if edit(app, id, |_| {}).is_some_and(|d| d.status == Status::Resolving) {
         crate::resolvers::cancel_browser(app);
     }
 }
 
 #[tauri::command]
-pub fn download_resume(app: AppHandle, id: String) -> Result<(), String> {
+pub fn download_resume<R: Runtime>(app: AppHandle<R>, id: String) -> Result<(), String> {
     requeue(&app, &id)
 }
 
@@ -8492,7 +8514,7 @@ pub fn download_move(app: AppHandle, state: State<'_, Downloads>, id: String, to
 }
 
 #[tauri::command]
-pub fn download_cancel(app: AppHandle, state: State<'_, Downloads>, id: String) {
+pub fn download_cancel<R: Runtime>(app: AppHandle<R>, state: State<'_, Downloads>, id: String) {
     if let Some(flag) = state.controls.lock().ok().and_then(|c| c.get(&id).cloned()) {
         flag.store(CANCEL, Ordering::SeqCst);
         stop_resolving(&app, &id);
