@@ -923,6 +923,8 @@ pub fn after_install<R: Runtime>(app: &AppHandle<R>, game_id: &str) {
         }
         // The release record is written on its own thread: give it a moment.
         tokio::time::sleep(Duration::from_secs(3)).await;
+        // Uninstalled or changed since.
+        let Ok(game) = crate::release_files::game(&app, &id) else { return };
         if let Err(e) = check(&app, &game, false, true).await {
             crate::logging::warn("files", &format!("{}: no check after the install: {e}", game.title));
         }

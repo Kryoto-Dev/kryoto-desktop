@@ -923,7 +923,7 @@ async fn move_game<R: Runtime>(app: &AppHandle<R>, id: &str, to: &str) -> Result
             .and_then(|_| crate::moving::missing(&from_c, &dest_c))
             .and_then(|missing| match missing {
                 Some(path) => Err(std::io::Error::other(format!("{} did not arrive whole", dunce::simplified(&path).display()))),
-                None => Ok(()),
+                None => crate::moving::settle(&dest_c),
             });
         if let Err(e) = copy {
             // Leave the original exactly as it was. A copy an earlier move

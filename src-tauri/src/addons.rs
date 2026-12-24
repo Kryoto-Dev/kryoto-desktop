@@ -287,7 +287,8 @@ impl Under {
             let from = crate::launch::inside(&backup_dir(root, &owner.file), &k.path)?;
             // Lost already: said when the add-on is removed, not now.
             if from.is_file() {
-                copy_to(&from, &crate::launch::inside(&Path::new(&journal.dir).join("under"), &k.path)?).map_err(|e| format!("Backing up {} failed, so the update was not applied: {e}", k.path))?;
+                let to = crate::launch::inside(&Path::new(&journal.dir).join("under"), &k.path)?;
+                copy_to(&from, &to).and_then(|()| crate::library::flush(&to)).map_err(|e| format!("Backing up {} failed, so the update was not applied: {e}", k.path))?;
             }
         }
         journal.under = self.files.iter().map(|(k, _)| k.clone()).collect();
@@ -660,7 +661,7 @@ impl Files {
         match self {
             Files::Archive => {
                 let _ = std::fs::remove_dir_all(staging);
-                downloads::extract(archive, staging, progress).map(|_| ())
+                downloads::extract(archive, staging, progress).and_then(|_| downloads::drop_links_out(staging))
             }
             Files::Kdn { .. } => {
                 kryoto_depot::install::forget_progress(staging);

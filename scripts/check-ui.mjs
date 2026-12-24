@@ -1881,6 +1881,40 @@ try {
       await couch.getByRole('region', { name: 'All games' }).waitFor({ state: 'detached' })
     } finally { await pc.close() }
   })
+  await check('a game whose update stopped halfway says so when you press Play, with the button that finishes it', async () => {
+    const pc = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+    pc.on('pageerror', e => failures.push(e.message))
+    await pc.addInitScript(() => { performance.setResourceTimingBufferSize(4000); localStorage.setItem('kryo:runtimes-ask', 'never') })
+    try {
+      await pc.goto(base)
+      await pc.getByRole('complementary', { name: 'Your games' }).waitFor()
+      await pc.evaluate(async () => {
+        const loaded = name => performance.getEntriesByType('resource').map(r => r.name).find(url => url.includes(`/src/lib/${name}.ts`))
+        const bridge = await import(loaded('bridge'))
+        const preview = await import(loaded('preview'))
+        // What put_in.rs says, by where the rest of the update is.
+        window.press = 'Press Resume or Retry in Downloads to finish it.'
+        bridge.useWebBackend({
+          call: (c, a) => (c === 'game_launch' ? Promise.reject(`The last update of Hades stopped halfway, so it cannot start yet. ${window.press}`) : preview.previewCall(c, a)),
+          on: (e, h) => preview.previewBus.on(e, h),
+        })
+      })
+      const hades = pc.getByRole('region', { name: 'Hades', exact: true })
+      await pc.getByRole('complementary', { name: 'Your games' }).getByRole('button', { name: gameRow('Hades') }).first().click()
+      await hades.waitFor()
+      const play = hades.getByRole('button', { name: /^(Play|Retry|Try again)$/ }).first()
+      await play.click()
+      await hades.getByText('stopped halfway', { exact: false }).waitFor()
+      const show = hades.getByRole('button', { name: 'Show in Downloads', exact: true })
+      await show.waitFor()
+      assert.equal(await hades.getByRole('button', { name: 'Reinstall', exact: true }).count(), 0)
+      await pc.evaluate(() => { window.press = 'Press Reinstall to finish it, or use Verify files in its Properties.' })
+      await play.click()
+      await hades.getByText('Verify files in its Properties', { exact: false }).waitFor()
+      await hades.getByRole('button', { name: 'Reinstall', exact: true }).waitFor()
+      assert.equal(await show.count(), 0)
+    } finally { await pc.close() }
+  })
   assert.deepEqual(failures, [])
   console.log('All Desktop UI regressions passed')
 } finally { await browser.close() }
