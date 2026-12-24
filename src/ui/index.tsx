@@ -712,7 +712,7 @@ export function Segmented<T extends string>({
   label?: string
 }) {
   return (
-    <div role="radiogroup" aria-label={label ?? options.map(o => o.label).join(' or ')} className="k-seg relative inline-flex rounded-[min(var(--kryo-radius-pill),19px)] w-fit flex-wrap gap-1 border border-border p-1">
+    <div role="radiogroup" aria-label={label ?? options.map(o => o.label).join(' or ')} className="k-seg relative inline-flex kryo-choices w-fit flex-wrap gap-1 border border-border p-1">
       <SlideInk of="seg" />
       {options.map((o) => (
         <button

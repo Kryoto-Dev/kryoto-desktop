@@ -232,6 +232,9 @@
 
 @utility kryo-radius { border-radius: var(--kryo-radius); }
 @utility kryo-pill { border-radius: var(--kryo-radius-pill); }
+/* Half of one row of choices (Segmented): a pill while they fit on one, and
+   round corners they sit inside when they take two. */
+@utility kryo-choices { border-radius: min(var(--kryo-radius-pill), 19px); }
 @utility kryo-square { border-radius: 0; }
 
 /* kryo.to's home page wall (ui/CoverWall.tsx): anchored a quarter of the way
