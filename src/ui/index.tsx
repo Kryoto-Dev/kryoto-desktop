@@ -60,7 +60,7 @@ export function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div className="k-stat grid gap-1">
       <dt className="text-[10px] uppercase tracking-wider text-muted-foreground">{label}</dt>
-      <dd className="k-stat__value m-0 text-sm tabular-nums text-foreground">{value}</dd>
+      <dd className="k-stat__value m-0 text-sm tabular-nums text-foreground"><bdi>{value}</bdi></dd>
     </div>
   )
 }

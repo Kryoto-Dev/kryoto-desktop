@@ -7,6 +7,10 @@
  * Pure apart from `files`, for the tests beside it.
  */
 
+import type { Translator } from '../i18n/core'
+
+type Tr = Translator['t']
+
 /** What a listed file is (kryo.to lib/release-files-summary.ts `ROLES`). */
 export type FileRole = 'game' | 'emulator-added' | 'emulator-replaced' | 'fix' | 'kryoto' | 'other'
 export type FileProblem = 'missing' | 'broken' | 'changed'
@@ -43,30 +47,27 @@ export type FilesProgress = { gameId: string; done: number; total: number; bytes
 export type RestoreProgress = { gameId: string; text: string; percent: number | null }
 
 /** What each kind of file is, in a few words. */
-export function roleWords(role: FileRole): string {
+export function roleWords(t: Tr, role: FileRole): string {
   switch (role) {
     case 'emulator-added':
-      return 'added by the emulator'
+      return t('game.files.roleAdded')
     case 'emulator-replaced':
-      return "the emulator's Steam file"
+      return t('game.files.roleReplaced')
     case 'fix':
-      return "part of the game's fix"
+      return t('game.files.roleFix')
     case 'kryoto':
-      return "Kryoto's start file"
+      return t('game.files.roleKryoto')
     default:
-      return 'part of the game'
+      return t('game.files.roleGame')
   }
 }
 
 /** The file's own name, without its folder. */
 export const fileName = (path: string) => path.split('/').pop() || path
 
-const plural = (n: number, one: string, many: string) => (n === 1 ? one : many)
-
 /** "2 files are missing", "1 file is damaged". */
-export function countLine(n: number, problem: 'missing' | 'broken'): string {
-  const what = problem === 'missing' ? 'missing' : 'damaged or replaced'
-  return `${n.toLocaleString('en-US')} ${plural(n, 'file is', 'files are')} ${what}`
+export function countLine(t: Tr, n: number, problem: 'missing' | 'broken'): string {
+  return t(problem === 'missing' ? 'game.files.countMissing' : 'game.files.countDamaged', { count: n })
 }
 
 /** Only what raises the card: missing files and broken emulator programs. */
@@ -79,40 +80,42 @@ export function alarms(findings: FileFinding[]): FileFinding[] {
  * "2 files are missing: steam_api64.dll (added by the emulator), PlayGTAV.exe (part of the game)."
  * `max` names at most that many files in each, then "and N more".
  */
-export function plainSummary(findings: FileFinding[], max = 3): string {
+export function plainSummary(t: Tr, findings: FileFinding[], max = 3): string {
   const parts: string[] = []
   for (const problem of ['missing', 'broken'] as const) {
     const these = findings.filter((f) => f.problem === problem)
     if (!these.length) continue
-    const named = these.slice(0, max).map((f) => `${fileName(f.path)} (${roleWords(f.role)})`)
-    const more = these.length > max ? ` and ${these.length - max} more` : ''
-    parts.push(`${countLine(these.length, problem)}: ${named.join(', ')}${more}.`)
+    const named = these.slice(0, max).map((f) => `${fileName(f.path)} (${roleWords(t, f.role)})`)
+    const more = these.length > max ? ` ${t('library.players.andMore', { count: these.length - max })}` : ''
+    parts.push(`${countLine(t, these.length, problem)}: ${named.join(', ')}${more}.`)
   }
   return parts.join(' ')
 }
 
 /** "just now", "5 minutes ago", "on 3 Nov": when the last check ran. */
-export function checkedWhen(at: number, now = Date.now() / 1000): string {
+export function checkedWhen(t: Tr, at: number, now = Date.now() / 1000): string {
   const s = Math.max(0, Math.round(now - at))
-  if (s < 60) return 'just now'
-  if (s < 3600) return `${Math.round(s / 60)} ${plural(Math.round(s / 60), 'minute', 'minutes')} ago`
-  if (s < 86400) return `${Math.round(s / 3600)} ${plural(Math.round(s / 3600), 'hour', 'hours')} ago`
-  return `on ${new Date(at * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`
+  if (s < 60) return t('library.ago.now')
+  if (s < 3600) return t('game.files.minutesAgo', { count: Math.round(s / 60) })
+  if (s < 86400) return t('game.files.hoursAgo', { count: Math.round(s / 3600) })
+  return t('game.files.onDate', { date: new Date(at * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) })
 }
 
 /** What a finished Get the files back says. */
-export function restoredLine(r: FilesRestored): string {
+export function restoredLine(t: Tr, r: FilesRestored): string {
   const back = r.restored.length
   const parts: string[] = []
   if (back) {
-    const from = r.fromArchive === back ? ' from the download Kryoto kept' : r.fromArchive ? `, ${r.fromArchive} from the download Kryoto kept` : ''
-    parts.push(`${back.toLocaleString('en-US')} ${plural(back, 'file is', 'files are')} back${from}.`)
+    if (r.fromArchive === back) parts.push(t('game.files.backAllKept', { count: back }))
+    else if (r.fromArchive) parts.push(t('game.files.backSomeKept', { count: back, kept: r.fromArchive }))
+    else parts.push(t('game.files.back', { count: back }))
   }
   if (r.left.length) {
-    const size = r.downloadSize ? ` (${r.downloadSize})` : ''
     parts.push(
-      `${r.left.length.toLocaleString('en-US')} ${plural(r.left.length, 'file is', 'files are')} not on this PC any more. Downloading the game again${size} brings ${plural(r.left.length, 'it', 'them')} back: your saves and settings stay.`,
+      r.downloadSize
+        ? t('game.files.leftSize', { count: r.left.length, size: r.downloadSize })
+        : t('game.files.left', { count: r.left.length }),
     )
   }
-  return parts.join(' ') || 'Nothing was missing.'
+  return parts.join(' ') || t('game.files.nothingMissing')
 }

@@ -6,6 +6,12 @@ import { cloudSaves, formatAgo, formatBytes, useCloudSavesStatus } from '@/lib/c
 import type { Settings } from '@/lib/settings'
 import { openGame, openStorePage } from '@/lib/window'
 import { KryotoCloudCard, SavePlace } from '@/settings/SavePlace'
+import { useT } from '@/i18n'
+import type { Translator } from '@/i18n/core'
+
+/** Where achievements are kept, then how many games and when: "On this PC, in D:\\Saves · 3 games · synced just now." */
+const withSync = (t: Translator['t'], place: string, ach: { games: number; lastSync: number | null }) =>
+  `${place}${ach.games ? ` · ${t('settings.cloud.gamesSynced', { count: ach.games, when: formatAgo(t, ach.lastSync) })}` : ''}.`
 
 type AchievementsStatus = { perk: boolean | null; games: number; lastSync: number | null; endpoint?: string | null; mode?: 'account' | 'local' | 'patchbay'; localDir?: string | null }
 
@@ -17,6 +23,7 @@ type AchievementsStatus = { perk: boolean | null; games: number; lastSync: numbe
  * what it holds (kryo.to's Support > Cloud), where both can be removed.
  */
 export function CloudPane({ s, set, onManage }: { s: Settings; set: <K extends keyof Settings>(k: K, v: Settings[K]) => void; onManage: () => void }) {
+  const t = useT()
   const status = useCloudSavesStatus()
   const [ach, setAch] = useState<AchievementsStatus | null>(null)
   const [games, setGames] = useState<Awaited<ReturnType<typeof cloudSaves.library>>>([])
@@ -52,113 +59,115 @@ export function CloudPane({ s, set, onManage }: { s: Settings; set: <K extends k
         <div className="kryo-radius grid content-start gap-2 border border-border p-4">
           <span className="flex items-center gap-2 text-xs font-bold text-foreground">
             <Trophy className="size-3.5" aria-hidden />
-            Achievements
+            {t('settings.overlayNotices.kind.achievement')}
           </span>
           <p className="text-[11px] leading-relaxed text-muted-foreground">
             {ach?.mode === 'local'
-              ? `On this PC, in ${ach.localDir ?? 'your folder'}${ach.games ? ` · ${ach.games} game${ach.games === 1 ? '' : 's'} · synced ${formatAgo(ach.lastSync)}` : ''}.`
+              ? withSync(t, ach.localDir ? t('settings.cloud.inFolder', { folder: ach.localDir }) : t('settings.cloud.inYourFolder'), ach)
               : ach?.endpoint
-              ? `On your own server, ${ach.endpoint}${ach.games ? ` · ${ach.games} game${ach.games === 1 ? '' : 's'} · synced ${formatAgo(ach.lastSync)}` : ''}.`
+              ? withSync(t, t('settings.cloud.onServer', { endpoint: ach.endpoint }), ach)
               : ach?.perk === false
-              ? 'A supporter perk: every achievement you unlock, kept on your account.'
+              ? t('settings.cloud.achievementsPerk')
               : ach?.games
-                ? `${ach.games} game${ach.games === 1 ? '' : 's'} on your account · synced ${formatAgo(ach.lastSync)}`
-                : 'Saved to your account as you unlock them.'}
+                ? t('settings.cloud.gamesOnAccount', { count: ach.games, when: formatAgo(t, ach.lastSync) })
+                : t('settings.cloud.achievementsSaved')}
           </p>
         </div>
         <div className="kryo-radius grid content-start gap-2 border border-border p-4">
           <span className="flex items-center gap-2 text-xs font-bold text-foreground">
             <Cloud className="size-3.5" aria-hidden />
-            Saves
+            {t('game.saves.saves')}
           </span>
           {!feature ? (
-            <p className="text-[11px] leading-relaxed text-muted-foreground">Keep versions of your saves on this PC or on your own server below.</p>
+            <p className="text-[11px] leading-relaxed text-muted-foreground">{t('settings.cloud.savesBelow')}</p>
           ) : status?.endpoint && !total ? (
-            <p className="text-[11px] leading-relaxed text-muted-foreground">On your own server, {status.endpoint}.</p>
+            <p className="text-[11px] leading-relaxed text-muted-foreground">{t('settings.cloud.ownServer', { endpoint: status.endpoint })}</p>
           ) : perk === false ? (
-            <p className="text-[11px] leading-relaxed text-muted-foreground">A supporter perk: your game saves on your account, back on any PC you play on.</p>
+            <p className="text-[11px] leading-relaxed text-muted-foreground">{t('settings.cloud.savesPerk')}</p>
           ) : total ? (
             <>
               <AsciiBar fraction={Math.min(1, used / total)} cells={24} />
               <Caption>
-                {status?.mode === 'local' ? 'On this PC · ' : status?.endpoint ? `${status.endpoint} · ` : ''}
-                {formatBytes(used)} of {formatBytes(total)} · {status?.usage?.games ?? 0} game{status?.usage?.games === 1 ? "" : "s"} · synced {formatAgo(status?.lastSync)}
+                {status?.mode === 'local' ? `${t('shell.search.onThisPc')} · ` : status?.endpoint ? `${status.endpoint} · ` : ''}
+                {t('downloads.page.sizeOf', { received: formatBytes(used), total: formatBytes(total) })} ·{' '}
+                {t('settings.cloud.gamesSynced', { count: status?.usage?.games ?? 0, when: formatAgo(t, status?.lastSync) })}
               </Caption>
             </>
           ) : (
-            <p className="text-[11px] text-muted-foreground">Checking your account…</p>
+            <p className="text-[11px] text-muted-foreground">{t('settings.cloud.checkingYourAccount')}</p>
           )}
         </div>
       </div>
       {error ? <p role="alert" className="text-xs text-destructive">{error}</p> : null}
 
-      <Section title="Where your saves are kept" hint="Versions of each game's saves, to go back to any of them. On this PC and on your own server they are free for everyone.">
+      <Section title={t('settings.cloud.whereYourSavesAreKept')} anchor="where-your-saves-are-kept" hint={t('settings.cloud.savesHint')}>
         <SavePlace what="saves" />
       </Section>
-      <Section title="Where your achievements are kept" hint="Unlocked achievements, put back into a game that lost them (a reinstall, another copy). They go in the same folder as your saves when kept on this PC.">
+      <Section title={t('settings.cloud.whereYourAchievementsAreKept')} anchor="where-your-achievements-are-kept" hint={t('settings.cloud.achievementsHint')}>
         <SavePlace what="achievements" />
       </Section>
       <KryotoCloudCard />
 
       {(perk === false && status?.mode === 'account') || (ach?.perk === false && (ach.mode ?? 'account') === 'account') ? (
         <Button size="sm" variant="primary" className="justify-self-start" onClick={() => openStorePage('/donate')}>
-          Become a supporter
+          {t('settings.cloud.becomeASupporter')}
         </Button>
       ) : null}
 
       {feature ? (
         <>
-          <Section title="Save versions" hint="Kryoto Desktop keeps a new version of a game's saves when it closes, and puts newer saves back before it starts (from another PC, or after a reinstall). What a restore replaces is kept on this PC first.">
+          <Section title={t('game.saves.saveVersions')} anchor="save-versions" hint={t('settings.cloud.versionsHint')}>
             <Check
               checked={s.cloudSaves}
               onChange={(v) => set('cloudSaves', v)}
-              label={status?.mode === 'local' ? `Keep versions of game saves in ${status.localDir ?? 'my folder'}` : status?.endpoint ? `Sync game saves with ${status.endpoint}` : 'Sync game saves with my kryo.to account'}
+              label={status?.mode === 'local' ? status.localDir ? t('settings.cloud.keepIn', { folder: status.localDir }) : t('settings.cloud.keepInMyFolder') : status?.endpoint ? t('settings.cloud.syncWith', { endpoint: status.endpoint }) : t('settings.cloud.syncAccount')}
             />
-            <Check checked={s.cloudSavesOnExit} disabled={!s.cloudSaves} onChange={(v) => set('cloudSavesOnExit', v)} label="Back up a game's saves when it closes" />
+            <Check checked={s.cloudSavesOnExit} disabled={!s.cloudSaves} onChange={(v) => set('cloudSavesOnExit', v)} label={t('settings.cloud.backUpAGamesSaves')} />
           </Section>
           <details className="group grid">
             <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 text-[10px] uppercase tracking-wider text-muted-foreground transition-colors hover:text-foreground">
               <ChevronDown className="size-3 transition-transform group-open:rotate-180" aria-hidden />
-              More options
+              {t('settings.cloud.moreOptions')}
             </summary>
             <div className="grid gap-7 pt-5">
-          <Section title="Newer saves from another PC">
+          <Section title={t('settings.cloud.newerSavesFromAnotherPc')} anchor="newer-saves-from-another-pc">
             <Segmented
-              label="Newer saves from another PC"
+              label={t('settings.cloud.newerSavesFromAnotherPc')}
               value={s.cloudSavesRestore}
               options={[
-                { value: 'auto', label: 'Put them here' },
-                { value: 'ask', label: 'Ask me first' },
+                { value: 'auto', label: t('shell.cloudSaves.putHere') },
+                { value: 'ask', label: t('settings.cloud.askMeFirst') },
               ]}
               onChange={(v) => set('cloudSavesRestore', v)}
             />
           </Section>
           <Section
-            title="Finding saves"
-            hint="Known locations come from PCGamingWiki (through the Ludusavi project), the game's emulator and engine, and other players. For the rest, Kryoto Desktop watches the game while it runs. Shared locations are folder names only, never your files or your user name."
+            title={t('settings.cloud.findingSaves')}
+            anchor="finding-saves"
+            hint={t('settings.cloud.findingHint')}
           >
-            <Check checked={s.cloudSavesDetect} disabled={!s.cloudSaves} onChange={(v) => set('cloudSavesDetect', v)} label="Watch games while they run to find their saves" />
+            <Check checked={s.cloudSavesDetect} disabled={!s.cloudSaves} onChange={(v) => set('cloudSavesDetect', v)} label={t('settings.cloud.watch')} />
             <Segmented
-              label="How to find saves"
+              label={t('settings.cloud.howToFindSaves')}
               value={s.cloudSavesFind}
               options={[
-                { value: 'precise', label: 'Precise' },
-                { value: 'smart', label: 'Smart' },
+                { value: 'precise', label: t('settings.cloud.precise') },
+                { value: 'smart', label: t('settings.cloud.smart') },
               ]}
               onChange={(v) => set('cloudSavesFind', v)}
             />
             <p className="text-[11px] leading-relaxed text-muted-foreground">
               {s.cloudSavesFind === 'precise'
-                ? 'The first time you play a game, Windows asks you once to let Kryoto Desktop see exactly which files that game writes. Say no and Smart is used for that game.'
-                : 'No administrator needed. A folder counts only when the game had files open in it, or it is named after the game, its developer, or in the game’s own files.'}
+                ? t('settings.cloud.preciseHint')
+                : t('settings.cloud.smartHint')}
             </p>
             {status?.mode !== 'account' ? null : (
-              <Check checked={s.cloudSavesShare} disabled={!s.cloudSaves || !s.cloudSavesDetect} onChange={(v) => set('cloudSavesShare', v)} label="Share the save folders found, so other players' games find theirs" />
+              <Check checked={s.cloudSavesShare} disabled={!s.cloudSaves || !s.cloudSavesDetect} onChange={(v) => set('cloudSavesShare', v)} label={t('settings.cloud.share')} />
             )}
           </Section>
-          <Section title="Backups kept on this PC" hint="Each game keeps this many copies of saves a restore replaced.">
+          <Section title={t('settings.cloud.backupsKeptOnThisPc')} anchor="backups-kept-on-this-pc" hint={t('settings.cloud.localHint')}>
             <Segmented
-              label="Local backups per game"
+              label={t('settings.cloud.localBackupsPerGame')}
               value={String(s.cloudSavesKeepLocal)}
               options={['3', '5', '10'].map((v) => ({ value: v, label: v }))}
               onChange={(v) => set('cloudSavesKeepLocal', Number(v))}
@@ -167,18 +176,18 @@ export function CloudPane({ s, set, onManage }: { s: Settings; set: <K extends k
             </div>
           </details>
           {notable.length ? (
-            <Section title="Games">
+            <Section title={t('shell.search.games')} anchor="games">
               <ul className="kryo-radius divide-y divide-border overflow-hidden border border-border">
                 {notable.slice(0, 50).map((g) => (
                   <li key={g.id} className="flex items-center gap-3 p-3 text-xs">
                     <span className="min-w-0 grow truncate text-foreground">{g.title}</span>
                     <span className={g.conflict || g.error || g.tooBig ? 'flex min-w-0 items-center gap-1.5 text-destructive' : 'shrink-0 text-muted-foreground'}>
                       {g.conflict || g.error || g.tooBig ? <AlertTriangle className="size-3" aria-hidden /> : null}
-                      {g.conflict ? 'Two sets of newer saves' : g.tooBig ? 'Too big to back up' : g.error ? g.error : `Backed up ${formatAgo(g.lastBackupAt)}`}
+                      {g.conflict ? t('settings.cloud.twoSetsOfNewerSaves') : g.tooBig ? t('settings.cloud.tooBigToBackUp') : g.error ? g.error : t('settings.cloud.backedUp', { when: formatAgo(t, g.lastBackupAt) })}
                     </span>
                     {g.conflict || g.error || g.tooBig ? (
                       <Button size="sm" className="shrink-0" onClick={() => openGame(g.id, g.tooBig ? 'game-saves-fix' : 'game-saves')}>
-                        Resolve
+                        {t('settings.cloud.resolve')}
                       </Button>
                     ) : null}
                   </li>
@@ -191,7 +200,7 @@ export function CloudPane({ s, set, onManage }: { s: Settings; set: <K extends k
 
       {status?.mode === 'account' ? (
         <Button size="sm" className="justify-self-start" onClick={onManage}>
-          What is on my account
+          {t('settings.cloud.whatIsOnMyAccount')}
           <ArrowRight className="size-3" aria-hidden />
         </Button>
       ) : null}

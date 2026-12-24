@@ -4,6 +4,7 @@ import { Button, Segmented } from '@/ui'
 import { call, errorText } from '@/lib/bridge'
 import { isWindowsHost } from '@/lib/library'
 import { cn } from '@/lib/utils'
+import { useT } from '@/i18n'
 
 /** src-tauri defender.rs `DefenderStatus`. */
 export type DefenderStatus = Status
@@ -48,6 +49,7 @@ export async function defenderDone(): Promise<boolean> {
  * with each path to copy.
  */
 export function DefenderSection({ compact = false }: { compact?: boolean }) {
+  const t = useT()
   const [status, setStatus] = useState<Status | null>(null)
   const [kind, setKind] = useState<Kind>('folders')
   const [script, setScript] = useState<string | null>(null)
@@ -74,9 +76,9 @@ export function DefenderSection({ compact = false }: { compact?: boolean }) {
 
   if (!isWindowsHost()) return null
   if (error && !status) return <p className="text-[11px] text-destructive">{error}</p>
-  if (!status) return <p className="text-[11px] text-muted-foreground">Asking Windows Security…</p>
+  if (!status) return <p className="text-[11px] text-muted-foreground">{t('settings.defender.asking')}</p>
   if (!status.supported) {
-    return <p className="text-[11px] leading-relaxed text-muted-foreground">Windows Security&apos;s settings cannot be reached on this PC, so there is nothing for Kryoto to change here.</p>
+    return <p className="text-[11px] leading-relaxed text-muted-foreground">{t('settings.defender.cannotReach')}</p>
   }
 
   const paths = kind === 'drives' ? status.drives : status.folders
@@ -88,10 +90,10 @@ export function DefenderSection({ compact = false }: { compact?: boolean }) {
       <div className="flex flex-wrap items-center gap-3">
         <p className="flex items-center gap-2 text-[11px] text-success">
           <ShieldCheck className="size-3.5" />
-          Windows Security skips your game folders.
+          {t('settings.defender.skips')}
         </p>
         <Button size="sm" variant="ghost" onClick={() => setDetails(true)}>
-          Details
+          {t('settings.defender.details')}
         </Button>
       </div>
     )
@@ -123,28 +125,27 @@ export function DefenderSection({ compact = false }: { compact?: boolean }) {
   return (
     <div className={cn('grid w-full gap-3 text-left', compact && 'gap-2.5')}>
       <p className="text-xs leading-relaxed text-muted-foreground">
-        Windows Security scans every file a game unpacks as it is written. That slows downloads and unpacking, and it can delete files a game needs to run
-        (a false alarm on the files that let a game start without its store). Kryoto can ask Windows to skip your game folders.
+        {t('settings.defender.intro')}
       </p>
       <p className="text-[11px] leading-relaxed text-warning">
-        The risk: nothing in those folders is scanned any more, so a harmful file in them would not be caught. Only exclude folders that hold games, and keep
-        Windows Security on for everything else.
+        {t('settings.defender.risk')}
       </p>
 
       {someoneElse ? (
         <p className="kryo-radius border border-border bg-card px-3 py-2 text-[11px] leading-relaxed text-muted-foreground">
-          {status.others.length > 0 ? `${status.others.join(', ')} ${status.others.length === 1 ? 'protects' : 'protect'} this PC` : 'Another antivirus protects this PC'}
-          {status.passive ? ', so Windows Security is not the one scanning: its exclusions would change nothing.' : '. If it scans your games too, add the same folders in its own settings.'}
+          {status.others.length > 0
+            ? t(status.passive ? 'settings.defender.othersPassive' : 'settings.defender.others', { count: status.others.length, names: status.others.join(', ') })
+            : t(status.passive ? 'settings.defender.anotherPassive' : 'settings.defender.another')}
         </p>
       ) : null}
 
       {status.drives.length > 0 ? (
         <Segmented
-          label="What to exclude"
+          label={t('settings.defender.whatToExclude')}
           value={kind}
           options={[
-            { value: 'folders', label: 'Game folders' },
-            { value: 'drives', label: status.drives.length === 1 ? 'The whole drive' : 'The whole drives' },
+            { value: 'folders', label: t('settings.defender.gameFolders') },
+            { value: 'drives', label: t('settings.defender.wholeDrives', { count: status.drives.length }) },
           ]}
           onChange={(v) => {
             setKind(v)
@@ -163,21 +164,21 @@ export function DefenderSection({ compact = false }: { compact?: boolean }) {
       {allDone ? (
         <p className="flex items-center gap-2 text-[11px] text-success">
           <ShieldCheck className="size-3.5" />
-          Windows Security already skips {paths.length === 1 ? 'this' : 'these'}.
+          {t('settings.defender.alreadySkips', { count: paths.length })}
         </p>
       ) : (
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="primary" disabled={busy || status.passive || paths.length === 0} onClick={() => add()}>
             <ShieldCheck className="size-3" />
-            {busy ? 'Waiting for Windows' : 'Add to Windows Security exclusions'}
+            {busy ? t('settings.defender.waiting') : t('settings.defender.add')}
           </Button>
           <Button size="sm" variant="ghost" onClick={() => showScript()}>
             <ChevronDown className={cn('size-3 transition-transform', script !== null && 'rotate-180')} />
-            What it runs
+            {t('settings.defender.whatItRuns')}
           </Button>
         </div>
       )}
-      {!allDone ? <p className="text-[10px] text-muted-foreground">Windows asks for administrator permission first. Nothing else on your PC changes.</p> : null}
+      {!allDone ? <p className="text-[10px] text-muted-foreground">{t('settings.defender.asksPermission')}</p> : null}
       {script !== null ? (
         <pre className="kryo-radius max-h-48 select-text overflow-auto border border-border bg-background p-3 font-mono text-[10px] leading-relaxed text-muted-foreground">{script}</pre>
       ) : null}
@@ -185,7 +186,7 @@ export function DefenderSection({ compact = false }: { compact?: boolean }) {
       {result?.ok ? (
         <p className="flex items-center gap-2 text-[11px] text-success">
           <Tick className="size-3.5" />
-          Added. Windows Security now skips {paths.length === 1 ? 'it' : 'them'}.
+          {t('settings.defender.added', { count: paths.length })}
         </p>
       ) : null}
       {error ? <p className="text-[11px] text-destructive">{error}</p> : null}
@@ -195,14 +196,15 @@ export function DefenderSection({ compact = false }: { compact?: boolean }) {
 }
 
 function PathRow({ path, state }: { path: string; state: boolean | null }) {
+  const t = useT()
   const [copied, setCopied] = useState(false)
   return (
     <li className="kryo-radius flex items-center gap-2 border border-border px-3 py-1.5">
       <span className="min-w-0 grow select-text truncate font-mono text-[11px] text-foreground">{path}</span>
-      {state !== null ? <span className={cn('shrink-0 text-[10px] uppercase tracking-wider', state ? 'text-success' : 'text-muted-foreground')}>{state ? 'Excluded' : 'Scanned'}</span> : null}
+      {state !== null ? <span className={cn('shrink-0 text-[10px] uppercase tracking-wider', state ? 'text-success' : 'text-muted-foreground')}>{state ? t('settings.defender.excluded') : t('settings.defender.scanned')}</span> : null}
       <button
         type="button"
-        aria-label={`Copy ${path}`}
+        aria-label={t('settings.defender.copyPath', { path })}
         onClick={() =>
           void navigator.clipboard.writeText(path).then(() => {
             setCopied(true)
@@ -219,21 +221,22 @@ function PathRow({ path, state }: { path: string; state: boolean | null }) {
 
 /** When Kryoto cannot do it: why, and the same thing by hand in Windows Security. */
 export function ManualSteps({ reason, message, paths }: { reason: Result['reason']; message: string | null; paths: string[] }) {
+  const t = useT()
   const why =
     reason === 'declined'
-      ? 'The administrator prompt was declined, so nothing changed.'
+      ? t('settings.defender.declined')
       : reason === 'blocked'
-        ? `Windows refused the change${message ? ` (${message})` : ''}. On a PC where an organisation, Tamper Protection or another antivirus manages Windows Security, only it can add exclusions.`
-        : `It did not work${message ? `: ${message}` : ''}.`
+        ? `${message ? t('settings.defender.refusedWhy', { reason: message }) : t('settings.defender.refused')} ${t('settings.defender.managed')}`
+        : message ? t('settings.defender.failedWhy', { reason: message }) : t('settings.defender.failed')
   return (
     <div className="kryo-radius grid gap-2 border border-border bg-card p-3 text-[11px] leading-relaxed text-muted-foreground">
       <p className="text-foreground">{why}</p>
-      <p>To add them yourself:</p>
+      <p>{t('settings.defender.byHand')}</p>
       <ol className="grid list-decimal gap-1 pl-5">
-        <li>Open Start, type Windows Security, and open it.</li>
-        <li>Go to Virus &amp; threat protection, then Manage settings under Virus &amp; threat protection settings.</li>
-        <li>Scroll to Exclusions and choose Add or remove exclusions. Allow the administrator prompt.</li>
-        <li>Choose Add an exclusion, then Folder, and pick each of these (copy a path into the folder box):</li>
+        <li>{t('settings.defender.step1')}</li>
+        <li>{t('settings.defender.step2')}</li>
+        <li>{t('settings.defender.step3')}</li>
+        <li>{t('settings.defender.step4')}</li>
       </ol>
       <ul className="grid gap-1.5">
         {paths.map((p) => (

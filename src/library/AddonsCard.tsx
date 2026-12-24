@@ -124,7 +124,7 @@ export function AddonsCard({
     setConfirm({
       kind: 'addon',
       file: a.file,
-      label: isDlc(a) ? dlcName(a.label) : isLanguagePack(a) ? `the ${packName(a.label)} language pack` : a.label,
+      label: isDlc(a) ? dlcName(a.label) : isLanguagePack(a) ? t('library.addons.languagePack', { language: packName(a.label) }) : a.label,
       count: a.files.length,
       replaced: a.replaced?.length,
     })
@@ -204,7 +204,7 @@ export function AddonsCard({
     const d = rowFor(a)
     if (d && (isActive(d) || d.status === 'paused')) {
       const queued = d.status === 'queued'
-      const text = d.status === 'paused' ? 'Paused in Downloads' : queued ? 'Waiting its turn in Downloads' : `${phaseOf(d)}${d.total && d.status === 'downloading' ? ` · ${formatBytes(d.received)} of ${formatBytes(d.total)}` : ''}`
+      const text = d.status === 'paused' ? t('kdn.parts.paused') : queued ? t('kdn.parts.queued') : `${phaseOf(t, d)}${d.total && d.status === 'downloading' ? ` · ${t('downloads.page.sizeOf', { received: formatBytes(d.received), total: formatBytes(d.total) })}` : ''}`
       return (
         <Row
           key={key}
@@ -215,7 +215,7 @@ export function AddonsCard({
             d.status === 'paused' ? (
               <Button size="sm" onClick={() => void downloads.resume(d.id).catch((e) => setError(errorText(e)))}>
                 <Download className="size-3" />
-                Resume
+                {t('downloads.preloads.resume')}
               </Button>
             ) : (
               <AsciiBar fraction={queued || d.status === 'resolving' ? null : progressOf(d)} cells={12} className="text-muted-foreground" />
@@ -226,14 +226,14 @@ export function AddonsCard({
     }
     if (d?.status === 'installed') {
       // Landed; the library's own record follows a moment later.
-      return <Row key={key} title={title} sub="Installed" action={<CheckCircle2 className="size-4 text-primary" aria-label="Installed" />} />
+      return <Row key={key} title={title} sub={t('library.addons.installed')} action={<CheckCircle2 className="size-4 text-primary" aria-label={t('library.addons.installed')} />} />
     }
     if (d?.status === 'failed') {
       return (
         <Row
           key={key}
           title={title}
-          sub={d.error ?? 'It stopped.'}
+          sub={d.error ?? t('library.addons.stopped')}
           tone="error"
           action={
             d.locked ? (
@@ -241,12 +241,12 @@ export function AddonsCard({
             ) : needsWindow(d.error) ? (
               <Button size="sm" onClick={onGet}>
                 <ExternalLink className="size-3" />
-                Download window
+                {t('library.addons.downloadWindow')}
               </Button>
             ) : (
               <Button size="sm" onClick={() => void downloads.resume(d.id).catch((e) => setError(errorText(e)))}>
                 <RotateCw className="size-3" />
-                Retry
+                {t('chat.setup.retry')}
               </Button>
             )
           }
@@ -273,18 +273,18 @@ export function AddonsCard({
     const update = newer(a)
     const d = update && rowFor(update)
     // Going, stopped or just landed: the same row an add-on being added has.
-    if (update && d) return offerRow(update, title, undefined, 'Update')
+    if (update && d) return offerRow(update, title, undefined, t('updates.fact'))
     return (
       <Row
         key={a.file}
         title={title}
-        sub={update ? `${sub} · update available` : sub}
+        sub={update ? t('library.addons.updateAvailable', { line: sub }) : sub}
         action={
           <span className="flex items-center gap-2">
             {update ? (
               <Button size="sm" busy={adding.has(String(update.id))} disabled={!!busy} onClick={() => void add(String(update.id), [update])}>
                 <Download className="size-3" />
-                Update
+                {t('updates.fact')}
               </Button>
             ) : null}
             <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => undo(a)}>
@@ -301,7 +301,7 @@ export function AddonsCard({
 
   return (
     <Card className="grid gap-4">
-      <Label>{dlcOffers.length + dlcApplied.length > 0 || parts.some((p) => p.id.startsWith('dlc:')) ? 'Add-ons & DLC' : 'Add-ons'}</Label>
+      <Label>{dlcOffers.length + dlcApplied.length > 0 || parts.some((p) => p.id.startsWith('dlc:')) ? t('library.addons.headingDlc') : t('library.addons.heading')}</Label>
 
       <GameParts game={game} choices={parts} />
 
@@ -311,20 +311,20 @@ export function AddonsCard({
       {packOffers.length + packsApplied.length > 0 ? (
         <div className="grid gap-2">
           <Caption>
-            Languages · {[packsApplied.length ? `${packsApplied.length} installed` : '', packOffers.length ? `${packOffers.length} to add` : ''].filter(Boolean).join(' · ')}
+            {[t('kdn.parts.languages'), packsApplied.length ? t('library.addons.countInstalled', { count: packsApplied.length }) : '', packOffers.length ? t('library.addons.countToAdd', { count: packOffers.length }) : ''].filter(Boolean).join(' · ')}
           </Caption>
           {packOffers.length > 0 ? (
             <p className="text-xs leading-relaxed text-muted-foreground">
-              Adding one also sets the game&apos;s Language in Properties once it is in, unless you picked one there.
+              {t('library.addons.languageHint')}
             </p>
           ) : null}
-          {packsApplied.map((a) => appliedRow(a, packName(a.label), 'Installed', 'Remove'))}
+          {packsApplied.map((a) => appliedRow(a, packName(a.label), t('library.addons.installed'), t('chat.security.remove')))}
           {packOffers.map((a) =>
             offerRow(
               a,
               packName(a.label),
-              [preferred !== null && packLanguage(a) === preferred ? 'Your language' : '', a.download_size ?? ''].filter(Boolean).join(' · ') || undefined,
-              'Add',
+              [preferred !== null && packLanguage(a) === preferred ? t('library.addons.yourLanguage') : '', a.download_size ?? ''].filter(Boolean).join(' · ') || undefined,
+              t('shell.previewReport.addFile'),
             ),
           )}
         </div>
@@ -336,49 +336,49 @@ export function AddonsCard({
         <div className="grid gap-2">
           <div className="flex items-center gap-3">
             <Caption className="grow">
-              DLC · {[dlcApplied.length ? `${dlcApplied.length} installed` : '', dlcOffers.length ? `${dlcOffers.length} not installed` : ''].filter(Boolean).join(' · ')}
+              DLC · {[dlcApplied.length ? t('library.addons.countInstalled', { count: dlcApplied.length }) : '', dlcOffers.length ? t('library.addons.countNotInstalled', { count: dlcOffers.length }) : ''].filter(Boolean).join(' · ')}
             </Caption>
             {dlcIdle.length > 1 ? (
               <Button size="sm" variant="primary" busy={adding.has('all')} onClick={() => void add('all', dlcIdle)}>
                 <Download className="size-3" />
-                Add all {dlcIdle.length} DLC
+                {t('library.addons.addAllDlc', { count: dlcIdle.length })}
               </Button>
             ) : null}
           </div>
-          {dlcApplied.map((a) => appliedRow(a, dlcName(a.label), 'Installed', 'Remove'))}
-          {(allDlc ? dlcOffers : dlcOffers.slice(0, DLC_SHOWN)).map((a) => offerRow(a, dlcName(a.label), a.download_size ?? undefined, 'Add'))}
+          {dlcApplied.map((a) => appliedRow(a, dlcName(a.label), t('library.addons.installed'), t('chat.security.remove')))}
+          {(allDlc ? dlcOffers : dlcOffers.slice(0, DLC_SHOWN)).map((a) => offerRow(a, dlcName(a.label), a.download_size ?? undefined, t('shell.previewReport.addFile')))}
           {dlcOffers.length > DLC_SHOWN ? (
             <Button size="sm" variant="ghost" className="justify-self-start" onClick={() => setAllDlc((v) => !v)}>
-              {allDlc ? 'Show fewer' : `Show ${dlcOffers.length - DLC_SHOWN} more DLC`}
+              {allDlc ? t('shots.card.showFewer') : t('library.addons.showMoreDlc', { count: dlcOffers.length - DLC_SHOWN })}
             </Button>
           ) : null}
         </div>
       ) : null}
 
-      {otherOffers.map((a) => offerRow(a, a.label || 'Add-on', [a.note, a.download_size].filter(Boolean).join(' · ') || undefined, 'Add'))}
+      {otherOffers.map((a) => offerRow(a, a.label || t('library.addons.addon'), [a.note, a.download_size].filter(Boolean).join(' · ') || undefined, t('shell.previewReport.addFile')))}
 
-      {otherApplied.map((a) => appliedRow(a, a.label, `Installed · ${a.files.length} file${a.files.length === 1 ? '' : 's'}`, 'Undo'))}
+      {otherApplied.map((a) => appliedRow(a, a.label, t('library.addons.installedFiles', { count: a.files.length }), t('common.undo')))}
 
       {showOnline ? (
         <Row
-          title="Kryoto Online on this PC"
+          title={t('library.addons.onlineHere')}
           sub={
             game.online
-              ? `Set up · version ${game.online.version}`
+              ? t('library.addons.onlineSetUp', { version: game.online.version })
               : kryoOnline
-                ? 'Or use the Online add-on above - either works.'
-                : 'Plays online through Steam, set up here instead of downloaded.'
+                ? t('library.addons.onlineEither')
+                : t('library.addons.onlineIntro')
           }
           action={
             game.online ? (
               <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => setConfirm({ kind: 'online' })}>
                 <Undo2 className="size-3" />
-                Undo
+                {t('common.undo')}
               </Button>
             ) : (
               <Button size="sm" disabled={!!busy} onClick={() => setRepairOpen(true)}>
                 <Globe className="size-3" />
-                {busy === 'online' ? 'Setting up' : 'Set up'}
+                {busy === 'online' ? t('library.addons.settingUp') : t('library.addons.setUp')}
               </Button>
             )
           }
@@ -386,16 +386,16 @@ export function AddonsCard({
       ) : null}
 
       {error ? <p role="alert" className="text-xs text-destructive">{error}</p> : null}
-      {repairOpen ? <Modal title="Repair game" onClose={() => setRepairOpen(false)}><GameRepair gameId={game.id} slug={game.slug} initialOnline onLeave={() => setRepairOpen(false)} /></Modal> : null}
+      {repairOpen ? <Modal title={t('game.page.repairGame')} onClose={() => setRepairOpen(false)}><GameRepair gameId={game.id} slug={game.slug} initialOnline onLeave={() => setRepairOpen(false)} /></Modal> : null}
 
       {confirm ? (
         <Modal
-          title={confirm.kind === 'online' ? 'Remove Kryoto Online' : `Remove ${confirm.label}`}
+          title={confirm.kind === 'online' ? t('library.addons.removeOnline') : t('library.addons.removeName', { name: confirm.label })}
           onClose={() => setConfirm(null)}
           footer={
             <>
               <Button variant="ghost" onClick={() => setConfirm(null)}>
-                Cancel
+                {t('common.cancel')}
               </Button>
               <Button
                 variant="danger"
@@ -414,18 +414,20 @@ export function AddonsCard({
                     })
                 }}
               >
-                Remove
+                {t('chat.security.remove')}
               </Button>
             </>
           }
         >
           <p className="text-xs leading-relaxed text-muted-foreground">
             {confirm.kind === 'online'
-              ? "Deletes Kryoto Online's files and puts back the game's own."
+              ? t('library.addons.removeOnlineBody')
               : confirm.replaced === undefined
                 ? // Applied before Kryoto kept the originals (0.3.0): nothing to put back.
-                  `Deletes the ${confirm.count} file${confirm.count === 1 ? '' : 's'} it added. Files it replaced are not brought back; download the game again if it needs them.`
-                : `Deletes the ${confirm.count} file${confirm.count === 1 ? '' : 's'} it added${confirm.replaced ? ` and puts back the ${confirm.replaced} game file${confirm.replaced === 1 ? '' : 's'} it replaced` : ''}. The game is left as it was before.`}
+                  t('library.addons.removeBodyOld', { count: confirm.count })
+                : confirm.replaced
+                  ? t('library.addons.removeBodyReplaced', { count: confirm.count, replaced: confirm.replaced })
+                  : t('library.addons.removeBody', { count: confirm.count })}
           </p>
         </Modal>
       ) : null}

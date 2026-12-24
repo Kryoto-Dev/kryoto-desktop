@@ -5,6 +5,7 @@ import { NewTag } from '@/ui/FeatureNotice'
 import { Download } from '@/ui/pixel-icons'
 import { chooseLook, LOOK_DEFAULTS, type LookOptions, type Theme } from '@/lib/settings'
 import { TEXT_SIZES, useTextSize, ZOOM_MODIFIER } from '@/lib/text-size'
+import { useT } from '@/i18n'
 
 /** The options as the window shows them now (<html>, stamped by lib/settings.ts), kept up to date. */
 export function useShownLook(): LookOptions {
@@ -36,59 +37,60 @@ export function useShownLook(): LookOptions {
  * stays on this PC. Mode adds Follow kryo.to, which only an app can offer.
  */
 export function LookSection({ signedIn, theme, onTheme }: { signedIn: boolean; theme: Theme; onTheme: (theme: Theme) => void }) {
+  const t = useT()
   const look = useShownLook()
   const [size, pickSize] = useTextSize()
   const pick = (patch: Partial<LookOptions>) => chooseLook(patch, look)
   // Density and contrast are drawn by the New design's stylesheet.
-  const newOnly = look.design === 'classic' ? <span className="normal-case tracking-normal text-muted-foreground/70">(New design only)</span> : null
+  const newOnly = look.design === 'classic' ? <span className="normal-case tracking-normal text-muted-foreground/70">{t('settings.look.newOnly')}</span> : null
   return (
     <div className="grid gap-8">
       <div className="grid gap-3">
-        <ChoiceGroup label="Design" anchor="design" tag={<NewTag id="shelf-design" />}>
-          <Choice selected={look.design === 'shelf'} label="New" hint="The new Kryoto look. Default." onSelect={() => pick({ design: 'shelf' })} />
-          <Choice selected={look.design === 'classic'} label="Classic" hint="How Kryoto looked before." onSelect={() => pick({ design: 'classic' })} />
+        <ChoiceGroup label={t('settings.look.design')} anchor="design" tag={<NewTag id="shelf-design" />}>
+          <Choice selected={look.design === 'shelf'} label={t('settings.look.designNew')} hint={t('settings.look.theNewKryotoLookDefault')} onSelect={() => pick({ design: 'shelf' })} />
+          <Choice selected={look.design === 'classic'} label={t('settings.look.classic')} hint={t('settings.look.howKryotoLookedBefore')} onSelect={() => pick({ design: 'classic' })} />
         </ChoiceGroup>
         {/* Drawn with the window's own stylesheet, so every choice here shows in it at once. */}
         <LookPreview />
-        <p className="text-[11px] text-muted-foreground">{signedIn ? 'Follows your kryo.to account to every app.' : 'Kept on this PC until you sign in.'}</p>
+        <p className="text-[11px] text-muted-foreground">{signedIn ? t('settings.look.followsAccount') : t('settings.look.keptHere')}</p>
       </div>
-      <ChoiceGroup label="Mode" anchor="desktop-theme">
-        <Choice selected={theme === 'account'} label="Follow kryo.to" hint="The mode you picked on kryo.to, under Appearance." onSelect={() => onTheme('account')} />
-        <Choice selected={theme === 'system'} label="System" onSelect={() => onTheme('system')} />
-        <Choice selected={theme === 'light'} label="Light" onSelect={() => onTheme('light')} />
-        <Choice selected={theme === 'dark'} label="Dark" onSelect={() => onTheme('dark')} />
+      <ChoiceGroup label={t('settings.look.mode')} anchor="desktop-theme">
+        <Choice selected={theme === 'account'} label={t('settings.language.followSite')} hint={t('settings.look.followHint')} onSelect={() => onTheme('account')} />
+        <Choice selected={theme === 'system'} label={t('settings.look.system')} onSelect={() => onTheme('system')} />
+        <Choice selected={theme === 'light'} label={t('settings.look.light')} onSelect={() => onTheme('light')} />
+        <Choice selected={theme === 'dark'} label={t('settings.look.dark')} onSelect={() => onTheme('dark')} />
       </ChoiceGroup>
       {size !== null ? (
         <div className="grid gap-2">
-          <ChoiceGroup label="Text size" anchor="text-size">
+          <ChoiceGroup label={t('settings.look.textSize')} anchor="text-size">
             {TEXT_SIZES.map((v) => (
-              <Choice key={v} selected={size === v} label={`${v}%`} hint={TEXT_SIZE_HINTS[v]} onSelect={() => pickSize(v)} />
+              <Choice key={v} selected={size === v} label={`${v}%`} hint={t(TEXT_SIZE_HINTS[v])} onSelect={() => pickSize(v)} />
             ))}
           </ChoiceGroup>
           <p className="text-[11px] leading-relaxed text-muted-foreground">
-            Everything in Kryoto, the Store included. {ZOOM_MODIFIER} + and {ZOOM_MODIFIER} - change it anywhere, and {ZOOM_MODIFIER} 0 goes back to 100%.
+            {t('settings.look.textSizeHint', { key: ZOOM_MODIFIER })}
           </p>
         </div>
       ) : null}
-      <ChoiceGroup label="Density" anchor="density" tag={newOnly}>
-        <Choice selected={look.density === 'comfortable'} label="Comfortable" hint="Room around everything. Default." onSelect={() => pick({ density: 'comfortable' })} />
-        <Choice selected={look.density === 'compact'} label="Compact" hint="Tighter spacing and smaller cards. Buttons stay just as easy to press." onSelect={() => pick({ density: 'compact' })} />
+      <ChoiceGroup label={t('settings.look.density')} anchor="density" tag={newOnly}>
+        <Choice selected={look.density === 'comfortable'} label={t('settings.look.comfortable')} hint={t('settings.look.roomAroundEverythingDefault')} onSelect={() => pick({ density: 'comfortable' })} />
+        <Choice selected={look.density === 'compact'} label={t('settings.look.compact')} hint={t('settings.look.compactHint')} onSelect={() => pick({ density: 'compact' })} />
       </ChoiceGroup>
-      <ChoiceGroup label="Contrast" anchor="contrast" tag={newOnly}>
-        <Choice selected={look.contrast === 'standard'} label="Standard" hint="Default." onSelect={() => pick({ contrast: 'standard' })} />
-        <Choice selected={look.contrast === 'more'} label="More" hint="Stronger borders, clearer secondary text and a thicker focus ring." onSelect={() => pick({ contrast: 'more' })} />
+      <ChoiceGroup label={t('settings.look.contrast')} anchor="contrast" tag={newOnly}>
+        <Choice selected={look.contrast === 'standard'} label={t('settings.look.standard')} hint={t('settings.look.default')} onSelect={() => pick({ contrast: 'standard' })} />
+        <Choice selected={look.contrast === 'more'} label={t('settings.look.contrastMore')} hint={t('settings.look.contrastMoreHint')} onSelect={() => pick({ contrast: 'more' })} />
       </ChoiceGroup>
     </div>
   )
 }
 
-/** kryo.to's words for each size; 150% is Desktop's own, kept on this PC. */
+/** kryo.to's words for each size, as message keys; 150% is Desktop's own, kept on this PC. */
 const TEXT_SIZE_HINTS: Record<(typeof TEXT_SIZES)[number], string> = {
-  90: 'Smaller.',
-  100: 'Default.',
-  112: 'Larger.',
-  125: 'Largest.',
-  150: 'For a screen across the room. Kept on this PC.',
+  90: 'settings.look.smaller',
+  100: 'settings.look.default',
+  112: 'settings.look.larger',
+  125: 'settings.look.largest',
+  150: 'settings.look.acrossRoom',
 }
 
 /**
@@ -100,9 +102,10 @@ const TEXT_SIZE_HINTS: Record<(typeof TEXT_SIZES)[number], string> = {
  * nothing in it can be pressed or reached with Tab.
  */
 function LookPreview() {
+  const t = useT()
   const games = [
-    { title: 'Your next game', size: '12.4 GB' },
-    { title: 'An old favourite', size: '3.1 GB' },
+    { title: t('settings.look.yourNextGame'), size: '12.4 GB' },
+    { title: t('settings.look.anOldFavourite'), size: '3.1 GB' },
   ]
   return (
     <div
@@ -123,7 +126,7 @@ function LookPreview() {
           boxShadow: 'var(--shelf-shadow-3, none)',
         }}
       >
-        Browse
+        {t('shell.menu.browse')}
       </span>
       <div style={{ display: 'grid', gap: 'var(--shelf-grid-gap, 1rem)', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, calc(var(--shelf-card-min, 11rem) + 3rem)), 1fr))' }}>
         {games.map((game) => (
@@ -134,14 +137,14 @@ function LookPreview() {
             />
             <span className="block truncate text-sm font-bold text-foreground">{game.title}</span>
             <span className="block text-xs text-muted-foreground">
-              Ready to play · <span className="tabular-nums">{game.size}</span>
+              {t('settings.look.readyToPlay')} · <span className="tabular-nums">{game.size}</span>
             </span>
             <span className="flex flex-wrap items-center gap-2">
               <Button variant="primary" size="sm">
                 <Download className="size-3" aria-hidden />
-                Download
+                {t('settings.look.download')}
               </Button>
-              <Button size="sm">Wishlist</Button>
+              <Button size="sm">{t('settings.look.wishlist')}</Button>
             </span>
           </Card>
         ))}

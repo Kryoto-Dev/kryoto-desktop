@@ -6,6 +6,7 @@ import { vrApi, type VrStatus } from '@/lib/library'
 import type { Settings } from '@/lib/settings'
 import { openExternal } from '@/lib/window'
 import { cn } from '@/lib/utils'
+import { useT } from '@/i18n'
 
 const STEAMVR_STORE = 'https://store.steampowered.com/app/250820/SteamVR/'
 
@@ -16,6 +17,7 @@ const STEAMVR_STORE = 'https://store.steampowered.com/app/250820/SteamVR/'
  * VR only.
  */
 export function VrPane({ s, set }: { s: Settings; set: <K extends keyof Settings>(k: K, v: Settings[K]) => void }) {
+  const t = useT()
   const [status, setStatus] = useState<VrStatus | null>(null)
   const [error, setError] = useState<string | null>(null)
   const look = () => {
@@ -33,10 +35,10 @@ export function VrPane({ s, set }: { s: Settings; set: <K extends keyof Settings
     <div className="grid gap-7">
       {status.experimental ? (
         <p className="text-xs leading-relaxed text-muted-foreground">
-          VR on Linux is experimental: Kryoto points games at an OpenXR runtime (Monado, WiVRn) when one is installed. SteamVR through Proton is not set up for you.
+          {t('settings.vr.linux')}
         </p>
       ) : null}
-      <Section title="On this PC">
+      <Section title={t('shell.search.onThisPc')} anchor="on-this-pc">
         {status.runtimes.length ? (
           <ul className="kryo-radius grid overflow-hidden border border-border">
             {status.runtimes.map((r) => (
@@ -46,40 +48,40 @@ export function VrPane({ s, set }: { s: Settings; set: <K extends keyof Settings
                   <span className="text-xs text-foreground">{r.name}</span>
                   {r.manifest ? <span className="kryo-ascii-art truncate text-[10px] text-muted-foreground" title={r.manifest}>{r.manifest}</span> : null}
                 </span>
-                {r.active ? <Tag tone="primary">System default</Tag> : null}
-                {r.id === 'steamvr' ? <Tag>{status.steamvrRunning ? 'Running' : 'Not running'}</Tag> : null}
+                {r.active ? <Tag tone="primary">{t('settings.vr.systemDefault')}</Tag> : null}
+                {r.id === 'steamvr' ? <Tag>{status.steamvrRunning ? t('shell.menu.running') : t('settings.vr.notRunning')}</Tag> : null}
               </li>
             ))}
           </ul>
         ) : (
-          <p className="kryo-radius border border-dashed border-border p-4 text-center text-xs text-muted-foreground">No VR runtime found. Install SteamVR, or your headset&apos;s own app (Meta Quest Link).</p>
+          <p className="kryo-radius border border-dashed border-border p-4 text-center text-xs text-muted-foreground">{t('settings.vr.none')}</p>
         )}
         <div className="flex flex-wrap gap-2">
           <Button size="sm" onClick={look}>
             <RotateCw className="size-3" />
-            Look again
+            {t('game.repair.lookAgain')}
           </Button>
           {!status.steamvrInstalled && !status.experimental ? (
             <Button size="sm" variant="primary" onClick={() => openExternal(STEAMVR_STORE)}>
-              Get SteamVR
+              {t('settings.vr.getSteamvr')}
               <ArrowUpRight className="size-3" />
             </Button>
           ) : null}
         </div>
       </Section>
-      <Section title="Runtime VR games use" hint="Most games ask the system's OpenXR runtime. Pick another here to point VR games at it instead.">
+      <Section title={t('settings.vr.runtimeVrGamesUse')} anchor="runtime-vr-games-use" hint={t('settings.vr.runtimeHint')}>
         <Dropdown
           className="w-80"
-          label="VR runtime"
+          label={t('settings.vr.vrRuntime')}
           value={s.vrRuntime}
-          options={[{ value: '', label: "The system's choice" }, ...withManifest.map((r) => ({ value: r.id, label: r.name }))]}
+          options={[{ value: '', label: t('settings.vr.theSystemsChoice') }, ...withManifest.map((r) => ({ value: r.id, label: r.name }))]}
           onChange={(v) => set('vrRuntime', v)}
         />
       </Section>
       {!status.experimental ? (
-        <Section title="Before a VR game">
-          <Check checked={s.vrStartSteamvr} onChange={(v) => set('vrStartSteamvr', v)} label="Start SteamVR first when it is installed" />
-          <Caption className={cn(!status.steamvrInstalled && 'opacity-60')}>For a headset on Quest Link or Air Link, start Link on the headset first.</Caption>
+        <Section title={t('settings.vr.beforeAVrGame')} anchor="before-a-vr-game">
+          <Check checked={s.vrStartSteamvr} onChange={(v) => set('vrStartSteamvr', v)} label={t('settings.vr.startSteamvrFirstWhenIt')} />
+          <Caption className={cn(!status.steamvrInstalled && 'opacity-60')}>{t('settings.vr.linkFirst')}</Caption>
         </Section>
       ) : null}
       {error ? <p className="text-xs text-destructive">{error}</p> : null}

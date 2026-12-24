@@ -168,10 +168,10 @@ export const Sidebar = memo(function Sidebar({
     }
     const rest = by.get('none') ?? []
     return [
-      ...STATUSES.filter((st) => by.has(st)).map((st) => ({ id: `status:${st}`, label: STATUS_LABEL[st], games: by.get(st)! })),
-      ...(rest.length ? [{ id: 'installed', label: by.size > 1 ? 'No status' : 'Installed', games: rest }] : []),
+      ...STATUSES.filter((st) => by.has(st)).map((st) => ({ id: `status:${st}`, label: t(STATUS_LABEL[st]), games: by.get(st)! })),
+      ...(rest.length ? [{ id: 'installed', label: by.size > 1 ? t('library.sidebar.noStatus') : t('library.sidebar.installed'), games: rest }] : []),
     ]
-  }, [own, saved])
+  }, [own, saved, t])
   const launchers = useMemo(() => [...new Set(shownGames.map((g) => g.launcher).filter((l): l is string => !!l))].sort(), [shownGames])
   const bySlug = useMemo(() => new Map(games.filter((g) => g.slug).map((g) => [g.slug!, g])), [games])
   // The saved games the player hid are in the Hidden group too, not on the shelves.
@@ -233,21 +233,21 @@ export const Sidebar = memo(function Sidebar({
     }
   }
   const bulkItems: MenuEntry[] = [
-    { heading: `Move ${picks?.size ?? 0} to` },
-    ...STATUSES.filter((st) => st !== shelf).map((st) => ({ label: STATUS_LABEL[st], onSelect: () => void runBulk(st) })),
+    { heading: t('library.sidebar.moveCountTo', { count: picks?.size ?? 0 }) },
+    ...STATUSES.filter((st) => st !== shelf).map((st) => ({ label: t(STATUS_LABEL[st]), onSelect: () => void runBulk(st) })),
     { separator: true },
-    { label: 'Remove from list', icon: <Trash2 />, onSelect: () => void runBulk(null) },
+    { label: t('library.sidebar.removeFromList'), icon: <Trash2 />, onSelect: () => void runBulk(null) },
   ]
   const shelfOptions = useMemo(() => {
     const count = (st: SavedStatus) => shelved.filter((e) => e.status === st).length
     // "Everything" is what they play; "Not interested" keeps its own shelf.
     const played = shelved.filter((e) => isPlayStatus(e.status))
     return [
-      { value: 'installed' as Shelf, label: 'On this PC', hint: String(games.filter((g) => !g.hidden).length) },
-      ...(played.length ? [{ value: 'saved' as Shelf, label: 'Everything on kryo.to', hint: String(played.length) }] : []),
-      ...STATUSES.filter((st) => count(st) > 0).map((st) => ({ value: st as Shelf, label: STATUS_LABEL[st], hint: String(count(st)) })),
+      { value: 'installed' as Shelf, label: t('shell.search.onThisPc'), hint: String(games.filter((g) => !g.hidden).length) },
+      ...(played.length ? [{ value: 'saved' as Shelf, label: t('library.sidebar.everything'), hint: String(played.length) }] : []),
+      ...STATUSES.filter((st) => count(st) > 0).map((st) => ({ value: st as Shelf, label: t(STATUS_LABEL[st]), hint: String(count(st)) })),
     ]
-  }, [games, shelved])
+  }, [games, shelved, t])
   const design = useDesign()
   const pending = useMemo(
     () => downloads.filter((d) => (isActive(d) || d.status === 'paused') && matches(d.meta.title)),
@@ -280,10 +280,10 @@ export const Sidebar = memo(function Sidebar({
     ]
   }
   const collectionMenu = (c: Collection, missing: number): MenuEntry[] => [
-    { label: 'Open on kryo.to', icon: <ExternalLink />, onSelect: () => onWeb(c.href) },
-    ...(missing ? [{ label: `Install ${missing} missing game${missing === 1 ? '' : 's'}`, icon: <DownloadIcon />, onSelect: () => askInstall(c.id) }] : []),
+    { label: t('library.sidebar.openOnKryoTo'), icon: <ExternalLink />, onSelect: () => onWeb(c.href) },
+    ...(missing ? [{ label: t('library.sidebar.installMissing', { count: missing }), icon: <DownloadIcon />, onSelect: () => askInstall(c.id) }] : []),
     ...moves(c),
-    ...(lists.installed.includes(c.id) ? [{ label: 'Stop watching for new games', onSelect: () => void collections.forget(c.id).catch(() => {}) }] : []),
+    ...(lists.installed.includes(c.id) ? [{ label: t('library.sidebar.stopWatching'), onSelect: () => void collections.forget(c.id).catch(() => {}) }] : []),
   ]
   const catalogRow = (slug: string, title: string, cover: string | null, adult: boolean, indent = false, pickable = false) => {
     const game = bySlug.get(slug)
@@ -315,7 +315,7 @@ export const Sidebar = memo(function Sidebar({
         key={slug}
         type="button"
         aria-current={here ? 'page' : undefined}
-        title={game ? undefined : 'Not on this PC'}
+        title={game ? undefined : t('library.sidebar.notOnThisPc')}
         onClick={() => (game ? onSelect(game.id) : onCatalogGame(slug))}
         onDoubleClick={() => game && onPlay(game)}
         {...gameContext((x, y) => (game ? onContext(game, x, y) : onSavedContext?.({ slug, title, cover: cover ?? '', status: 'plan', updatedAt: '' }, x, y)))}
@@ -328,7 +328,7 @@ export const Sidebar = memo(function Sidebar({
       >
         <Thumb art={game ? [...iconsFor(game), cover] : [cover]} blur={!!adultBlur(adult, showAdult)} title={game?.title ?? title} />
         <span className="min-w-0 grow truncate">{game?.title ?? title}</span>
-        {!game ? <DownloadIcon className="size-3 shrink-0" aria-label="Not installed" /> : null}
+        {!game ? <DownloadIcon className="size-3 shrink-0" aria-label={t('library.sidebar.notInstalled')} /> : null}
       </button>
     )
   }
@@ -352,7 +352,7 @@ export const Sidebar = memo(function Sidebar({
         {running.has(g.id) ? (
           <span className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider text-success">
             <span className="kryo-blink size-1.5 rounded-full bg-success" />
-            Running
+            {t('shell.menu.running')}
           </span>
         ) : updates?.has(g.id) ? (
           <span className="flex shrink-0 items-center gap-1 text-[10px] tabular-nums" title={updateState(t, updates.get(g.id)!)}>
@@ -364,8 +364,8 @@ export const Sidebar = memo(function Sidebar({
       {running.has(g.id) ? (
         <button
           type="button"
-          aria-label={`Stop ${g.title}`}
-          title="Stop"
+          aria-label={t('library.sidebar.stopTitle', { title: g.title })}
+          title={t('game.menu.stop')}
           onClick={() => onStop(g)}
           className="kryo-pill absolute right-1 top-1/2 grid size-7 -translate-y-1/2 place-items-center text-foreground transition-colors hover:bg-foreground hover:text-background"
         >
@@ -395,16 +395,16 @@ export const Sidebar = memo(function Sidebar({
                       {open ? <ChevronDown className="size-3 shrink-0" aria-hidden /> : <ChevronRight className="size-3 shrink-0" aria-hidden />}
                       <span className="min-w-0 grow truncate">{c.name}</span>
                       {lists.updates.some((u) => u.id === c.id) ? <NewDot /> : null}
-                      <span className="shrink-0 text-[10px] tabular-nums" title={`${total - missing} of ${total} on this PC`}>
+                      <span className="shrink-0 text-[10px] tabular-nums" title={t('library.sidebar.hereOfTotal', { here: total - missing, total })}>
                         {total - missing}/{total}
                       </span>
-                      {missing === 0 && lists.installed.includes(c.id) ? <CircleCheck className="size-3 shrink-0" aria-label="Installed" /> : null}
+                      {missing === 0 && lists.installed.includes(c.id) ? <CircleCheck className="size-3 shrink-0" aria-label={t('library.sidebar.installed')} /> : null}
                     </button>
                     {missing > 0 ? (
                       <button
                         type="button"
-                        aria-label={`Install ${c.name}`}
-                        title={`Install ${missing} missing game${missing === 1 ? '' : 's'}`}
+                        aria-label={t('library.home.installTitle', { title: c.name })}
+                        title={t('library.sidebar.installMissing', { count: missing })}
                         onClick={() => askInstall(c.id)}
                         className="kryo-pill absolute right-1 top-1/2 grid size-6 -translate-y-1/2 place-items-center text-muted-foreground transition-colors hover:bg-foreground hover:text-background"
                       >
@@ -413,7 +413,7 @@ export const Sidebar = memo(function Sidebar({
                     ) : null}
                   </div>
                   {open ? shown.map((g: CollectionGame) => catalogRow(g.slug, g.title, bySlug.get(g.slug) ? coverFor(bySlug.get(g.slug)!) : g.cover, bySlug.get(g.slug)?.nsfw ?? g.nsfw, true)) : null}
-                  {open && total === 0 ? <p className="py-1 pl-5 text-[11px] text-muted-foreground">No games yet.</p> : null}
+                  {open && total === 0 ? <p className="py-1 pl-5 text-[11px] text-muted-foreground">{t('library.sidebar.noGamesYet')}</p> : null}
                 </div>
               )
             })
@@ -422,7 +422,7 @@ export const Sidebar = memo(function Sidebar({
     ) : null
 
   return (
-    <aside aria-label="Your games" className={cn('k-sidebar flex min-h-0 w-72 shrink-0 flex-col border-r border-border bg-card/40', className)}>
+    <aside aria-label={t('library.sidebar.yourGames')} className={cn('k-sidebar flex min-h-0 w-72 shrink-0 flex-col border-r border-border bg-card/40', className)}>
       <div className="grid gap-2 p-3">
         <button
           type="button"
@@ -434,7 +434,7 @@ export const Sidebar = memo(function Sidebar({
           )}
         >
           <Home className="size-3.5" />
-          Home
+          {t('shell.menu.home')}
         </button>
         <div className="flex min-w-0 gap-2">
         <label className="kryo-pill flex h-9 min-w-0 grow items-center gap-2 border border-border bg-background px-3 text-muted-foreground focus-within:border-foreground">
@@ -449,8 +449,8 @@ export const Sidebar = memo(function Sidebar({
               if (query) setQuery('')
               else e.currentTarget.blur()
             }}
-            placeholder="Search your games (Ctrl+F)"
-            aria-label="Search your games"
+            placeholder={t('library.sidebar.searchPlaceholder')}
+            aria-label={t('shell.menu.searchGames')}
             className="kryo-square min-w-0 grow bg-transparent text-xs text-foreground outline-none placeholder:text-muted-foreground"
           />
         </label>
@@ -469,7 +469,7 @@ export const Sidebar = memo(function Sidebar({
 
       {shelfOptions.length > 1 ? (
         <div className="px-3 pb-1">
-          <Dropdown label="Show" value={shelf} options={shelfOptions} onChange={setShelf} />
+          <Dropdown label={t('library.sidebar.show')} value={shelf} options={shelfOptions} onChange={setShelf} />
         </div>
       ) : null}
 
@@ -477,7 +477,7 @@ export const Sidebar = memo(function Sidebar({
         {shelf !== 'installed' ? (
           <>
             <Group
-              label={shelf === 'saved' ? 'On kryo.to' : STATUS_LABEL[shelf]}
+              label={shelf === 'saved' ? t('library.sidebar.onKryoTo') : t(STATUS_LABEL[shelf])}
               count={listed.length}
               open={isOpen('shelf', true)}
               onToggle={() => flip('shelf')}
@@ -486,8 +486,8 @@ export const Sidebar = memo(function Sidebar({
                   <button
                     type="button"
                     aria-pressed={selecting}
-                    aria-label={selecting ? 'Stop selecting' : 'Select games'}
-                    title={selecting ? 'Stop selecting' : 'Select games to move them all at once'}
+                    aria-label={selecting ? t('library.sidebar.stopSelecting') : t('library.sidebar.selectGames')}
+                    title={selecting ? t('library.sidebar.stopSelecting') : t('library.sidebar.selectHint')}
                     onClick={() => setPicks((p) => (p ? null : new Set()))}
                     className={cn('kryo-pill grid size-5 place-items-center transition-colors hover:bg-secondary hover:text-foreground', selecting ? 'text-foreground' : 'text-muted-foreground')}
                   >
@@ -498,9 +498,9 @@ export const Sidebar = memo(function Sidebar({
             />
             {selecting && isOpen('shelf', true) ? (
               <div className="mb-1 flex flex-wrap items-center gap-1 px-2 py-1 text-[11px] text-muted-foreground">
-                <span className="mr-auto tabular-nums text-foreground" aria-live="polite">{picks!.size} selected</span>
+                <span className="mr-auto tabular-nums text-foreground" aria-live="polite">{t('library.sidebar.selected', { count: picks!.size })}</span>
                 <button type="button" onClick={() => setPicks(allPicked ? new Set() : new Set(listed.map((e) => e.slug)))} className="kryo-pill px-1.5 py-0.5 hover:bg-secondary hover:text-foreground">
-                  {allPicked ? 'Clear' : 'All'}
+                  {allPicked ? t('library.sidebar.clear') : t('library.sidebar.all')}
                 </button>
                 <button
                   type="button"
@@ -511,7 +511,7 @@ export const Sidebar = memo(function Sidebar({
                   }}
                   className="kryo-pill border border-border px-1.5 py-0.5 text-foreground hover:bg-secondary disabled:opacity-50"
                 >
-                  Move to…
+                  {t('library.sidebar.moveTo')}
                 </button>
               </div>
             ) : null}
@@ -521,7 +521,7 @@ export const Sidebar = memo(function Sidebar({
                   return catalogRow(e.slug, e.title, game ? coverFor(game) : e.cover || null, game ? game.nsfw : isAdult(e.slug), false, true)
                 })
               : null}
-            {listed.length === 0 ? <p className="px-2 py-3 text-xs text-muted-foreground">Nothing here.</p> : null}
+            {listed.length === 0 ? <p className="px-2 py-3 text-xs text-muted-foreground">{t('library.sidebar.nothingHere')}</p> : null}
           </>
         ) : null}
         {shelf === 'installed' && order === 'recent' ? (
@@ -552,8 +552,8 @@ export const Sidebar = memo(function Sidebar({
                     action={
                       <button
                         type="button"
-                        aria-label={`Remove all ${name} games from Kryoto`}
-                        title={`Remove all ${name} games from Kryoto`}
+                        aria-label={t('library.sidebar.removeLauncher', { launcher: name })}
+                        title={t('library.sidebar.removeLauncher', { launcher: name })}
                         onClick={() => onRemoveLauncher(l)}
                         className="kryo-pill grid size-5 place-items-center text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
                       >
@@ -569,7 +569,7 @@ export const Sidebar = memo(function Sidebar({
 
         {pending.length ? (
           <>
-            <Group label="Downloading" count={pending.length} />
+            <Group label={t('bigpicture.screensaver.downloading')} count={pending.length} />
             {pending.map((d) => (
               <button
                 key={d.id}
@@ -597,7 +597,7 @@ export const Sidebar = memo(function Sidebar({
                     />
                     <span className="grid min-w-0 grow gap-0.5">
                       <NameProgress name={d.meta.title} progress={progressOf(d)} moving={isWorking(d)} maxChars={20} className="overflow-hidden text-xs" />
-                      <span className="tabular-nums text-[11px]">{d.status === 'paused' ? 'Paused' : `${Math.round(progressOf(d) * 100)}%`}</span>
+                      <span className="tabular-nums text-[11px]">{d.status === 'paused' ? t('downloads.preloads.paused') : `${Math.round(progressOf(d) * 100)}%`}</span>
                     </span>
                   </>
                 ) : (
@@ -616,15 +616,15 @@ export const Sidebar = memo(function Sidebar({
 
         {listGroup(
           'mine',
-          'My collections',
+          t('shell.menu.myCollections'),
           shownLists.filter((l) => l.collection.role === 'owner' || l.collection.role === 'collaborator'),
           // kryo.to's own New collection dialog, opened in the Store; it lands on
           // the new collection with Add games open.
           signedIn && !q ? (
             <button
               type="button"
-              aria-label="New collection"
-              title="New collection"
+              aria-label={t('game.menu.newCollection')}
+              title={t('game.menu.newCollection')}
               onClick={() => onWeb('/library?tab=collections&new=1')}
               className="kryo-pill grid size-5 place-items-center text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
             >
@@ -632,11 +632,11 @@ export const Sidebar = memo(function Sidebar({
             </button>
           ) : undefined,
         )}
-        {listGroup('following', 'Following', shownLists.filter((l) => l.collection.role === 'following' || l.collection.role === 'visitor'))}
+        {listGroup('following', t('library.sidebar.following'), shownLists.filter((l) => l.collection.role === 'following' || l.collection.role === 'visitor'))}
 
         {secretGames.length + secretSaved.length > 0 ? (
           <>
-            <Group label="Hidden" icon={<EyeOff className="size-3" aria-hidden />} count={secretGames.length + secretSaved.length} open={isOpen('hidden', false)} onToggle={() => flip('hidden')} />
+            <Group label={t('library.sidebar.hidden')} icon={<EyeOff className="size-3" aria-hidden />} count={secretGames.length + secretSaved.length} open={isOpen('hidden', false)} onToggle={() => flip('hidden')} />
             {/* A hidden game that is running, or open, stays where it can be seen. */}
             {(isOpen('hidden', false) ? secretGames : secretGames.filter((g) => running.has(g.id) || g.id === selectedId)).map(gameRow)}
             {isOpen('hidden', false) ? secretSaved.map((e) => catalogRow(e.slug, e.title, e.cover || null, isAdult(e.slug))) : null}
@@ -645,14 +645,14 @@ export const Sidebar = memo(function Sidebar({
 
         {shelf === 'installed' && games.length > 0 && list.length === 0 && pending.length === 0 && shownLists.length === 0 ? (
           <div className="grid gap-1 px-2 py-3 text-xs text-muted-foreground">
-            <p>Nothing matches &quot;{query}&quot;.</p>
+            <p>{t('library.sidebar.noMatch', { query })}</p>
             {/* Not in the Library: perhaps on kryo.to, else asked for (lib/game-help.ts). */}
             <span className="flex flex-wrap gap-x-3 gap-y-1">
               <button type="button" className="kryo-square text-foreground underline-offset-4 hover:underline" onClick={() => onWeb(`/catalog?q=${encodeURIComponent(query.trim())}`)}>
-                Search kryo.to
+                {t('library.sidebar.searchSite')}
               </button>
               <button type="button" className="kryo-square text-foreground underline-offset-4 hover:underline" onClick={() => onWeb(requestPath(query))}>
-                Request a game
+                {t('game.menu.requestGame')}
               </button>
             </span>
           </div>

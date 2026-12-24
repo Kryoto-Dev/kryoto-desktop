@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils'
 import { artSrc } from '@/lib/art'
 import { openSettingsSection, openStorePage } from '@/lib/window'
 import { GameRepair } from './GameRepair'
+import { T, useT } from '@/i18n'
 
 /** One achievement and whether it is yours (achievements.rs, game_achievements). */
 type GameAchievement = {
@@ -64,6 +65,7 @@ function useCloudStatus() {
  * a game with no achievements, or no Steam API to report any, needs no card.
  */
 export function AchievementsCard({ game, running = false, listOnly = false, mark = null }: { game: LibraryGame; running?: boolean; /** Only the list, when there is one: in the overlay over the game, what would have to be fixed first cannot be. */ listOnly?: boolean; /** The achievement a notice was about, by its name: brought into view and framed. */ mark?: string | null }) {
+  const t = useT()
   const [data, setData] = useState<GameAchievements | null>(null)
   const [all, setAll] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -140,33 +142,33 @@ export function AchievementsCard({ game, running = false, listOnly = false, mark
         <TurnOn game={game} available={data.available} running={running} />
       ) : data?.tracking === 'unsupported' && ignored !== notice ? (
         <Card className="grid gap-3">
-          <Label>Achievements</Label>
-          <p className="text-sm font-bold text-foreground">Achievement tracking is unavailable</p>
+          <Label>{t('settings.overlayNotices.kind.achievement')}</Label>
+          <p className="text-sm font-bold text-foreground">{t('game.achievements.unavailable')}</p>
           <p className="text-xs leading-relaxed text-muted-foreground">
-            This game uses <b className="text-foreground">{data.emulator}</b>. Kryoto Desktop cannot track achievements with it.
+            <T k="game.achievements.usesEmulator" vars={{ emulator: data.emulator ?? '' }} tags={{ b: (c) => <b className="text-foreground">{c}</b> }} />
           </p>
           <p className="text-xs leading-relaxed text-muted-foreground">
-            You can switch its Steam emulator to gbe_fork or RUNE for achievement tracking. Only the Steam files change; the rest of the crack stays as it is. The game may stop working, and Kryoto Online multiplayer will be unavailable. Repair keeps a backup so you can Undo and try another emulator if it breaks.
+            {t('game.achievements.switchIntro')}
           </p>
           <div className="flex flex-wrap gap-2">
-            {game.slug ? <Button size="sm" disabled={running} onClick={() => setRepairOpen(true)}><Wrench className="size-3" aria-hidden /> Try another emulator</Button> : null}
-            <Button size="sm" variant="ghost" onClick={ignore}>Ignore for this game</Button>
+            {game.slug ? <Button size="sm" disabled={running} onClick={() => setRepairOpen(true)}><Wrench className="size-3" aria-hidden /> {t('game.achievements.tryAnother')}</Button> : null}
+            <Button size="sm" variant="ghost" onClick={ignore}>{t('game.achievements.ignore')}</Button>
           </div>
-          {running ? <p className="text-[11px] text-muted-foreground">Close the game before switching its emulator.</p> : null}
-          {!game.slug ? <p className="text-[11px] text-muted-foreground">Link this game to its Kryoto page under Properties &gt; kryo.to to use Repair.</p> : null}
+          {running ? <p className="text-[11px] text-muted-foreground">{t('game.achievements.closeBeforeSwitch')}</p> : null}
+          {!game.slug ? <p className="text-[11px] text-muted-foreground">{t('game.achievements.linkForRepair')}</p> : null}
         </Card>
       ) : error ? (
         <Card className="grid gap-3">
-          <Label>Achievements</Label>
-          <p className="text-xs text-muted-foreground">Achievements could not be loaded. Try again.</p>
+          <Label>{t('settings.overlayNotices.kind.achievement')}</Label>
+          <p className="text-xs text-muted-foreground">{t('game.achievements.failed')}</p>
           <p className="break-words text-[11px] text-muted-foreground">{error}</p>
-          <Button size="sm" className="justify-self-start" onClick={load}>Retry</Button>
+          <Button size="sm" className="justify-self-start" onClick={load}>{t('chat.setup.retry')}</Button>
         </Card>
       ) : data && data.tracking !== 'unsupported' && data.total > 0 ? (
         <Card className="grid gap-4">
           <div className="flex items-baseline justify-between gap-3">
-            <Label>Achievements</Label>
-            <Caption>{data.unlocked} of {data.total}</Caption>
+            <Label>{t('settings.overlayNotices.kind.achievement')}</Label>
+            <Caption>{t('game.achievements.unlockedOf', { unlocked: data.unlocked, total: data.total })}</Caption>
           </div>
           <AsciiBar fraction={data.unlocked / data.total} cells={32} />
           <ul className="grid gap-2">
@@ -175,25 +177,25 @@ export function AchievementsCard({ game, running = false, listOnly = false, mark
           {data.list.length > SHOWN ? (
             <Button size="sm" variant="outline" className="justify-self-start" onClick={() => setAll((v) => !v)}>
               <ChevronDown className={cn('size-3 transition-transform', all && 'rotate-180')} aria-hidden />
-              {all ? 'Show fewer' : `Show all ${data.list.length}`}
+              {all ? t('shots.card.showFewer') : t('shots.cloud.showAll', { count: data.list.length })}
             </Button>
           ) : null}
           {cloud?.perk != null && data.appid ? (
             <p className="flex items-center gap-2 border-t border-border pt-3 text-[11px] text-muted-foreground">
               <Cloud className="size-3.5 shrink-0" aria-hidden />
-              <span className="grow">{cloud.perk ? 'Saved to your kryo.to account, and back on any PC you sign in on.' : 'Supporters keep their achievements on their kryo.to account.'}</span>
+              <span className="grow">{cloud.perk ? t('game.achievements.saved') : t('game.achievements.supporters')}</span>
               <button
                 type="button"
                 onClick={() => (cloud.perk ? openSettingsSection('cloud') : openStorePage('/donate'))}
                 className="shrink-0 font-bold uppercase tracking-wider text-foreground hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
               >
-                {cloud.perk ? 'Manage' : 'See how'}
+                {cloud.perk ? t('game.page.manage') : t('game.achievements.seeHow')}
               </button>
             </p>
           ) : null}
         </Card>
       ) : null}
-      {repairOpen ? <Modal title="Switch emulator for achievements" onClose={() => setRepairOpen(false)}><GameRepair gameId={game.id} slug={game.slug} purpose="achievements" onLeave={() => setRepairOpen(false)} /></Modal> : null}
+      {repairOpen ? <Modal title={t('game.achievements.switch')} onClose={() => setRepairOpen(false)}><GameRepair gameId={game.id} slug={game.slug} purpose="achievements" onLeave={() => setRepairOpen(false)} /></Modal> : null}
     </>
   )
 }
@@ -205,6 +207,7 @@ export function AchievementsCard({ game, running = false, listOnly = false, mark
  * the card then becomes the list, as for any other game.
  */
 function TurnOn({ game, available, running }: { game: LibraryGame; available: number; running: boolean }) {
+  const t = useT()
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -236,21 +239,21 @@ function TurnOn({ game, available, running }: { game: LibraryGame; available: nu
   return (
     <Card className="grid gap-3">
       <div className="flex items-baseline justify-between gap-3">
-        <Label>Achievements</Label>
-        <Caption>{available} on Steam</Caption>
+        <Label>{t('settings.overlayNotices.kind.achievement')}</Label>
+        <Caption>{t('game.achievements.onSteam', { count: available })}</Caption>
       </div>
-      <p className="text-sm font-bold text-foreground">This copy does not record achievements</p>
+      <p className="text-sm font-bold text-foreground">{t('game.achievements.notRecorded')}</p>
       <p className="text-xs leading-relaxed text-muted-foreground">
-        It came without a Steam emulator, so its achievements only count while Steam runs. Kryoto can add one so they unlock and show here. You can undo it under Properties &gt; Repair.
+        {t('game.achievements.turnOnIntro')}
       </p>
       {game.slug ? (
         <Button size="sm" className="justify-self-start" disabled={busy || running} onClick={() => void turnOn()}>
-          {busy ? <Busy className="size-3" /> : <Trophy className="size-3" aria-hidden />} Turn on achievements
+          {busy ? <Busy className="size-3" /> : <Trophy className="size-3" aria-hidden />} {t('game.achievements.turnOn')}
         </Button>
       ) : (
-        <p className="text-[11px] text-muted-foreground">Link this game to its Kryoto page under Properties &gt; kryo.to first.</p>
+        <p className="text-[11px] text-muted-foreground">{t('game.achievements.linkFirst')}</p>
       )}
-      {running ? <p className="text-[11px] text-muted-foreground">Close the game first.</p> : null}
+      {running ? <p className="text-[11px] text-muted-foreground">{t('game.achievements.closeFirst')}</p> : null}
       {busy && status ? <p className="text-[11px] text-muted-foreground" role="status" aria-live="polite">{status}</p> : null}
       {error ? <p className="break-words text-[11px] text-destructive" role="alert">{error}</p> : null}
     </Card>
@@ -262,6 +265,7 @@ function TurnOn({ game, available, running }: { game: LibraryGame; available: nu
  * then a button, and a second click hides it again (kryo.to suggestion #78).
  */
 function Row({ a, marked = false }: { a: GameAchievement; marked?: boolean }) {
+  const t = useT()
   const item = useRef<HTMLLIElement>(null)
   useEffect(() => {
     if (marked) item.current?.scrollIntoView({ block: 'center' })
@@ -286,9 +290,9 @@ function Row({ a, marked = false }: { a: GameAchievement; marked?: boolean }) {
         )}
       </span>
       <span className="min-w-0">
-        <span className="block truncate text-xs font-bold text-foreground">{secret ? 'Hidden achievement' : a.displayName || a.name}</span>
+        <span className="block truncate text-xs font-bold text-foreground">{secret ? t('game.achievements.hidden') : a.displayName || a.name}</span>
         <span className="block text-[11px] leading-snug text-muted-foreground">
-          {secret ? 'Keep playing to find out, or click to see it.' : a.description}
+          {secret ? t('game.achievements.hiddenHint') : a.description}
         </span>
       </span>
       {/* When it was unlocked and how rare it is, both (kryo.to suggestion #85). */}
@@ -305,7 +309,7 @@ function Row({ a, marked = false }: { a: GameAchievement; marked?: boolean }) {
       <button
         type="button"
         aria-expanded={revealed}
-        title={revealed ? 'Hide it again' : 'Show this hidden achievement'}
+        title={revealed ? t('game.achievements.hideAgain') : t('game.achievements.showHidden')}
         onClick={() => setRevealed((r) => !r)}
         className={cn(grid, 'w-full text-left outline-none hover:bg-secondary/50 focus-visible:ring-1 focus-visible:ring-foreground')}
       >

@@ -374,6 +374,13 @@ html[data-motion='reduced'] .kryo-deep-link-target::after {
   box-shadow: 0 0 0 1px color-mix(in oklch, var(--foreground) 18%, transparent);
 }
 
+/* The window keeps its layout in Arabic and Hebrew, but every line of text reads
+   its own way: a sentence with a key or a name in it kept its words in order only
+   when it had no Latin in it, and its full stop stood on the wrong side. (The web
+   chat turns with kryo.to's page: dir="rtl".) */
+html:is(:lang(ar), :lang(he)):not([dir='rtl']) body { text-align: left; }
+html:is(:lang(ar), :lang(he)):not([dir='rtl']) body * { unicode-bidi: plaintext; }
+
 html[data-window='tray'],
 html[data-window='tray'] body,
 html[data-window='tray'] #root {

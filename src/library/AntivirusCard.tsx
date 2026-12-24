@@ -7,6 +7,7 @@ import { restoredLine, type FileFinding, type FilesRestored, type RestoreProgres
 import { openSettingsSection } from '@/lib/window'
 import { ManualSteps, covered, knownExcluded, type DefenderStatus, type ExcludeResult } from '@/settings/DefenderSection'
 import { FoundList } from './FilesRow'
+import { T, useT } from '@/i18n'
 
 /** src-tauri antivirus.rs `Hit` and `Report`. */
 type Hit = { file: string; threat: string; action: string; at: number }
@@ -32,6 +33,15 @@ const did = (action: string) => {
   return 'flagged'
 }
 
+/** What it did, as a message's key. */
+const DID: Record<ReturnType<typeof did>, string> = {
+  quarantined: 'game.antivirus.didQuarantine',
+  removed: 'game.antivirus.didRemove',
+  blocked: 'game.antivirus.didBlock',
+  allowed: 'game.antivirus.didAllow',
+  flagged: 'game.antivirus.didFlag',
+}
+
 /**
  * What an antivirus did to this game, said plainly, with the way back: the
  * folder exclusion (the same one as Settings > Storage > Windows Security,
@@ -43,6 +53,7 @@ const did = (action: string) => {
  * Shows nothing when nothing is wrong.
  */
 export function AntivirusCard({ game, running, error, onGetFiles }: { game: LibraryGame; running: boolean; error: string | null; onGetFiles: () => void }) {
+  const t = useT()
   const [report, setReport] = useState<Report | null>(null)
   const [status, setStatus] = useState<DefenderStatus | null>(null)
   const [busy, setBusy] = useState<'exclude' | 'restore' | 'download' | null>(null)
@@ -103,13 +114,13 @@ export function AntivirusCard({ game, running, error, onGetFiles }: { game: Libr
   const onlyBroken = report.fromList && report.missingCount === 0 && report.files.length > 0
   const title = byDefender
     ? gone
-      ? 'Windows Security removed files from this game'
-      : 'Windows Security blocked a file in this game'
+      ? t('game.antivirus.removed')
+      : t('game.antivirus.blockedFile')
     : blocked
-      ? 'Your antivirus blocked this game'
+      ? t('game.antivirus.blockedGame')
       : onlyBroken
-        ? 'Files in this game are damaged'
-        : 'Files are missing from this game'
+        ? t('game.antivirus.damaged')
+        : t('game.antivirus.missing')
   // Something to put back: a missing file, or one listed as broken.
   const restorable = report.missingCount > 0 || (report.fromList && report.files.length > 0)
   const defenderOn = !!status?.supported && !status.passive
@@ -167,7 +178,7 @@ export function AntivirusCard({ game, running, error, onGetFiles }: { game: Libr
 
   return (
     <Card className="grid gap-3 border-warning/50">
-      <Label>Antivirus</Label>
+      <Label>{t('game.antivirus.antivirus')}</Label>
       <p className="flex items-center gap-2 text-sm font-bold text-foreground">
         <ShieldAlert className="size-4 shrink-0 text-warning" />
         {title}
@@ -179,34 +190,44 @@ export function AntivirusCard({ game, running, error, onGetFiles }: { game: Libr
         <ul className="grid gap-1 text-xs text-muted-foreground">
           {hits.slice(0, 3).map((h) => (
             <li key={h.file} className="min-w-0">
-              <b className="select-text break-all font-mono text-[11px] text-foreground">{h.file}</b> {did(h.action)} {h.at ? `on ${when(h.at)}` : ''}
-              {h.threat ? <span className="block select-text text-[11px]">as {h.threat}</span> : null}
+              <b className="select-text break-all font-mono text-[11px] text-foreground">{h.file}</b> {t(DID[did(h.action)])}{' '}
+              {h.at ? t('game.antivirus.onDate', { when: when(h.at) }) : ''}
+              {h.threat ? <span className="block select-text text-[11px]">{t('game.antivirus.asThreat', { threat: h.threat })}</span> : null}
             </li>
           ))}
-          {hits.length > 3 ? <li>and {hits.length - 3} more</li> : null}
+          {hits.length > 3 ? <li>{t('library.players.andMore', { count: hits.length - 3 })}</li> : null}
         </ul>
       ) : report.missingCount > 0 && !report.fromList ? (
         <p className="text-xs leading-relaxed text-muted-foreground">
-          <b className="select-text break-all font-mono text-[11px] text-foreground">{report.missing.slice(0, 3).map(name).join(', ')}</b>
-          {report.missingCount > 3 ? ` and ${report.missingCount - 3} more` : ''} {report.missingCount === 1 ? 'was' : 'were'} part of the game when Kryoto
-          installed it and {report.missingCount === 1 ? 'is' : 'are'} gone now.
+          <T
+            k="game.antivirus.goneNow"
+            vars={{ count: report.missingCount }}
+            tags={{
+              files: () => (
+                <>
+                  <b className="select-text break-all font-mono text-[11px] text-foreground">{report.missing.slice(0, 3).map(name).join(', ')}</b>
+                  {report.missingCount > 3 ? ` ${t('library.players.andMore', { count: report.missingCount - 3 })}` : ''}
+                </>
+              ),
+            }}
+          />
         </p>
       ) : null}
 
       <p className="text-xs leading-relaxed text-muted-foreground">
         {byDefender || blocked
-          ? 'Game cracks and the emulators that let a game start without its store are often flagged as threats, though they are what the game needs. '
+          ? `${t('game.antivirus.oftenFlagged')} `
           : others.length > 0
-            ? `${others.join(', ')} ${others.length === 1 ? 'protects' : 'protect'} this PC and may have taken them: add the game's folder to its exclusions before getting them back, or it takes them again. `
+            ? `${t('game.antivirus.others', { count: others.length, names: others.join(', ') })} `
             : onlyBroken
-              ? 'An antivirus may have changed them, or another program did. '
+              ? `${t('game.antivirus.mayHaveChanged')} `
               : isWindowsHost()
-                ? "Windows Security's log does not name them, so something else removed them, often another antivirus. "
-                : 'Something removed them. '}
+                ? `${t('game.antivirus.notNamed')} `
+                : `${t('game.antivirus.somethingRemovedThem')} `}
         {byDefender || blocked
           ? excluded
-            ? 'Its folder is excluded now, so it stays as it is.'
-            : 'Excluding the game\'s folder stops that. The risk: nothing in the folder is scanned any more, so only exclude folders that hold games.'
+            ? t('game.antivirus.excluded')
+            : t('game.antivirus.risk')
           : ''}
       </p>
 
@@ -214,30 +235,30 @@ export function AntivirusCard({ game, running, error, onGetFiles }: { game: Libr
         {isWindowsHost() && defenderOn && !excluded && (byDefender || blocked) ? (
           <Button size="sm" variant="primary" disabled={!!busy} onClick={() => void exclude()}>
             <ShieldCheck className="size-3" />
-            {busy === 'exclude' ? 'Waiting for Windows' : 'Exclude the folder'}
+            {busy === 'exclude' ? t('settings.defender.waiting') : t('game.antivirus.excludeTheFolder')}
           </Button>
         ) : null}
         {restorable && report.canRestore && !restored?.left.length ? (
           <Button size="sm" variant={excluded || !(byDefender || blocked) ? 'primary' : 'outline'} disabled={!!busy || running} busy={busy === 'restore'} onClick={() => void restore()}>
             <Download className="size-3" />
-            Get the files back
+            {t('game.repair.getTheFilesBack')}
           </Button>
         ) : null}
         {/* Not on this PC any more: the game again, over its folder. */}
         {restored?.left.length && report.canRestore ? (
           <Button size="sm" variant="primary" disabled={!!busy || running} busy={busy === 'download'} onClick={() => void download()}>
             <Download className="size-3" />
-            Download it again{restored.downloadSize ? ` (${restored.downloadSize})` : ''}
+            {t('game.repair.downloadAgain')}{restored.downloadSize ? ` (${restored.downloadSize})` : ''}
           </Button>
         ) : null}
         {isWindowsHost() ? (
           <Button size="sm" variant="ghost" onClick={() => openSettingsSection('storage', 'defender')}>
-            Windows Security settings
+            {t('game.antivirus.windowsSecuritySettings')}
           </Button>
         ) : null}
       </div>
       {isWindowsHost() && defenderOn && !excluded && (byDefender || blocked) ? (
-        <p className="text-[10px] text-muted-foreground">Windows asks for administrator permission first. Nothing else on your PC changes.</p>
+        <p className="text-[10px] text-muted-foreground">{t('settings.defender.asksPermission')}</p>
       ) : null}
       {busy === 'restore' && restoring ? (
         <div role="status" aria-live="polite" className="grid gap-1.5">
@@ -245,15 +266,15 @@ export function AntivirusCard({ game, running, error, onGetFiles }: { game: Libr
           <AsciiBar fraction={restoring.percent == null ? null : restoring.percent / 100} cells={24} />
         </div>
       ) : null}
-      {restored ? <p role="status" className="text-[11px] text-foreground">{restoredLine(restored)}</p> : null}
+      {restored ? <p role="status" className="text-[11px] text-foreground">{restoredLine(t, restored)}</p> : null}
       {restorable && !report.canRestore ? (
-        <p className="text-[11px] text-muted-foreground">This game is not from kryo.to, so Kryoto cannot fetch its files again. Reinstall it from where you got it.</p>
+        <p className="text-[11px] text-muted-foreground">{t('game.antivirus.notFromKryo')}</p>
       ) : null}
-      {restorable && report.canRestore && running ? <p className="text-[11px] text-muted-foreground">Close the game before getting its files back.</p> : null}
+      {restorable && report.canRestore && running ? <p className="text-[11px] text-muted-foreground">{t('game.repair.closeTheGameBeforeGetting')}</p> : null}
       {result?.ok ? (
         <p className="flex items-center gap-2 text-[11px] text-success">
           <ShieldCheck className="size-3.5" />
-          Windows Security skips the game&apos;s folder now.
+          {t('game.antivirus.skipsNow')}
         </p>
       ) : null}
       {result && !result.ok ? <ManualSteps reason={result.reason} message={result.message} paths={[game.installDir]} /> : null}

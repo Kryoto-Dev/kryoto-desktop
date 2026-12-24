@@ -11,6 +11,7 @@ import { logWarn } from '@/lib/log'
 import { usePromptTurn, useQuiet } from '@/lib/prompts'
 import { markSeen } from '@/ui/FeatureNotice'
 import { cn } from '@/lib/utils'
+import { useT } from '@/i18n'
 import { Picture } from '@/ui/Picture'
 
 /**
@@ -21,6 +22,7 @@ import { Picture } from '@/ui/Picture'
  * itself and asks, as Myth suggested. Never on a timer: D: is a hard disk.
  */
 export function FoundGamesDialog({ games, title, onClose }: { games: FoundGame[]; title: string; onClose: (added: number) => void }) {
+  const t = useT()
   const showAdult = useShowAdult()
   const [picked, setPicked] = useState<Set<string>>(() => new Set(games.map((g) => g.installDir)))
   const [busy, setBusy] = useState(false)
@@ -50,27 +52,26 @@ export function FoundGamesDialog({ games, title, onClose }: { games: FoundGame[]
       footer={
         <>
           <Button variant="ghost" onClick={() => onClose(0)}>
-            Not now
+            {t('shell.cloudSaves.notNow')}
           </Button>
           <Button variant="primary" disabled={busy || picked.size === 0} onClick={add}>
-            Add {picked.size === games.length ? 'them' : picked.size} back
+            {picked.size === games.length ? t('library.found.addThemBack') : t('library.found.addCountBack', { count: picked.size })}
           </Button>
         </>
       }
     >
       <p className="text-xs leading-relaxed text-muted-foreground">
-        {games.length === 1 ? 'This game is' : `These ${games.length} games are`} in your library folders, not where your library has {games.length === 1 ? 'it' : 'them'}. They come back as they were, with
-        their play time and settings. Nothing is downloaded.
+        {t('library.found.body', { count: games.length })}
       </p>
       <ul className="grid gap-1">
         {games.map((g) => (
           <li key={g.installDir} className={cn('kryo-radius flex items-center gap-3 border border-border p-2', !picked.has(g.installDir) && 'opacity-50')}>
-            <Check checked={picked.has(g.installDir)} onChange={() => toggle(g.installDir)} label={<span className="sr-only">Add {g.title} back</span>} />
+            <Check checked={picked.has(g.installDir)} onChange={() => toggle(g.installDir)} label={<span className="sr-only">{t('library.found.addGameBack', { title: g.title })}</span>} />
             <Picture src={artSrc(g.cover)} blur={adultBlur(g.nsfw, showAdult)} cells={false} className="h-12 w-8 shrink-0" style={{ borderRadius: 'min(var(--kryo-radius), 4px)' }} fallback={<></>} />
             <span className="grid min-w-0 grow">
               <span className="truncate text-sm text-foreground">{g.title}</span>
               <span className="truncate text-[11px] text-muted-foreground" title={g.installDir}>
-                {[g.moved ? 'Moved here' : null, g.playtimeSeconds ? formatPlaytime(g.playtimeSeconds) : null, g.installDir].filter(Boolean).join(' · ')}
+                {[g.moved ? t('library.found.movedHere') : null, g.playtimeSeconds ? formatPlaytime(t, g.playtimeSeconds) : null, g.installDir].filter(Boolean).join(' · ')}
               </span>
             </span>
           </li>
@@ -83,6 +84,7 @@ export function FoundGamesDialog({ games, title, onClose }: { games: FoundGame[]
 
 /** Settings > Storage: look now. */
 export function FindGamesButton() {
+  const t = useT()
   const [state, setState] = useState<'idle' | 'busy' | 'none' | FoundGame[]>('idle')
   const [note, setNote] = useState<string | null>(null)
   const find = () => {
@@ -100,18 +102,18 @@ export function FindGamesButton() {
     <div className="grid gap-2">
       <Button size="sm" className="justify-self-start" disabled={state === 'busy'} onClick={find}>
         <FolderSearch className="size-3" aria-hidden />
-        Find games Kryoto installed
+        {t('settings.storage.findGames')}
       </Button>
       {state === 'busy' ? <AsciiBar fraction={null} cells={24} showPct={false} className="text-muted-foreground" /> : null}
-      {state === 'none' ? <p className="text-[11px] text-muted-foreground">Every game Kryoto installed in your library folders is already in your library.</p> : null}
+      {state === 'none' ? <p className="text-[11px] text-muted-foreground">{t('settings.storage.findNone')}</p> : null}
       {note ? <p className="text-[11px] text-muted-foreground">{note}</p> : null}
       {Array.isArray(state) ? (
         <FoundGamesDialog
           games={state}
-          title="Games found in your library folders"
+          title={t('library.found.titleFound')}
           onClose={(n) => {
             setState('idle')
-            if (n) setNote(`${n} game${n === 1 ? '' : 's'} added back to your library.`)
+            if (n) setNote(t('library.found.addedBack', { count: n }))
           }}
         />
       ) : null}
@@ -128,6 +130,7 @@ const checkId = () => `found-games-${__APP_VERSION__.replace(/\./g, '-')}`
  * that failed is tried again at the next start.
  */
 export function FoundGamesAfterUpdate() {
+  const t = useT()
   const settings = useSettings()
   const due = !!settings && settings.welcomed && !settings.seenNotices.includes(checkId())
   const quiet = useQuiet(8000, due)
@@ -148,5 +151,5 @@ export function FoundGamesAfterUpdate() {
     }
   }, [due, quiet])
   if (!games || !turn) return null
-  return <FoundGamesDialog games={games} title="Games missing from your library" onClose={() => setGames(null)} />
+  return <FoundGamesDialog games={games} title={t('library.found.titleMissing')} onClose={() => setGames(null)} />
 }

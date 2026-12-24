@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import type { Translator } from '@/i18n/core'
 import { call, on } from '@/lib/bridge'
 
 /**
@@ -59,15 +60,15 @@ export function useDiscord(): DiscordOverview | null {
 }
 
 /** The words for a game, and what they mean if the player hovers. */
-export function discordWords(g: DiscordGame, open: boolean): { text: string; tip: string } {
-  if (g.why === 'off') return { text: 'Hidden from Discord · off everywhere', tip: 'Discord is off in Settings.' }
-  if (g.why === 'game') return { text: 'Hidden from Discord · off for this game', tip: 'Discord shows nothing while you play this.' }
-  if (g.why === 'hidden') return { text: 'Hidden from Discord · hidden game', tip: 'You hid this game, so Discord shows nothing while you play it. Show it, and anyone who can see you on Discord will see it.' }
+export function discordWords(t: Translator['t'], g: DiscordGame, open: boolean): { text: string; tip: string } {
+  if (g.why === 'off') return { text: t('game.discord.offEverywhere'), tip: t('game.discord.offEverywhereTip') }
+  if (g.why === 'game') return { text: t('game.discord.offForGame'), tip: t('game.discord.offForGameTip') }
+  if (g.why === 'hidden') return { text: t('game.discord.hiddenGame'), tip: t('game.discord.hiddenGameTip') }
   if (g.why === 'adult') {
-    const text = g.now ? 'Showing on Discord now as Playing a game' : 'Name hidden from Discord · adult game'
-    return { text, tip: "Discord just says Playing a game. Show it, and anyone who can see you on Discord will see this game's name and art." }
+    const text = g.now ? t('game.discord.adultNow') : t('game.discord.adult')
+    return { text, tip: t('game.discord.adultTip') }
   }
-  if (g.now) return { text: 'Showing on Discord now', tip: 'Anyone who can see you on Discord sees this.' }
-  if (g.playing) return { text: "Shows on Discord once it's open", tip: "Discord isn't open on this PC." }
-  return { text: open ? 'Shown on Discord' : "Shown on Discord · Discord isn't open", tip: 'Anyone who can see you on Discord sees this while you play.' }
+  if (g.now) return { text: t('game.discord.now'), tip: t('game.discord.nowTip') }
+  if (g.playing) return { text: t('game.discord.onceOpen'), tip: t('game.discord.onceOpenTip') }
+  return { text: open ? t('game.discord.shown') : t('game.discord.shownNotOpen'), tip: t('game.discord.shownTip') }
 }

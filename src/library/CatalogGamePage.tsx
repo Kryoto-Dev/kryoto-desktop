@@ -15,6 +15,10 @@ import type { SavedStatus } from '@/hooks/useSaved'
 import { InstallButton, VersionsList, type GetOurs } from '@/library/Versions'
 import { VrTag } from '@/library/VrTag'
 import { PlayersHere } from '@/library/PlayersHere'
+import { useT } from '@/i18n'
+
+/** In place of an error: the page was opened without a connection. */
+const OFFLINE = 'offline'
 
 /**
  * A kryo.to game that is on one of your lists but not on this PC, opened in
@@ -60,6 +64,7 @@ export function CatalogGamePage({
   /** Opens a chat with this account on the Friends page. */
   onChat?: (username: string) => void
 }) {
+  const t = useT()
   const [game, setGame] = useState<CatalogGame | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [versions, setVersions] = useState(false)
@@ -73,7 +78,7 @@ export function CatalogGamePage({
       .then((g) => !cancelled && setGame(g))
       .catch((e) =>
         !cancelled &&
-        setError(isOnline() ? errorText(e) : 'This PC is offline. Its description and art come from kryo.to and show up once the connection is back.'),
+        setError(isOnline() ? errorText(e) : OFFLINE),
       )
     return () => {
       cancelled = true
@@ -93,7 +98,7 @@ export function CatalogGamePage({
       {/* The download would not start: a copy from the site or a mirror does the same job. */}
       {onInstallFile ? (
         <button type="button" onClick={onInstallFile} className="kryo-square w-fit text-foreground underline-offset-4 hover:underline">
-          Already have the file? Install it from your PC
+          {t('downloads.page.alreadyHaveFile')}
         </button>
       ) : null}
     </div>
@@ -113,7 +118,7 @@ export function CatalogGamePage({
         logo={game?.logo}
         caption={
           <span className="flex items-center gap-2">
-            <Caption>Not on this PC</Caption>
+            <Caption>{t('library.sidebar.notOnThisPc')}</Caption>
             <VrTag vr={game?.vr} />
           </span>
         }
@@ -121,8 +126,8 @@ export function CatalogGamePage({
 
       <div className="k-action kryo-radius relative z-10 mx-6 -mt-2 flex flex-wrap items-center gap-6 border border-border bg-card/90 p-4 backdrop-blur">
         {going ? (
-          <button type="button" onClick={onDownloads} className="kryo-square grid min-w-56 gap-1.5 text-left" title="Open Downloads">
-            <Caption>{going.status === 'paused' ? 'Paused' : phaseOf(going)}</Caption>
+          <button type="button" onClick={onDownloads} className="kryo-square grid min-w-56 gap-1.5 text-left" title={t('game.page.openDownloads')}>
+            <Caption>{going.status === 'paused' ? t('downloads.preloads.paused') : phaseOf(t, going)}</Caption>
             <span className="flex items-center gap-3 text-sm text-foreground">
               <AsciiBar fraction={progressOf(going)} cells={shelf ? 32 : 18} />
             </span>
@@ -142,18 +147,18 @@ export function CatalogGamePage({
         {/* Shelf: kryo.to's figures for the game, from the answer the page already has; one it lacks is left out. */}
         {shelf && game && (game.rating || game.views || game.downloads || game.size) ? (
           <dl className="flex flex-wrap gap-x-8 gap-y-3">
-            {game.rating ? <Stat label="Rating" value={`${game.rating}%`} /> : null}
-            {game.views ? <Stat label="Views" value={compactCount(game.views)} /> : null}
-            {game.downloads ? <Stat label="Downloads" value={compactCount(game.downloads)} /> : null}
-            {game.size ? <Stat label="Size" value={game.size} /> : null}
+            {game.rating ? <Stat label={t('game.catalog.rating')} value={`${game.rating}%`} /> : null}
+            {game.views ? <Stat label={t('mobile.game.views')} value={compactCount(game.views)} /> : null}
+            {game.downloads ? <Stat label={t('shell.footer.downloads')} value={compactCount(game.downloads)} /> : null}
+            {game.size ? <Stat label={t('game.page.size')} value={game.size} /> : null}
           </dl>
         ) : null}
 
         <div className="ml-auto flex gap-2">
-          <IconButton label="Builds" onClick={() => setVersions(true)}>
+          <IconButton label={t('game.menu.builds')} onClick={() => setVersions(true)}>
             <Layers className="size-4" />
           </IconButton>
-          <IconButton label="Store page" onClick={onStorePage}>
+          <IconButton label={t('game.menu.storePage')} onClick={onStorePage}>
             <Globe className="size-4" />
           </IconButton>
         </div>
@@ -162,7 +167,7 @@ export function CatalogGamePage({
 
       {shelf ? null : startProblem}
       {versions ? (
-        <Modal title={`${title}: builds`} onClose={() => setVersions(false)}>
+        <Modal title={t('game.catalog.buildsOf', { title })} onClose={() => setVersions(false)}>
           <VersionsList
             slug={slug}
             title={title}
@@ -183,26 +188,26 @@ export function CatalogGamePage({
       <div className="k-game-cols grid items-start gap-4 p-6 lg:grid-cols-[minmax(0,1fr)_320px] [&>*]:min-w-0">
         <div className="grid gap-4">
         <Card>
-          <Label className="mb-3">About</Label>
+          <Label className="mb-3">{t('game.catalog.about')}</Label>
           {error ? (
-            <p className="text-sm leading-relaxed text-destructive">{error}</p>
+            <p className="text-sm leading-relaxed text-destructive">{error === OFFLINE ? t('game.catalog.offline') : error}</p>
           ) : !game ? (
             <AsciiBar fraction={null} cells={16} showPct={false} className="text-muted-foreground" />
           ) : (
             <p className="text-sm leading-relaxed text-muted-foreground">
-              {game.short ?? 'kryo.to has no description for this one yet. Its store page has everything else.'}
+              {game.short ?? t('game.catalog.noDescription')}
             </p>
           )}
         </Card>
         {onWeb ? <PlayersHere slug={slug} onWeb={onWeb} onChat={onChat} /> : null}
         </div>
         <Card className="grid gap-3">
-          <Label>Info</Label>
+          <Label>{t('game.page.info')}</Label>
           {game ? (
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-xs">
-              {game.developer ? <Fact k="Developer" v={game.developer} /> : null}
-              {game.source ? <Fact k="Release" v={game.source} /> : null}
-              {game.version ? <Fact k="Build" v={game.version} /> : null}
+              {game.developer ? <Fact k={t('game.page.developer')} v={game.developer} /> : null}
+              {game.source ? <Fact k={t('game.page.release')} v={game.source} /> : null}
+              {game.version ? <Fact k={t('game.page.build')} v={game.version} /> : null}
             </dl>
           ) : null}
           {onHaveIt || onInstallFile ? (
@@ -210,13 +215,13 @@ export function CatalogGamePage({
               {onHaveIt ? (
                 <Button variant="ghost" size="sm" onClick={onHaveIt} className="w-fit">
                   <FolderOpen className="size-3" />
-                  It's on this PC
+                  {t('game.catalog.itsOnThisPc')}
                 </Button>
               ) : null}
               {onInstallFile ? (
                 <Button variant="ghost" size="sm" onClick={onInstallFile} className="w-fit">
                   <FileArchive className="size-3" />
-                  Install from its .7z
+                  {t('game.catalog.installFrom7z')}
                 </Button>
               ) : null}
             </div>

@@ -17,15 +17,16 @@ export const PLATFORM_LABEL: Record<Platform, string> = {
   macos: 'macOS',
 }
 
+/** `label` is a message's key. */
 export const STATUS_INFO: Record<PlatformStatus, { label: string; tone: 'good' | 'warn' | 'bad' | 'none' }> = {
-  works: { label: 'Working', tone: 'good' },
-  setup: { label: 'Working, setup needed', tone: 'good' },
-  partial: { label: 'Partly working', tone: 'warn' },
-  broken: { label: 'Not working', tone: 'bad' },
-  mixed: { label: 'Mixed reports', tone: 'warn' },
-  retest: { label: 'Needs retesting', tone: 'none' },
-  untested: { label: 'Not tested', tone: 'none' },
-  na: { label: 'Not applicable', tone: 'none' },
+  works: { label: 'game.compat.works', tone: 'good' },
+  setup: { label: 'game.compat.setup', tone: 'good' },
+  partial: { label: 'game.compat.partial', tone: 'warn' },
+  broken: { label: 'game.compat.broken', tone: 'bad' },
+  mixed: { label: 'game.compat.mixed', tone: 'warn' },
+  retest: { label: 'game.compat.retest', tone: 'none' },
+  untested: { label: 'game.compat.untested', tone: 'none' },
+  na: { label: 'game.compat.na', tone: 'none' },
 }
 
 const LAYER_LABEL: Record<string, string> = {

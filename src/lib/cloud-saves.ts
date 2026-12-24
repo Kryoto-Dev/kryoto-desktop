@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { call, on } from '@/lib/bridge'
+import type { Translator } from '@/i18n/core'
 
 /** Mirrors `src-tauri/src/saves/mod.rs` and `saves/api.rs`. */
 
@@ -163,13 +164,14 @@ export type SaveProgress = {
   total: number
 }
 
+/** Message keys. */
 export const PHASE_LABEL: Record<Exclude<SaveProgress['phase'], 'done'>, string> = {
-  scanning: 'Checking saves',
-  packing: 'Packing',
-  uploading: 'Uploading',
-  checking: 'Verifying',
-  downloading: 'Downloading',
-  restoring: 'Putting saves back',
+  scanning: 'game.saves.checkingSaves',
+  packing: 'game.saves.packing',
+  uploading: 'game.saves.uploading',
+  checking: 'game.saves.verifying',
+  downloading: 'bigpicture.screensaver.downloading',
+  restoring: 'game.saves.puttingSavesBack',
 }
 
 /** A backup or restore of this game while it runs, or null. */
@@ -247,11 +249,11 @@ export function formatBytes(n: number): string {
   return `${(n / (1024 * MB)).toFixed(1)} GB`
 }
 
-export function formatAgo(unix: number | null | undefined): string {
-  if (!unix) return 'never'
+export function formatAgo(t: Translator['t'], unix: number | null | undefined): string {
+  if (!unix) return t('library.ago.never')
   const s = Math.max(0, Math.floor(Date.now() / 1000) - unix)
-  if (s < 60) return 'just now'
-  if (s < 3600) return `${Math.floor(s / 60)} min ago`
-  if (s < 86400) return `${Math.floor(s / 3600)} h ago`
+  if (s < 60) return t('library.ago.now')
+  if (s < 3600) return t('library.ago.minutes', { count: Math.floor(s / 60) })
+  if (s < 86400) return t('library.ago.hours', { count: Math.floor(s / 3600) })
   return new Date(unix * 1000).toLocaleDateString()
 }

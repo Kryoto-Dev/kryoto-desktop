@@ -107,7 +107,7 @@ import { isOutage, pokeHealth, useServiceHealth } from '@/lib/health'
 import { holdPrompts, useDialogCount } from '@/lib/prompts'
 import { settingsApi, useSettings } from '@/lib/settings'
 import { anchorOf, parseSettingsAddress, revealSetting, settingsHome } from '@/lib/settings-links'
-import { SETTING_INDEX, SETTING_PAGE } from '@/settings/settings-index'
+import { SETTING_INDEX, settingPage } from '@/settings/settings-index'
 import { OPEN_APP_LINK_EVENT, type AppLink } from '@/lib/app-links'
 import * as nav from '@/lib/history'
 import type { View } from '@/lib/history'
@@ -968,7 +968,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
     () =>
       lib.games
         .filter((g): g is LibraryGame & { slug: string } => !!g.slug)
-        .map((g) => ({ id: g.id, slug: g.slug, title: titleWithBranch(g.title, g.steamBranch), cover: g.cover, nsfw: g.nsfw, running: lib.running.has(g.id) })),
+        .map((g) => ({ id: g.id, slug: g.slug, title: titleWithBranch(t, g.title, g.steamBranch), cover: g.cover, nsfw: g.nsfw, running: lib.running.has(g.id) })),
     [lib.games, lib.running],
   )
 
@@ -1178,7 +1178,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
     { label: t('game.menu.logs'), icon: <ScrollText />, onSelect: () => setOverlay({ kind: 'props', id: g.id, tab: 'logs' }) },
     ...(g.slug && !onBar ? [{ label: t('game.menu.storePage'), icon: <Globe />, onSelect: () => openWeb(`/game/${g.slug}`) }] : []),
     // kryo.to's help with the game filled in (lib/game-help.ts).
-    ...(g.slug ? [{ label: PROBLEM_LABEL, icon: <CircleHelp />, onSelect: () => openWeb(problemPath(g.slug!)) }] : []),
+    ...(g.slug ? [{ label: t(PROBLEM_LABEL), icon: <CircleHelp />, onSelect: () => openWeb(problemPath(g.slug!)) }] : []),
     // A game of the player's own (or from Hydra) that kryo.to does not list: only sent when they press this.
     ...(!g.slug ? [{ label: t('game.menu.requestGame'), icon: <MessageSquarePlus />, onSelect: () => openWeb(requestPath(g.title)) }] : []),
     { separator: true },
@@ -1187,7 +1187,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   const gameMenu = (g: LibraryGame): MenuEntry[] => [
     // A beta branch or a second copy says which one this menu is for.
     ...(branchLabel(g.steamBranch, g.title) || copyLabel(g, lib.games)
-      ? [{ heading: [branchLabel(g.steamBranch, g.title) ? titleWithBranch(g.title, g.steamBranch) : g.title, copyLabel(g, lib.games)].filter(Boolean).join(' · ') } as MenuEntry]
+      ? [{ heading: [branchLabel(g.steamBranch, g.title) ? titleWithBranch(t, g.title, g.steamBranch) : g.title, copyLabel(g, lib.games)].filter(Boolean).join(' · ') } as MenuEntry]
       : []),
     lib.running.has(g.id)
       ? { label: t('game.menu.stop'), icon: <Square />, onSelect: () => void lib.stop(g.id) }
@@ -1220,7 +1220,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
       .then(() =>
         push({
           title: t('shell.toast.removed', { title: art.title }),
-          body: t('shell.toast.unsavedBody', { status: STATUS_LABEL[entry.status] }),
+          body: t('shell.toast.unsavedBody', { status: t(STATUS_LABEL[entry.status]) }),
           gameId: null,
           action: { label: t('common.undo'), run: () => setSavedStatus(slug, entry.status, art).catch((e) => lib.setError(errorText(e))) },
         }),
@@ -1234,7 +1234,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   const shelfMenu = (slug: string): MenuEntry[] => {
     const now = saved.find(e => e.slug === slug)?.status
     return [
-      { label: t('game.menu.addToLibrary'), icon: <Bookmark />, hint: now ? STATUS_LABEL[now] : undefined, onSelect: () => setCtx(ctx && { ...ctx, track: true }) },
+      { label: t('game.menu.addToLibrary'), icon: <Bookmark />, hint: now ? t(STATUS_LABEL[now]) : undefined, onSelect: () => setCtx(ctx && { ...ctx, track: true }) },
       // Steam-style categories are kryo.to collections; they show as groups in the Library (suggestion #71).
       { label: t('game.menu.addToCollection'), icon: <FolderPlus />, hint: ownLists.filter((c) => inList(c, slug)).length ? String(ownLists.filter((c) => inList(c, slug)).length) : undefined, onSelect: () => setCtx(ctx && { ...ctx, collect: true }) },
       { separator: true },
@@ -1243,7 +1243,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   const trackMenu = (slug: string, game?: Pick<LibraryGame, 'title' | 'cover'>): MenuEntry[] => [
     { heading: t('shell.menu.libraryOnSite') },
     ...STATUSES.map(status => ({
-      label: STATUS_LABEL[status],
+      label: t(STATUS_LABEL[status]),
       checked: saved.some(e => e.slug === slug && e.status === status),
       onSelect: () => void setSavedStatus(slug, status, game).catch(e => lib.setError(errorText(e))),
     })),
@@ -1338,9 +1338,10 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
         return {
           id: `setting:${e.section}:${anchor}`,
           group: 'Settings',
-          label: e.label,
-          hint: SETTING_PAGE[e.section],
-          keywords: e.keywords,
+          label: e.key ? t(e.key) : e.label,
+          hint: settingPage(t, e.section),
+          // The English name finds it in every language.
+          keywords: `${e.label} ${e.keywords ?? ''}`,
           onSelect: () => openSettings(e.section, anchor),
         }
       }),

@@ -6,6 +6,7 @@ import { pickPath } from '@/lib/pick'
 import { settingsApi, useSettings, type KeptIn, type Settings } from '@/lib/settings'
 import { openSettingsSection, openStorePage } from '@/lib/window'
 import { library } from '@/lib/library'
+import { useT } from '@/i18n'
 
 /**
  * Where save versions and achievements are kept, for everyone: in a folder on
@@ -18,7 +19,8 @@ import { library } from '@/lib/library'
 
 type What = 'saves' | 'achievements'
 
-const LABEL: Record<KeptIn, string> = { local: 'On this PC', patchbay: 'My own server', account: 'kryo.to account' }
+/** Message keys. */
+const LABEL: Record<KeptIn, string> = { local: 'shell.search.onThisPc', patchbay: 'settings.savePlace.myOwnServer', account: 'settings.page.kryoToAccount' }
 
 /** What Settings has now, with the blank of before there was a choice read the way the app reads it. */
 export function keptIn(s: Settings | null, what: What): KeptIn {
@@ -35,6 +37,7 @@ async function save(p: Partial<Settings>) {
 }
 
 export function SavePlace({ what, compact = false }: { what: What; compact?: boolean }) {
+  const t = useT()
   const s = useSettings()
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -56,7 +59,7 @@ export function SavePlace({ what, compact = false }: { what: What; compact?: boo
   }
 
   const chooseFolder = async (andUse: boolean) => {
-    const dir = await pickPath({ title: 'A folder for your save versions and achievements', directory: true, defaultPath: s.savesLocalDir || undefined })
+    const dir = await pickPath({ title: t('settings.savePlace.aFolderForYourSave'), directory: true, defaultPath: s.savesLocalDir || undefined })
     if (typeof dir !== 'string') return
     await save({ savesLocalDir: dir, ...(andUse ? { [key]: 'local' as const } : {}) })
   }
@@ -71,9 +74,9 @@ export function SavePlace({ what, compact = false }: { what: What; compact?: boo
   return (
     <div className="grid gap-2">
       <Segmented
-        label={what === 'saves' ? 'Where save versions are kept' : 'Where achievements are kept'}
+        label={what === 'saves' ? t('settings.savePlace.whereSaveVersionsAreKept') : t('settings.savePlace.whereAchievementsAreKept')}
         value={mode}
-        options={(['local', 'patchbay', 'account'] as const).map((v) => ({ value: v, label: LABEL[v] }))}
+        options={(['local', 'patchbay', 'account'] as const).map((v) => ({ value: v, label: t(LABEL[v]) }))}
         onChange={pick}
       />
       {mode === 'local' ? (
@@ -83,27 +86,27 @@ export function SavePlace({ what, compact = false }: { what: What; compact?: boo
             {s.savesLocalDir}
           </span>
           <Button size="sm" variant="ghost" disabled={busy} onClick={() => run(() => chooseFolder(false))}>
-            Change
+            {t('game.page.change')}
           </Button>
-          <IconButton label="Open folder" className="size-7" onClick={() => void library.openFolder(s.savesLocalDir ?? '', true)}>
+          <IconButton label={t('game.menu.openFolder')} className="size-7" onClick={() => void library.openFolder(s.savesLocalDir ?? '', true)}>
             <FolderOpen className="size-3.5" />
           </IconButton>
         </div>
       ) : mode === 'patchbay' ? (
         <p className="flex items-center gap-2 text-[11px] text-muted-foreground">
           <Server className="size-3 shrink-0" aria-hidden />
-          <span className="grow">On {hostOf(endpoint)}, set up in Patchbay.</span>
+          <span className="grow">{t('settings.savePlace.onServer', { server: hostOf(endpoint) })}</span>
         </p>
       ) : compact ? null : (
         <p className="text-[11px] leading-relaxed text-muted-foreground">
-          On your kryo.to account, back on any PC you sign in on. A supporter perk.
+          {t('settings.savePlace.onAccount')}
         </p>
       )}
       {mode === 'local' && what === 'saves' && !compact ? (
         <Segmented
-          label="Versions kept per game"
+          label={t('settings.savePlace.versionsKeptPerGame')}
           value={String(s.savesLocalKeep ?? 10)}
-          options={['5', '10', '20', '50'].map((v) => ({ value: v, label: `${v} versions` }))}
+          options={['5', '10', '20', '50'].map((v) => ({ value: v, label: t('settings.savePlace.versions', { count: Number(v) }) }))}
           onChange={(v) => void run(() => save({ savesLocalKeep: Number(v) }))}
         />
       ) : null}
@@ -125,21 +128,22 @@ function hostOf(endpoint: string): string {
  * exist if they support Kryoto. Closed once, closed for good.
  */
 export function KryotoCloudCard() {
+  const t = useT()
   const s = useSettings()
   if (!s || s.savesPromoClosed || (keptIn(s, 'saves') === 'account' && keptIn(s, 'achievements') === 'account')) return null
   return (
     <div className="kryo-radius flex items-start gap-3 border border-border bg-secondary/40 p-3">
       <Cloud className="mt-0.5 size-4 shrink-0 text-foreground" aria-hidden />
       <div className="grid grow gap-1.5">
-        <p className="text-xs font-bold text-foreground">Real cloud saves on kryo.to</p>
+        <p className="text-xs font-bold text-foreground">{t('settings.savePlace.realCloudSavesOnKryo')}</p>
         <p className="text-[11px] leading-relaxed text-muted-foreground">
-          Supporters keep their save versions and achievements on their kryo.to account, and get them back on any PC they sign in on. Nothing to set up.
+          {t('settings.savePlace.promo')}
         </p>
         <Button size="sm" className="w-fit" onClick={() => openStorePage('/perks#cloud')}>
-          See the supporter perks
+          {t('settings.savePlace.seeTheSupporterPerks')}
         </Button>
       </div>
-      <IconButton label="Close this card for good" className="size-7 shrink-0" onClick={() => void save({ savesPromoClosed: true }).catch(() => {})}>
+      <IconButton label={t('settings.savePlace.closeThisCardForGood')} className="size-7 shrink-0" onClick={() => void save({ savesPromoClosed: true }).catch(() => {})}>
         <X className="size-3.5" />
       </IconButton>
     </div>

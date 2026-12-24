@@ -6,6 +6,7 @@ import { useOnline } from '@/lib/online'
 import { cn } from '@/lib/utils'
 import { RichText } from '@/rich/RichText'
 import { fetchCompatibility, hostPlatform, PLATFORM_LABEL, setupLabel, STATUS_INFO, workingSetup, type Compatibility as Compat } from '@/lib/compat'
+import { useT } from '@/i18n'
 
 const TONE = { good: 'text-success', warn: 'text-warning', bad: 'text-destructive', none: 'text-muted-foreground' } as const
 
@@ -20,6 +21,7 @@ const linkClass = 'kryo-radius text-foreground underline-offset-2 hover:underlin
  * is on kryo.to.
  */
 export function CompatibilityFacts({ slug, onWeb }: { slug: string; onWeb: (path: string) => void }) {
+  const t = useT()
   const [compat, setCompat] = useState<Compat | null>(null)
   const online = useOnline()
   useEffect(() => {
@@ -50,18 +52,18 @@ export function CompatibilityFacts({ slug, onWeb }: { slug: string; onWeb: (path
   return (
     <div className="grid gap-2 border-t border-border pt-3 text-xs">
       <div className="flex items-baseline justify-between gap-2">
-        <Caption>On {PLATFORM_LABEL[platform]}</Caption>
+        <Caption>{t('game.compat.on', { system: PLATFORM_LABEL[platform] })}</Caption>
         <a href={`https://kryo.to${listPath}`} onClick={go(listPath)} className={cn(linkClass, 'text-[11px] text-muted-foreground')}>
-          {count === 0 ? 'No reports' : count === 1 ? '1 report' : `${count} reports`}
+          {count === 0 ? t('game.compat.noReports') : t('game.compat.reports', { count })}
         </a>
       </div>
-      <p className={cn('m-0 font-bold', TONE[info.tone])}>{info.label}</p>
+      <p className={cn('m-0 font-bold', TONE[info.tone])}>{t(info.label)}</p>
       <p className="m-0 text-[11px] leading-relaxed text-muted-foreground">{compat.headline}</p>
       {here.detail ? <p className="m-0 text-[11px] leading-relaxed text-muted-foreground">{here.detail}</p> : null}
       {setup ? (
         <details className="group" open={here.status === 'setup' || undefined}>
           <summary className="flex cursor-pointer list-none items-center justify-between text-[10px] uppercase tracking-wider text-muted-foreground transition-colors hover:text-foreground">
-            Setup that worked
+            {t('game.compat.setupThatWorked')}
             <ChevronDown className="size-3 transition-transform group-open:rotate-180" />
           </summary>
           <div className="mt-2 grid gap-2">
@@ -77,8 +79,8 @@ export function CompatibilityFacts({ slug, onWeb }: { slug: string; onWeb: (path
                 <span className="text-foreground">{setup.tester.name}</span>
               )}
               {how ? `, ${how}` : ''}
-              {setup.version ? `, build ${setup.version}` : ''}
-              {setup.current ? '' : ' (an older build)'}
+              {setup.version ? `, ${t('downloads.meta.build', { version: setup.version })}` : ''}
+              {setup.current ? '' : ` ${t('game.compat.olderBuild')}`}
             </p>
           </div>
         </details>

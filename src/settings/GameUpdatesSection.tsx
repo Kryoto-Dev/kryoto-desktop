@@ -23,7 +23,7 @@ export function GameUpdatesSection({
   async function choose() {
     setError(null)
     try {
-      const dir = await pickPath({ title: 'Back up game updates to', directory: true, defaultPath: s.updateBackupDir || undefined })
+      const dir = await pickPath({ title: t('settings.gameUpdates.backUpGameUpdatesTo'), directory: true, defaultPath: s.updateBackupDir || undefined })
       if (typeof dir === 'string' && dir) set('updateBackupDir', dir)
     } catch (e) {
       setError(errorText(e))
@@ -33,6 +33,7 @@ export function GameUpdatesSection({
   return (
     <Section
       title={t('updates.setting')}
+      anchor="updates"
       hint={t('updates.settingsHint')}
     >
       <Segmented
@@ -43,23 +44,21 @@ export function GameUpdatesSection({
       />
       <div className="grid gap-1.5">
         <p className="text-xs leading-relaxed text-muted-foreground">
-          Before an update replaces any file, Kryoto can copy the old ones to a folder of your choice. If the update fails or is
-          interrupted, they are put back; after it, the game page offers Undo update. Saves and settings the update does not ship
-          are never touched.
+          {t('settings.gameUpdates.hint')}
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="outline" onClick={() => choose()}>
-            {s.updateBackupDir ? 'Change folder' : 'Choose a backup folder'}
+            {s.updateBackupDir ? t('settings.storage.changeFolder') : t('settings.gameUpdates.chooseABackupFolder')}
           </Button>
           {s.updateBackupDir ? (
             <>
               <span className="kryo-ascii-art min-w-0 select-text truncate text-[11px] text-foreground">{s.updateBackupDir}</span>
               <Button size="sm" variant="ghost" onClick={() => set('updateBackupDir', '')}>
-                No backups
+                {t('settings.gameUpdates.noBackups')}
               </Button>
             </>
           ) : (
-            <span className="text-[11px] text-muted-foreground">No backups: an update cannot be undone.</span>
+            <span className="text-[11px] text-muted-foreground">{t('settings.gameUpdates.noBackupsAnUpdateCannot')}</span>
           )}
         </div>
         {error ? <p className="text-[11px] text-destructive">{error}</p> : null}
