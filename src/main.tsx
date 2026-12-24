@@ -3,7 +3,8 @@ import { createRoot } from 'react-dom/client'
 import { installErrorLogging } from './lib/log'
 import { installWindowDrag } from './lib/window-drag'
 import { installTextSizeKeys } from './lib/text-size'
-import { LOOK_STORAGE, stampStoredLook } from './lib/settings'
+import { APPLIED_LOOK, LOOK_STORAGE, stampAppliedLook, stampStoredLook } from './lib/settings'
+import { PixelIconMotion } from './ui/pixel-icons-motion'
 import { watchImageStates } from './lib/image-states'
 import './styles.css'
 import './styles/shelf.css'
@@ -27,9 +28,12 @@ document.documentElement.dataset.window = label
 // the look (the tray) follow the main window's copy as it changes.
 stampStoredLook()
 watchImageStates()
+// The theme and corners too: the tray's panel stayed dark in a light Kryoto.
+if (label === 'tray') stampAppliedLook()
 if (label !== 'main' && label !== 'popup') {
   window.addEventListener('storage', (e) => {
     if (e.key && (Object.values(LOOK_STORAGE) as string[]).includes(e.key)) stampStoredLook()
+    if (label === 'tray' && e.key === APPLIED_LOOK) stampAppliedLook()
   })
 }
 // WebKitGTK (Linux) draws some effects on the CPU that WebView2 draws on the GPU;
@@ -44,11 +48,14 @@ if (label !== 'pet' && label !== 'notices') installTextSizeKeys()
 
 const root = createRoot(document.getElementById('root')!)
 
+// PixelIconMotion in each window carries the classic icons and the pixel bars'
+// styles: without it a notice over a game had no time bar in the Classic design.
 async function mount() {
   if (label === 'popup') {
     const { PopupApp } = await import('./popup/PopupApp')
     root.render(
       <StrictMode>
+        <PixelIconMotion />
         <PopupApp />
       </StrictMode>,
     )
@@ -64,6 +71,7 @@ async function mount() {
     const { PlayerApp } = await import('./player/PlayerApp')
     root.render(
       <StrictMode>
+        <PixelIconMotion />
         <PlayerApp />
       </StrictMode>,
     )
@@ -71,6 +79,7 @@ async function mount() {
     const [{ NoticesApp }, { I18nProvider }] = await Promise.all([import('./notices/NoticesApp'), import('./i18n')])
     root.render(
       <StrictMode>
+        <PixelIconMotion />
         <I18nProvider>
           <NoticesApp />
         </I18nProvider>
@@ -80,6 +89,7 @@ async function mount() {
     const { TrayApp } = await import('./tray/TrayApp')
     root.render(
       <StrictMode>
+        <PixelIconMotion />
         <TrayApp />
       </StrictMode>,
     )

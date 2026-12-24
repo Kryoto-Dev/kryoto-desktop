@@ -189,7 +189,10 @@ fn logo_assets() -> Map<String, Value> {
     m
 }
 
-/// A game being played.
+/// A game being played. The library's total only grows when the game closes, so
+/// what this session has added so far goes on top, a turn at a time: left at
+/// the start's total, "2 hours played" stood still beside a clock already past
+/// it, all evening (KB-0608, KB-0286).
 pub fn for_game(s: &DiscordPresence, g: &LibraryGame, started: u64, turn: u64, who: &Who) -> Value {
     let since = s.elapsed.then_some(started);
     // Neither its name, its art, nor a page that names it, whatever the
@@ -202,7 +205,7 @@ pub fn for_game(s: &DiscordPresence, g: &LibraryGame, started: u64, turn: u64, w
     let title = crate::library::title_with_branch(&g.title, g.steam_branch.as_deref());
     let values = [
         ("game", title.clone()),
-        ("playtime", if s.playtime { hours(g.playtime_seconds) } else { String::new() }),
+        ("playtime", if s.playtime { hours(g.playtime_seconds.saturating_add(turn.saturating_mul(TURN_SECONDS))) } else { String::new() }),
         ("version", g.version.clone().unwrap_or_default()),
         ("developer", g.developer.clone().unwrap_or_default()),
     ];
@@ -282,6 +285,21 @@ mod tests {
                 assert_eq!(for_game(&s, &g, 1, t, &who())["buttons"][1]["label"], "Donate to Kryoto");
             }
         }
+    }
+
+    /// KB-0608, KB-0286.
+    #[test]
+    fn the_total_grows_while_the_game_runs() {
+        let s = DiscordPresence::default();
+        let g = LibraryGame { playtime_seconds: 7_200, ..game() };
+        let at = |t| for_game(&s, &g, 1_700_000_000, t, &who())["state"].as_str().map(String::from);
+        assert_eq!(at(0).as_deref(), Some("2 hours played"));
+        assert_eq!(at(1).as_deref(), Some("2 hours 5 minutes played"));
+        assert_eq!(at(36).as_deref(), Some("5 hours played"), "three hours in");
+        // The first evening with a game has a total too.
+        let new = LibraryGame { playtime_seconds: 0, ..game() };
+        assert!(for_game(&s, &new, 1, 0, &who()).get("state").is_none());
+        assert_eq!(for_game(&s, &new, 1, 12, &who())["state"], "1 hour played");
     }
 
     #[test]

@@ -128,7 +128,9 @@ pub fn rules(game_dir: &Path, appid: Option<&str>) -> Vec<Rule> {
 /// The real game's AppID for a Kryoto Online build (which reports itself as
 /// Spacewar, 480, to Steam): `ogAppId` in `kryoto-online.ini`.
 pub fn online_appid(game_dir: &Path) -> Option<String> {
-    for e in walkdir::WalkDir::new(game_dir).max_depth(6).into_iter().filter_map(|e| e.ok()) {
+    // As deep as `steam_settings_dirs`: an Unreal game keeps its Steam files
+    // seven down (Engine/Binaries/ThirdParty/Steamworks/Steamv153/Win64).
+    for e in walkdir::WalkDir::new(game_dir).max_depth(8).into_iter().filter_map(|e| e.ok()) {
         if !e.file_name().to_string_lossy().eq_ignore_ascii_case("kryoto-online.ini") {
             continue;
         }
@@ -210,6 +212,12 @@ mod tests {
         let game = tmp("online");
         std::fs::write(game.join("kryoto-online.ini"), "[KryotoOnline]\nogAppId=1145350\nappId=480\n").unwrap();
         assert_eq!(online_appid(&game).as_deref(), Some("1145350"));
+        // As deep as an Unreal game keeps its Steam files.
+        std::fs::remove_file(game.join("kryoto-online.ini")).unwrap();
+        let deep = game.join("Engine/Binaries/ThirdParty/Steamworks/Steamv153/Win64");
+        std::fs::create_dir_all(&deep).unwrap();
+        std::fs::write(deep.join("kryoto-online.ini"), "ogAppId=1145351\n").unwrap();
+        assert_eq!(online_appid(&game).as_deref(), Some("1145351"));
         let _ = std::fs::remove_dir_all(&game);
     }
 }

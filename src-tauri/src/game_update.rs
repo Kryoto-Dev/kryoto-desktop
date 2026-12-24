@@ -290,6 +290,7 @@ pub fn restore(journal: &mut Journal) -> Result<(), String> {
     let dest = PathBuf::from(&journal.dest);
     let files_dir = Path::new(&journal.dir).join("files");
     let mut failed = Vec::new();
+    let mut written = Vec::new();
     for rel in &journal.added {
         let path = dest.join(rel);
         if path.is_file() && std::fs::remove_file(&path).is_err() {
@@ -308,7 +309,9 @@ pub fn restore(journal: &mut Journal) -> Result<(), String> {
         }
         // A file marked read-only is not written over, only replaced. One that
         // is in use is often why the update stopped: it is still as it was.
-        if std::fs::copy(&from, &to).or_else(|_| std::fs::remove_file(&to).and_then(|()| std::fs::copy(&from, &to))).is_err() && !same_bytes(&from, &to) {
+        if std::fs::copy(&from, &to).or_else(|_| std::fs::remove_file(&to).and_then(|()| std::fs::copy(&from, &to))).is_ok() {
+            written.push(to);
+        } else if !same_bytes(&from, &to) {
             failed.push(rel.clone());
         }
     }
@@ -322,7 +325,7 @@ pub fn restore(journal: &mut Journal) -> Result<(), String> {
         ));
     }
     // The copies go once this says so (`step_back`): the files first.
-    crate::library::flush_all(journal.replaced.iter().map(|rel| dest.join(rel)).collect())?;
+    crate::library::flush_all(written)?;
     journal.state = State::RolledBack;
     journal.save()
 }

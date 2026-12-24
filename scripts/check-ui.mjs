@@ -1725,6 +1725,99 @@ try {
       assert.match(await quiet.getAttribute('class'), /text-muted-foreground/)
     } finally { await context.close() }
   })
+  await check('a dialog that starts in a field gives the keyboard back to the button that opened it', async () => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+    page.on('pageerror', e => failures.push(e.message))
+    await page.addInitScript(() => localStorage.setItem('kryo:runtimes-ask', 'never'))
+    try {
+      await page.goto(base)
+      await page.getByRole('button', { name: /^Friends/ }).last().click()
+      const add = page.getByRole('button', { name: 'Add a friend', exact: true })
+      await add.click()
+      await page.waitForFunction(() => document.activeElement?.id === 'add-friend-username')
+      await page.keyboard.press('Escape')
+      await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Add a friend')
+    } finally { await page.close() }
+  })
+  await check('a long word in chat wraps instead of pushing the messages off the side', async () => {
+    const page = await browser.newPage({ viewport: { width: 1000, height: 640 } })
+    page.on('pageerror', e => failures.push(e.message))
+    await page.addInitScript(() => localStorage.setItem('kryo:runtimes-ask', 'never'))
+    try {
+      await page.goto(base)
+      await page.getByRole('button', { name: /^Friends/ }).last().click()
+      await page.getByRole('button', { name: 'Turn on chat' }).first().click()
+      await page.getByRole('button', { name: 'Turn on', exact: true }).click()
+      await page.getByRole('button', { name: 'New message' }).waitFor()
+      await page.getByRole('button', { name: /^B\s*Bobby/ }).first().click()
+      const box = page.locator('textarea, [contenteditable=true]').last()
+      await box.fill('x'.repeat(300))
+      await box.press('Enter')
+      const list = page.locator('[aria-live="polite"]').filter({ hasText: 'x'.repeat(300) }).last()
+      await list.waitFor()
+      assert.ok(await list.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'the conversation scrolls sideways')
+    } finally { await page.close() }
+  })
+  await check('the top search says which games are not on this PC, and names no hidden one', async () => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+    page.on('pageerror', e => failures.push(e.message))
+    // Unknown counts as adult: the saved game's cover stays blurred.
+    await page.route('**/api/games/**', route => route.fulfill({ status: 503, body: 'busy' }))
+    await page.addInitScript(() => localStorage.setItem('kryo:runtimes-ask', 'never'))
+    try {
+      await page.goto(base)
+      await page.getByRole('complementary', { name: 'Your games' }).waitFor()
+      const rows = () => page.locator('[id^="row-search-game:"]').evaluateAll(all => all.map(el => el.innerText.replace(/\s*\n\s*/g, ': ')))
+      await page.keyboard.press('/')
+      await page.keyboard.type('hades')
+      await page.waitForFunction(() => document.querySelectorAll('[id^="row-search-game:"]').length === 2)
+      assert.deepEqual((await rows()).sort(), ['Hades II: In your library', 'Hades: On this PC'])
+      assert.match(await page.locator('[id^="row-search-game:saved:"] img').getAttribute('class'), /blur-2xl/)
+      await page.keyboard.press('Escape')
+      await page.evaluate(async () => {
+        const { library } = await import('/src/lib/library.ts')
+        const { call } = await import('/src/lib/bridge.ts')
+        const games = await call('library_list')
+        await library.setHidden(games.filter(g => g.title === 'Hades').map(g => g.id), true)
+      })
+      await page.keyboard.press('/')
+      await page.keyboard.type('hades')
+      await page.waitForFunction(() => document.querySelectorAll('[id^="row-search-game:"]').length === 1)
+      assert.deepEqual(await rows(), ['Hades II: In your library'])
+    } finally { await page.close() }
+  })
+  await check("the tray's panel follows a light theme, and a Classic notice over a game shows its time bar", async () => {
+    // The app's other windows: the same page, told by its label which it is.
+    const other = async (label, answers) => {
+      const page = await browser.newPage({ viewport: { width: 360, height: 500 } })
+      page.on('pageerror', e => failures.push(e.message))
+      await page.addInitScript(([label, answers]) => {
+        localStorage.setItem('kryo-look-applied', JSON.stringify({ dark: false, palette: 'monochrome', radius: 'pill', season: null, font: null, motion: null }))
+        localStorage.setItem('kryo-design', 'classic')
+        let n = 0
+        window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} }
+        window.__TAURI_INTERNALS__ = {
+          metadata: { currentWindow: { label }, currentWebview: { windowLabel: label, label } },
+          transformCallback: () => ++n, unregisterCallback() {}, convertFileSrc: x => x,
+          invoke: async cmd => (cmd in answers ? answers[cmd] : cmd.startsWith('plugin:') ? ++n : null),
+        }
+      }, [label, answers])
+      await page.goto(base)
+      return page
+    }
+    const tray = await other('tray', { library_list: [], pet_shown: false })
+    try {
+      await tray.getByRole('menuitem', { name: /Exit Kryoto/ }).waitFor()
+      assert.equal(await tray.evaluate(() => document.documentElement.classList.contains('dark')), false)
+    } finally { await tray.close() }
+    const notices = await other('notices', { overlay_notices_take: [{ kind: 'message', title: 'Mira', body: 'hello', sound: null, open: null, about: null }] })
+    try {
+      const bar = notices.locator('.kp-bar')
+      await bar.waitFor({ state: 'attached' })
+      const at = await bar.boundingBox()
+      assert.ok(at && at.width > 50 && at.height > 3, `the time bar is ${at?.width}x${at?.height}`)
+    } finally { await notices.close() }
+  })
   assert.deepEqual(failures, [])
   console.log('All Desktop UI regressions passed')
 } finally { await browser.close() }

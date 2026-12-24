@@ -235,7 +235,7 @@ export function RoomPane({
                 </span>
                 {/* The room is not encrypted: kryo.to stored its mentions as ids,
                     unwrapped effects the writer does not own, and resolved the names. */}
-                <p className="whitespace-pre-wrap break-words text-sm text-foreground">
+                <p className="whitespace-pre-wrap [overflow-wrap:anywhere] text-sm text-foreground">
                   <RichText text={m.body} />
                 </p>
                 {reactions.length > 0 ? (

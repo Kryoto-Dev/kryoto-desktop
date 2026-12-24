@@ -62,7 +62,7 @@ const SAID: Said[] = [
   { is: /^kryo\.to does not hand out this game's files to this account now, so nothing was changed\.$/, key: 'kdn.said.notForAccount' },
   { is: /^(.*) was moved to another folder while this downloaded\. Press Retry to update it there\.$/s, key: 'kdn.said.movedMeanwhile', vars: ['title'] },
   { is: /^(.*) was changed while this downloaded, so nothing was put in\. Press Retry: what still fits is kept\.$/s, key: 'kdn.said.changedMeanwhile', vars: ['title'] },
-  { is: /^(.*) is not there any more, so nothing was put in\. Press Retry\.$/s, key: 'kdn.said.goneMeanwhile', vars: ['folder'] },
+  { is: /^(.*) is not there any more, so nothing was put in\. Press Retry\.$/s, key: 'kdn.said.folderGone', vars: ['folder'] },
   // Play on a game whose update was cut off halfway (put_in.rs).
   { is: /^The last update of (.*) stopped halfway, so it cannot start yet\. Press Resume or Retry in Downloads to finish it\.$/s, key: 'kdn.said.halfResume', vars: ['title'] },
   { is: /^The last update of (.*) stopped halfway, so it cannot start yet\. Press Reinstall to finish it\.$/s, key: 'kdn.said.halfReinstall', vars: ['title'] },

@@ -69,6 +69,11 @@
   outline: var(--shelf-focus-width) solid var(--ring);
   outline-offset: var(--shelf-focus-offset);
 }
+/* A dialog takes the keyboard when it opens, but it is not a control: opened by
+   a link or a key, its whole edge was ringed in white. */
+:root[data-design='shelf'] [role='dialog'][tabindex='-1']:focus-visible {
+  outline: none;
+}
 /* A borderless field inside a pill or box (the row search, the address bar,
    the library and friends searches, the emoji search): the box it sits in is
    the field, so the box
@@ -97,13 +102,13 @@
 /* No frost anywhere (owner, 2026-12-22): what used to blur what is under it is
    drawn opaque instead. A sheet over the whole screen (inset-0) stays
    see-through, without the blur. */
-:root[data-design='shelf'] :is(.backdrop-blur, .backdrop-blur-xs, .backdrop-blur-sm, .backdrop-blur-md, .backdrop-blur-lg, .backdrop-blur-xl)[class*='bg-background/']:not(.inset-0, [class*='hover:bg-']:hover) {
+:is(.backdrop-blur, .backdrop-blur-xs, .backdrop-blur-sm, .backdrop-blur-md, .backdrop-blur-lg, .backdrop-blur-xl)[class*='bg-background/']:not(.inset-0, [class*='hover:bg-']:hover) {
   background-color: var(--background);
 }
-:root[data-design='shelf'] :is(.backdrop-blur, .backdrop-blur-xs, .backdrop-blur-sm, .backdrop-blur-md, .backdrop-blur-lg, .backdrop-blur-xl)[class*='bg-card/']:not(.inset-0, [class*='hover:bg-']:hover) {
+:is(.backdrop-blur, .backdrop-blur-xs, .backdrop-blur-sm, .backdrop-blur-md, .backdrop-blur-lg, .backdrop-blur-xl)[class*='bg-card/']:not(.inset-0, [class*='hover:bg-']:hover) {
   background-color: var(--card);
 }
-:root[data-design='shelf'] :is(.backdrop-blur, .backdrop-blur-xs, .backdrop-blur-sm, .backdrop-blur-md, .backdrop-blur-lg, .backdrop-blur-xl)[class*='bg-popover/']:not(.inset-0) {
+:is(.backdrop-blur, .backdrop-blur-xs, .backdrop-blur-sm, .backdrop-blur-md, .backdrop-blur-lg, .backdrop-blur-xl)[class*='bg-popover/']:not(.inset-0) {
   background-color: var(--popover);
 }
 
@@ -186,6 +191,24 @@
 :root[data-design='shelf'] .k-btn--primary:disabled:not([aria-busy]) {
   background: var(--muted);
   border-color: var(--muted);
+}
+/* Install and its menu of sources (library/Versions.tsx) are one pill in two
+   halves, as Play and its menu are: square where they meet, a line between
+   them, and neither lifts away from the other. */
+:root[data-design='shelf'] .k-btn.rounded-r-none {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+:root[data-design='shelf'] .k-btn.rounded-l-none {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  padding: 0 12px;
+}
+:root[data-design='shelf'] .k-btn--primary.rounded-l-none {
+  border-left-color: color-mix(in oklch, var(--primary-foreground) 20%, var(--primary));
+}
+:root[data-design='shelf'] .k-btn--primary:is(.rounded-r-none, .rounded-l-none):hover:not(:disabled) {
+  transform: none;
 }
 /* A filled one (Accept a friend request) keeps its fill, its ink and its hover. */
 :root[data-design='shelf'] .k-iconbtn:not(.bg-primary) {
@@ -609,6 +632,9 @@ img[data-failed] {
   :root[data-design='shelf'] .k-action {
     width: 360px;
     margin: -200px 24px 0 auto;
+    /* As tall as it reaches up, or the page under it starts below the art's edge. */
+    min-height: 200px;
+    align-content: flex-start;
     align-items: flex-start;
   }
   /* Play (or Get, or the download on its way) across the card's width. */
@@ -617,6 +643,9 @@ img[data-failed] {
   }
   :root[data-design='shelf'] .k-action > :first-child .k-btn--lg {
     flex: 1 1 auto;
+  }
+  :root[data-design='shelf'] .k-action > :first-child .k-btn--lg.rounded-l-none {
+    flex: none;
   }
   :root[data-design='shelf'] .k-action > .ml-auto {
     margin-left: 0;
