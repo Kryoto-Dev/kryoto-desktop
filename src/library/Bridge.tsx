@@ -28,11 +28,12 @@ type Way = 'in' | 'out'
 /** A row's answer: a kryo.to game's slug, `own`, `skip`, or '' while unanswered. */
 type Pick = string
 
+/** Why a game was matched: message keys. */
 const HOW: Record<NonNullable<BridgeRow['how']>, string> = {
-  steamAppid: 'Same Steam game',
-  executable: 'Same game file',
-  folder: 'Same game folder',
-  title: 'Same name',
+  steamAppid: 'bridge.how.steam',
+  executable: 'bridge.how.file',
+  folder: 'bridge.how.folder',
+  title: 'bridge.how.name',
 }
 
 function defaultPick(r: BridgeRow): Pick {
@@ -43,9 +44,8 @@ function defaultPick(r: BridgeRow): Pick {
   return ''
 }
 
-const count = (n: number, one = 'game', many = 'games') => `${n} ${n === 1 ? one : many}`
-
 export function Bridge({ onClose }: { onClose: () => void }) {
+  const t = useT()
   const showAdult = useShowAdult()
   const [phase, setPhase] = useState<Phase>('pick')
   const [launchers, setLaunchers] = useState<Launcher[] | null>(null)
@@ -116,12 +116,12 @@ export function Bridge({ onClose }: { onClose: () => void }) {
   }
 
   const choose = async (l: Launcher) => {
-    const picked = await pickPath({ title: `${l.name}'s folder`, directory: true })
+    const picked = await pickPath({ title: t('bridge.nameSFolder', { name: l.name }), directory: true })
     if (!picked) return
     setError(null)
     try {
       const found = await bridge.detect(l.id, picked)
-      if (!found.dir) return setError(`That is not ${l.name}'s folder.`)
+      if (!found.dir) return setError(t('bridge.thatIsNotNameS', { name: l.name }))
       setDirs((d) => ({ ...d, [l.id]: picked }))
     } catch (e) {
       setError(errorText(e))
@@ -191,7 +191,7 @@ export function Bridge({ onClose }: { onClose: () => void }) {
     void look()
   }
 
-  const steps = ['Pick a launcher', 'Check the list', way === 'out' ? 'Send them' : 'Bring them in']
+  const steps = [t('bridge.pickALauncher'), t('bridge.checkTheList'), way === 'out' ? t('bridge.sendThem') : t('bridge.bringThemIn')]
   const step = phase === 'pick' || phase === 'reading' ? 0 : phase === 'review' ? 1 : phase === 'working' ? 2 : 3
   const closed = !launcher?.running
 
@@ -201,51 +201,51 @@ export function Bridge({ onClose }: { onClose: () => void }) {
         <span className="min-w-0 text-[11px] text-muted-foreground">
           {way === 'in'
             ? unanswered
-              ? `${count(unanswered)} still ${unanswered === 1 ? 'needs' : 'need'} an answer.`
-              : `Nothing changes until you press the button. ${name}'s files are only read.`
+              ? t('bridge.stillNeedAnswer', { count: unanswered })
+              : t('bridge.nothingChangesUntilYouPress', { name })
             : closed
-              ? `A copy of ${name}'s list is kept first, and you can undo this.`
-              : `Close ${name} first, from the tray too: it would write over the change when it closes. This moves on by itself.`}
+              ? t('bridge.aCopyOfNameS', { name })
+              : t('bridge.closeNameFirstFromThe', { name })}
         </span>
         <div className="flex gap-2">
           <Button variant="ghost" onClick={back}>
-            Back
+            {t('bigpicture.back')}
           </Button>
           {way === 'in' ? (
             <Button variant="primary" disabled={!!unanswered || (coming.length === 0 && before.length === 0)} onClick={() => bring()}>
-              {coming.length || !before.length ? `Bring ${count(coming.length)} in` : `Update ${count(before.length)}`}
+              {coming.length || !before.length ? t('bridge.bringGamesIn', { count: coming.length }) : t('bridge.updateGames', { count: before.length })}
             </Button>
           ) : (
             <Button variant="primary" disabled={!closed || !user || chosen.size === 0} onClick={() => send()}>
-              {`Send ${count(chosen.size)} to ${name}`}
+              {t('bridge.sendTo', { count: chosen.size, name })}
             </Button>
           )}
         </div>
       </div>
     ) : phase === 'done' ? (
-      <div className="flex w-full justify-end gap-2">
+      <div className="flex w-full flex-wrap justify-end gap-2">
         {sent ? (
           <Button variant="ghost" onClick={() => takeBack()}>
             <Undo2 className="size-3.5" />
-            Undo
+            {t('common.undo')}
           </Button>
         ) : null}
         <Button variant="ghost" onClick={back}>
-          Another launcher
+          {t('bridge.anotherLauncher')}
         </Button>
         <Button variant="primary" onClick={onClose}>
-          Done
+          {t('bigpicture.setup.done')}
         </Button>
       </div>
     ) : undefined
 
   return (
-    <Modal title="Bridge" onClose={onClose} wide fill footer={footer}>
+    <Modal title={t('shell.menu.bridge')} onClose={onClose} wide fill footer={footer}>
       <div className="grid h-full min-h-0 grid-rows-[auto_1fr] gap-4">
         <Progress steps={steps} step={step} />
         {phase === 'pick' ? (
           <div className="grid min-h-0 content-center justify-items-center gap-4 overflow-y-auto">
-            <Words title="One library for all your launchers" text="Bring games in from another launcher, or send your Kryoto games out to one. You see the whole list before anything changes." />
+            <Words title={t('bridge.oneLibraryForAllYour')} text={t('bridge.bringGamesInFromAnother')} />
             {!launchers ? <Matrix state="busy" className="size-16 text-muted-foreground" announce /> : null}
             <ul className="grid w-full max-w-xl gap-1.5">
               {launchers?.map((l) => (
@@ -284,6 +284,7 @@ const STORES = ['steam', 'epic', 'gog']
 
 /** A launcher: how it stands, and what can be done with it. */
 function LauncherRow({ launcher: l, onGo, onChoose }: { launcher: Launcher; onGo: (way: Way) => void; onChoose: () => void }) {
+  const t = useT()
   const closeFirst = l.running && !l.openOk
   const Icon = STORES.includes(l.id) ? Store : Library
   return (
@@ -293,31 +294,31 @@ function LauncherRow({ launcher: l, onGo, onChoose }: { launcher: Launcher; onGo
         <span className="text-sm font-bold text-foreground">{l.name}</span>
         <span className={cn('text-[11px] text-muted-foreground', l.dir && 'truncate')} title={l.dir ?? undefined}>
           {!l.dir
-            ? `No ${l.name} library found on this PC. If yours is somewhere else, like a portable copy, choose its folder.`
+            ? t('bridge.noNameLibraryFoundOn', { name: l.name })
             : closeFirst
-              ? `Close ${l.name} first, from the tray too. This moves on by itself.`
+              ? t('bridge.closeNameFirstFromThe2', { name: l.name })
               : l.dir}
         </span>
       </span>
       {l.dir ? (
-        <IconButton label={`Choose ${l.name}'s folder`} onClick={onChoose}>
+        <IconButton label={t('bridge.chooseNameSFolder', { name: l.name })} onClick={onChoose}>
           <FolderOpen className="size-4" />
         </IconButton>
       ) : (
         <Button size="sm" onClick={onChoose}>
           <FolderOpen className="size-3" />
-          Choose folder
+          {t('bridge.chooseFolder')}
         </Button>
       )}
       {l.exports ? (
         <Button size="sm" disabled={!l.dir} onClick={() => onGo('out')}>
           <Upload className="size-3" />
-          Send out
+          {t('bridge.sendOut')}
         </Button>
       ) : null}
       <Button size="sm" variant="primary" disabled={!l.dir || closeFirst} onClick={() => onGo('in')}>
         <Download className="size-3" />
-        Bring in
+        {t('bridge.bringIn')}
       </Button>
     </li>
   )
@@ -346,31 +347,32 @@ function ReviewIn({
   error: string | null
   onRetry?: () => void
 }) {
+  const t = useT()
   const groups = [
-    { kind: 'ask', title: 'Ask me', hint: 'Kryoto is not sure which game these are. Pick one, or keep it as your own.' },
-    { kind: 'matched', title: 'On Kryoto', hint: "These become Kryoto games, with Kryoto's art and details. Your files stay where they are." },
-    { kind: 'own', title: 'Your own games', hint: `Kryoto does not list these. They keep ${name}'s name, pictures and play time, and stay on this PC.` },
-    { kind: 'stays', title: `These stay in ${name}`, hint: `They show in your Library and Play starts them through ${name}. Nothing about them goes to kryo.to.` },
+    { kind: 'ask', title: t('updates.ask'), hint: t('bridge.kryotoIsNotSureWhich') },
+    { kind: 'matched', title: t('bridge.onKryoto'), hint: t('bridge.theseBecomeKryotoGamesWith') },
+    { kind: 'own', title: t('bridge.yourOwnGames'), hint: t('bridge.kryotoDoesNotListThese', { name }) },
+    { kind: 'stays', title: t('bridge.theseStayInName', { name }), hint: t('bridge.theyShowInYourLibrary', { name }) },
   ] as const
-  const left = rows.filter((r) => r.kind === 'missing' || r.kind === 'skipped').map((r) => ({ title: r.title, why: r.why ?? 'Not on this PC' }))
+  const left = rows.filter((r) => r.kind === 'missing' || r.kind === 'skipped').map((r) => ({ title: r.title, why: r.why ?? t('library.sidebar.notOnThisPc') }))
   const before = rows.filter((r) => r.kind === 'imported')
   const setAll = (list: BridgeRow[], pick: Pick) => setPicks((cur) => ({ ...cur, ...Object.fromEntries(list.map((r) => [r.key, pick])) }))
   const [find, setFind] = useState('')
   return (
-    <div className="grid min-h-0 content-start gap-5 overflow-y-auto pr-1" aria-label="What each game becomes">
+    <div className="grid min-h-0 content-start gap-5 overflow-y-auto pr-1" aria-label={t('bridge.whatEachGameBecomes')}>
       {open.length > SEARCH_FROM ? <FindGame value={find} onChange={setFind} total={open.length} /> : null}
       {!scan.catalog ? (
         <div className="kryo-radius grid gap-2 border border-warning/40 bg-warning/10 p-3 text-xs text-warning">
-          <p>Kryoto could not read its game list just now, so these come over as your own games. When Kryoto finds one of them later, it asks you once whether to link it.</p>
+          <p>{t('bridge.kryotoCouldNotReadIts')}</p>
           {onRetry ? (
             <Button size="sm" className="w-fit" onClick={onRetry}>
-              Try again
+              {t('common.tryAgain')}
             </Button>
           ) : null}
         </div>
       ) : null}
       {error ? <p className="text-xs text-destructive">{error}</p> : null}
-      {open.length === 0 ? <p className="text-xs text-muted-foreground">{before.length ? 'Nothing new to bring in. The games brought in before are brought up to date.' : 'Nothing new to bring in.'}</p> : null}
+      {open.length === 0 ? <p className="text-xs text-muted-foreground">{before.length ? t('bridge.nothingNewToBringIn') : t('bridge.nothingNewToBringIn2')}</p> : null}
       {groups.map((g) => {
         const list = open.filter((r) => r.kind === g.kind && named(r.title, find))
         if (!list.length) return null
@@ -386,10 +388,10 @@ function ReviewIn({
               {g.kind === 'stays' ? (
                 <span className="flex shrink-0 gap-1">
                   <Button size="sm" variant="ghost" onClick={() => setAll(list, 'own')}>
-                    All
+                    {t('kdn.parts.all')}
                   </Button>
                   <Button size="sm" variant="ghost" onClick={() => setAll(list, 'skip')}>
-                    None
+                    {t('kdn.parts.none')}
                   </Button>
                 </span>
               ) : null}
@@ -402,10 +404,10 @@ function ReviewIn({
           </section>
         )
       })}
-      {left.length ? <LeftOut title={`These stay in ${name}`} games={left} /> : null}
+      {left.length ? <LeftOut title={t('bridge.theseStayInName', { name })} games={left} /> : null}
       {before.length ? (
         <p className="text-[11px] leading-relaxed text-muted-foreground">
-          {`${keeps ? 'In your Library already' : 'Brought over before'}, their play time is brought up to date: ${before.map((r) => r.title).join(', ')}.`}
+          {t(keeps ? 'bridge.beforeInLibrary' : 'bridge.beforeBrought', { titles: before.map((r) => r.title).join(', ') })}
         </p>
       ) : null}
     </div>
@@ -414,6 +416,7 @@ function ReviewIn({
 
 /** Games that did not come over, grouped by why. Long groups name a few. */
 function LeftOut({ title, games }: { title: string; games: { title: string; why: string }[] }) {
+  const t = useT()
   const groups = [...games.reduce((m, g) => m.set(g.why, [...(m.get(g.why) ?? []), g.title]), new Map<string, string[]>())]
   const SHOWN = 6
   return (
@@ -424,7 +427,7 @@ function LeftOut({ title, games }: { title: string; games: { title: string; why:
       <ul className="grid gap-1">
         {groups.map(([why, titles]) => (
           <li key={why} className="text-[11px] leading-relaxed text-muted-foreground">
-            <span className="text-foreground">{`${titles.slice(0, SHOWN).join(', ')}${titles.length > SHOWN ? ` and ${titles.length - SHOWN} more` : ''}`}</span>
+            <span className="text-foreground">{`${titles.slice(0, SHOWN).join(', ')}${titles.length > SHOWN ? ` ${t('library.players.andMore', { count: titles.length - SHOWN })}` : ''}`}</span>
             {`: ${/[.!?]$/.test(why) ? why : `${why}.`}`}
           </li>
         ))}
@@ -437,7 +440,8 @@ function LeftOut({ title, games }: { title: string; games: { title: string; why:
 const SEARCH_FROM = 12
 const named = (title: string, find: string) => title.toLowerCase().includes(find.trim().toLowerCase())
 function FindGame({ value, onChange, total }: { value: string; onChange: (v: string) => void; total: number }) {
-  return <input value={value} onChange={(e) => onChange(e.target.value)} placeholder={`Search ${total} games`} aria-label="Search these games" className={inputCls} />
+  const t = useT()
+  return <input value={value} onChange={(e) => onChange(e.target.value)} placeholder={t('bridge.searchTotalGames', { total })} aria-label={t('settings.storage.searchThese')} className={inputCls} />
 }
 
 function ReviewOut({
@@ -463,6 +467,7 @@ function ReviewOut({
   canUndo: boolean
   onUndo: () => void
 }) {
+  const t = useT()
   const [find, setFind] = useState('')
   const toggle = (id: string, on: boolean) => {
     const next = new Set(chosen)
@@ -472,48 +477,48 @@ function ReviewOut({
   }
   const hidden = !showAdult && list.games.some((g) => g.nsfw && chosen.has(g.id))
   return (
-    <div className="grid min-h-0 content-start gap-4 overflow-y-auto pr-1" aria-label={`Games to send to ${name}`}>
+    <div className="grid min-h-0 content-start gap-4 overflow-y-auto pr-1" aria-label={t('bridge.gamesToSendToName', { name })}>
       {list.note ? <p className="kryo-radius border border-warning/40 bg-warning/10 p-3 text-xs text-warning">{list.note}</p> : null}
       {error ? <p className="text-xs text-destructive">{error}</p> : null}
       {list.users.length > 1 ? (
         <label className="flex items-center gap-3 text-xs text-muted-foreground">
-          {`${name} account`}
-          <Dropdown size="sm" label={`${name} account`} value={user} options={list.users.map((u) => ({ value: u.id, label: u.name }))} onChange={setUser} className="w-56" />
+          {t('bridge.nameAccount', { name })}
+          <Dropdown size="sm" label={t('bridge.nameAccount', { name })} value={user} options={list.users.map((u) => ({ value: u.id, label: u.name }))} onChange={setUser} className="w-56" />
         </label>
       ) : null}
       <header className="flex items-end justify-between gap-3">
         <span className="grid gap-0.5">
           <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">
-            Your Kryoto games <span className="text-muted-foreground">{list.games.length}</span>
+            {t('bridge.yourKryotoGames')} <span className="text-muted-foreground">{list.games.length}</span>
           </h3>
-          <p className="text-[11px] text-muted-foreground">{`Each one is added to ${name} with its pictures, and starts through Kryoto, so your play time and saves keep working.`}</p>
+          <p className="text-[11px] text-muted-foreground">{t('bridge.eachOneIsAddedTo', { name })}</p>
         </span>
         <span className="flex shrink-0 gap-1">
           <Button size="sm" variant="ghost" onClick={() => setChosen(new Set(list.games.map((g) => g.id)))}>
-            All
+            {t('kdn.parts.all')}
           </Button>
           <Button size="sm" variant="ghost" onClick={() => setChosen(new Set())}>
-            None
+            {t('kdn.parts.none')}
           </Button>
         </span>
       </header>
-      {list.games.length === 0 ? <p className="text-xs text-muted-foreground">No games to send yet. Games from {name} itself stay out of this list.</p> : null}
+      {list.games.length === 0 ? <p className="text-xs text-muted-foreground">{t('bridge.noGamesToSendYet', { name })}</p> : null}
       {list.games.length > SEARCH_FROM ? <FindGame value={find} onChange={setFind} total={list.games.length} /> : null}
       <ul className="grid gap-1">
         {list.games.filter((g) => named(g.title, find)).map((g) => (
           <li key={g.id} className={cn('kryo-radius flex items-center gap-3 border border-border p-2', !chosen.has(g.id) && 'opacity-60')}>
             <Cover url={g.cover} blur={adultBlur(g.nsfw, showAdult)} />
             <span className="min-w-0 grow">
-              <Check checked={chosen.has(g.id)} onChange={(on) => toggle(g.id, on)} label={g.sent ? `${g.title} (in ${name} already)` : g.title} />
+              <Check checked={chosen.has(g.id)} onChange={(on) => toggle(g.id, on)} label={g.sent ? t('bridge.titleInNameAlready', { title: g.title, name }) : g.title} />
             </span>
           </li>
         ))}
       </ul>
-      {hidden ? <p className="text-[11px] text-muted-foreground">Adult games go without their pictures, because you hide adult art.</p> : null}
+      {hidden ? <p className="text-[11px] text-muted-foreground">{t('bridge.adultGamesGoWithoutTheir')}</p> : null}
       {list.undoable ? (
         <Button size="sm" variant="ghost" className="w-fit" disabled={!canUndo} onClick={onUndo}>
           <Undo2 className="size-3" />
-          {`Take back the ${count(list.undoable)} sent before`}
+          {t('bridge.takeBack', { count: list.undoable })}
         </Button>
       ) : null}
     </div>
@@ -548,8 +553,8 @@ function Stage({
       <>
         <Matrix state="scan" className="size-20 text-muted-foreground" announce />
         <Words
-          title={way === 'out' ? 'Getting your games ready' : `Reading ${name}'s library`}
-          text={keeps || way === 'out' ? 'On this PC only.' : "Matching each game with Kryoto's list, on this PC."}
+          title={way === 'out' ? t('bridge.gettingYourGamesReady') : t('bridge.readingNameSLibrary', { name })}
+          text={keeps || way === 'out' ? t('bridge.onThisPcOnly') : t('bridge.matchingEachGameWithKryotos')}
         />
       </>
     )
@@ -557,10 +562,10 @@ function Stage({
   if (phase === 'working') {
     return (
       <>
-        <KryoMark mode="load" className="h-21" label={way === 'out' ? `Games moving from Kryoto's shelf to ${name}'s` : `Games moving from ${name}'s shelf to Kryoto's`} />
+        <KryoMark mode="load" className="h-21" label={way === 'out' ? t('bridge.gamesMovingFromKryotosShelf', { name }) : t('bridge.gamesMovingFromNameS', { name })} />
         <Words
-          title={way === 'out' ? `Sending them to ${name}` : 'Bringing them in'}
-          text={way === 'out' ? 'Copying their pictures too.' : hours ? `${formatPlaytime(t, hours)} of play time comes with them.` : 'Adding them to your library.'}
+          title={way === 'out' ? t('bridge.sendingThemToName', { name }) : t('bridge.bringingThemIn')}
+          text={way === 'out' ? t('bridge.copyingTheirPicturesToo') : hours ? t('bridge.playTimeComes', { time: formatPlaytime(t, hours) }) : t('bridge.addingThemToYourLibrary')}
         />
       </>
     )
@@ -568,20 +573,20 @@ function Stage({
   if (undone !== null) {
     return (
       <>
-        <PixelSplash icon="Check" className="size-24 text-success" label="Done" />
-        <Words title="Taken back" text={`${count(undone)} removed from ${name}, with the pictures Kryoto added. Everything else there is as it was.`} />
+        <PixelSplash icon="Check" className="size-24 text-success" label={t('bigpicture.setup.done')} />
+        <Words title={t('bridge.takenBack')} text={t('bridge.removedFrom', { count: undone, name })} />
       </>
     )
   }
   if (sent) {
-    const parts = [sent.added ? `${sent.added} added` : null, sent.updated ? `${sent.updated} updated` : null, sent.pictures ? count(sent.pictures, 'picture', 'pictures') : null].filter(Boolean)
+    const parts = [sent.added ? t('bridge.sentAdded', { count: sent.added }) : null, sent.updated ? t('bridge.sentUpdated', { count: sent.updated }) : null, sent.pictures ? t('bridge.sentPictures', { count: sent.pictures }) : null].filter(Boolean)
     return (
       <>
-        <PixelSplash icon="Check" className="size-24 text-success" label="Done" />
-        <Words title={`Your games are in ${name}`} text={`${parts.join(', ')}. Start ${name} to see them. Play there opens Kryoto, which starts the game.`} />
+        <PixelSplash icon="Check" className="size-24 text-success" label={t('bigpicture.setup.done')} />
+        <Words title={t('bridge.yourGamesAreInName', { name })} text={t('bridge.startToSee', { list: parts.join(', '), name })} />
         {sent.backup ? (
           <span className="max-w-md truncate text-[11px] text-muted-foreground" title={sent.backup}>
-            {`The list from before: ${sent.backup}`}
+            {t('bridge.theListFromBeforeBackup', { backup: sent.backup })}
           </span>
         ) : null}
         {error ? <p className="text-xs text-destructive">{error}</p> : null}
@@ -590,18 +595,18 @@ function Stage({
   }
   const skipped = imported?.skipped.length ? (
     <div className="w-full max-w-md">
-      <LeftOut title="Not brought in" games={imported.skipped} />
+      <LeftOut title={t('bridge.notBroughtIn')} games={imported.skipped} />
     </div>
   ) : null
-  const updated = imported?.updated ? `${count(imported.updated)} brought in before ${imported.updated === 1 ? 'is' : 'are'} up to date.` : ''
+  const updated = imported?.updated ? t('bridge.broughtBefore', { count: imported.updated }) : ''
   if (imported && keeps) {
     return (
       <>
-        <PixelSplash icon="Check" className="size-24 text-success" label="Done" />
+        <PixelSplash icon="Check" className="size-24 text-success" label={t('bigpicture.setup.done')} />
         <Words
-          title={imported.own ? 'Your games are here' : 'Up to date'}
+          title={imported.own ? t('bridge.yourGamesAreHere') : t('bridge.upToDate')}
           text={[
-            imported.own ? `${count(imported.own)} from ${name} in your Library. Play starts them through ${name}, which keeps their hours and saves. They stay on this PC.` : '',
+            imported.own ? t('bridge.inYourLibrary', { count: imported.own, name }) : '',
             updated,
           ]
             .filter(Boolean)
@@ -613,22 +618,22 @@ function Stage({
   }
   if (imported) {
     const parts = [
-      imported.linked ? `${imported.linked} Kryoto ${imported.linked === 1 ? 'game' : 'games'}` : null,
-      imported.own ? `${imported.own} of your own` : null,
-      imported.joined ? `${imported.joined} joined ${imported.joined === 1 ? 'a game' : 'games'} already here` : null,
+      imported.linked ? t('bridge.kryotoGames', { count: imported.linked }) : null,
+      imported.own ? t('bridge.ofYourOwn', { count: imported.own }) : null,
+      imported.joined ? t('bridge.joined', { count: imported.joined }) : null,
     ].filter(Boolean)
     const came = parts.length > 0
     return (
       <>
-        <PixelSplash icon="Check" className="size-24 text-success" label="Done" />
+        <PixelSplash icon="Check" className="size-24 text-success" label={t('bigpicture.setup.done')} />
         <Words
-          title={came ? 'Your games are here' : 'Up to date'}
+          title={came ? t('bridge.yourGamesAreHere') : t('bridge.upToDate')}
           text={[
             came ? `${parts.join(', ')}.` : '',
             updated,
-            imported.seconds ? `${formatPlaytime(t, imported.seconds)} of play time came along.` : '',
-            came ? (imported.saves ? `Their saves are being kept as versions now, ${name}'s own backup too.` : 'Turn on save versions in Settings > Cloud to keep their saves.') : '',
-            came ? 'Your own games stay on this PC: if Kryoto adds one later, it asks you once whether to link it.' : '',
+            imported.seconds ? t('bridge.playTimeCame', { time: formatPlaytime(t, imported.seconds) }) : '',
+            came ? (imported.saves ? t('bridge.theirSavesAreBeingKept', { name }) : t('bridge.turnOnSaveVersionsIn')) : '',
+            came ? t('bridge.yourOwnGamesStayOn') : '',
           ]
             .filter(Boolean)
             .join(' ')}
@@ -661,16 +666,16 @@ function GameRow({ row, pick, name, showAdult, onPick }: { row: BridgeRow; pick:
   const stays = row.kind === 'stays'
   const options = stays
     ? [
-        { value: 'own', label: 'Add to my Library' },
-        { value: 'skip', label: 'Leave it out' },
+        { value: 'own', label: t('bridge.addToMyLibrary') },
+        { value: 'skip', label: t('bridge.leaveItOut') },
       ]
     : [
-        ...(row.kind === 'ask' && pick === '' ? [{ value: '', label: 'Choose…' }] : []),
+        ...(row.kind === 'ask' && pick === '' ? [{ value: '', label: t('bridge.choose') }] : []),
         ...row.options.map((o) => ({ value: o.slug, label: `Kryoto: ${o.title}`, hint: [o.developer, o.year].filter(Boolean).join(' · ') || undefined })),
-        { value: 'own', label: 'My own game' },
-        { value: 'skip', label: `Leave it in ${name}` },
+        { value: 'own', label: t('bridge.myOwnGame') },
+        { value: 'skip', label: t('bridge.leaveItInName', { name }) },
       ]
-  const why = row.remembered ? 'Your earlier answer' : row.how ? HOW[row.how] : null
+  const why = row.remembered ? t('bridge.yourEarlierAnswer') : row.how ? t(HOW[row.how]) : null
   const nsfw = row.options.some((o) => o.nsfw)
   return (
     <li className={cn('kryo-radius flex items-center gap-3 border border-border p-2', pick === 'skip' && 'opacity-50')}>
@@ -679,16 +684,16 @@ function GameRow({ row, pick, name, showAdult, onPick }: { row: BridgeRow; pick:
         <span className="truncate text-sm text-foreground">{row.title}</span>
         <span className="truncate text-[11px] text-muted-foreground">
           {[
-            row.playtimeSeconds ? formatPlaytime(t, row.playtimeSeconds) : 'Not played',
-            row.lastPlayed ? `last played ${formatLastPlayed(t, row.lastPlayed)}` : null,
+            row.playtimeSeconds ? formatPlaytime(t, row.playtimeSeconds) : t('bridge.notPlayed'),
+            row.lastPlayed ? t('bridge.lastPlayed', { when: formatLastPlayed(t, row.lastPlayed) }) : null,
             match && why ? why : null,
-            row.joins ? (stays ? `${row.joins} is in your library already` : `joins ${row.joins} in your library`) : null,
+            row.joins ? (stays ? t('bridge.alreadyInLibrary', { title: row.joins }) : t('bridge.joins', { title: row.joins })) : null,
           ]
             .filter(Boolean)
             .join(' · ')}
         </span>
       </span>
-      <Dropdown size="sm" label={`What ${row.title} becomes`} value={pick} options={options} onChange={onPick} className="w-56 shrink-0" emphasis={pick === ''} />
+      <Dropdown size="sm" label={t('bridge.whatTitleBecomes', { title: row.title })} value={pick} options={options} onChange={onPick} className="w-56 shrink-0" emphasis={pick === ''} />
     </li>
   )
 }
@@ -698,6 +703,7 @@ function GameRow({ row, pick, name, showAdult, onPick }: { row: BridgeRow; pick:
  * at hand scanning; beside them the whole setup as a filling matrix.
  */
 function Progress({ steps, step }: { steps: string[]; step: number }) {
+  const t = useT()
   return (
     <div className="grid justify-items-center gap-2.5">
       <div className="flex justify-center gap-4" aria-hidden>
@@ -709,8 +715,8 @@ function Progress({ steps, step }: { steps: string[]; step: number }) {
         ))}
       </div>
       <span className="flex items-center gap-2 text-[10px] uppercase tracking-wider text-muted-foreground">
-        <Matrix progress={Math.min(step, steps.length) / steps.length} className="size-3 text-foreground" label={`${Math.min(step, steps.length)} of ${steps.length}`} />
-        {step >= steps.length ? 'Done' : `Step ${step + 1} of ${steps.length}`}
+        <Matrix progress={Math.min(step, steps.length) / steps.length} className="size-3 text-foreground" label={t('bridge.stepsDone', { done: Math.min(step, steps.length), total: steps.length })} />
+        {step >= steps.length ? t('bigpicture.setup.done') : t('bridge.stepOf', { n: step + 1, total: steps.length })}
       </span>
     </div>
   )
