@@ -1,0 +1,2119 @@
+{
+  "about": "Kryoto Nodes placement vectors (NODES-SPEC.md). Written by kryoto-depot's nodes::tests::write_vectors from the Rust reference implementation; kryo.to's lib/nodes/place.ts must give the same holders. h = first 8 bytes of SHA-256(UTF-8 key || 32-byte node public key), big-endian; x = h >> 11; unit = (x + 0.5) / 2^53; score = -weight / ln(unit); holders = the `replicas` highest scores, highest first, equal scores by public key (hex) ascending. Node keys are the Ed25519 public halves of seeds [n; 32]. `scores` are informative; compare `holders`.",
+  "cases": [
+    {
+      "holders": [
+        "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c"
+      ],
+      "key": "packs/ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+      "name": "case 0: 1 nodes, replicas 1, packs",
+      "nodes": [
+        {
+          "node": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+          "weight": 1.0
+        }
+      ],
+      "replicas": 1,
+      "scores": [
+        {
+          "node": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+          "score": 1.0547302157701934,
+          "unit": 0.387472752468835
+        }
+      ]
+    },
+    {
+      "holders": [
+        "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c"
+      ],
+      "key": "chunks/3e/3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d",
+      "name": "case 1: 1 nodes, replicas 3, chunks",
+      "nodes": [
+        {
+          "node": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+          "weight": 1.0
+        }
+      ],
+      "replicas": 3,
+      "scores": [
+        {
+          "node": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+          "score": 2.4821615448169765,
+          "unit": 0.6683958676972377
+        }
+      ]
+    },
+    {
+      "holders": [
+        "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c"
+      ],
+      "key": "manifests/2e7d2c03a9507ae265ecf5b5356885a53393a2029d241394997265a1a25aefc6.kdnm",
+      "name": "case 2: 1 nodes, replicas 3, manifests",
+      "nodes": [
+        {
+          "node": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+          "weight": 1.0
+        }
+      ],
+      "replicas": 3,
+      "scores": [
+        {
+          "node": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+          "score": 5.759792168586457,
+          "unit": 0.8406184773183496
+        }
+      ]
+    },
+    {
+      "holders": [
+        "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c"
+      ],
+      "key": "catalog/18ac3e7343f016890c510e93f935261169d9e3f565436429830faf0934f4f8e4",
+      "name": "case 3: 1 nodes, replicas 2, catalog",
+      "nodes": [
+        {
+          "node": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+          "weight": 1.0
+        }
+      ],
+      "replicas": 2,
+      "scores": [
+        {
+          "node": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+          "score": 14.615742516404683,
+          "unit": 0.9338687482002248
+        }
+      ]
+    },
+    {
+      "holders": [
+        "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c"
+      ],
+      "key": "img/3f79bb7b435b05321651daefd374cdc681dc06faa65e374e38337b88ca046dea",
+      "name": "case 4: 1 nodes, replicas 5, img",
+      "nodes": [
+        {
+          "node": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+          "weight": 1.0
+        }
+      ],
+      "replicas": 5,
+      "scores": [
+        {
+          "node": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+          "score": 18.966488965719485,
+          "unit": 0.9486412595212417
+        }
+      ]
+    },
+    {
+      "holders": [
+        "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c"
+      ],
+      "key": "keys/252f10c83610ebca1a059c0bae8255eba2f95be4d1d7bcfa89d7248a82d9f111",
+      "name": "case 5: 1 nodes, replicas 16, keys",
+      "nodes": [
+        {
+          "node": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+          "weight": 1.0
+        }
+      ],
+      "replicas": 16,
+      "scores": [
+        {
+          "node": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+          "score": 2.4077473403588985,
+          "unit": 0.6601250645664727
+        }
+      ]
+    },
+    {
+      "holders": [
+        "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+        "204040e364c10f2bec9c1fe500a1cd4c247c89d650a01ed7e82caba867877c21"
+      ],
+      "key": "packs/ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+      "name": "case 6: 2 nodes, replicas 3, packs",
+      "nodes": [
+        {
+          "node": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+          "weight": 1.0
+        },
+        {
+          "node": "204040e364c10f2bec9c1fe500a1cd4c247c89d650a01ed7e82caba867877c21",
+          "weight": 1.0
+        }
+      ],
+      "replicas": 3,
+      "scores": [
+        {
+          "node": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+          "score": 2.9823508558250706,
+          "unit": 0.7151192590111812
+        },
+        {
+          "node": "204040e364c10f2bec9c1fe500a1cd4c247c89d650a01ed7e82caba867877c21",
+          "score": 0.25421757003332623,
+          "unit": 0.01957233052707702
+        }
+      ]
+    },
+    {
+      "holders": [
+        "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+        "204040e364c10f2bec9c1fe500a1cd4c247c89d650a01ed7e82caba867877c21"
+      ],
+      "key": "chunks/3e/3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d",
+      "name": "case 7: 2 nodes, replicas 3, chunks",
+      "nodes": [
+        {
+          "node": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+          "weight": 1.0
+        },
+        {
+          "node": "204040e364c10f2bec9c1fe500a1cd4c247c89d650a01ed7e82caba867877c21",
+          "weight": 1.0
+        }
+      ],
+      "replicas": 3,
+      "scores": [
+        {
+          "node": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+          "score": 1.1562699119074344,
+          "unit": 0.4211147272299645
+        },
+        {
+          "node": "204040e364c10f2bec9c1fe500a1cd4c247c89d650a01ed7e82caba867877c21",
+          "score": 0.7919800176688973,
+          "unit": 0.2829010413316973
+        }
+      ]
+    },
+    {
+      "holders": [
+        "204040e364c10f2bec9c1fe500a1cd4c247c89d650a01ed7e82caba867877c21",
+        "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737"
+      ],
+      "key": "manifests/2e7d2c03a9507ae265ecf5b5356885a53393a2029d241394997265a1a25aefc6.kdnm",
+      "name": "case 8: 2 nodes, replicas 2, manifests",
+      "nodes": [
+        {
+          "node": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+          "weight": 1.0
+        },
+        {
+          "node": "204040e364c10f2bec9c1fe500a1cd4c247c89d650a01ed7e82caba867877c21",
+          "weight": 1.0
+        }
+      ],
+      "replicas": 2,
+      "scores": [
+        {
+          "node": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+          "score": 0.3167822683855406,
+          "unit": 0.042564174972229585
+        },
+        {
+          "node": "204040e364c10f2bec9c1fe500a1cd4c247c89d650a01ed7e82caba867877c21",
+          "score": 17.268006299676987,
+          "unit": 0.9437343466115597
+        }
+      ]
+    },
+    {
+      "holders": [
+        "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+        "204040e364c10f2bec9c1fe500a1cd4c247c89d650a01ed7e82caba867877c21"
+      ],
+      "key": "catalog/18ac3e7343f016890c510e93f935261169d9e3f565436429830faf0934f4f8e4",
+      "name": "case 9: 2 nodes, replicas 5, catalog",
+      "nodes": [
+        {
+          "node": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+          "weight": 1.0
+        },
+        {
+          "node": "204040e364c10f2bec9c1fe500a1cd4c247c89d650a01ed7e82caba867877c21",
+          "weight": 1.0
+        }
+      ],
+      "replicas": 5,
+      "scores": [
+        {
+          "node": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+          "score": 1.906385113239797,
+          "unit": 0.5918198581305327
+        },
+        {
+          "node": "204040e364c10f2bec9c1fe500a1cd4c247c89d650a01ed7e82caba867877c21",
+          "score": 0.4352243056637052,
+          "unit": 0.10049314182431607
+        }
+      ]
+    },
+    {
+      "holders": [
+        "204040e364c10f2bec9c1fe500a1cd4c247c89d650a01ed7e82caba867877c21",
+        "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737"
+      ],
+      "key": "img/3f79bb7b435b05321651daefd374cdc681dc06faa65e374e38337b88ca046dea",
+      "name": "case 10: 2 nodes, replicas 16, img",
+      "nodes": [
+        {
+          "node": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+          "weight": 1.0
+        },
+        {
+          "node": "204040e364c10f2bec9c1fe500a1cd4c247c89d650a01ed7e82caba867877c21",
+          "weight": 1.0
+        }
+      ],
+      "replicas": 16,
+      "scores": [
+        {
+          "node": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+          "score": 1.0978404836266966,
+          "unit": 0.40217050277659433
+        },
+        {
+          "node": "204040e364c10f2bec9c1fe500a1cd4c247c89d650a01ed7e82caba867877c21",
+          "score": 11.954027659082266,
+          "unit": 0.919749605912898
+        }
+      ]
+    },
+    {
+      "holders": [
+        "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737"
+      ],
+      "key": "keys/252f10c83610ebca1a059c0bae8255eba2f95be4d1d7bcfa89d7248a82d9f111",
+      "name": "case 11: 2 nodes, replicas 1, keys",
+      "nodes": [
+        {
+          "node": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+          "weight": 1.0
+        },
+        {
+          "node": "204040e364c10f2bec9c1fe500a1cd4c247c89d650a01ed7e82caba867877c21",
+          "weight": 1.0
+        }
+      ],
+      "replicas": 1,
+      "scores": [
+        {
+          "node": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+          "score": 0.3613996295793344,
+          "unit": 0.06284901655312908
+        },
+        {
+          "node": "204040e364c10f2bec9c1fe500a1cd4c247c89d650a01ed7e82caba867877c21",
+          "score": 0.27739680247391557,
+          "unit": 0.027188961344050078
+        }
+      ]
+    },
+    {
+      "holders": [
+        "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0",
+        "884b8857f4eaa1613c61504db34d4beaf346517a0e31de3cddd4d9b4201d9d0b",
+        "74f85cda34d1c27c4621484731e91579c3d9c6cfc0d94b281aa11e9162058aa9"
+      ],
+      "key": "packs/ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+      "name": "case 12: 3 nodes, replicas 3, packs",
+      "nodes": [
+        {
+          "node": "884b8857f4eaa1613c61504db34d4beaf346517a0e31de3cddd4d9b4201d9d0b",
+          "weight": 1.0
+        },
+        {
+          "node": "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0",
+          "weight": 1.0
+        },
+        {
+          "node": "74f85cda34d1c27c4621484731e91579c3d9c6cfc0d94b281aa11e9162058aa9",
+          "weight": 1.0
+        }
+      ],
+      "replicas": 3,
+      "scores": [
+        {
+          "node": "884b8857f4eaa1613c61504db34d4beaf346517a0e31de3cddd4d9b4201d9d0b",
+          "score": 2.0712202561741138,
+          "unit": 0.6170487945410885
+        },
+        {
+          "node": "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0",
+          "score": 2.175713843520207,
+          "unit": 0.6315240423526836
+        },
+        {
+          "node": "74f85cda34d1c27c4621484731e91579c3d9c6cfc0d94b281aa11e9162058aa9",
+          "score": 1.906449508106322,
+          "unit": 0.5918303441022681
+        }
+      ]
+    },
+    {
+      "holders": [
+        "74f85cda34d1c27c4621484731e91579c3d9c6cfc0d94b281aa11e9162058aa9",
+        "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0"
+      ],
+      "key": "chunks/3e/3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d",
+      "name": "case 13: 3 nodes, replicas 2, chunks",
+      "nodes": [
+        {
+          "node": "884b8857f4eaa1613c61504db34d4beaf346517a0e31de3cddd4d9b4201d9d0b",
+          "weight": 1.0
+        },
+        {
+          "node": "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0",
+          "weight": 1.0
+        },
+        {
+          "node": "74f85cda34d1c27c4621484731e91579c3d9c6cfc0d94b281aa11e9162058aa9",
+          "weight": 1.0
+        }
+      ],
+      "replicas": 2,
+      "scores": [
+        {
+          "node": "884b8857f4eaa1613c61504db34d4beaf346517a0e31de3cddd4d9b4201d9d0b",
+          "score": 0.8030716344513459,
+          "unit": 0.2878778766170645
+        },
+        {
+          "node": "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0",
+          "score": 0.9525995148658429,
+          "unit": 0.35002206271844943
+        },
+        {
+          "node": "74f85cda34d1c27c4621484731e91579c3d9c6cfc0d94b281aa11e9162058aa9",
+          "score": 1.0953373099260153,
+          "unit": 0.4013342027001187
+        }
+      ]
+    },
+    {
+      "holders": [
+        "884b8857f4eaa1613c61504db34d4beaf346517a0e31de3cddd4d9b4201d9d0b",
+        "74f85cda34d1c27c4621484731e91579c3d9c6cfc0d94b281aa11e9162058aa9",
+        "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0"
+      ],
+      "key": "manifests/2e7d2c03a9507ae265ecf5b5356885a53393a2029d241394997265a1a25aefc6.kdnm",
+      "name": "case 14: 3 nodes, replicas 5, manifests",
+      "nodes": [
+        {
+          "node": "884b8857f4eaa1613c61504db34d4beaf346517a0e31de3cddd4d9b4201d9d0b",
+          "weight": 1.0
+        },
+        {
+          "node": "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0",
+          "weight": 1.0
+        },
+        {
+          "node": "74f85cda34d1c27c4621484731e91579c3d9c6cfc0d94b281aa11e9162058aa9",
+          "weight": 1.0
+        }
+      ],
+      "replicas": 5,
+      "scores": [
+        {
+          "node": "884b8857f4eaa1613c61504db34d4beaf346517a0e31de3cddd4d9b4201d9d0b",
+          "score": 4.278707172158356,
+          "unit": 0.7915870247903904
+        },
+        {
+          "node": "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0",
+          "score": 0.1404473121599225,
+          "unit": 0.0008086795868831875
+        },
+        {
+          "node": "74f85cda34d1c27c4621484731e91579c3d9c6cfc0d94b281aa11e9162058aa9",
+          "score": 2.3500122648797923,
+          "unit": 0.6534235788888696
+        }
+      ]
+    },
+    {
+      "holders": [
+        "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0",
+        "884b8857f4eaa1613c61504db34d4beaf346517a0e31de3cddd4d9b4201d9d0b",
+        "74f85cda34d1c27c4621484731e91579c3d9c6cfc0d94b281aa11e9162058aa9"
+      ],
+      "key": "catalog/18ac3e7343f016890c510e93f935261169d9e3f565436429830faf0934f4f8e4",
+      "name": "case 15: 3 nodes, replicas 16, catalog",
+      "nodes": [
+        {
+          "node": "884b8857f4eaa1613c61504db34d4beaf346517a0e31de3cddd4d9b4201d9d0b",
+          "weight": 1.0
+        },
+        {
+          "node": "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0",
+          "weight": 1.0
+        },
+        {
+          "node": "74f85cda34d1c27c4621484731e91579c3d9c6cfc0d94b281aa11e9162058aa9",
+          "weight": 1.0
+        }
+      ],
+      "replicas": 16,
+      "scores": [
+        {
+          "node": "884b8857f4eaa1613c61504db34d4beaf346517a0e31de3cddd4d9b4201d9d0b",
+          "score": 4.599041674478899,
+          "unit": 0.804578610955242
+        },
+        {
+          "node": "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0",
+          "score": 7.820493024517777,
+          "unit": 0.8799684924956024
+        },
+        {
+          "node": "74f85cda34d1c27c4621484731e91579c3d9c6cfc0d94b281aa11e9162058aa9",
+          "score": 1.4200226249578005,
+          "unit": 0.4944970310798474
+        }
+      ]
+    },
+    {
+      "holders": [
+        "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0"
+      ],
+      "key": "img/3f79bb7b435b05321651daefd374cdc681dc06faa65e374e38337b88ca046dea",
+      "name": "case 16: 3 nodes, replicas 1, img",
+      "nodes": [
+        {
+          "node": "884b8857f4eaa1613c61504db34d4beaf346517a0e31de3cddd4d9b4201d9d0b",
+          "weight": 1.0
+        },
+        {
+          "node": "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0",
+          "weight": 1.0
+        },
+        {
+          "node": "74f85cda34d1c27c4621484731e91579c3d9c6cfc0d94b281aa11e9162058aa9",
+          "weight": 1.0
+        }
+      ],
+      "replicas": 1,
+      "scores": [
+        {
+          "node": "884b8857f4eaa1613c61504db34d4beaf346517a0e31de3cddd4d9b4201d9d0b",
+          "score": 2.091284129616054,
+          "unit": 0.6199136399497949
+        },
+        {
+          "node": "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0",
+          "score": 3.0464959219838232,
+          "unit": 0.7201858559335534
+        },
+        {
+          "node": "74f85cda34d1c27c4621484731e91579c3d9c6cfc0d94b281aa11e9162058aa9",
+          "score": 2.4850463020961917,
+          "unit": 0.668708533270238
+        }
+      ]
+    },
+    {
+      "holders": [
+        "884b8857f4eaa1613c61504db34d4beaf346517a0e31de3cddd4d9b4201d9d0b",
+        "74f85cda34d1c27c4621484731e91579c3d9c6cfc0d94b281aa11e9162058aa9",
+        "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0"
+      ],
+      "key": "keys/252f10c83610ebca1a059c0bae8255eba2f95be4d1d7bcfa89d7248a82d9f111",
+      "name": "case 17: 3 nodes, replicas 3, keys",
+      "nodes": [
+        {
+          "node": "884b8857f4eaa1613c61504db34d4beaf346517a0e31de3cddd4d9b4201d9d0b",
+          "weight": 1.0
+        },
+        {
+          "node": "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0",
+          "weight": 1.0
+        },
+        {
+          "node": "74f85cda34d1c27c4621484731e91579c3d9c6cfc0d94b281aa11e9162058aa9",
+          "weight": 1.0
+        }
+      ],
+      "replicas": 3,
+      "scores": [
+        {
+          "node": "884b8857f4eaa1613c61504db34d4beaf346517a0e31de3cddd4d9b4201d9d0b",
+          "score": 2.033955074940381,
+          "unit": 0.6116145936850461
+        },
+        {
+          "node": "a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0",
+          "score": 0.5816616197930119,
+          "unit": 0.17920719571080518
+        },
+        {
+          "node": "74f85cda34d1c27c4621484731e91579c3d9c6cfc0d94b281aa11e9162058aa9",
+          "score": 1.567774719615014,
+          "unit": 0.5284290429735736
+        }
+      ]
+    },
+    {
+      "holders": [
+        "a6d2455ea3a5771aba9fcb037924114c92f9f325049f6b4269e739d9048bb869",
+        "5e212c0980e4b39fc09721134aa02109374edfd260c0d3d03cb501c8d65457a9"
+      ],
+      "key": "packs/ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+      "name": "case 18: 5 nodes, replicas 2, packs",
+      "nodes": [
+        {
+          "node": "48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd",
+          "weight": 1.0
+        },
+        {
+          "node": "5e212c0980e4b39fc09721134aa02109374edfd260c0d3d03cb501c8d65457a9",
+          "weight": 2.0
+        },
+        {
+          "node": "17cb79fb2b4120f2b1ec65e4198d6e08b28e813feb01e4a400839b85e18080ce",
+          "weight": 3.0
+        },
+        {
+          "node": "eb2cf13bf7ae3a5f614168a1fb09272d39771ec4b8523727815e466caf8ee163",
+          "weight": 4.0
+        },
+        {
+          "node": "a6d2455ea3a5771aba9fcb037924114c92f9f325049f6b4269e739d9048bb869",
+          "weight": 5.0
+        }
+      ],
+      "replicas": 2,
+      "scores": [
+        {
+          "node": "48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd",
+          "score": 0.42935933415789607,
+          "unit": 0.09738807617132733
+        },
+        {
+          "node": "5e212c0980e4b39fc09721134aa02109374edfd260c0d3d03cb501c8d65457a9",
+          "score": 1.4795768213398857,
+          "unit": 0.25879012969460063
+        },
+        {
+          "node": "17cb79fb2b4120f2b1ec65e4198d6e08b28e813feb01e4a400839b85e18080ce",
+          "score": 1.07439521153317,
+          "unit": 0.06128203243352098
+        },
+        {
+          "node": "eb2cf13bf7ae3a5f614168a1fb09272d39771ec4b8523727815e466caf8ee163",
+          "score": 1.27365210752645,
+          "unit": 0.04325791634639137
+        },
+        {
+          "node": "a6d2455ea3a5771aba9fcb037924114c92f9f325049f6b4269e739d9048bb869",
+          "score": 170.36778498453515,
+          "unit": 0.9710782067524923
+        }
+      ]
+    },
+    {
+      "holders": [
+        "a6d2455ea3a5771aba9fcb037924114c92f9f325049f6b4269e739d9048bb869",
+        "eb2cf13bf7ae3a5f614168a1fb09272d39771ec4b8523727815e466caf8ee163",
+        "17cb79fb2b4120f2b1ec65e4198d6e08b28e813feb01e4a400839b85e18080ce",
+        "5e212c0980e4b39fc09721134aa02109374edfd260c0d3d03cb501c8d65457a9",
+        "48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd"
+      ],
+      "key": "chunks/3e/3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d",
+      "name": "case 19: 5 nodes, replicas 5, chunks",
+      "nodes": [
+        {
+          "node": "48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd",
+          "weight": 1.0
+        },
+        {
+          "node": "5e212c0980e4b39fc09721134aa02109374edfd260c0d3d03cb501c8d65457a9",
+          "weight": 2.0
+        },
+        {
+          "node": "17cb79fb2b4120f2b1ec65e4198d6e08b28e813feb01e4a400839b85e18080ce",
+          "weight": 3.0
+        },
+        {
+          "node": "eb2cf13bf7ae3a5f614168a1fb09272d39771ec4b8523727815e466caf8ee163",
+          "weight": 4.0
+        },
+        {
+          "node": "a6d2455ea3a5771aba9fcb037924114c92f9f325049f6b4269e739d9048bb869",
+          "weight": 5.0
+        }
+      ],
+      "replicas": 5,
+      "scores": [
+        {
+          "node": "48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd",
+          "score": 0.45433253894108977,
+          "unit": 0.11068897978901832
+        },
+        {
+          "node": "5e212c0980e4b39fc09721134aa02109374edfd260c0d3d03cb501c8d65457a9",
+          "score": 1.101909112895704,
+          "unit": 0.16283274213986004
+        },
+        {
+          "node": "17cb79fb2b4120f2b1ec65e4198d6e08b28e813feb01e4a400839b85e18080ce",
+          "score": 1.2029504973841911,
+          "unit": 0.08258987315649186
+        },
+        {
+          "node": "eb2cf13bf7ae3a5f614168a1fb09272d39771ec4b8523727815e466caf8ee163",
+          "score": 3.1170153333719512,
+          "unit": 0.2771271376690532
+        },
+        {
+          "node": "a6d2455ea3a5771aba9fcb037924114c92f9f325049f6b4269e739d9048bb869",
+          "score": 26.26525816594279,
+          "unit": 0.8266569042432743
+        }
+      ]
+    },
+    {
+      "holders": [
+        "5e212c0980e4b39fc09721134aa02109374edfd260c0d3d03cb501c8d65457a9",
+        "eb2cf13bf7ae3a5f614168a1fb09272d39771ec4b8523727815e466caf8ee163",
+        "48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd",
+        "a6d2455ea3a5771aba9fcb037924114c92f9f325049f6b4269e739d9048bb869",
+        "17cb79fb2b4120f2b1ec65e4198d6e08b28e813feb01e4a400839b85e18080ce"
+      ],
+      "key": "manifests/2e7d2c03a9507ae265ecf5b5356885a53393a2029d241394997265a1a25aefc6.kdnm",
+      "name": "case 20: 5 nodes, replicas 16, manifests",
+      "nodes": [
+        {
+          "node": "48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd",
+          "weight": 1.0
+        },
+        {
+          "node": "5e212c0980e4b39fc09721134aa02109374edfd260c0d3d03cb501c8d65457a9",
+          "weight": 2.0
+        },
+        {
+          "node": "17cb79fb2b4120f2b1ec65e4198d6e08b28e813feb01e4a400839b85e18080ce",
+          "weight": 3.0
+        },
+        {
+          "node": "eb2cf13bf7ae3a5f614168a1fb09272d39771ec4b8523727815e466caf8ee163",
+          "weight": 4.0
+        },
+        {
+          "node": "a6d2455ea3a5771aba9fcb037924114c92f9f325049f6b4269e739d9048bb869",
+          "weight": 5.0
+        }
+      ],
+      "replicas": 16,
+      "scores": [
+        {
+          "node": "48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd",
+          "score": 1.6985176913724331,
+          "unit": 0.5550213756474813
+        },
+        {
+          "node": "5e212c0980e4b39fc09721134aa02109374edfd260c0d3d03cb501c8d65457a9",
+          "score": 5.184491809038247,
+          "unit": 0.6799296980974174
+        },
+        {
+          "node": "17cb79fb2b4120f2b1ec65e4198d6e08b28e813feb01e4a400839b85e18080ce",
+          "score": 0.9759385822363286,
+          "unit": 0.046237508854747034
+        },
+        {
+          "node": "eb2cf13bf7ae3a5f614168a1fb09272d39771ec4b8523727815e466caf8ee163",
+          "score": 4.434582614700643,
+          "unit": 0.40575673996833345
+        },
+        {
+          "node": "a6d2455ea3a5771aba9fcb037924114c92f9f325049f6b4269e739d9048bb869",
+          "score": 1.1136318380262278,
+          "unit": 0.011222729201420256
+        }
+      ]
+    },
+    {
+      "holders": [
+        "5e212c0980e4b39fc09721134aa02109374edfd260c0d3d03cb501c8d65457a9"
+      ],
+      "key": "catalog/18ac3e7343f016890c510e93f935261169d9e3f565436429830faf0934f4f8e4",
+      "name": "case 21: 5 nodes, replicas 1, catalog",
+      "nodes": [
+        {
+          "node": "48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd",
+          "weight": 1.0
+        },
+        {
+          "node": "5e212c0980e4b39fc09721134aa02109374edfd260c0d3d03cb501c8d65457a9",
+          "weight": 2.0
+        },
+        {
+          "node": "17cb79fb2b4120f2b1ec65e4198d6e08b28e813feb01e4a400839b85e18080ce",
+          "weight": 3.0
+        },
+        {
+          "node": "eb2cf13bf7ae3a5f614168a1fb09272d39771ec4b8523727815e466caf8ee163",
+          "weight": 4.0
+        },
+        {
+          "node": "a6d2455ea3a5771aba9fcb037924114c92f9f325049f6b4269e739d9048bb869",
+          "weight": 5.0
+        }
+      ],
+      "replicas": 1,
+      "scores": [
+        {
+          "node": "48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd",
+          "score": 0.6710388301525797,
+          "unit": 0.22532156311387447
+        },
+        {
+          "node": "5e212c0980e4b39fc09721134aa02109374edfd260c0d3d03cb501c8d65457a9",
+          "score": 112.1643799690783,
+          "unit": 0.9823270583918
+        },
+        {
+          "node": "17cb79fb2b4120f2b1ec65e4198d6e08b28e813feb01e4a400839b85e18080ce",
+          "score": 2.1654876072338802,
+          "unit": 0.2502313781263778
+        },
+        {
+          "node": "eb2cf13bf7ae3a5f614168a1fb09272d39771ec4b8523727815e466caf8ee163",
+          "score": 6.247990825885715,
+          "unit": 0.527183915481263
+        },
+        {
+          "node": "a6d2455ea3a5771aba9fcb037924114c92f9f325049f6b4269e739d9048bb869",
+          "score": 5.836109566912013,
+          "unit": 0.4245459157218851
+        }
+      ]
+    },
+    {
+      "holders": [
+        "eb2cf13bf7ae3a5f614168a1fb09272d39771ec4b8523727815e466caf8ee163",
+        "a6d2455ea3a5771aba9fcb037924114c92f9f325049f6b4269e739d9048bb869",
+        "48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd"
+      ],
+      "key": "img/3f79bb7b435b05321651daefd374cdc681dc06faa65e374e38337b88ca046dea",
+      "name": "case 22: 5 nodes, replicas 3, img",
+      "nodes": [
+        {
+          "node": "48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd",
+          "weight": 1.0
+        },
+        {
+          "node": "5e212c0980e4b39fc09721134aa02109374edfd260c0d3d03cb501c8d65457a9",
+          "weight": 2.0
+        },
+        {
+          "node": "17cb79fb2b4120f2b1ec65e4198d6e08b28e813feb01e4a400839b85e18080ce",
+          "weight": 3.0
+        },
+        {
+          "node": "eb2cf13bf7ae3a5f614168a1fb09272d39771ec4b8523727815e466caf8ee163",
+          "weight": 4.0
+        },
+        {
+          "node": "a6d2455ea3a5771aba9fcb037924114c92f9f325049f6b4269e739d9048bb869",
+          "weight": 5.0
+        }
+      ],
+      "replicas": 3,
+      "scores": [
+        {
+          "node": "48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd",
+          "score": 2.505706396481073,
+          "unit": 0.6709309483693038
+        },
+        {
+          "node": "5e212c0980e4b39fc09721134aa02109374edfd260c0d3d03cb501c8d65457a9",
+          "score": 1.1617793370284686,
+          "unit": 0.17879823154484648
+        },
+        {
+          "node": "17cb79fb2b4120f2b1ec65e4198d6e08b28e813feb01e4a400839b85e18080ce",
+          "score": 1.5133221636771241,
+          "unit": 0.13773916564668248
+        },
+        {
+          "node": "eb2cf13bf7ae3a5f614168a1fb09272d39771ec4b8523727815e466caf8ee163",
+          "score": 20.244352517943813,
+          "unit": 0.8207095823790869
+        },
+        {
+          "node": "a6d2455ea3a5771aba9fcb037924114c92f9f325049f6b4269e739d9048bb869",
+          "score": 17.56877069364416,
+          "unit": 0.7523182092897964
+        }
+      ]
+    },
+    {
+      "holders": [
+        "a6d2455ea3a5771aba9fcb037924114c92f9f325049f6b4269e739d9048bb869",
+        "5e212c0980e4b39fc09721134aa02109374edfd260c0d3d03cb501c8d65457a9",
+        "eb2cf13bf7ae3a5f614168a1fb09272d39771ec4b8523727815e466caf8ee163"
+      ],
+      "key": "keys/252f10c83610ebca1a059c0bae8255eba2f95be4d1d7bcfa89d7248a82d9f111",
+      "name": "case 23: 5 nodes, replicas 3, keys",
+      "nodes": [
+        {
+          "node": "48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd",
+          "weight": 1.0
+        },
+        {
+          "node": "5e212c0980e4b39fc09721134aa02109374edfd260c0d3d03cb501c8d65457a9",
+          "weight": 2.0
+        },
+        {
+          "node": "17cb79fb2b4120f2b1ec65e4198d6e08b28e813feb01e4a400839b85e18080ce",
+          "weight": 3.0
+        },
+        {
+          "node": "eb2cf13bf7ae3a5f614168a1fb09272d39771ec4b8523727815e466caf8ee163",
+          "weight": 4.0
+        },
+        {
+          "node": "a6d2455ea3a5771aba9fcb037924114c92f9f325049f6b4269e739d9048bb869",
+          "weight": 5.0
+        }
+      ],
+      "replicas": 3,
+      "scores": [
+        {
+          "node": "48075a597e721a156e2e0799de5cc0c5324dc6e7eaf1cdd46250868ec53215dd",
+          "score": 0.6063133886944554,
+          "unit": 0.19218206785462194
+        },
+        {
+          "node": "5e212c0980e4b39fc09721134aa02109374edfd260c0d3d03cb501c8d65457a9",
+          "score": 10.235827229717634,
+          "unit": 0.8225120699635586
+        },
+        {
+          "node": "17cb79fb2b4120f2b1ec65e4198d6e08b28e813feb01e4a400839b85e18080ce",
+          "score": 5.883077399963969,
+          "unit": 0.6005332928256075
+        },
+        {
+          "node": "eb2cf13bf7ae3a5f614168a1fb09272d39771ec4b8523727815e466caf8ee163",
+          "score": 7.911314571269984,
+          "unit": 0.6031405805184784
+        },
+        {
+          "node": "a6d2455ea3a5771aba9fcb037924114c92f9f325049f6b4269e739d9048bb869",
+          "score": 38.41902079285657,
+          "unit": 0.8779691095057549
+        }
+      ]
+    },
+    {
+      "holders": [
+        "22fc297792f0b6ffc0bfcfdb7edb0c0aa14e025a365ec0e342e86e3829cb74b6",
+        "e28a8970753332bd72fef413e6b0b2ef1b4aadda7aa2c141f233712a6876b351",
+        "ee93a4f66f8d16b819bb9beb9ffccdfcdc1412e87fee6a324c2a99a1e0e67148",
+        "6355691c178a8ff91007a7478afb955ef7352c63e7b25703984cf78b26e21a56",
+        "db995fe25169d141cab9bbba92baa01f9f2e1ece7df4cb2ac05190f37fcc1f9d"
+      ],
+      "key": "packs/ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+      "name": "case 24: 7 nodes, replicas 5, packs",
+      "nodes": [
+        {
+          "node": "db995fe25169d141cab9bbba92baa01f9f2e1ece7df4cb2ac05190f37fcc1f9d",
+          "weight": 0.5
+        },
+        {
+          "node": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+          "weight": 0.25
+        },
+        {
+          "node": "22fc297792f0b6ffc0bfcfdb7edb0c0aa14e025a365ec0e342e86e3829cb74b6",
+          "weight": 8.0
+        },
+        {
+          "node": "d759793bbc13a2819a827c76adb6fba8a49aee007f49f2d0992d99b825ad2c48",
+          "weight": 1.0
+        },
+        {
+          "node": "6355691c178a8ff91007a7478afb955ef7352c63e7b25703984cf78b26e21a56",
+          "weight": 1.0
+        },
+        {
+          "node": "ee93a4f66f8d16b819bb9beb9ffccdfcdc1412e87fee6a324c2a99a1e0e67148",
+          "weight": 1.0
+        },
+        {
+          "node": "e28a8970753332bd72fef413e6b0b2ef1b4aadda7aa2c141f233712a6876b351",
+          "weight": 2.5
+        }
+      ],
+      "replicas": 5,
+      "scores": [
+        {
+          "node": "db995fe25169d141cab9bbba92baa01f9f2e1ece7df4cb2ac05190f37fcc1f9d",
+          "score": 1.4710147529495052,
+          "unit": 0.7118404941696872
+        },
+        {
+          "node": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+          "score": 0.9979111988276912,
+          "unit": 0.7783933484147745
+        },
+        {
+          "node": "22fc297792f0b6ffc0bfcfdb7edb0c0aa14e025a365ec0e342e86e3829cb74b6",
+          "score": 70.181743968399,
+          "unit": 0.8922670945747331
+        },
+        {
+          "node": "d759793bbc13a2819a827c76adb6fba8a49aee007f49f2d0992d99b825ad2c48",
+          "score": 0.3367324103500615,
+          "unit": 0.05131782565582815
+        },
+        {
+          "node": "6355691c178a8ff91007a7478afb955ef7352c63e7b25703984cf78b26e21a56",
+          "score": 2.5491460930820877,
+          "unit": 0.6755093861783361
+        },
+        {
+          "node": "ee93a4f66f8d16b819bb9beb9ffccdfcdc1412e87fee6a324c2a99a1e0e67148",
+          "score": 6.4799622919088575,
+          "unit": 0.8569961218334072
+        },
+        {
+          "node": "e28a8970753332bd72fef413e6b0b2ef1b4aadda7aa2c141f233712a6876b351",
+          "score": 13.230164847182065,
+          "unit": 0.8278178636833922
+        }
+      ]
+    },
+    {
+      "holders": [
+        "e28a8970753332bd72fef413e6b0b2ef1b4aadda7aa2c141f233712a6876b351",
+        "22fc297792f0b6ffc0bfcfdb7edb0c0aa14e025a365ec0e342e86e3829cb74b6",
+        "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+        "d759793bbc13a2819a827c76adb6fba8a49aee007f49f2d0992d99b825ad2c48",
+        "db995fe25169d141cab9bbba92baa01f9f2e1ece7df4cb2ac05190f37fcc1f9d",
+        "6355691c178a8ff91007a7478afb955ef7352c63e7b25703984cf78b26e21a56",
+        "ee93a4f66f8d16b819bb9beb9ffccdfcdc1412e87fee6a324c2a99a1e0e67148"
+      ],
+      "key": "chunks/3e/3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d",
+      "name": "case 25: 7 nodes, replicas 16, chunks",
+      "nodes": [
+        {
+          "node": "db995fe25169d141cab9bbba92baa01f9f2e1ece7df4cb2ac05190f37fcc1f9d",
+          "weight": 0.5
+        },
+        {
+          "node": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+          "weight": 0.25
+        },
+        {
+          "node": "22fc297792f0b6ffc0bfcfdb7edb0c0aa14e025a365ec0e342e86e3829cb74b6",
+          "weight": 8.0
+        },
+        {
+          "node": "d759793bbc13a2819a827c76adb6fba8a49aee007f49f2d0992d99b825ad2c48",
+          "weight": 1.0
+        },
+        {
+          "node": "6355691c178a8ff91007a7478afb955ef7352c63e7b25703984cf78b26e21a56",
+          "weight": 1.0
+        },
+        {
+          "node": "ee93a4f66f8d16b819bb9beb9ffccdfcdc1412e87fee6a324c2a99a1e0e67148",
+          "weight": 1.0
+        },
+        {
+          "node": "e28a8970753332bd72fef413e6b0b2ef1b4aadda7aa2c141f233712a6876b351",
+          "weight": 2.5
+        }
+      ],
+      "replicas": 16,
+      "scores": [
+        {
+          "node": "db995fe25169d141cab9bbba92baa01f9f2e1ece7df4cb2ac05190f37fcc1f9d",
+          "score": 1.0674857906115949,
+          "unit": 0.6260091385667268
+        },
+        {
+          "node": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+          "score": 4.989240389803165,
+          "unit": 0.951126860731154
+        },
+        {
+          "node": "22fc297792f0b6ffc0bfcfdb7edb0c0aa14e025a365ec0e342e86e3829cb74b6",
+          "score": 8.490055098323456,
+          "unit": 0.38973863700920325
+        },
+        {
+          "node": "d759793bbc13a2819a827c76adb6fba8a49aee007f49f2d0992d99b825ad2c48",
+          "score": 3.035788864483843,
+          "unit": 0.7193525754891736
+        },
+        {
+          "node": "6355691c178a8ff91007a7478afb955ef7352c63e7b25703984cf78b26e21a56",
+          "score": 0.6536537538166063,
+          "unit": 0.21656556426156032
+        },
+        {
+          "node": "ee93a4f66f8d16b819bb9beb9ffccdfcdc1412e87fee6a324c2a99a1e0e67148",
+          "score": 0.2927781799266722,
+          "unit": 0.032858162702837757
+        },
+        {
+          "node": "e28a8970753332bd72fef413e6b0b2ef1b4aadda7aa2c141f233712a6876b351",
+          "score": 58.69180010550661,
+          "unit": 0.9582990508971345
+        }
+      ]
+    },
+    {
+      "holders": [
+        "e28a8970753332bd72fef413e6b0b2ef1b4aadda7aa2c141f233712a6876b351"
+      ],
+      "key": "manifests/2e7d2c03a9507ae265ecf5b5356885a53393a2029d241394997265a1a25aefc6.kdnm",
+      "name": "case 26: 7 nodes, replicas 1, manifests",
+      "nodes": [
+        {
+          "node": "db995fe25169d141cab9bbba92baa01f9f2e1ece7df4cb2ac05190f37fcc1f9d",
+          "weight": 0.5
+        },
+        {
+          "node": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+          "weight": 0.25
+        },
+        {
+          "node": "22fc297792f0b6ffc0bfcfdb7edb0c0aa14e025a365ec0e342e86e3829cb74b6",
+          "weight": 8.0
+        },
+        {
+          "node": "d759793bbc13a2819a827c76adb6fba8a49aee007f49f2d0992d99b825ad2c48",
+          "weight": 1.0
+        },
+        {
+          "node": "6355691c178a8ff91007a7478afb955ef7352c63e7b25703984cf78b26e21a56",
+          "weight": 1.0
+        },
+        {
+          "node": "ee93a4f66f8d16b819bb9beb9ffccdfcdc1412e87fee6a324c2a99a1e0e67148",
+          "weight": 1.0
+        },
+        {
+          "node": "e28a8970753332bd72fef413e6b0b2ef1b4aadda7aa2c141f233712a6876b351",
+          "weight": 2.5
+        }
+      ],
+      "replicas": 1,
+      "scores": [
+        {
+          "node": "db995fe25169d141cab9bbba92baa01f9f2e1ece7df4cb2ac05190f37fcc1f9d",
+          "score": 0.21924039043914886,
+          "unit": 0.10222268415131591
+        },
+        {
+          "node": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+          "score": 0.08199942326854516,
+          "unit": 0.04741569765385073
+        },
+        {
+          "node": "22fc297792f0b6ffc0bfcfdb7edb0c0aa14e025a365ec0e342e86e3829cb74b6",
+          "score": 6.767585918753179,
+          "unit": 0.3066324681409068
+        },
+        {
+          "node": "d759793bbc13a2819a827c76adb6fba8a49aee007f49f2d0992d99b825ad2c48",
+          "score": 4.976133401922942,
+          "unit": 0.817945768139601
+        },
+        {
+          "node": "6355691c178a8ff91007a7478afb955ef7352c63e7b25703984cf78b26e21a56",
+          "score": 0.6168764223577204,
+          "unit": 0.19768701649545323
+        },
+        {
+          "node": "ee93a4f66f8d16b819bb9beb9ffccdfcdc1412e87fee6a324c2a99a1e0e67148",
+          "score": 4.226779229102326,
+          "unit": 0.7893173987230107
+        },
+        {
+          "node": "e28a8970753332bd72fef413e6b0b2ef1b4aadda7aa2c141f233712a6876b351",
+          "score": 9.256684484896041,
+          "unit": 0.7633221656939273
+        }
+      ]
+    },
+    {
+      "holders": [
+        "d759793bbc13a2819a827c76adb6fba8a49aee007f49f2d0992d99b825ad2c48",
+        "22fc297792f0b6ffc0bfcfdb7edb0c0aa14e025a365ec0e342e86e3829cb74b6",
+        "6355691c178a8ff91007a7478afb955ef7352c63e7b25703984cf78b26e21a56"
+      ],
+      "key": "catalog/18ac3e7343f016890c510e93f935261169d9e3f565436429830faf0934f4f8e4",
+      "name": "case 27: 7 nodes, replicas 3, catalog",
+      "nodes": [
+        {
+          "node": "db995fe25169d141cab9bbba92baa01f9f2e1ece7df4cb2ac05190f37fcc1f9d",
+          "weight": 0.5
+        },
+        {
+          "node": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+          "weight": 0.25
+        },
+        {
+          "node": "22fc297792f0b6ffc0bfcfdb7edb0c0aa14e025a365ec0e342e86e3829cb74b6",
+          "weight": 8.0
+        },
+        {
+          "node": "d759793bbc13a2819a827c76adb6fba8a49aee007f49f2d0992d99b825ad2c48",
+          "weight": 1.0
+        },
+        {
+          "node": "6355691c178a8ff91007a7478afb955ef7352c63e7b25703984cf78b26e21a56",
+          "weight": 1.0
+        },
+        {
+          "node": "ee93a4f66f8d16b819bb9beb9ffccdfcdc1412e87fee6a324c2a99a1e0e67148",
+          "weight": 1.0
+        },
+        {
+          "node": "e28a8970753332bd72fef413e6b0b2ef1b4aadda7aa2c141f233712a6876b351",
+          "weight": 2.5
+        }
+      ],
+      "replicas": 3,
+      "scores": [
+        {
+          "node": "db995fe25169d141cab9bbba92baa01f9f2e1ece7df4cb2ac05190f37fcc1f9d",
+          "score": 0.4159812741830535,
+          "unit": 0.3005992842601271
+        },
+        {
+          "node": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+          "score": 0.9531165235585435,
+          "unit": 0.7692821938777534
+        },
+        {
+          "node": "22fc297792f0b6ffc0bfcfdb7edb0c0aa14e025a365ec0e342e86e3829cb74b6",
+          "score": 6.338214552180785,
+          "unit": 0.2830348893569182
+        },
+        {
+          "node": "d759793bbc13a2819a827c76adb6fba8a49aee007f49f2d0992d99b825ad2c48",
+          "score": 8.859554591539755,
+          "unit": 0.8932645517108835
+        },
+        {
+          "node": "6355691c178a8ff91007a7478afb955ef7352c63e7b25703984cf78b26e21a56",
+          "score": 5.879435454067041,
+          "unit": 0.8435936503826589
+        },
+        {
+          "node": "ee93a4f66f8d16b819bb9beb9ffccdfcdc1412e87fee6a324c2a99a1e0e67148",
+          "score": 2.76089129963859,
+          "unit": 0.696141821387434
+        },
+        {
+          "node": "e28a8970753332bd72fef413e6b0b2ef1b4aadda7aa2c141f233712a6876b351",
+          "score": 0.8936741938778181,
+          "unit": 0.06096593151492363
+        }
+      ]
+    },
+    {
+      "holders": [
+        "22fc297792f0b6ffc0bfcfdb7edb0c0aa14e025a365ec0e342e86e3829cb74b6",
+        "e28a8970753332bd72fef413e6b0b2ef1b4aadda7aa2c141f233712a6876b351",
+        "6355691c178a8ff91007a7478afb955ef7352c63e7b25703984cf78b26e21a56"
+      ],
+      "key": "img/3f79bb7b435b05321651daefd374cdc681dc06faa65e374e38337b88ca046dea",
+      "name": "case 28: 7 nodes, replicas 3, img",
+      "nodes": [
+        {
+          "node": "db995fe25169d141cab9bbba92baa01f9f2e1ece7df4cb2ac05190f37fcc1f9d",
+          "weight": 0.5
+        },
+        {
+          "node": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+          "weight": 0.25
+        },
+        {
+          "node": "22fc297792f0b6ffc0bfcfdb7edb0c0aa14e025a365ec0e342e86e3829cb74b6",
+          "weight": 8.0
+        },
+        {
+          "node": "d759793bbc13a2819a827c76adb6fba8a49aee007f49f2d0992d99b825ad2c48",
+          "weight": 1.0
+        },
+        {
+          "node": "6355691c178a8ff91007a7478afb955ef7352c63e7b25703984cf78b26e21a56",
+          "weight": 1.0
+        },
+        {
+          "node": "ee93a4f66f8d16b819bb9beb9ffccdfcdc1412e87fee6a324c2a99a1e0e67148",
+          "weight": 1.0
+        },
+        {
+          "node": "e28a8970753332bd72fef413e6b0b2ef1b4aadda7aa2c141f233712a6876b351",
+          "weight": 2.5
+        }
+      ],
+      "replicas": 3,
+      "scores": [
+        {
+          "node": "db995fe25169d141cab9bbba92baa01f9f2e1ece7df4cb2ac05190f37fcc1f9d",
+          "score": 2.0114033769304234,
+          "unit": 0.779905391877441
+        },
+        {
+          "node": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+          "score": 1.702451843119791,
+          "unit": 0.8634260440147483
+        },
+        {
+          "node": "22fc297792f0b6ffc0bfcfdb7edb0c0aa14e025a365ec0e342e86e3829cb74b6",
+          "score": 30.303848683239504,
+          "unit": 0.7679790149710983
+        },
+        {
+          "node": "d759793bbc13a2819a827c76adb6fba8a49aee007f49f2d0992d99b825ad2c48",
+          "score": 1.5375985285687919,
+          "unit": 0.521855355452943
+        },
+        {
+          "node": "6355691c178a8ff91007a7478afb955ef7352c63e7b25703984cf78b26e21a56",
+          "score": 4.46377187291081,
+          "unit": 0.7992945239164777
+        },
+        {
+          "node": "ee93a4f66f8d16b819bb9beb9ffccdfcdc1412e87fee6a324c2a99a1e0e67148",
+          "score": 0.4797151633728544,
+          "unit": 0.12436054175375405
+        },
+        {
+          "node": "e28a8970753332bd72fef413e6b0b2ef1b4aadda7aa2c141f233712a6876b351",
+          "score": 4.536152933003815,
+          "unit": 0.5762994914431261
+        }
+      ]
+    },
+    {
+      "holders": [
+        "d759793bbc13a2819a827c76adb6fba8a49aee007f49f2d0992d99b825ad2c48",
+        "22fc297792f0b6ffc0bfcfdb7edb0c0aa14e025a365ec0e342e86e3829cb74b6"
+      ],
+      "key": "keys/252f10c83610ebca1a059c0bae8255eba2f95be4d1d7bcfa89d7248a82d9f111",
+      "name": "case 29: 7 nodes, replicas 2, keys",
+      "nodes": [
+        {
+          "node": "db995fe25169d141cab9bbba92baa01f9f2e1ece7df4cb2ac05190f37fcc1f9d",
+          "weight": 0.5
+        },
+        {
+          "node": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+          "weight": 0.25
+        },
+        {
+          "node": "22fc297792f0b6ffc0bfcfdb7edb0c0aa14e025a365ec0e342e86e3829cb74b6",
+          "weight": 8.0
+        },
+        {
+          "node": "d759793bbc13a2819a827c76adb6fba8a49aee007f49f2d0992d99b825ad2c48",
+          "weight": 1.0
+        },
+        {
+          "node": "6355691c178a8ff91007a7478afb955ef7352c63e7b25703984cf78b26e21a56",
+          "weight": 1.0
+        },
+        {
+          "node": "ee93a4f66f8d16b819bb9beb9ffccdfcdc1412e87fee6a324c2a99a1e0e67148",
+          "weight": 1.0
+        },
+        {
+          "node": "e28a8970753332bd72fef413e6b0b2ef1b4aadda7aa2c141f233712a6876b351",
+          "weight": 2.5
+        }
+      ],
+      "replicas": 2,
+      "scores": [
+        {
+          "node": "db995fe25169d141cab9bbba92baa01f9f2e1ece7df4cb2ac05190f37fcc1f9d",
+          "score": 0.6942346861133978,
+          "unit": 0.48664637785936
+        },
+        {
+          "node": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+          "score": 0.4323190401894822,
+          "unit": 0.5608641074870231
+        },
+        {
+          "node": "22fc297792f0b6ffc0bfcfdb7edb0c0aa14e025a365ec0e342e86e3829cb74b6",
+          "score": 33.064686652860445,
+          "unit": 0.7850954535585577
+        },
+        {
+          "node": "d759793bbc13a2819a827c76adb6fba8a49aee007f49f2d0992d99b825ad2c48",
+          "score": 50.45030515794716,
+          "unit": 0.9803736684495821
+        },
+        {
+          "node": "6355691c178a8ff91007a7478afb955ef7352c63e7b25703984cf78b26e21a56",
+          "score": 0.7504902882722007,
+          "unit": 0.2638268455317547
+        },
+        {
+          "node": "ee93a4f66f8d16b819bb9beb9ffccdfcdc1412e87fee6a324c2a99a1e0e67148",
+          "score": 0.6687997695059944,
+          "unit": 0.22420021120341654
+        },
+        {
+          "node": "e28a8970753332bd72fef413e6b0b2ef1b4aadda7aa2c141f233712a6876b351",
+          "score": 16.72581022141097,
+          "unit": 0.8611646254427541
+        }
+      ]
+    },
+    {
+      "holders": [
+        "ab7260f20edab8208990343f0b9954b20b42b0bd81c8256bebab0c70d41750cc",
+        "88df556413538b002015e9619b01bdb5cc48c7215645792563f5460f7307a763",
+        "c050c5637a44fa8629fff3cccce2300cb362a63d99d95fc54145266f4332445a",
+        "ed6a47a39da869b5446155e40b2d93f1e3f0167be26732bae7a3ef9d8e3a3fd3",
+        "c84069fa2216c6edc1d52ca83aa11c267dd5440afa526090ca43ebd0ca86a9cf",
+        "6b734a8eff246fe734b38d4046c148eee5f04fe87b3a0a423955a77956de066b",
+        "f80cccdce4ae1c07ae208a2adf99a310ae4207e0306fa0236110b06827bbb8d0",
+        "0d7550754e0800a5d237eef5826035766b9b3e5a15868a940ab289958788e3b0",
+        "c6822637c7d310ec57627be00ba259d253749f4aaf644470cffbe53a35f73242",
+        "2012cb90ca60e8e5d8daf66e2272d2233e0486d557e8c66141ed8920177d7eb7",
+        "9f49439e9db095bc4111ed25d35795d831bc55a047f4b1d7f6aee3777bb41220",
+        "dac31ebca159d283f8341fd90d7fa1cd95bf5eccab657f7952662e67e56afbe3"
+      ],
+      "key": "packs/ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+      "name": "case 30: 12 nodes, replicas 16, packs",
+      "nodes": [
+        {
+          "node": "c050c5637a44fa8629fff3cccce2300cb362a63d99d95fc54145266f4332445a",
+          "weight": 1.0
+        },
+        {
+          "node": "2012cb90ca60e8e5d8daf66e2272d2233e0486d557e8c66141ed8920177d7eb7",
+          "weight": 1.0
+        },
+        {
+          "node": "f80cccdce4ae1c07ae208a2adf99a310ae4207e0306fa0236110b06827bbb8d0",
+          "weight": 1.0
+        },
+        {
+          "node": "9f49439e9db095bc4111ed25d35795d831bc55a047f4b1d7f6aee3777bb41220",
+          "weight": 1.0
+        },
+        {
+          "node": "c6822637c7d310ec57627be00ba259d253749f4aaf644470cffbe53a35f73242",
+          "weight": 1.0
+        },
+        {
+          "node": "88df556413538b002015e9619b01bdb5cc48c7215645792563f5460f7307a763",
+          "weight": 1.0
+        },
+        {
+          "node": "c84069fa2216c6edc1d52ca83aa11c267dd5440afa526090ca43ebd0ca86a9cf",
+          "weight": 1.0
+        },
+        {
+          "node": "dac31ebca159d283f8341fd90d7fa1cd95bf5eccab657f7952662e67e56afbe3",
+          "weight": 1.0
+        },
+        {
+          "node": "ab7260f20edab8208990343f0b9954b20b42b0bd81c8256bebab0c70d41750cc",
+          "weight": 1.0
+        },
+        {
+          "node": "0d7550754e0800a5d237eef5826035766b9b3e5a15868a940ab289958788e3b0",
+          "weight": 1.0
+        },
+        {
+          "node": "6b734a8eff246fe734b38d4046c148eee5f04fe87b3a0a423955a77956de066b",
+          "weight": 1.0
+        },
+        {
+          "node": "ed6a47a39da869b5446155e40b2d93f1e3f0167be26732bae7a3ef9d8e3a3fd3",
+          "weight": 1.0
+        }
+      ],
+      "replicas": 16,
+      "scores": [
+        {
+          "node": "c050c5637a44fa8629fff3cccce2300cb362a63d99d95fc54145266f4332445a",
+          "score": 3.1511426881392723,
+          "unit": 0.7280793802631371
+        },
+        {
+          "node": "2012cb90ca60e8e5d8daf66e2272d2233e0486d557e8c66141ed8920177d7eb7",
+          "score": 0.975573066027019,
+          "unit": 0.3587826344437079
+        },
+        {
+          "node": "f80cccdce4ae1c07ae208a2adf99a310ae4207e0306fa0236110b06827bbb8d0",
+          "score": 1.288115695415388,
+          "unit": 0.46009247302212103
+        },
+        {
+          "node": "9f49439e9db095bc4111ed25d35795d831bc55a047f4b1d7f6aee3777bb41220",
+          "score": 0.5988565267111813,
+          "unit": 0.18827548437446923
+        },
+        {
+          "node": "c6822637c7d310ec57627be00ba259d253749f4aaf644470cffbe53a35f73242",
+          "score": 1.1108678205650944,
+          "unit": 0.4064895293016894
+        },
+        {
+          "node": "88df556413538b002015e9619b01bdb5cc48c7215645792563f5460f7307a763",
+          "score": 3.571810925713937,
+          "unit": 0.7558063951787195
+        },
+        {
+          "node": "c84069fa2216c6edc1d52ca83aa11c267dd5440afa526090ca43ebd0ca86a9cf",
+          "score": 1.6211618790164306,
+          "unit": 0.5396461963271535
+        },
+        {
+          "node": "dac31ebca159d283f8341fd90d7fa1cd95bf5eccab657f7952662e67e56afbe3",
+          "score": 0.3779777902670939,
+          "unit": 0.0709586409471335
+        },
+        {
+          "node": "ab7260f20edab8208990343f0b9954b20b42b0bd81c8256bebab0c70d41750cc",
+          "score": 13.232890494252663,
+          "unit": 0.927215491307904
+        },
+        {
+          "node": "0d7550754e0800a5d237eef5826035766b9b3e5a15868a940ab289958788e3b0",
+          "score": 1.1304598786988782,
+          "unit": 0.41288104826013355
+        },
+        {
+          "node": "6b734a8eff246fe734b38d4046c148eee5f04fe87b3a0a423955a77956de066b",
+          "score": 1.3248793908946122,
+          "unit": 0.4701113553530127
+        },
+        {
+          "node": "ed6a47a39da869b5446155e40b2d93f1e3f0167be26732bae7a3ef9d8e3a3fd3",
+          "score": 1.741756023515659,
+          "unit": 0.5631928197124838
+        }
+      ]
+    },
+    {
+      "holders": [
+        "f80cccdce4ae1c07ae208a2adf99a310ae4207e0306fa0236110b06827bbb8d0"
+      ],
+      "key": "chunks/3e/3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d",
+      "name": "case 31: 12 nodes, replicas 1, chunks",
+      "nodes": [
+        {
+          "node": "c050c5637a44fa8629fff3cccce2300cb362a63d99d95fc54145266f4332445a",
+          "weight": 1.0
+        },
+        {
+          "node": "2012cb90ca60e8e5d8daf66e2272d2233e0486d557e8c66141ed8920177d7eb7",
+          "weight": 1.0
+        },
+        {
+          "node": "f80cccdce4ae1c07ae208a2adf99a310ae4207e0306fa0236110b06827bbb8d0",
+          "weight": 1.0
+        },
+        {
+          "node": "9f49439e9db095bc4111ed25d35795d831bc55a047f4b1d7f6aee3777bb41220",
+          "weight": 1.0
+        },
+        {
+          "node": "c6822637c7d310ec57627be00ba259d253749f4aaf644470cffbe53a35f73242",
+          "weight": 1.0
+        },
+        {
+          "node": "88df556413538b002015e9619b01bdb5cc48c7215645792563f5460f7307a763",
+          "weight": 1.0
+        },
+        {
+          "node": "c84069fa2216c6edc1d52ca83aa11c267dd5440afa526090ca43ebd0ca86a9cf",
+          "weight": 1.0
+        },
+        {
+          "node": "dac31ebca159d283f8341fd90d7fa1cd95bf5eccab657f7952662e67e56afbe3",
+          "weight": 1.0
+        },
+        {
+          "node": "ab7260f20edab8208990343f0b9954b20b42b0bd81c8256bebab0c70d41750cc",
+          "weight": 1.0
+        },
+        {
+          "node": "0d7550754e0800a5d237eef5826035766b9b3e5a15868a940ab289958788e3b0",
+          "weight": 1.0
+        },
+        {
+          "node": "6b734a8eff246fe734b38d4046c148eee5f04fe87b3a0a423955a77956de066b",
+          "weight": 1.0
+        },
+        {
+          "node": "ed6a47a39da869b5446155e40b2d93f1e3f0167be26732bae7a3ef9d8e3a3fd3",
+          "weight": 1.0
+        }
+      ],
+      "replicas": 1,
+      "scores": [
+        {
+          "node": "c050c5637a44fa8629fff3cccce2300cb362a63d99d95fc54145266f4332445a",
+          "score": 2.954900585295107,
+          "unit": 0.7128951950284588
+        },
+        {
+          "node": "2012cb90ca60e8e5d8daf66e2272d2233e0486d557e8c66141ed8920177d7eb7",
+          "score": 5.261570090196013,
+          "unit": 0.8269117199124616
+        },
+        {
+          "node": "f80cccdce4ae1c07ae208a2adf99a310ae4207e0306fa0236110b06827bbb8d0",
+          "score": 35.28725461092952,
+          "unit": 0.9720589347530653
+        },
+        {
+          "node": "9f49439e9db095bc4111ed25d35795d831bc55a047f4b1d7f6aee3777bb41220",
+          "score": 1.3868602420200729,
+          "unit": 0.4862398837702295
+        },
+        {
+          "node": "c6822637c7d310ec57627be00ba259d253749f4aaf644470cffbe53a35f73242",
+          "score": 2.409366974437379,
+          "unit": 0.6603093919639755
+        },
+        {
+          "node": "88df556413538b002015e9619b01bdb5cc48c7215645792563f5460f7307a763",
+          "score": 1.0234551337568203,
+          "unit": 0.376407704870699
+        },
+        {
+          "node": "c84069fa2216c6edc1d52ca83aa11c267dd5440afa526090ca43ebd0ca86a9cf",
+          "score": 1.1173333244758978,
+          "unit": 0.4086124717565662
+        },
+        {
+          "node": "dac31ebca159d283f8341fd90d7fa1cd95bf5eccab657f7952662e67e56afbe3",
+          "score": 1.9132846650676092,
+          "unit": 0.59294040753196
+        },
+        {
+          "node": "ab7260f20edab8208990343f0b9954b20b42b0bd81c8256bebab0c70d41750cc",
+          "score": 0.7658480072821989,
+          "unit": 0.2709713673601321
+        },
+        {
+          "node": "0d7550754e0800a5d237eef5826035766b9b3e5a15868a940ab289958788e3b0",
+          "score": 1.344882876082594,
+          "unit": 0.47541880263344566
+        },
+        {
+          "node": "6b734a8eff246fe734b38d4046c148eee5f04fe87b3a0a423955a77956de066b",
+          "score": 2.1029286138509757,
+          "unit": 0.6215572128182749
+        },
+        {
+          "node": "ed6a47a39da869b5446155e40b2d93f1e3f0167be26732bae7a3ef9d8e3a3fd3",
+          "score": 4.92594294281294,
+          "unit": 0.8162726764688351
+        }
+      ]
+    },
+    {
+      "holders": [
+        "0d7550754e0800a5d237eef5826035766b9b3e5a15868a940ab289958788e3b0",
+        "9f49439e9db095bc4111ed25d35795d831bc55a047f4b1d7f6aee3777bb41220",
+        "f80cccdce4ae1c07ae208a2adf99a310ae4207e0306fa0236110b06827bbb8d0"
+      ],
+      "key": "manifests/2e7d2c03a9507ae265ecf5b5356885a53393a2029d241394997265a1a25aefc6.kdnm",
+      "name": "case 32: 12 nodes, replicas 3, manifests",
+      "nodes": [
+        {
+          "node": "c050c5637a44fa8629fff3cccce2300cb362a63d99d95fc54145266f4332445a",
+          "weight": 1.0
+        },
+        {
+          "node": "2012cb90ca60e8e5d8daf66e2272d2233e0486d557e8c66141ed8920177d7eb7",
+          "weight": 1.0
+        },
+        {
+          "node": "f80cccdce4ae1c07ae208a2adf99a310ae4207e0306fa0236110b06827bbb8d0",
+          "weight": 1.0
+        },
+        {
+          "node": "9f49439e9db095bc4111ed25d35795d831bc55a047f4b1d7f6aee3777bb41220",
+          "weight": 1.0
+        },
+        {
+          "node": "c6822637c7d310ec57627be00ba259d253749f4aaf644470cffbe53a35f73242",
+          "weight": 1.0
+        },
+        {
+          "node": "88df556413538b002015e9619b01bdb5cc48c7215645792563f5460f7307a763",
+          "weight": 1.0
+        },
+        {
+          "node": "c84069fa2216c6edc1d52ca83aa11c267dd5440afa526090ca43ebd0ca86a9cf",
+          "weight": 1.0
+        },
+        {
+          "node": "dac31ebca159d283f8341fd90d7fa1cd95bf5eccab657f7952662e67e56afbe3",
+          "weight": 1.0
+        },
+        {
+          "node": "ab7260f20edab8208990343f0b9954b20b42b0bd81c8256bebab0c70d41750cc",
+          "weight": 1.0
+        },
+        {
+          "node": "0d7550754e0800a5d237eef5826035766b9b3e5a15868a940ab289958788e3b0",
+          "weight": 1.0
+        },
+        {
+          "node": "6b734a8eff246fe734b38d4046c148eee5f04fe87b3a0a423955a77956de066b",
+          "weight": 1.0
+        },
+        {
+          "node": "ed6a47a39da869b5446155e40b2d93f1e3f0167be26732bae7a3ef9d8e3a3fd3",
+          "weight": 1.0
+        }
+      ],
+      "replicas": 3,
+      "scores": [
+        {
+          "node": "c050c5637a44fa8629fff3cccce2300cb362a63d99d95fc54145266f4332445a",
+          "score": 0.4897241991951754,
+          "unit": 0.12977336905312226
+        },
+        {
+          "node": "2012cb90ca60e8e5d8daf66e2272d2233e0486d557e8c66141ed8920177d7eb7",
+          "score": 0.884029119331922,
+          "unit": 0.3226508636820437
+        },
+        {
+          "node": "f80cccdce4ae1c07ae208a2adf99a310ae4207e0306fa0236110b06827bbb8d0",
+          "score": 1.8559924096558094,
+          "unit": 0.5834507081984184
+        },
+        {
+          "node": "9f49439e9db095bc4111ed25d35795d831bc55a047f4b1d7f6aee3777bb41220",
+          "score": 2.0513535736341706,
+          "unit": 0.6141703152746847
+        },
+        {
+          "node": "c6822637c7d310ec57627be00ba259d253749f4aaf644470cffbe53a35f73242",
+          "score": 0.7837549602503947,
+          "unit": 0.2791770835799335
+        },
+        {
+          "node": "88df556413538b002015e9619b01bdb5cc48c7215645792563f5460f7307a763",
+          "score": 0.44207465546816915,
+          "unit": 0.10413560153543572
+        },
+        {
+          "node": "c84069fa2216c6edc1d52ca83aa11c267dd5440afa526090ca43ebd0ca86a9cf",
+          "score": 1.6960880905135771,
+          "unit": 0.5545534864260351
+        },
+        {
+          "node": "dac31ebca159d283f8341fd90d7fa1cd95bf5eccab657f7952662e67e56afbe3",
+          "score": 1.0609343514917442,
+          "unit": 0.3896270072082891
+        },
+        {
+          "node": "ab7260f20edab8208990343f0b9954b20b42b0bd81c8256bebab0c70d41750cc",
+          "score": 0.6874148839724612,
+          "unit": 0.23346442777992643
+        },
+        {
+          "node": "0d7550754e0800a5d237eef5826035766b9b3e5a15868a940ab289958788e3b0",
+          "score": 2.761778929507155,
+          "unit": 0.6962228646080624
+        },
+        {
+          "node": "6b734a8eff246fe734b38d4046c148eee5f04fe87b3a0a423955a77956de066b",
+          "score": 1.2715161443118523,
+          "unit": 0.45545303033778956
+        },
+        {
+          "node": "ed6a47a39da869b5446155e40b2d93f1e3f0167be26732bae7a3ef9d8e3a3fd3",
+          "score": 0.43513279494317286,
+          "unit": 0.10044459414014167
+        }
+      ]
+    },
+    {
+      "holders": [
+        "dac31ebca159d283f8341fd90d7fa1cd95bf5eccab657f7952662e67e56afbe3",
+        "6b734a8eff246fe734b38d4046c148eee5f04fe87b3a0a423955a77956de066b",
+        "9f49439e9db095bc4111ed25d35795d831bc55a047f4b1d7f6aee3777bb41220"
+      ],
+      "key": "catalog/18ac3e7343f016890c510e93f935261169d9e3f565436429830faf0934f4f8e4",
+      "name": "case 33: 12 nodes, replicas 3, catalog",
+      "nodes": [
+        {
+          "node": "c050c5637a44fa8629fff3cccce2300cb362a63d99d95fc54145266f4332445a",
+          "weight": 1.0
+        },
+        {
+          "node": "2012cb90ca60e8e5d8daf66e2272d2233e0486d557e8c66141ed8920177d7eb7",
+          "weight": 1.0
+        },
+        {
+          "node": "f80cccdce4ae1c07ae208a2adf99a310ae4207e0306fa0236110b06827bbb8d0",
+          "weight": 1.0
+        },
+        {
+          "node": "9f49439e9db095bc4111ed25d35795d831bc55a047f4b1d7f6aee3777bb41220",
+          "weight": 1.0
+        },
+        {
+          "node": "c6822637c7d310ec57627be00ba259d253749f4aaf644470cffbe53a35f73242",
+          "weight": 1.0
+        },
+        {
+          "node": "88df556413538b002015e9619b01bdb5cc48c7215645792563f5460f7307a763",
+          "weight": 1.0
+        },
+        {
+          "node": "c84069fa2216c6edc1d52ca83aa11c267dd5440afa526090ca43ebd0ca86a9cf",
+          "weight": 1.0
+        },
+        {
+          "node": "dac31ebca159d283f8341fd90d7fa1cd95bf5eccab657f7952662e67e56afbe3",
+          "weight": 1.0
+        },
+        {
+          "node": "ab7260f20edab8208990343f0b9954b20b42b0bd81c8256bebab0c70d41750cc",
+          "weight": 1.0
+        },
+        {
+          "node": "0d7550754e0800a5d237eef5826035766b9b3e5a15868a940ab289958788e3b0",
+          "weight": 1.0
+        },
+        {
+          "node": "6b734a8eff246fe734b38d4046c148eee5f04fe87b3a0a423955a77956de066b",
+          "weight": 1.0
+        },
+        {
+          "node": "ed6a47a39da869b5446155e40b2d93f1e3f0167be26732bae7a3ef9d8e3a3fd3",
+          "weight": 1.0
+        }
+      ],
+      "replicas": 3,
+      "scores": [
+        {
+          "node": "c050c5637a44fa8629fff3cccce2300cb362a63d99d95fc54145266f4332445a",
+          "score": 2.514028750925492,
+          "unit": 0.6718179216213307
+        },
+        {
+          "node": "2012cb90ca60e8e5d8daf66e2272d2233e0486d557e8c66141ed8920177d7eb7",
+          "score": 0.7125453032860878,
+          "unit": 0.24575515648739904
+        },
+        {
+          "node": "f80cccdce4ae1c07ae208a2adf99a310ae4207e0306fa0236110b06827bbb8d0",
+          "score": 0.45556803751488667,
+          "unit": 0.11135167889072944
+        },
+        {
+          "node": "9f49439e9db095bc4111ed25d35795d831bc55a047f4b1d7f6aee3777bb41220",
+          "score": 3.6718932330758784,
+          "unit": 0.7615959805150185
+        },
+        {
+          "node": "c6822637c7d310ec57627be00ba259d253749f4aaf644470cffbe53a35f73242",
+          "score": 0.9078582843111355,
+          "unit": 0.3323743114581302
+        },
+        {
+          "node": "88df556413538b002015e9619b01bdb5cc48c7215645792563f5460f7307a763",
+          "score": 2.0977632965861766,
+          "unit": 0.6208298637799057
+        },
+        {
+          "node": "c84069fa2216c6edc1d52ca83aa11c267dd5440afa526090ca43ebd0ca86a9cf",
+          "score": 3.318505160865379,
+          "unit": 0.7398258201497405
+        },
+        {
+          "node": "dac31ebca159d283f8341fd90d7fa1cd95bf5eccab657f7952662e67e56afbe3",
+          "score": 95.73572215630743,
+          "unit": 0.9896089421610297
+        },
+        {
+          "node": "ab7260f20edab8208990343f0b9954b20b42b0bd81c8256bebab0c70d41750cc",
+          "score": 1.842721435081008,
+          "unit": 0.5811911227053359
+        },
+        {
+          "node": "0d7550754e0800a5d237eef5826035766b9b3e5a15868a940ab289958788e3b0",
+          "score": 0.9744182007729077,
+          "unit": 0.3583470285332116
+        },
+        {
+          "node": "6b734a8eff246fe734b38d4046c148eee5f04fe87b3a0a423955a77956de066b",
+          "score": 22.867165304529212,
+          "unit": 0.9572115804007042
+        },
+        {
+          "node": "ed6a47a39da869b5446155e40b2d93f1e3f0167be26732bae7a3ef9d8e3a3fd3",
+          "score": 0.15389413283618222,
+          "unit": 0.001506488972064901
+        }
+      ]
+    },
+    {
+      "holders": [
+        "6b734a8eff246fe734b38d4046c148eee5f04fe87b3a0a423955a77956de066b",
+        "ed6a47a39da869b5446155e40b2d93f1e3f0167be26732bae7a3ef9d8e3a3fd3"
+      ],
+      "key": "img/3f79bb7b435b05321651daefd374cdc681dc06faa65e374e38337b88ca046dea",
+      "name": "case 34: 12 nodes, replicas 2, img",
+      "nodes": [
+        {
+          "node": "c050c5637a44fa8629fff3cccce2300cb362a63d99d95fc54145266f4332445a",
+          "weight": 1.0
+        },
+        {
+          "node": "2012cb90ca60e8e5d8daf66e2272d2233e0486d557e8c66141ed8920177d7eb7",
+          "weight": 1.0
+        },
+        {
+          "node": "f80cccdce4ae1c07ae208a2adf99a310ae4207e0306fa0236110b06827bbb8d0",
+          "weight": 1.0
+        },
+        {
+          "node": "9f49439e9db095bc4111ed25d35795d831bc55a047f4b1d7f6aee3777bb41220",
+          "weight": 1.0
+        },
+        {
+          "node": "c6822637c7d310ec57627be00ba259d253749f4aaf644470cffbe53a35f73242",
+          "weight": 1.0
+        },
+        {
+          "node": "88df556413538b002015e9619b01bdb5cc48c7215645792563f5460f7307a763",
+          "weight": 1.0
+        },
+        {
+          "node": "c84069fa2216c6edc1d52ca83aa11c267dd5440afa526090ca43ebd0ca86a9cf",
+          "weight": 1.0
+        },
+        {
+          "node": "dac31ebca159d283f8341fd90d7fa1cd95bf5eccab657f7952662e67e56afbe3",
+          "weight": 1.0
+        },
+        {
+          "node": "ab7260f20edab8208990343f0b9954b20b42b0bd81c8256bebab0c70d41750cc",
+          "weight": 1.0
+        },
+        {
+          "node": "0d7550754e0800a5d237eef5826035766b9b3e5a15868a940ab289958788e3b0",
+          "weight": 1.0
+        },
+        {
+          "node": "6b734a8eff246fe734b38d4046c148eee5f04fe87b3a0a423955a77956de066b",
+          "weight": 1.0
+        },
+        {
+          "node": "ed6a47a39da869b5446155e40b2d93f1e3f0167be26732bae7a3ef9d8e3a3fd3",
+          "weight": 1.0
+        }
+      ],
+      "replicas": 2,
+      "scores": [
+        {
+          "node": "c050c5637a44fa8629fff3cccce2300cb362a63d99d95fc54145266f4332445a",
+          "score": 0.9863155143599945,
+          "unit": 0.36281059818564626
+        },
+        {
+          "node": "2012cb90ca60e8e5d8daf66e2272d2233e0486d557e8c66141ed8920177d7eb7",
+          "score": 1.1392548436918601,
+          "unit": 0.4157102686053235
+        },
+        {
+          "node": "f80cccdce4ae1c07ae208a2adf99a310ae4207e0306fa0236110b06827bbb8d0",
+          "score": 1.8860452549077997,
+          "unit": 0.5884813926502301
+        },
+        {
+          "node": "9f49439e9db095bc4111ed25d35795d831bc55a047f4b1d7f6aee3777bb41220",
+          "score": 4.556447179279834,
+          "unit": 0.8029448558152923
+        },
+        {
+          "node": "c6822637c7d310ec57627be00ba259d253749f4aaf644470cffbe53a35f73242",
+          "score": 7.6021290897232925,
+          "unit": 0.8767423663828284
+        },
+        {
+          "node": "88df556413538b002015e9619b01bdb5cc48c7215645792563f5460f7307a763",
+          "score": 2.6230289671520644,
+          "unit": 0.6830148744890097
+        },
+        {
+          "node": "c84069fa2216c6edc1d52ca83aa11c267dd5440afa526090ca43ebd0ca86a9cf",
+          "score": 0.605440242999152,
+          "unit": 0.19172549011284595
+        },
+        {
+          "node": "dac31ebca159d283f8341fd90d7fa1cd95bf5eccab657f7952662e67e56afbe3",
+          "score": 0.24452721436092584,
+          "unit": 0.016747197288538296
+        },
+        {
+          "node": "ab7260f20edab8208990343f0b9954b20b42b0bd81c8256bebab0c70d41750cc",
+          "score": 3.7301772653834204,
+          "unit": 0.7648437041959479
+        },
+        {
+          "node": "0d7550754e0800a5d237eef5826035766b9b3e5a15868a940ab289958788e3b0",
+          "score": 0.5440044556335695,
+          "unit": 0.15910033498045667
+        },
+        {
+          "node": "6b734a8eff246fe734b38d4046c148eee5f04fe87b3a0a423955a77956de066b",
+          "score": 8.262030581194132,
+          "unit": 0.8860023989662151
+        },
+        {
+          "node": "ed6a47a39da869b5446155e40b2d93f1e3f0167be26732bae7a3ef9d8e3a3fd3",
+          "score": 8.004883993694506,
+          "unit": 0.8825642095198407
+        }
+      ]
+    },
+    {
+      "holders": [
+        "dac31ebca159d283f8341fd90d7fa1cd95bf5eccab657f7952662e67e56afbe3",
+        "c84069fa2216c6edc1d52ca83aa11c267dd5440afa526090ca43ebd0ca86a9cf",
+        "c050c5637a44fa8629fff3cccce2300cb362a63d99d95fc54145266f4332445a",
+        "9f49439e9db095bc4111ed25d35795d831bc55a047f4b1d7f6aee3777bb41220",
+        "2012cb90ca60e8e5d8daf66e2272d2233e0486d557e8c66141ed8920177d7eb7"
+      ],
+      "key": "keys/252f10c83610ebca1a059c0bae8255eba2f95be4d1d7bcfa89d7248a82d9f111",
+      "name": "case 35: 12 nodes, replicas 5, keys",
+      "nodes": [
+        {
+          "node": "c050c5637a44fa8629fff3cccce2300cb362a63d99d95fc54145266f4332445a",
+          "weight": 1.0
+        },
+        {
+          "node": "2012cb90ca60e8e5d8daf66e2272d2233e0486d557e8c66141ed8920177d7eb7",
+          "weight": 1.0
+        },
+        {
+          "node": "f80cccdce4ae1c07ae208a2adf99a310ae4207e0306fa0236110b06827bbb8d0",
+          "weight": 1.0
+        },
+        {
+          "node": "9f49439e9db095bc4111ed25d35795d831bc55a047f4b1d7f6aee3777bb41220",
+          "weight": 1.0
+        },
+        {
+          "node": "c6822637c7d310ec57627be00ba259d253749f4aaf644470cffbe53a35f73242",
+          "weight": 1.0
+        },
+        {
+          "node": "88df556413538b002015e9619b01bdb5cc48c7215645792563f5460f7307a763",
+          "weight": 1.0
+        },
+        {
+          "node": "c84069fa2216c6edc1d52ca83aa11c267dd5440afa526090ca43ebd0ca86a9cf",
+          "weight": 1.0
+        },
+        {
+          "node": "dac31ebca159d283f8341fd90d7fa1cd95bf5eccab657f7952662e67e56afbe3",
+          "weight": 1.0
+        },
+        {
+          "node": "ab7260f20edab8208990343f0b9954b20b42b0bd81c8256bebab0c70d41750cc",
+          "weight": 1.0
+        },
+        {
+          "node": "0d7550754e0800a5d237eef5826035766b9b3e5a15868a940ab289958788e3b0",
+          "weight": 1.0
+        },
+        {
+          "node": "6b734a8eff246fe734b38d4046c148eee5f04fe87b3a0a423955a77956de066b",
+          "weight": 1.0
+        },
+        {
+          "node": "ed6a47a39da869b5446155e40b2d93f1e3f0167be26732bae7a3ef9d8e3a3fd3",
+          "weight": 1.0
+        }
+      ],
+      "replicas": 5,
+      "scores": [
+        {
+          "node": "c050c5637a44fa8629fff3cccce2300cb362a63d99d95fc54145266f4332445a",
+          "score": 3.8641241989300554,
+          "unit": 0.7719844639037481
+        },
+        {
+          "node": "2012cb90ca60e8e5d8daf66e2272d2233e0486d557e8c66141ed8920177d7eb7",
+          "score": 2.4759075266663575,
+          "unit": 0.6677160265113777
+        },
+        {
+          "node": "f80cccdce4ae1c07ae208a2adf99a310ae4207e0306fa0236110b06827bbb8d0",
+          "score": 0.8455979950422479,
+          "unit": 0.3064823698369053
+        },
+        {
+          "node": "9f49439e9db095bc4111ed25d35795d831bc55a047f4b1d7f6aee3777bb41220",
+          "score": 2.919625080013211,
+          "unit": 0.7099862106648707
+        },
+        {
+          "node": "c6822637c7d310ec57627be00ba259d253749f4aaf644470cffbe53a35f73242",
+          "score": 1.664353014080606,
+          "unit": 0.5483540780898073
+        },
+        {
+          "node": "88df556413538b002015e9619b01bdb5cc48c7215645792563f5460f7307a763",
+          "score": 1.0876305445730545,
+          "unit": 0.39874631726795856
+        },
+        {
+          "node": "c84069fa2216c6edc1d52ca83aa11c267dd5440afa526090ca43ebd0ca86a9cf",
+          "score": 10.964602535835368,
+          "unit": 0.9128327738299769
+        },
+        {
+          "node": "dac31ebca159d283f8341fd90d7fa1cd95bf5eccab657f7952662e67e56afbe3",
+          "score": 22.22417076667116,
+          "unit": 0.9560012536870708
+        },
+        {
+          "node": "ab7260f20edab8208990343f0b9954b20b42b0bd81c8256bebab0c70d41750cc",
+          "score": 2.0624233918230956,
+          "unit": 0.6157794012638178
+        },
+        {
+          "node": "0d7550754e0800a5d237eef5826035766b9b3e5a15868a940ab289958788e3b0",
+          "score": 1.7387804019314668,
+          "unit": 0.5626397378511785
+        },
+        {
+          "node": "6b734a8eff246fe734b38d4046c148eee5f04fe87b3a0a423955a77956de066b",
+          "score": 0.6429819044942988,
+          "unit": 0.21113580609258703
+        },
+        {
+          "node": "ed6a47a39da869b5446155e40b2d93f1e3f0167be26732bae7a3ef9d8e3a3fd3",
+          "score": 0.38666525246380884,
+          "unit": 0.07530442692240397
+        }
+      ]
+    }
+  ]
+}

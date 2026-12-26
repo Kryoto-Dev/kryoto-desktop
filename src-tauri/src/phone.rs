@@ -1084,6 +1084,27 @@ pub async fn kdn_report<R: Runtime>(app: &AppHandle<R>, base: &str, slug: &str, 
     Ok(attested_post(app, &format!("{base}/api/games/{slug}/kdn/report"), body).await?.map(|(status, _)| status))
 }
 
+/// A POST to kryo.to's Kryoto Nodes routes (`/api/nodes/pass`,
+/// `/api/nodes/receipts`, `/api/nodes/report`): as the signed-in account when
+/// there is one, as a guest otherwise (a guest's pass has lower limits).
+pub async fn nodes_post<R: Runtime>(app: &AppHandle<R>, path: &str, json: &serde_json::Value) -> Result<(u16, serde_json::Value), String> {
+    let session = session(app)?;
+    let mut req = session.client.post(format!("{}{path}", session.endpoint)).header("x-kryo-install", logging::install_id(app)).json(json);
+    if !session.cookie.is_empty() {
+        req = req.header(reqwest::header::COOKIE, &session.cookie);
+    }
+    if let Some(token) = &session.token {
+        req = req.bearer_auth(token);
+    }
+    let res = req.send().await.map_err(|e| format!("Could not reach kryo.to: {}", crate::logging::why(&e)))?;
+    Ok(answer_of(res).await)
+}
+
+/// Whether the Store holds a signed-in session (no request made).
+pub fn signed_in<R: Runtime>(app: &AppHandle<R>) -> bool {
+    session(app).is_ok_and(|s| s.signed_in)
+}
+
 /// A POST kryo.to takes only from a signed-in app: this account, this
 /// install, and a proof of work when it asks for one. None when signed out.
 async fn attested_post<R: Runtime>(app: &AppHandle<R>, url: &str, json: &serde_json::Value) -> Result<Option<(u16, serde_json::Value)>, String> {

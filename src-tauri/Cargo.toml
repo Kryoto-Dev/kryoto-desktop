@@ -44,6 +44,10 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 hpke = { version = "0.14", default-features = false, features = ["alloc", "getrandom", "x25519", "aes", "chacha"] }
 webpki-roots = "1"
 rustls-native-certs = "0.8"
+# Kryoto Nodes (nodes/tls.rs): a node's self-signed certificate is taken only
+# when its key matches the pin in its signed node certificate; this reads the
+# key out of the certificate. Already here under rustls.
+webpki = { package = "rustls-webpki", version = "0.103", default-features = false, features = ["alloc", "ring", "std"] }
 tokio = { version = "1", features = ["sync", "fs", "io-util", "time", "net", "macros"] }
 futures-util = "0.3"
 sevenz-rust = "0.6"
