@@ -3,6 +3,7 @@ import { call, errorText, isTauri, isWeb, on } from '@/lib/bridge'
 import { answerWords } from '@/lib/store-answer'
 import { logWarn } from '@/lib/log'
 import { catalogApiUrl } from '@/lib/endpoint'
+import { copyIssuedOf, orCopy, siteFetch } from '@/lib/node-catalog'
 import { automaticArtwork, coverFor } from '@/lib/game-artwork'
 import { autofixBlock } from '@/lib/autofix'
 import { ownFileLatest } from '@/lib/from-file'
@@ -552,6 +553,12 @@ export type CatalogGame = {
   vr: VrKind | null
   /** Set when kryo.to says the auto-fixer cannot fix this release (lib/autofix.ts): its notice, shown instead. */
   noAutofix: { notice: string; reason: string | null } | null
+  /**
+   * kryo.to did not answer and this came from the Kryoto Nodes' copy
+   * (lib/node-catalog.ts): when that copy was made, unix seconds. Absent or
+   * null: kryo.to's own answer.
+   */
+  copyOf?: number | null
 }
 
 /** A kryo.to game page link or a bare slug, as a slug. */
@@ -586,7 +593,7 @@ async function catalogGone(slug: string, gone?: boolean): Promise<boolean> {
  * skipped for one already known gone (its 404 may mean nothing to show).
  * A removed game's Library page asked four paths on every visit (2026-11-22).
  */
-export async function fetchGameApi(slug: string, rest: '' | '/downloads' | '/compatibility' | '/writeups' = ''): Promise<Response | null> {
+export async function fetchGameApi(slug: string, rest: '' | '/downloads' | '/compatibility' | '/writeups' | '/comments' = ''): Promise<Response | null> {
   if (await catalogGone(slug)) return null
   // `/downloads` through the app (src-tauri phone.rs `catalog_downloads`):
   // signed in, it goes with the account's session, which kryo.to's API gate
@@ -598,7 +605,8 @@ export async function fetchGameApi(slug: string, rest: '' | '/downloads' | '/com
           .then(([status, body]) => new Response(status === 204 || status === 304 ? null : body, { status, headers: { 'content-type': 'application/json' } }))
           .catch(() => null)
       : null
-  const res = viaApp ?? (await fetch(await catalogApiUrl(`/api/games/${encodeURIComponent(slug)}${rest}`)))
+  // kryo.to not reached, or failing: the Kryoto Nodes' copy answers instead (lib/node-catalog.ts).
+  const res = await orCopy(slug, rest, async () => viaApp ?? (await siteFetch(await catalogApiUrl(`/api/games/${encodeURIComponent(slug)}${rest}`))))
   if ((rest === '' || rest === '/downloads') && (res.status === 404 || res.status === 410)) {
     void catalogGone(slug, true)
     return null
@@ -616,7 +624,7 @@ export async function fetchCatalogGame(slug: string, { ask = false }: { ask?: bo
   // catalog_gone.rs): the Library, update checks and the adult flags asked for
   // removed games over and over. `ask`: the player asked for this one by name.
   if (!ask && (await catalogGone(slug))) throw new Error(goneText(slug))
-  const res = await fetch(await catalogApiUrl(`/api/games/${encodeURIComponent(slug)}`))
+  const res = await orCopy(slug, '', async () => siteFetch(await catalogApiUrl(`/api/games/${encodeURIComponent(slug)}`)))
   if (res.status === 404 || res.status === 410) {
     void catalogGone(slug, true)
     throw new Error(goneText(slug))
@@ -663,6 +671,7 @@ export async function fetchCatalogGame(slug: string, { ask = false }: { ask?: bo
     vr: vrKind(game.vr),
     // kryo.to puts `hypervisor` and `autofix` beside `game`, not in it.
     noAutofix: autofixBlock(answer),
+    copyOf: copyIssuedOf(res),
   }
 }
 

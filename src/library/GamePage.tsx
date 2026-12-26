@@ -25,6 +25,7 @@ import { ScreenshotsCard, StoreShots, useShotKey } from '@/library/Screenshots'
 import { CommunityOfferCard } from '@/library/CommunityOfferCard'
 import { CompatibilityFacts } from '@/library/Compatibility'
 import { LibraryWriteups } from '@/library/Writeups'
+import { takenLabel } from '@/lib/screenshots'
 import { PlayersHere } from '@/library/PlayersHere'
 import { STATUSES, STATUS_LABEL, type SavedStatus } from '@/hooks/useSaved'
 import { automaticArtwork, bannerLogo } from '@/lib/game-artwork'
@@ -547,6 +548,12 @@ export const GamePage = memo(function GamePage({
 
       <div className={cn('transition-opacity duration-150', !settled && 'opacity-0')}>
       {shelf ? null : notices}
+      {/* kryo.to did not answer: what this page says about the game is the Kryoto Nodes' copy (lib/node-catalog.ts). */}
+      {catalog?.copyOf ? (
+        <p role="status" className="k-banner kryo-radius mx-6 mt-3 border border-border bg-card px-3 py-2 text-xs text-muted-foreground">
+          {t('shell.copy.line', { time: takenLabel(catalog.copyOf) })}
+        </p>
+      ) : null}
 
       {!moving && game.slug ? <UndoUpdate key={(game.kdnParts ?? []).join()} slug={game.slug} version={game.version ?? null} running={running} onDone={() => onGameChanged?.(game)} /> : null}
 

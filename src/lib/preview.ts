@@ -225,6 +225,8 @@ const settings: Record<string, unknown> = {
   speedInBits: false,
   downloadOrder: [] as string[],
   catalogEndpoint: '',
+  useNodes: true,
+  nodesDirectoryUrl: '',
   savesEndpoint: '',
   achievementsEndpoint: '',
   debrid: '',

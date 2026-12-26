@@ -15,6 +15,9 @@ import type { SavedStatus } from '@/hooks/useSaved'
 import { InstallButton, VersionsList, type GetOurs } from '@/library/Versions'
 import { VrTag } from '@/library/VrTag'
 import { PlayersHere } from '@/library/PlayersHere'
+import { CompatibilityFacts } from '@/library/Compatibility'
+import { CopyThread } from '@/library/CopyThread'
+import { takenLabel } from '@/lib/screenshots'
 import { useT } from '@/i18n'
 
 /** In place of an error: the page was opened without a connection. */
@@ -27,6 +30,11 @@ const OFFLINE = 'offline'
  * Store page stays one press away for everything else it has.
  *
  * Once it is installed the Library shows its real game page in its place.
+ *
+ * When kryo.to cannot be reached the page comes from the Kryoto Nodes' copy
+ * (lib/node-catalog.ts): a line says so and from when, and the game's
+ * compatibility, write-ups and comments are shown here, read-only, since the
+ * Store's page for them cannot be opened.
  */
 export function CatalogGamePage({
   slug,
@@ -166,6 +174,11 @@ export function CatalogGamePage({
       </div>
 
       {shelf ? null : startProblem}
+      {game?.copyOf ? (
+        <p role="status" className="k-banner kryo-radius mx-6 mt-3 border border-border bg-card px-3 py-2 text-xs text-muted-foreground">
+          {t('shell.copy.line', { time: takenLabel(game.copyOf) })}
+        </p>
+      ) : null}
       {versions ? (
         <Modal title={t('game.catalog.buildsOf', { title })} onClose={() => setVersions(false)}>
           <VersionsList
@@ -200,6 +213,7 @@ export function CatalogGamePage({
           )}
         </Card>
         {onWeb ? <PlayersHere slug={slug} onWeb={onWeb} onChat={onChat} /> : null}
+        {game?.copyOf ? <CopyThread slug={slug} onWeb={onWeb} /> : null}
         </div>
         <Card className="grid gap-3">
           <Label>{t('game.page.info')}</Label>
@@ -210,6 +224,7 @@ export function CatalogGamePage({
               {game.version ? <Fact k={t('game.page.build')} v={game.version} /> : null}
             </dl>
           ) : null}
+          {game?.copyOf && onWeb ? <CompatibilityFacts slug={slug} onWeb={onWeb} /> : null}
           {onHaveIt || onInstallFile ? (
             <div className="flex flex-wrap gap-2">
               {onHaveIt ? (

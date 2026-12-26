@@ -95,6 +95,13 @@ export const SETTING_INDEX: SettingEntry[] = [
   { section: 'downloads', anchor: 'download-folder', label: 'Where archives download', key: 'settings.page.whereArchivesDownload', keywords: 'download folder downloads archives location drive temp' },
   { section: 'downloads', anchor: 'delete-archives', label: 'Delete archives after installing', key: 'settings.index.deleteArchives', keywords: 'archive zip delete space clean up' },
   { section: 'downloads', label: 'Debrid', key: 'settings.patchbay.debrid', keywords: 'real-debrid torbox premium links hosts unlock fast' },
+  {
+    section: 'downloads',
+    anchor: 'kryoto-nodes',
+    label: 'Kryoto Nodes',
+    key: 'settings.nodes.title',
+    keywords: 'nodes node keeper peers mirrors catalog copy kryo.to down unreachable directory worker storage',
+  },
 
   // ── Storage ───────────────────────────────────────────────────────────
   { section: 'storage', anchor: 'library-folders', label: 'Library folders', key: 'settings.index.libraryFolders', keywords: 'storage disk drives space install location default folder add folder' },

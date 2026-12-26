@@ -3,6 +3,7 @@ import { CircleCheck, CircleX, Flame } from '@/ui/pixel-icons'
 import { Caption } from '@/ui'
 import { catalogApiUrl } from '@/lib/endpoint'
 import { fetchGameApi } from '@/lib/library'
+import { copyIssuedOf } from '@/lib/node-catalog'
 import { accountFetch } from '@/lib/friends'
 import { cn } from '@/lib/utils'
 import { useAccount } from '@/hooks/useAccount'
@@ -18,6 +19,9 @@ import { useT } from '@/i18n'
  * can add to or take back right here (kryo.to's own reactions, the same as on
  * the game's page: lib/reactions-db.ts decides everything). The rest, and
  * writing your own, are on the game's page ("Write it up" above).
+ *
+ * When kryo.to cannot be reached they come from the Kryoto Nodes' copy
+ * (lib/node-catalog.ts), read-only: reacting waits for kryo.to, and says so.
  */
 type Writeup = {
   id: string
@@ -45,11 +49,14 @@ export function LibraryWriteups({ slug, onWeb, own = false }: { slug: string; on
   const [reactions, setReactions] = useState<Record<string, Reaction[]>>({})
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Read from the nodes' copy: nothing can be posted until kryo.to answers.
+  const [copy, setCopy] = useState(false)
 
   useEffect(() => {
     let live = true
     void (async () => {
       const res = await fetchGameApi(slug, '/writeups').catch(() => null)
+      const fromCopy = !!res && copyIssuedOf(res) !== null
       const json = res?.ok ? ((await res.json().catch(() => null)) as { writeups?: Writeup[] } | null) : null
       const top = (json?.writeups ?? [])
         .filter((w) => w && typeof w.body === 'string' && w.body.trim())
@@ -57,7 +64,8 @@ export function LibraryWriteups({ slug, onWeb, own = false }: { slug: string; on
         .slice(0, SHOWN)
       if (!live) return
       setList(top)
-      if (!top.length) return
+      setCopy(fromCopy)
+      if (!top.length || fromCopy) return
       const t = top.map((w) => `comment:${w.id}`).join(',')
       // Signed in, the Store page asks, so your own reactions show as yours.
       const got = signedIn
@@ -71,7 +79,7 @@ export function LibraryWriteups({ slug, onWeb, own = false }: { slug: string; on
   }, [slug, signedIn])
 
   async function react(id: string, emoji: string, on: boolean) {
-    if (!signedIn || busy) return
+    if (!signedIn || busy || copy) return
     setBusy(true)
     setError(null)
     try {
@@ -108,20 +116,7 @@ export function LibraryWriteups({ slug, onWeb, own = false }: { slug: string; on
               ) : (
                 <span className="font-bold text-foreground">{w.author.displayName || t('game.writeups.anonymous')}</span>
               )}
-              {w.writeup?.topOfWeek ? (
-                <span className="inline-flex items-center gap-1 font-bold uppercase tracking-wider text-primary">
-                  <Flame className="size-3" aria-hidden /> {t('game.writeups.top')}
-                </span>
-              ) : null}
-              {w.writeup?.recommends === true ? (
-                <span className="inline-flex items-center gap-1 font-bold uppercase tracking-wider text-primary">
-                  <CircleCheck className="size-3" aria-hidden /> {t('game.writeups.recommends')}
-                </span>
-              ) : w.writeup?.recommends === false ? (
-                <span className="inline-flex items-center gap-1 font-bold uppercase tracking-wider text-destructive">
-                  <CircleX className="size-3" aria-hidden /> {t('game.writeups.doesNot')}
-                </span>
-              ) : null}
+              <WriteupMarks writeup={w.writeup} />
             </div>
             <p className="line-clamp-3 break-words text-sm leading-relaxed text-foreground/90">
               <RichText text={w.body} />
@@ -131,7 +126,7 @@ export function LibraryWriteups({ slug, onWeb, own = false }: { slug: string; on
                 <button
                   key={r.emoji}
                   type="button"
-                  disabled={!signedIn || busy}
+                  disabled={!signedIn || busy || copy}
                   aria-pressed={r.mine}
                   title={t('friends.room.reactedWith', { names: r.people.map((p) => p.name).join(', ') || t('friends.room.somebody'), emoji: isEmojiName(r.emoji) ? `:${r.emoji}:` : r.emoji })}
                   onClick={() => void react(w.id, r.emoji, !r.mine)}
@@ -144,12 +139,36 @@ export function LibraryWriteups({ slug, onWeb, own = false }: { slug: string; on
                   {r.count}
                 </button>
               ))}
-              {signedIn ? <EmojiButton stickers={false} standard rank={rank} align="left" onPick={(token, kind) => void react(w.id, kind === 'char' ? token : token.slice(1, -1), true)} /> : null}
+              {signedIn && !copy ? <EmojiButton stickers={false} standard rank={rank} align="left" onPick={(token, kind) => void react(w.id, kind === 'char' ? token : token.slice(1, -1), true)} /> : null}
             </div>
           </article>
         )
       })}
+      {copy ? <p className="text-[11px] text-muted-foreground">{t('shell.copy.postingWaits')}</p> : null}
       {error ? <p className="text-[11px] text-destructive">{error}</p> : null}
     </div>
+  )
+}
+
+/** A write-up's marks beside its writer: top of the week, recommends or not. */
+export function WriteupMarks({ writeup }: { writeup?: { recommends?: boolean | null; topOfWeek?: boolean } | null }) {
+  const t = useT()
+  return (
+    <>
+      {writeup?.topOfWeek ? (
+        <span className="inline-flex items-center gap-1 font-bold uppercase tracking-wider text-primary">
+          <Flame className="size-3" aria-hidden /> {t('game.writeups.top')}
+        </span>
+      ) : null}
+      {writeup?.recommends === true ? (
+        <span className="inline-flex items-center gap-1 font-bold uppercase tracking-wider text-primary">
+          <CircleCheck className="size-3" aria-hidden /> {t('game.writeups.recommends')}
+        </span>
+      ) : writeup?.recommends === false ? (
+        <span className="inline-flex items-center gap-1 font-bold uppercase tracking-wider text-destructive">
+          <CircleX className="size-3" aria-hidden /> {t('game.writeups.doesNot')}
+        </span>
+      ) : null}
+    </>
   )
 }
