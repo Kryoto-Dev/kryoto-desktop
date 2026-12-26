@@ -42,6 +42,25 @@ pub const DEV_ROOT_SEED: [u8; 32] = *b"kryoto-nodes-development-root-k!";
 /// The development directory key the development root delegates to.
 pub const DEV_DIRECTORY_SEED: [u8; 32] = *b"kryoto-nodes-development-dir-ky!";
 
+/// The root keys this build trusts: [`ROOT_KEYS`], and in debug builds (and
+/// tests) the development root too. A release build never takes the
+/// development root, whatever the environment says.
+pub fn trusted_roots() -> Vec<[u8; 32]> {
+    #[allow(unused_mut)]
+    let mut roots = ROOT_KEYS.to_vec();
+    if dev_root_allowed() {
+        if let Ok(dev) = public_key_of(&DEV_ROOT_SEED) {
+            roots.push(dev);
+        }
+    }
+    roots
+}
+
+/// Whether this build takes [`DEV_ROOT_SEED`]'s key: debug builds only.
+pub const fn dev_root_allowed() -> bool {
+    cfg!(debug_assertions)
+}
+
 /// The longest a delegation may run.
 pub const MAX_DELEGATION_SECS: u64 = 120 * 86_400;
 /// A directory runs 14 days from its issue; a day more is allowed for clocks.
@@ -88,14 +107,18 @@ pub fn public_key_of(seed: &[u8; 32]) -> Checked<[u8; 32]> {
     Ok(out)
 }
 
-/// JSON with every object's keys sorted and no spaces: what is signed. The
-/// verifier only reads the bytes it was given, so this matters for signers
-/// (kryo.to's `lib/nodes`, Kryoto Node, the tests) agreeing on one form.
+/// JSON with every object's keys sorted and no spaces: what is signed, written
+/// the way JavaScript's `JSON.stringify` writes it with sorted keys (keys
+/// ordered by UTF-16 code units, a whole-number float as an integer), so
+/// kryo.to's `lib/nodes` and this module sign the very same bytes. Verifiers
+/// never rebuild it: they check the payload bytes they received
+/// (CONTRACT.md, "Decisions after the first round", 1).
 pub fn canonical_json(value: &Value) -> String {
     fn write(v: &Value, out: &mut String) {
         match v {
             Value::Object(map) => {
-                let sorted: BTreeMap<&String, &Value> = map.iter().collect();
+                let mut sorted: Vec<(&String, &Value)> = map.iter().collect();
+                sorted.sort_by(|a, b| a.0.encode_utf16().cmp(b.0.encode_utf16()));
                 out.push('{');
                 for (i, (k, v)) in sorted.into_iter().enumerate() {
                     if i > 0 {
@@ -116,6 +139,15 @@ pub fn canonical_json(value: &Value) -> String {
                     write(v, out);
                 }
                 out.push(']');
+            }
+            Value::Number(n) if n.is_f64() => {
+                let f = n.as_f64().unwrap_or(0.0);
+                // JavaScript writes 1.0 as 1; integers only belong in signed payloads anyway.
+                if f.fract() == 0.0 && f.abs() < 9_007_199_254_740_992.0 {
+                    out.push_str(&(f as i64).to_string());
+                } else {
+                    out.push_str(&n.to_string());
+                }
             }
             other => out.push_str(&other.to_string()),
         }
@@ -234,6 +266,11 @@ pub struct NodeCert {
     pub weight: f64,
     pub max_players: u32,
     pub not_after: u64,
+    /// The node answers on a host name with a certificate chain a browser
+    /// accepts (the site's port test saw it); the directory Worker fetches
+    /// only from these. The pin still applies.
+    #[serde(default)]
+    pub public_tls: bool,
 }
 
 impl NodeCert {
@@ -453,8 +490,8 @@ impl CheckedDirectory {
             .collect()
     }
 
-    /// Whether `other` should replace this one: newer by `seq`, or this one is
-    /// stale and `other` is not.
+    /// Whether `other` should replace this one: newer by `seq`. (An expired
+    /// directory stays in use, marked stale, until a newer one comes.)
     pub fn is_replaced_by(&self, other: &CheckedDirectory) -> bool {
         other.directory.seq > self.directory.seq
     }
@@ -527,6 +564,9 @@ pub struct Pass {
     /// The Ed25519 public key Desktop made for this pass, hex.
     pub session: String,
     pub not_after: u64,
+    /// A guest's pass: lower limits, no bundle keys.
+    #[serde(default)]
+    pub guest: bool,
 }
 
 impl Pass {
@@ -542,18 +582,25 @@ impl Pass {
         Ok(pass)
     }
 
-    /// What goes in `Authorization` to a node.
+    /// What goes in `Authorization` to a node:
+    /// `Kryoto-Pass <base64url(the envelope's JSON)>` (CONTRACT.md).
     pub fn header(env: &Envelope) -> String {
-        format!("Kryoto-Pass {}", serde_json::to_string(env).unwrap_or_default())
+        format!("Kryoto-Pass {}", b64().encode(serde_json::to_vec(env).unwrap_or_default()))
     }
 
     /// The envelope in an `Authorization` header, when it is one.
     pub fn from_header(value: &str) -> Option<Envelope> {
-        let json = value.strip_prefix("Kryoto-Pass ")?;
-        if json.len() > 16 << 10 {
+        let encoded = value.strip_prefix("Kryoto-Pass ")?.trim();
+        if encoded.len() > 16 << 10 {
             return None;
         }
-        serde_json::from_str(json).ok()
+        serde_json::from_slice(&b64().decode(encoded).ok()?).ok()
+    }
+
+    /// The hash a node's served report names a pass by: SHA-256 of the
+    /// envelope's payload as sent (its base64url text decoded), hex.
+    pub fn id(env: &Envelope) -> Option<String> {
+        Some(hex::encode(sha256(&b64().decode(&env.payload).ok()?)))
     }
 }
 
@@ -580,6 +627,58 @@ impl Receipt {
     pub fn sign(node: &str, objects: Vec<ReceiptObject>, at: u64, session_seed: &[u8; 32]) -> Checked<Envelope> {
         let value = serde_json::to_value(Receipt { t: "receipt".into(), v: 1, node: node.to_string(), objects, at }).map_err(|e| Refusal(e.to_string()))?;
         Envelope::sign(&value, session_seed)
+    }
+}
+
+/* ── node reports and requests ────────────────────────────────────── */
+
+/// `t: "served"`, signed by the node key: what a node served per pass on one day.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Served {
+    pub t: String,
+    pub v: u32,
+    pub node: String,
+    /// `YYYY-MM-DD` (UTC).
+    pub day: String,
+    pub passes: Vec<ServedPass>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServedPass {
+    /// [`Pass::id`] of the pass.
+    pub pass: String,
+    pub bytes: u64,
+    pub objects: u64,
+}
+
+impl Served {
+    pub fn sign(node_seed: &[u8; 32], day: &str, passes: Vec<ServedPass>) -> Checked<Envelope> {
+        let node = hex::encode(public_key_of(node_seed)?);
+        let value = serde_json::to_value(Served { t: "served".into(), v: 1, node, day: day.to_string(), passes }).map_err(|e| Refusal(e.to_string()))?;
+        Envelope::sign(&value, node_seed)
+    }
+}
+
+/// `t: "node-request"`, signed by the node key, sent as `X-Kryoto-Node:
+/// base64url(envelope JSON)` with a node's requests to kryo.to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NodeRequest {
+    pub t: String,
+    pub v: u32,
+    pub method: String,
+    pub path: String,
+    pub ts: u64,
+    /// SHA-256 of the request body (of nothing for a GET), hex.
+    pub body_sha256: String,
+}
+
+impl NodeRequest {
+    /// The `X-Kryoto-Node` header's value for one request.
+    pub fn header(node_seed: &[u8; 32], method: &str, path: &str, ts: u64, body: &[u8]) -> Checked<String> {
+        let value = serde_json::to_value(NodeRequest { t: "node-request".into(), v: 1, method: method.to_string(), path: path.to_string(), ts, body_sha256: hex::encode(sha256(body)) })
+            .map_err(|e| Refusal(e.to_string()))?;
+        let env = Envelope::sign(&value, node_seed)?;
+        Ok(b64().encode(serde_json::to_vec(&env).map_err(|e| Refusal(e.to_string()))?))
     }
 }
 
@@ -900,6 +999,116 @@ mod tests {
         let last = damaged.len() - 1;
         damaged[last] ^= 1;
         assert!(KeyBundle::open(&damaged, &[bk]).is_err());
+    }
+
+    #[test]
+    fn a_delegation_of_exactly_120_days_holds() {
+        let dir = pk(&DEV_DIRECTORY_SEED);
+        let ok = build::delegation(&DEV_ROOT_SEED, &dir, NOW - 10, NOW - 10 + 120 * 86_400);
+        assert_eq!(delegated_key(&ok, &roots(), NOW), Ok(dir));
+        let long = build::delegation(&DEV_ROOT_SEED, &dir, NOW - 10, NOW - 9 + 120 * 86_400);
+        assert!(delegated_key(&long, &roots(), NOW).is_err());
+        // Backwards is not a delegation either.
+        let backwards = build::delegation(&DEV_ROOT_SEED, &dir, NOW + 10, NOW - 10);
+        assert!(delegated_key(&backwards, &roots(), NOW).is_err());
+    }
+
+    #[test]
+    fn the_development_root_is_for_debug_builds_only() {
+        // `cargo test --release` runs this with debug assertions off.
+        assert_eq!(trusted_roots().contains(&pk(&DEV_ROOT_SEED)), cfg!(debug_assertions));
+        assert_eq!(dev_root_allowed(), cfg!(debug_assertions));
+        for k in ROOT_KEYS {
+            assert!(trusted_roots().contains(k));
+        }
+    }
+
+    #[test]
+    fn canonical_json_is_javascripts() {
+        // Keys by UTF-16 code units (U+FF5E sorts after U+1F600's surrogates),
+        // whole floats as integers, no spaces, strings escaped as JSON.stringify does.
+        let v = serde_json::json!({"b": 1.0, "a": [2.5, -0.0, 3], "\u{ff5e}": "x", "\u{1f600}": "\n\u{1}/é", "A": null, "t": true});
+        assert_eq!(canonical_json(&v), "{\"A\":null,\"a\":[2.5,0,3],\"b\":1,\"t\":true,\"\u{1f600}\":\"\\n\\u0001/é\",\"\u{ff5e}\":\"x\"}");
+    }
+
+    #[test]
+    fn a_node_cert_without_public_tls_reads_as_false() {
+        let d = signed(vec![cert(1, 1.0)], vec![]);
+        assert!(!d.check(&roots(), NOW).unwrap().nodes[0].public_tls);
+        let public = Envelope::sign(
+            &serde_json::json!({"t": "node-cert", "v": 1, "node": hex::encode(pk(&seed(2))), "keeper": "k", "url": "https://n.example.org", "tls_spki_sha256": hex::encode([9u8; 32]), "region": "eu", "weight": 500, "max_players": 8, "not_after": NOW + 86_400, "public_tls": true}),
+            &DEV_DIRECTORY_SEED,
+        )
+        .unwrap();
+        let d = signed(vec![public], vec![]);
+        let n = &d.check(&roots(), NOW).unwrap().nodes[0];
+        assert!(n.public_tls);
+        assert_eq!(n.weight, 500.0);
+    }
+
+    #[test]
+    fn served_reports_and_node_requests_sign_with_the_node_key() {
+        let node = seed(4);
+        let pass = build::pass(&DEV_DIRECTORY_SEED, &pk(&seed(8)), NOW + 100);
+        let id = Pass::id(&pass).unwrap();
+        let env = Served::sign(&node, "2026-12-26", vec![ServedPass { pass: id.clone(), bytes: 10, objects: 1 }]).unwrap();
+        let s: Served = env.open(&[pk(&node)], "served").unwrap();
+        assert_eq!((s.node, s.passes[0].pass.clone()), (hex::encode(pk(&node)), id));
+        let header = NodeRequest::header(&node, "POST", "/api/nodes/served", NOW, b"{}").unwrap();
+        let env: Envelope = serde_json::from_slice(&b64().decode(header).unwrap()).unwrap();
+        let r: NodeRequest = env.open(&[pk(&node)], "node-request").unwrap();
+        assert_eq!(r.body_sha256, hex::encode(sha256(b"{}")));
+    }
+
+    #[test]
+    fn a_guest_pass_says_so() {
+        let env = Envelope::sign(&serde_json::json!({"t": "pass", "v": 1, "account": "b".repeat(64), "session": hex::encode(pk(&seed(8))), "not_after": NOW + 10, "guest": true}), &DEV_DIRECTORY_SEED).unwrap();
+        assert!(Pass::check(&env, &[pk(&DEV_DIRECTORY_SEED)], NOW).unwrap().guest);
+        // The header is base64url, no JSON in the clear.
+        assert!(!Pass::header(&env).contains('{'));
+    }
+
+    /// Every envelope kryo.to's tests made (`nodes-envelope-fixture.json`,
+    /// copied from `kryo.to/lib/nodes/`), when the file is here: each one's
+    /// signature holds over the bytes as received, its payload is the
+    /// canonical form this module writes, and a signed directory in it checks
+    /// out against the development root.
+    #[test]
+    fn the_sites_envelopes_open() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/nodes-envelope-fixture.json");
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            eprintln!("tests/nodes-envelope-fixture.json is not here yet: skipped");
+            return;
+        };
+        let file: Value = serde_json::from_str(&text).expect("the fixture is JSON");
+        fn walk(v: &Value, found: &mut Vec<Value>) {
+            match v {
+                Value::Object(m) => {
+                    found.push(v.clone());
+                    m.values().for_each(|x| walk(x, found));
+                }
+                Value::Array(a) => a.iter().for_each(|x| walk(x, found)),
+                _ => {}
+            }
+        }
+        let mut objects = Vec::new();
+        walk(&file, &mut objects);
+        let mut envelopes = 0;
+        for o in &objects {
+            if let Ok(env) = serde_json::from_value::<Envelope>(o.clone()) {
+                let Some(signer) = env.signer() else { continue };
+                let bytes = env.verified_bytes(&[signer]).unwrap_or_else(|e| panic!("an envelope by {}: {e}", env.key));
+                let payload: Value = serde_json::from_slice(&bytes).unwrap();
+                assert_eq!(canonical_json(&payload).as_bytes(), &bytes[..], "the site's canonical form differs");
+                assert!(payload["t"].is_string() && payload["v"] == 1);
+                envelopes += 1;
+            }
+            if let Ok(signed) = serde_json::from_value::<SignedDirectory>(o.clone()) {
+                let issued = serde_json::from_slice::<Value>(&b64().decode(&signed.directory.payload).unwrap()).unwrap()["issued"].as_u64().unwrap();
+                signed.check(&roots(), issued).expect("the site's directory checks out");
+            }
+        }
+        assert!(envelopes > 0, "no envelope in the fixture");
     }
 
     /// The vectors file the TypeScript placement must pass too.
