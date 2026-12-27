@@ -1114,6 +1114,11 @@ html.kryo-pad .kryo-bp-tile:focus {
   opacity: 0;
   animation: kryo-px-glint 6s linear infinite;
   animation-delay: calc(var(--d) * 45ms + 1.4s);
+  /* Rests while the gem is off screen; TeamGem sets data-live while it is on. */
+  animation-play-state: paused;
+}
+.kryo-px[data-live] .kryo-px-glint {
+  animation-play-state: running;
 }
 @keyframes kryo-px-glint {
   0% { opacity: 0; }
