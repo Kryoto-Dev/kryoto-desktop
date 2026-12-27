@@ -1,4 +1,6 @@
-import type { CSSProperties } from 'react'
+'use client'
+
+import { useEffect, useRef, type CSSProperties } from 'react'
 import { cn } from '@/lib/utils'
 
 /**
@@ -139,12 +141,37 @@ export function ProgressSeed({
 }
 
 /**
+ * The gem's light runs only while the gem is on screen (`data-live`, set here):
+ * a page with dozens of gems scrolled away would otherwise keep redrawing them
+ * for nothing. One observer for every gem, made on first use in the browser.
+ * Until it answers, the light rests (the CSS pauses it without `data-live`).
+ */
+let gemObserver: IntersectionObserver | null = null
+function watchGem(el: HTMLElement): () => void {
+  if (typeof IntersectionObserver === 'undefined') {
+    el.dataset.live = ''
+    return () => {}
+  }
+  gemObserver ??= new IntersectionObserver((entries) => {
+    for (const e of entries) {
+      const span = e.target as HTMLElement
+      if (e.isIntersecting) span.dataset.live = ''
+      else delete span.dataset.live
+    }
+  })
+  gemObserver.observe(el)
+  return () => gemObserver?.unobserve(el)
+}
+
+/**
  * The Kryoto team gem. `label` is what a screen reader hears and the tooltip
  * says; `decorative` drops both, for a gem inside a chip that names itself.
  */
 export function TeamGem({ className, label = 'Kryoto team member', decorative = false }: { className?: string; label?: string; decorative?: boolean }) {
+  const ref = useRef<HTMLSpanElement>(null)
+  useEffect(() => (ref.current ? watchGem(ref.current) : undefined), [])
   return (
-    <span title={decorative ? undefined : label} className={cn('kryo-px kryo-px-gem inline-flex shrink-0 text-primary', className)}>
+    <span ref={ref} title={decorative ? undefined : label} className={cn('kryo-px kryo-px-gem inline-flex shrink-0 text-primary', className)}>
       <svg {...frame}>
         <path d={GEM_LAYERS.body} fill="currentColor" />
         <path d={GEM_LAYERS.light} fill="#fff" opacity={0.45} />
