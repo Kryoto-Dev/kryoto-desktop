@@ -228,7 +228,7 @@ impl NodeSource {
 fn drop_node(node: &str, why: &str) {
     let mut d = DROPPED.lock().unwrap_or_else(|p| p.into_inner());
     let d = d.get_or_insert_with(HashMap::new);
-    if !d.get(node).is_some_and(|(_, at)| at.elapsed() < DROPPED_FOR) {
+    if d.get(node).is_none_or(|(_, at)| at.elapsed() >= DROPPED_FOR) {
         crate::logging::warn("nodes", &format!("node {} passed over for {} minutes: {why}", node.get(..12).unwrap_or(node), DROPPED_FOR.as_secs() / 60));
         d.insert(node.to_string(), (why.to_string(), Instant::now()));
     }
