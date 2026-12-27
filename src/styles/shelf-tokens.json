@@ -562,8 +562,8 @@
         "size": "0.75rem",
         "line": "1rem",
         "weight": 600,
-        "tracking": "0.08em",
-        "usage": "The one uppercase style: small section headings, muted.",
+        "tracking": "normal",
+        "usage": "Small section headings: sentence case, no tracking, in full ink, as in every Kryoto app.",
         "cssVars": [
           "--shelf-type-eyebrow-size",
           "--shelf-type-eyebrow-line",
@@ -807,8 +807,8 @@
       },
       {
         "name": "ease-spring",
-        "value": "cubic-bezier(0.2, 0.8, 0.2, 1)",
-        "usage": "Shelf default: fast out, soft landing. Menus, cards, dialogs, pictures.",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "usage": "Shelf default, the settle every Kryoto app and the art use: fast out, soft landing. Menus, cards, dialogs, pictures.",
         "cssVar": "--shelf-ease-spring"
       },
       {

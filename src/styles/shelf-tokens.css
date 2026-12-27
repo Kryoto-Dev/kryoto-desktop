@@ -43,7 +43,7 @@
   --shelf-type-eyebrow-size: 0.75rem;
   --shelf-type-eyebrow-line: 1rem;
   --shelf-type-eyebrow-weight: 600;
-  --shelf-type-eyebrow-tracking: 0.08em;
+  --shelf-type-eyebrow-tracking: normal;
   --shelf-type-num-size: 0.75rem;
   --shelf-type-num-line: 1rem;
   --shelf-type-num-weight: 500;
@@ -84,7 +84,7 @@
   --shelf-dur-img: 600ms;
   --shelf-delay-tooltip: 450ms;
   --shelf-toast-life: 5000ms;
-  --shelf-ease-spring: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --shelf-ease-spring: cubic-bezier(0.16, 1, 0.3, 1);
   --shelf-ease: ease;
   --shelf-ease-linear: linear;
   --shelf-lift-card: -3px;
