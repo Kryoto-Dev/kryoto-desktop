@@ -72,6 +72,9 @@ pub struct UpdateRecord {
     pub offer_id: Option<String>,
     pub offer_state: Option<String>,
     pub reasons: Vec<String>,
+    /// Staff's note on a refused offer: rich text with its mentions resolved
+    /// by kryo.to, drawn by the shared renderer (src/rich), never as plain words.
+    pub note: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -374,6 +377,8 @@ pub struct OfferState {
     pub offer_id: Option<String>,
     pub offer_state: Option<String>,
     pub reasons: Vec<String>,
+    /// Staff's note on a refused offer, rich text (`UpdateRecord::note`).
+    pub note: Option<String>,
 }
 
 pub(crate) fn find<R: Runtime>(app: &AppHandle<R>, id: &str) -> Result<LibraryGame, String> {
@@ -400,6 +405,7 @@ fn state_of(game: &LibraryGame, record: &UpdateRecord) -> OfferState {
         offer_id: record.offer_id.clone().filter(|_| !dead),
         offer_state: record.offer_state.clone().filter(|_| !dead),
         reasons: record.reasons.clone(),
+        note: record.note.clone().filter(|_| !dead),
     }
 }
 
@@ -413,12 +419,15 @@ fn sync_offer(install: &Path, record: &UpdateRecord, mine: &serde_json::Value) {
     }
     let mut reasons: Vec<String> =
         offer["scan"]["reasons"].as_array().map(|a| a.iter().filter_map(|r| r.as_str().map(String::from)).collect()).unwrap_or_default();
-    if let Some(note) = offer["reviewNote"].as_str().filter(|_| state == "rejected") {
-        reasons = vec![note.to_string()];
+    // Staff's words say why: rich text, drawn as such, in place of the checks' reasons.
+    let note = offer["reviewNote"].as_str().map(str::trim).filter(|n| state == "rejected" && !n.is_empty()).map(String::from);
+    if note.is_some() {
+        reasons.clear();
     }
     edit_update(install, |r| {
         r.offer_state = Some(state.to_string());
         r.reasons = reasons;
+        r.note = note;
     });
 }
 
@@ -732,6 +741,26 @@ async fn upload<R: Runtime>(app: &AppHandle<R>, kryo: &Kryo, id: &str, offer: &s
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Staff's note on a refused offer is kept apart from the checks' reasons,
+    /// as the rich text kryo.to sent, mentions and all, for src/rich to draw.
+    #[test]
+    fn a_review_note_is_kept_as_rich_text() {
+        let tmp = tempfile::tempdir().unwrap();
+        let record = UpdateRecord { to_version: "1.2".into(), offer_id: Some("o1".into()), offer_state: Some("review".into()), ..UpdateRecord::default() };
+        write_update(tmp.path(), &record).unwrap();
+        let note = "Missing the **DLC** folder, ask <@@12|Mod|Mod> :kryo_wave:";
+        let mine = serde_json::json!({ "offers": [{ "id": "o1", "state": "rejected", "reviewNote": note, "scan": { "reasons": ["too big"] } }] });
+        sync_offer(tmp.path(), &record, &mine);
+        let after = read_update(tmp.path()).unwrap();
+        assert_eq!(after.note.as_deref(), Some(note));
+        assert!(after.reasons.is_empty(), "the note says why in their place");
+        // Not refused by staff: no note, the checks' reasons as they are.
+        let mine = serde_json::json!({ "offers": [{ "id": "o1", "state": "rejected_auto", "reviewNote": "x", "scan": { "reasons": ["too big"] } }] });
+        sync_offer(tmp.path(), &after, &mine);
+        let auto = read_update(tmp.path()).unwrap();
+        assert_eq!((auto.note, auto.reasons), (None, vec!["too big".to_string()]));
+    }
 
     #[test]
     fn only_a_picture_in_the_offers_own_folder_is_served() {

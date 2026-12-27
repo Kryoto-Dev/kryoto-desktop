@@ -8,6 +8,7 @@ import { adultBlur, useShowAdult } from '@/lib/adult'
 import { offerShotSrc } from '@/lib/screenshots'
 import { PictureThumb, PictureViewer } from '@/ui/PictureViewer'
 import { CommunityBuildInfo } from './CommunityBuildInfo'
+import { RichText } from '@/rich/RichText'
 import { useT } from '@/i18n'
 
 /** src-tauri community_offer.rs `OfferState`. */
@@ -23,6 +24,8 @@ type OfferState = {
   offerId: string | null
   offerState: string | null
   reasons: string[]
+  /** Staff's note on a refused offer: rich text, mentions resolved by kryo.to. */
+  note: string | null
 }
 
 type Progress = { id: string; stage: string; done: number; total: number }
@@ -275,6 +278,7 @@ export function CommunityOfferCard({ game, running = false }: { game: LibraryGam
               {state.reasons.map((r) => <li key={r}>{r}</li>)}
             </ul>
           ) : null}
+          {state.note ? <RichText text={state.note} className="block text-xs text-foreground" /> : null}
           {bar}
           {unfinished && !busy ? (
             <Button variant="primary" onClick={() => send()}>
