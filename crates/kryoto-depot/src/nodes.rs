@@ -376,7 +376,15 @@ pub struct Directory {
     pub catalog: Option<Envelope>,
     #[serde(default)]
     pub settings: Value,
+    /// dl.kryo.to's `POST /nodes/sign` and its forwards, tried in order: Mocha
+    /// links for objects no node sent while kryo.to is down (CONTRACT.md, 19).
+    #[serde(default)]
+    pub signers: Vec<String>,
 }
+
+/// Where Mocha links are asked for while kryo.to is down, when a directory
+/// names none (CONTRACT.md, decision 19).
+pub const DEFAULT_SIGNER: &str = "https://dl.kryo.to/nodes/sign";
 
 /// How a directory travels: itself and the delegation of the key that signed
 /// it. `delegations` may carry more (a key being rotated in or out) for the
@@ -488,6 +496,31 @@ impl CheckedDirectory {
                 self.nodes.iter().find(|n| n.node == hex)
             })
             .collect()
+    }
+
+    /// The addresses that sign Mocha links while kryo.to is down, in order:
+    /// `https://` only (`http://` to this PC too when `local_http`, a debug
+    /// build's), the default when the directory names none that fits.
+    pub fn signers(&self, local_http: bool) -> Vec<String> {
+        let fits = |u: &&String| match u.split_once("://") {
+            Some(("https", rest)) => !rest.is_empty(),
+            Some(("http", rest)) => {
+                let host = rest.split('/').next().unwrap_or("").rsplit_once(':').map_or(rest.split('/').next().unwrap_or(""), |(h, _)| h);
+                local_http && matches!(host, "127.0.0.1" | "localhost")
+            }
+            _ => false,
+        };
+        let mut out: Vec<String> = Vec::new();
+        for u in self.directory.signers.iter().filter(fits) {
+            if !out.contains(u) {
+                out.push(u.clone());
+            }
+        }
+        if out.is_empty() {
+            out.push(DEFAULT_SIGNER.to_string());
+        }
+        out.truncate(4);
+        out
     }
 
     /// Whether `other` should replace this one: newer by `seq`. (An expired
@@ -887,6 +920,23 @@ mod tests {
         assert!(later.stale);
         // Certificates are judged at the directory's issue, so the nodes stay usable.
         assert_eq!(later.nodes.len(), 1);
+    }
+
+    #[test]
+    fn signers_are_https_in_order_with_dl_kryo_to_by_default() {
+        // An older directory names none: dl.kryo.to.
+        let d = signed(vec![], vec![]).check(&roots(), NOW).unwrap();
+        assert_eq!(d.signers(false), vec![DEFAULT_SIGNER.to_string()]);
+        let mut with = signed(vec![], vec![]);
+        with.directory = Envelope::sign(
+            &serde_json::json!({"t": "directory", "v": 1, "seq": 7, "issued": NOW - 100, "expires": NOW + 86_400, "replicas": 3,
+                "signers": ["https://dl.kryo.to/nodes/sign", "http://evil.example/nodes/sign", "http://127.0.0.1:8787/nodes/sign", "https://spare.example/nodes/sign", "https://dl.kryo.to/nodes/sign", "ftp://x"]}),
+            &DEV_DIRECTORY_SEED,
+        )
+        .unwrap();
+        let d = with.check(&roots(), NOW).unwrap();
+        assert_eq!(d.signers(false), vec!["https://dl.kryo.to/nodes/sign".to_string(), "https://spare.example/nodes/sign".to_string()]);
+        assert_eq!(d.signers(true)[1], "http://127.0.0.1:8787/nodes/sign", "this PC over http in a debug build only");
     }
 
     #[test]
