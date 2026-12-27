@@ -161,6 +161,13 @@ pub async fn serve<R: Runtime>(app: AppHandle<R>, request: Request<Vec<u8>>) -> 
     if let Some(bytes) = file.as_ref().and_then(|f| std::fs::read(f).ok()).filter(|b| !b.is_empty()) {
         return respond(StatusCode::OK, bytes);
     }
+    // A picture only the catalog's copy on Kryoto Nodes has (nodes/mirror.rs).
+    if url.host_str() == Some(crate::nodes::mirror::IMAGE_HOST) {
+        return match crate::nodes::mirror::image_for_url(&app, url.as_str()).await.filter(|b| mime(b) != "application/octet-stream") {
+            Some(bytes) => respond(StatusCode::OK, bytes),
+            None => respond(StatusCode::NOT_FOUND, Vec::new()),
+        };
+    }
     let mut fetched = fetch(url.as_str()).await;
     if matches!(&fetched, Err(why) if why.contains("404")) {
         if let Some((appid, file)) = legacy_steam(url.as_str()) {
@@ -171,6 +178,13 @@ pub async fn serve<R: Runtime>(app: AppHandle<R>, request: Request<Vec<u8>>) -> 
                 // Kept under the OLD address's key, so the next ask is a disk hit.
                 fetched = fetch(&now).await;
             }
+        }
+    }
+    // Its own address does not answer (kryo.to down, a host gone): the
+    // catalog's copy on the nodes, checked by its hash, when it has it.
+    if fetched.is_err() {
+        if let Some(bytes) = crate::nodes::mirror::image_for_url(&app, url.as_str()).await.filter(|b| !b.is_empty() && b.len() <= MAX_BYTES && mime(b) != "application/octet-stream") {
+            fetched = Ok(bytes);
         }
     }
     match fetched {

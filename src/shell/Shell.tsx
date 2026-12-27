@@ -68,6 +68,8 @@ import { PreviewAbout, usePreviewRound } from '@/shell/PreviewWelcome'
 import { CloudSavesPrompt } from '@/shell/CloudSavesPrompt'
 import { FeatureNotice, useNewSettings, type WhatsNewPlace } from '@/ui/FeatureNotice'
 import { WriteupNudge } from '@/ui/WriteupNudge'
+import { StoreCopy, useStoreCopy } from '@/shell/StoreCopy'
+import { noteSiteAnswered, useSiteCopy } from '@/lib/node-catalog'
 import { ReleaseIntro } from '@/ui/ReleaseIntro'
 import { BRIDGE_AFTER_SETUP, SETUP_AGAIN, SETUP_NEWS, SetupPromptGate } from '@/setup/setup-meta'
 import { FoundGamesAfterUpdate } from '@/library/FoundGames'
@@ -462,6 +464,21 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   const storeOpen = view.kind === 'web'
   // Kryoto out and nothing to show for it in the Store: its slot says so instead.
   const storeBlocked = outage && (health.state === 'unreachable' || !health.statusUp)
+  // kryo.to not reached from the Store: with Kryoto Nodes on and a copy of the
+  // catalog on this PC, that copy takes the Store's slot, read-only
+  // (shell/StoreCopy.tsx). Nodes off or no copy: as before. Once kryo.to's API
+  // has already been answered from the copy, a Store page that is slow to come
+  // is not waited on for long.
+  const siteCopy = useSiteCopy()
+  const storeUnreached =
+    online &&
+    storeOpen &&
+    !companion &&
+    ((outage && (onKryotoPage(page.url, settings?.catalogEndpoint) || page.url.startsWith(health.statusUrl))) ||
+      (!!page.error && !page.error.local && onKryotoPage(page.error.url, settings?.catalogEndpoint)) ||
+      page.wait === 'slow' ||
+      (siteCopy !== null && !!page.wait))
+  const storeCopy = useStoreCopy(storeUnreached)
   const storeVisible =
     !companion &&
     online &&
@@ -474,6 +491,7 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
     // A page asked for that has not come: the view still shows the one before.
     !page.wait &&
     !(storeBlocked && storeOpen) &&
+    !(storeCopy && storeUnreached) &&
     !settings?.recoveryError
   // When the Store was last on screen: the screensaver's "New in the store" counts from it (bigpicture/SaverInfo.tsx).
   const lookingAtStore = storeOpen && storeVisible
@@ -589,6 +607,10 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   // Only kryo.to's pages: a site of someone else's has nothing to do with this.
   const parked = useRef<string | null>(null)
   const onKryoto = onKryotoPage(page.url, settings?.catalogEndpoint)
+  // A page of kryo.to's own came into the Store: kryo.to answers again, the copy is done standing in.
+  useEffect(() => {
+    if (page.answered && onKryoto && !page.error) noteSiteAnswered()
+  }, [page.answered, onKryoto, page.error])
   useEffect(() => {
     if (health.state !== 'down' || !health.statusUp || !storeOpen || parked.current || !onKryoto) return
     parked.current = page.url
@@ -1715,6 +1737,11 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
   const onSelectGame = useCallback((id: string) => go({ kind: 'game', id }), [go])
   const onOpenDownloads = useCallback(() => go({ kind: 'downloads' }), [go])
   const onCatalogGame = useCallback((slug: string) => go({ kind: 'catalog', slug }), [go])
+  // A game from the Store's copy (StoreCopy.tsx); one the Store was sent to takes that entry's place.
+  const onCopyGame = useCallback(
+    (slug: string, replace: boolean) => (replace ? setHistory((h) => nav.replaceCurrent(h, { kind: 'catalog', slug })) : go({ kind: 'catalog', slug })),
+    [go],
+  )
   const onStopGame = useCallback((game: LibraryGame) => void lib.stop(game.id), [lib])
   const onGameContext = useCallback((game: LibraryGame, x: number, y: number) => setCtx({ game, x, y }), [])
   const onSavedContext = useCallback((savedEntry: SavedEntry, x: number, y: number) => setCtx({ saved: savedEntry, x, y }), [])
@@ -2174,6 +2201,17 @@ export function Shell({ startPage, account, browser, inbox: inboxState }: { star
             outage={outage && (storeBlocked || !!page.error) ? health : null}
             onLibrary={() => go({ kind: 'home' })}
           />
+          {storeCopy && storeUnreached ? (
+            <StoreCopy
+              index={storeCopy}
+              url={view.kind === 'web' ? view.url : page.url}
+              onGame={onCopyGame}
+              onRetry={web.retry}
+              onLibrary={() => go({ kind: 'home' })}
+              statusUrl={health.statusUp ? health.statusUrl : null}
+              onStatus={() => void openExternal(health.statusUrl).catch(() => {})}
+            />
+          ) : null}
         </div>
         {content ? (
           <div key={stageKey} className="kryo-tab-in absolute inset-0" style={{ '--tab-dx': `${stage.current.dx}px` } as React.CSSProperties}>

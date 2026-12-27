@@ -1,0 +1,132 @@
+{
+  "about": "Kryoto Nodes envelopes signed by kryo.to (lib/nodes/fixture.ts; regenerate with `node_modules/.bin/tsx scripts/nodes-envelope-fixture.mts`). Seeds: root = DEV_ROOT_SEED, directory = DEV_DIRECTORY_SEED, node = [1; 32], session = [8; 32]. Each `payload_json` is the exact signed text; verify over the payload bytes, never a rebuilt payload. `rust_build` entries are what nodes.rs `build::*` gives for the call named.",
+  "now": 1798000000,
+  "keys": {
+    "root": "e87be7189cdadd313c1bd282e4fb0b218bd4fb6f7a5fc14368b9ecda2c0be42d",
+    "directory": "9ff0f01ffc67402f7ad4389e82c0bdb5f4d50efa3ca5c002dd0fb3325f5dda98",
+    "node": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+    "session": "1398f62c6d1a457c51ba6a4b5f3dbd2f69fca93216218dc8997e416bd17d93ca"
+  },
+  "envelopes": {
+    "delegation": {
+      "signed_by": "root",
+      "payload_json": "{\"key\":\"9ff0f01ffc67402f7ad4389e82c0bdb5f4d50efa3ca5c002dd0fb3325f5dda98\",\"not_after\":1805776000,\"not_before\":1797999000,\"t\":\"delegation\",\"v\":1}",
+      "envelope": {
+        "payload": "eyJrZXkiOiI5ZmYwZjAxZmZjNjc0MDJmN2FkNDM4OWU4MmMwYmRiNWY0ZDUwZWZhM2NhNWMwMDJkZDBmYjMzMjVmNWRkYTk4Iiwibm90X2FmdGVyIjoxODA1Nzc2MDAwLCJub3RfYmVmb3JlIjoxNzk3OTk5MDAwLCJ0IjoiZGVsZWdhdGlvbiIsInYiOjF9",
+        "sig": "4emzyXvGLsPQagQNiPcijvnnDuDr1X20vqQwbnGg1GrBkTIOTbfhA02hJS6kGB6FUMamON7uspL_ekn9UB-QBQ",
+        "key": "e87be7189cdadd313c1bd282e4fb0b218bd4fb6f7a5fc14368b9ecda2c0be42d"
+      }
+    },
+    "directory": {
+      "signed_by": "directory",
+      "payload_json": "{\"catalog\":{\"key\":\"9ff0f01ffc67402f7ad4389e82c0bdb5f4d50efa3ca5c002dd0fb3325f5dda98\",\"payload\":\"eyJpbWFnZXMiOjM0MCwiaW5kZXgiOiJjYXRhbG9nLzFiYzA0YjUyOTFjMjZhNDZkOTE4MTM5MTM4Yjk5MmQyZGU5NzZkNjg1MWQwODkzYjA0NzZiODViZmJkZmM2ZTYiLCJpc3N1ZWQiOjE3OTc5OTk0MDAsImtleXMiOiJrZXlzLzFlNmVkNjVkNzdkNjM2NGVlYWVkNWE3NDViYTVjNDk4NWFlMmI3MDBkZDg1ZDdjZjdmMDI3YmRmMjk0YTMzZmMiLCJzZXEiOjEyLCJ0IjoiY2F0YWxvZy1yb290IiwidiI6MX0\",\"sig\":\"MTJQK63xACNfo9Zry6MZSN3KXY6bXVEsKtK7k6xMfcLa-NjiGWMHIAgSJ7VbZqWya10Wr36HG8rXPnHKayBdAw\"},\"expires\":1799209500,\"hosts\":[\"https://directory.example.org\"],\"issued\":1797999900,\"nodes\":[{\"key\":\"9ff0f01ffc67402f7ad4389e82c0bdb5f4d50efa3ca5c002dd0fb3325f5dda98\",\"payload\":\"eyJrZWVwZXIiOiIyYmY1YzI4YTAxZjYxZGEzYzdmNjk0MGI3N2EwZGE5Y2FjMzM2OTZmYzQ3YTUwZjUxOWNlOGY4MWI2OTczNzc3IiwibWF4X3BsYXllcnMiOjgsIm5vZGUiOiI4YTg4ZTNkZDc0MDlmMTk1ZmQ1MmRiMmQzY2JhNWQ3MmNhNjcwOWJmMWQ5NDEyMWJmMzc0ODgwMWI0MGY2ZjVjIiwibm90X2FmdGVyIjoxNzk4NDMyMDAwLCJwdWJsaWNfdGxzIjpmYWxzZSwicmVnaW9uIjoiZXUiLCJ0Ijoibm9kZS1jZXJ0IiwidGxzX3Nwa2lfc2hhMjU2IjoiMDkwOTA5MDkwOTA5MDkwOTA5MDkwOTA5MDkwOTA5MDkwOTA5MDkwOTA5MDkwOTA5MDkwOTA5MDkwOTA5MDkwOSIsInVybCI6Imh0dHBzOi8vMjAzLjAuMTEzLjU6NzQ0MyIsInYiOjEsIndlaWdodCI6MjAwMH0\",\"sig\":\"z4ieggUtYcYsyCVbbPHrB77l8XLeGTHXrCNGMhkYQ88g9UC6DL08NEu4vf1FketH8XqpJPh28uBVpC-FutBsAw\"}],\"replicas\":3,\"revoked\":[\"8a875fff1eb38451577acd5afee405456568dd7c89e090863a0557bc7af49f17\"],\"seq\":7,\"settings\":{\"anonymous_rate\":2048,\"anonymous_rate_kbps\":2048,\"min_online_hours\":20,\"min_players\":8,\"min_storage_gb\":500,\"min_up_mbit\":30,\"pass_days\":7},\"sites\":[\"https://kryo.to\"],\"t\":\"directory\",\"v\":1}",
+      "envelope": {
+        "payload": "eyJjYXRhbG9nIjp7ImtleSI6IjlmZjBmMDFmZmM2NzQwMmY3YWQ0Mzg5ZTgyYzBiZGI1ZjRkNTBlZmEzY2E1YzAwMmRkMGZiMzMyNWY1ZGRhOTgiLCJwYXlsb2FkIjoiZXlKcGJXRm5aWE1pT2pNME1Dd2lhVzVrWlhnaU9pSmpZWFJoYkc5bkx6RmlZekEwWWpVeU9URmpNalpoTkRaa09URTRNVE01TVRNNFlqazVNbVF5WkdVNU56WmtOamcxTVdRd09Ea3pZakEwTnpaaU9EVmlabUprWm1NMlpUWWlMQ0pwYzNOMVpXUWlPakUzT1RjNU9UazBNREFzSW10bGVYTWlPaUpyWlhsekx6RmxObVZrTmpWa056ZGtOak0yTkdWbFlXVmtOV0UzTkRWaVlUVmpORGs0TldGbE1tSTNNREJrWkRnMVpEZGpaamRtTURJM1ltUm1NamswWVRNelptTWlMQ0p6WlhFaU9qRXlMQ0owSWpvaVkyRjBZV3h2WnkxeWIyOTBJaXdpZGlJNk1YMCIsInNpZyI6Ik1USlFLNjN4QUNOZm85WnJ5Nk1aU04zS1hZNmJYVkVzS3RLN2s2eE1mY0xhLU5qaUdXTUhJQWdTSjdWYlpxV3lhMTBXcjM2SEc4clhQbkhLYXlCZEF3In0sImV4cGlyZXMiOjE3OTkyMDk1MDAsImhvc3RzIjpbImh0dHBzOi8vZGlyZWN0b3J5LmV4YW1wbGUub3JnIl0sImlzc3VlZCI6MTc5Nzk5OTkwMCwibm9kZXMiOlt7ImtleSI6IjlmZjBmMDFmZmM2NzQwMmY3YWQ0Mzg5ZTgyYzBiZGI1ZjRkNTBlZmEzY2E1YzAwMmRkMGZiMzMyNWY1ZGRhOTgiLCJwYXlsb2FkIjoiZXlKclpXVndaWElpT2lJeVltWTFZekk0WVRBeFpqWXhaR0V6WXpkbU5qazBNR0kzTjJFd1pHRTVZMkZqTXpNMk9UWm1ZelEzWVRVd1pqVXhPV05sT0dZNE1XSTJPVGN6TnpjM0lpd2liV0Y0WDNCc1lYbGxjbk1pT2pnc0ltNXZaR1VpT2lJNFlUZzRaVE5rWkRjME1EbG1NVGsxWm1RMU1tUmlNbVF6WTJKaE5XUTNNbU5oTmpjd09XSm1NV1E1TkRFeU1XSm1NemMwT0Rnd01XSTBNR1kyWmpWaklpd2libTkwWDJGbWRHVnlJam94TnprNE5ETXlNREF3TENKd2RXSnNhV05mZEd4eklqcG1ZV3h6WlN3aWNtVm5hVzl1SWpvaVpYVWlMQ0owSWpvaWJtOWtaUzFqWlhKMElpd2lkR3h6WDNOd2EybGZjMmhoTWpVMklqb2lNRGt3T1RBNU1Ea3dPVEE1TURrd09UQTVNRGt3T1RBNU1Ea3dPVEE1TURrd09UQTVNRGt3T1RBNU1Ea3dPVEE1TURrd09UQTVNRGt3T1RBNU1Ea3dPU0lzSW5WeWJDSTZJbWgwZEhCek9pOHZNakF6TGpBdU1URXpMalU2TnpRME15SXNJbllpT2pFc0luZGxhV2RvZENJNk1qQXdNSDAiLCJzaWciOiJ6NGllZ2dVdFljWXN5Q1ZiYlBIckI3N2w4WExlR1RIWHJDTkdNaGtZUTg4ZzlVQzZETDA4TkV1NHZmMUZrZXRIOFhxcEpQaDI4dUJWcEMtRnV0QnNBdyJ9XSwicmVwbGljYXMiOjMsInJldm9rZWQiOlsiOGE4NzVmZmYxZWIzODQ1MTU3N2FjZDVhZmVlNDA1NDU2NTY4ZGQ3Yzg5ZTA5MDg2M2EwNTU3YmM3YWY0OWYxNyJdLCJzZXEiOjcsInNldHRpbmdzIjp7ImFub255bW91c19yYXRlIjoyMDQ4LCJhbm9ueW1vdXNfcmF0ZV9rYnBzIjoyMDQ4LCJtaW5fb25saW5lX2hvdXJzIjoyMCwibWluX3BsYXllcnMiOjgsIm1pbl9zdG9yYWdlX2diIjo1MDAsIm1pbl91cF9tYml0IjozMCwicGFzc19kYXlzIjo3fSwic2l0ZXMiOlsiaHR0cHM6Ly9rcnlvLnRvIl0sInQiOiJkaXJlY3RvcnkiLCJ2IjoxfQ",
+        "sig": "mJKC-RgAy4MQdvGVyVTxXiy9e0KaE4XtBPs0wom7lsHJ6H4OPU8tL1T8xkOpxE19nRV4oB7ZjckkLIW4UnGpBQ",
+        "key": "9ff0f01ffc67402f7ad4389e82c0bdb5f4d50efa3ca5c002dd0fb3325f5dda98"
+      }
+    },
+    "node-cert": {
+      "signed_by": "directory",
+      "payload_json": "{\"keeper\":\"2bf5c28a01f61da3c7f6940b77a0da9cac33696fc47a50f519ce8f81b6973777\",\"max_players\":8,\"node\":\"8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c\",\"not_after\":1798432000,\"public_tls\":false,\"region\":\"eu\",\"t\":\"node-cert\",\"tls_spki_sha256\":\"0909090909090909090909090909090909090909090909090909090909090909\",\"url\":\"https://203.0.113.5:7443\",\"v\":1,\"weight\":2000}",
+      "envelope": {
+        "payload": "eyJrZWVwZXIiOiIyYmY1YzI4YTAxZjYxZGEzYzdmNjk0MGI3N2EwZGE5Y2FjMzM2OTZmYzQ3YTUwZjUxOWNlOGY4MWI2OTczNzc3IiwibWF4X3BsYXllcnMiOjgsIm5vZGUiOiI4YTg4ZTNkZDc0MDlmMTk1ZmQ1MmRiMmQzY2JhNWQ3MmNhNjcwOWJmMWQ5NDEyMWJmMzc0ODgwMWI0MGY2ZjVjIiwibm90X2FmdGVyIjoxNzk4NDMyMDAwLCJwdWJsaWNfdGxzIjpmYWxzZSwicmVnaW9uIjoiZXUiLCJ0Ijoibm9kZS1jZXJ0IiwidGxzX3Nwa2lfc2hhMjU2IjoiMDkwOTA5MDkwOTA5MDkwOTA5MDkwOTA5MDkwOTA5MDkwOTA5MDkwOTA5MDkwOTA5MDkwOTA5MDkwOTA5MDkwOSIsInVybCI6Imh0dHBzOi8vMjAzLjAuMTEzLjU6NzQ0MyIsInYiOjEsIndlaWdodCI6MjAwMH0",
+        "sig": "z4ieggUtYcYsyCVbbPHrB77l8XLeGTHXrCNGMhkYQ88g9UC6DL08NEu4vf1FketH8XqpJPh28uBVpC-FutBsAw",
+        "key": "9ff0f01ffc67402f7ad4389e82c0bdb5f4d50efa3ca5c002dd0fb3325f5dda98"
+      }
+    },
+    "catalog-root": {
+      "signed_by": "directory",
+      "payload_json": "{\"images\":340,\"index\":\"catalog/1bc04b5291c26a46d918139138b992d2de976d6851d0893b0476b85bfbdfc6e6\",\"issued\":1797999400,\"keys\":\"keys/1e6ed65d77d6364eeaed5a745ba5c4985ae2b700dd85d7cf7f027bdf294a33fc\",\"seq\":12,\"t\":\"catalog-root\",\"v\":1}",
+      "envelope": {
+        "payload": "eyJpbWFnZXMiOjM0MCwiaW5kZXgiOiJjYXRhbG9nLzFiYzA0YjUyOTFjMjZhNDZkOTE4MTM5MTM4Yjk5MmQyZGU5NzZkNjg1MWQwODkzYjA0NzZiODViZmJkZmM2ZTYiLCJpc3N1ZWQiOjE3OTc5OTk0MDAsImtleXMiOiJrZXlzLzFlNmVkNjVkNzdkNjM2NGVlYWVkNWE3NDViYTVjNDk4NWFlMmI3MDBkZDg1ZDdjZjdmMDI3YmRmMjk0YTMzZmMiLCJzZXEiOjEyLCJ0IjoiY2F0YWxvZy1yb290IiwidiI6MX0",
+        "sig": "MTJQK63xACNfo9Zry6MZSN3KXY6bXVEsKtK7k6xMfcLa-NjiGWMHIAgSJ7VbZqWya10Wr36HG8rXPnHKayBdAw",
+        "key": "9ff0f01ffc67402f7ad4389e82c0bdb5f4d50efa3ca5c002dd0fb3325f5dda98"
+      }
+    },
+    "pass": {
+      "signed_by": "directory",
+      "payload_json": "{\"account\":\"ae7835c4a0b82a263f63839c080c09dffedddb1b9ec3100243ad8a1fd24313ed\",\"guest\":false,\"not_after\":1798604800,\"session\":\"1398f62c6d1a457c51ba6a4b5f3dbd2f69fca93216218dc8997e416bd17d93ca\",\"t\":\"pass\",\"v\":1}",
+      "envelope": {
+        "payload": "eyJhY2NvdW50IjoiYWU3ODM1YzRhMGI4MmEyNjNmNjM4MzljMDgwYzA5ZGZmZWRkZGIxYjllYzMxMDAyNDNhZDhhMWZkMjQzMTNlZCIsImd1ZXN0IjpmYWxzZSwibm90X2FmdGVyIjoxNzk4NjA0ODAwLCJzZXNzaW9uIjoiMTM5OGY2MmM2ZDFhNDU3YzUxYmE2YTRiNWYzZGJkMmY2OWZjYTkzMjE2MjE4ZGM4OTk3ZTQxNmJkMTdkOTNjYSIsInQiOiJwYXNzIiwidiI6MX0",
+        "sig": "ntpPWH18F4oDGNXK0CDPwUbpsBpPZRmwQm7cx_O6RDQoI1Rz8Cb5dZ9CsxXQAXVATQbUglKJ87JhzEHKtj8lBA",
+        "key": "9ff0f01ffc67402f7ad4389e82c0bdb5f4d50efa3ca5c002dd0fb3325f5dda98"
+      }
+    },
+    "receipt": {
+      "signed_by": "session",
+      "payload_json": "{\"at\":1798000000,\"node\":\"8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c\",\"objects\":[{\"bytes\":5,\"key\":\"packs/ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb\"}],\"t\":\"receipt\",\"v\":1}",
+      "envelope": {
+        "payload": "eyJhdCI6MTc5ODAwMDAwMCwibm9kZSI6IjhhODhlM2RkNzQwOWYxOTVmZDUyZGIyZDNjYmE1ZDcyY2E2NzA5YmYxZDk0MTIxYmYzNzQ4ODAxYjQwZjZmNWMiLCJvYmplY3RzIjpbeyJieXRlcyI6NSwia2V5IjoicGFja3MvY2E5NzgxMTJjYTFiYmRjYWZhYzIzMWIzOWEyM2RjNGRhNzg2ZWZmODE0N2M0ZTcyYjk4MDc3ODVhZmVlNDhiYiJ9XSwidCI6InJlY2VpcHQiLCJ2IjoxfQ",
+        "sig": "PgaWU8-9wiLTyIqdZZmV1wRx-zHDC_Pavh1UPlqG4xJge6kNOeQNB_9kd2ik1bR-Xhu2UKYHAgH7k174G_ztCg",
+        "key": "1398f62c6d1a457c51ba6a4b5f3dbd2f69fca93216218dc8997e416bd17d93ca"
+      }
+    },
+    "served": {
+      "signed_by": "node",
+      "payload_json": "{\"day\":\"2026-12-23\",\"node\":\"8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c\",\"passes\":[{\"bytes\":1048576,\"objects\":3,\"pass\":\"84c9c10d4952500f0c56b018167fef24144d8eb9be6c743115221cced97e2495\"}],\"t\":\"served\",\"v\":1}",
+      "envelope": {
+        "payload": "eyJkYXkiOiIyMDI2LTEyLTIzIiwibm9kZSI6IjhhODhlM2RkNzQwOWYxOTVmZDUyZGIyZDNjYmE1ZDcyY2E2NzA5YmYxZDk0MTIxYmYzNzQ4ODAxYjQwZjZmNWMiLCJwYXNzZXMiOlt7ImJ5dGVzIjoxMDQ4NTc2LCJvYmplY3RzIjozLCJwYXNzIjoiODRjOWMxMGQ0OTUyNTAwZjBjNTZiMDE4MTY3ZmVmMjQxNDRkOGViOWJlNmM3NDMxMTUyMjFjY2VkOTdlMjQ5NSJ9XSwidCI6InNlcnZlZCIsInYiOjF9",
+        "sig": "gSM9zGsrp7bCfP-J7KDVAE_QJ2GqJhbAYcJHPoQRufpFsVZpcnuRQI7VMnANPlEeD4uQduivCUEpW72F2mPYAQ",
+        "key": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c"
+      }
+    },
+    "node-request": {
+      "signed_by": "node",
+      "payload_json": "{\"body_sha256\":\"12542e6e3677623a08b1bc4e8d5019cd01d08ca075aff4ca7911897521ac8958\",\"method\":\"POST\",\"path\":\"/api/nodes/served\",\"t\":\"node-request\",\"ts\":1798000000,\"v\":1}",
+      "envelope": {
+        "payload": "eyJib2R5X3NoYTI1NiI6IjEyNTQyZTZlMzY3NzYyM2EwOGIxYmM0ZThkNTAxOWNkMDFkMDhjYTA3NWFmZjRjYTc5MTE4OTc1MjFhYzg5NTgiLCJtZXRob2QiOiJQT1NUIiwicGF0aCI6Ii9hcGkvbm9kZXMvc2VydmVkIiwidCI6Im5vZGUtcmVxdWVzdCIsInRzIjoxNzk4MDAwMDAwLCJ2IjoxfQ",
+        "sig": "PJD6URFLX6WJRR7IS_68fu2XZ79l0Qu_pE_IJR9a3N7tUlsBFacrxVs7dnWxEKnhT1UAXwJa_Erlq6TW9HfGCA",
+        "key": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c"
+      },
+      "body": "{\"report\":{\"payload\":\"eyJkYXkiOiIyMDI2LTEyLTIzIiwibm9kZSI6IjhhODhlM2RkNzQwOWYxOTVmZDUyZGIyZDNjYmE1ZDcyY2E2NzA5YmYxZDk0MTIxYmYzNzQ4ODAxYjQwZjZmNWMiLCJwYXNzZXMiOlt7ImJ5dGVzIjoxMDQ4NTc2LCJvYmplY3RzIjozLCJwYXNzIjoiODRjOWMxMGQ0OTUyNTAwZjBjNTZiMDE4MTY3ZmVmMjQxNDRkOGViOWJlNmM3NDMxMTUyMjFjY2VkOTdlMjQ5NSJ9XSwidCI6InNlcnZlZCIsInYiOjF9\",\"sig\":\"gSM9zGsrp7bCfP-J7KDVAE_QJ2GqJhbAYcJHPoQRufpFsVZpcnuRQI7VMnANPlEeD4uQduivCUEpW72F2mPYAQ\",\"key\":\"8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c\"}}"
+    },
+    "probe": {
+      "signed_by": "directory",
+      "payload_json": "{\"at\":1798000000,\"key\":\"packs/ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb\",\"ms\":120,\"node\":\"8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c\",\"ok\":true,\"range\":[0,4],\"t\":\"probe\",\"v\":1}",
+      "envelope": {
+        "payload": "eyJhdCI6MTc5ODAwMDAwMCwia2V5IjoicGFja3MvY2E5NzgxMTJjYTFiYmRjYWZhYzIzMWIzOWEyM2RjNGRhNzg2ZWZmODE0N2M0ZTcyYjk4MDc3ODVhZmVlNDhiYiIsIm1zIjoxMjAsIm5vZGUiOiI4YTg4ZTNkZDc0MDlmMTk1ZmQ1MmRiMmQzY2JhNWQ3MmNhNjcwOWJmMWQ5NDEyMWJmMzc0ODgwMWI0MGY2ZjVjIiwib2siOnRydWUsInJhbmdlIjpbMCw0XSwidCI6InByb2JlIiwidiI6MX0",
+        "sig": "4eO3mABK30AA_Hu14QPLEHfs0VW673r8RYT5g5GxlJbCaj1qCmdlPH72-m55R3FVQ55EGku1MZpvgOazyBM8Ag",
+        "key": "9ff0f01ffc67402f7ad4389e82c0bdb5f4d50efa3ca5c002dd0fb3325f5dda98"
+      }
+    }
+  },
+  "rust_build": {
+    "delegation(DEV_ROOT_SEED, pk(DEV_DIRECTORY_SEED), NOW - 1000, NOW + 90 * 86400)": {
+      "signed_by": "root",
+      "payload_json": "{\"key\":\"9ff0f01ffc67402f7ad4389e82c0bdb5f4d50efa3ca5c002dd0fb3325f5dda98\",\"not_after\":1805776000,\"not_before\":1797999000,\"t\":\"delegation\",\"v\":1}",
+      "envelope": {
+        "payload": "eyJrZXkiOiI5ZmYwZjAxZmZjNjc0MDJmN2FkNDM4OWU4MmMwYmRiNWY0ZDUwZWZhM2NhNWMwMDJkZDBmYjMzMjVmNWRkYTk4Iiwibm90X2FmdGVyIjoxODA1Nzc2MDAwLCJub3RfYmVmb3JlIjoxNzk3OTk5MDAwLCJ0IjoiZGVsZWdhdGlvbiIsInYiOjF9",
+        "sig": "4emzyXvGLsPQagQNiPcijvnnDuDr1X20vqQwbnGg1GrBkTIOTbfhA02hJS6kGB6FUMamON7uspL_ekn9UB-QBQ",
+        "key": "e87be7189cdadd313c1bd282e4fb0b218bd4fb6f7a5fc14368b9ecda2c0be42d"
+      }
+    },
+    "node_cert(DEV_DIRECTORY_SEED, pk([1; 32]), \"https://203.0.113.5:7443\", [9; 32], 1.0, 8, NOW + 5 * 86400)": {
+      "signed_by": "directory",
+      "payload_json": "{\"keeper\":\"test\",\"max_players\":8,\"node\":\"8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c\",\"not_after\":1798432000,\"region\":\"eu\",\"t\":\"node-cert\",\"tls_spki_sha256\":\"0909090909090909090909090909090909090909090909090909090909090909\",\"url\":\"https://203.0.113.5:7443\",\"v\":1,\"weight\":1}",
+      "envelope": {
+        "payload": "eyJrZWVwZXIiOiJ0ZXN0IiwibWF4X3BsYXllcnMiOjgsIm5vZGUiOiI4YTg4ZTNkZDc0MDlmMTk1ZmQ1MmRiMmQzY2JhNWQ3MmNhNjcwOWJmMWQ5NDEyMWJmMzc0ODgwMWI0MGY2ZjVjIiwibm90X2FmdGVyIjoxNzk4NDMyMDAwLCJyZWdpb24iOiJldSIsInQiOiJub2RlLWNlcnQiLCJ0bHNfc3BraV9zaGEyNTYiOiIwOTA5MDkwOTA5MDkwOTA5MDkwOTA5MDkwOTA5MDkwOTA5MDkwOTA5MDkwOTA5MDkwOTA5MDkwOTA5MDkwOTA5IiwidXJsIjoiaHR0cHM6Ly8yMDMuMC4xMTMuNTo3NDQzIiwidiI6MSwid2VpZ2h0IjoxfQ",
+        "sig": "IOScfNilMgfKjZmzp2L-3jxQpLeyB2s_yg_ZOrJGVl1FxchymUs7VJMOwez9Am9s0hQH9JFwaJ-_vv0hXCyEBA",
+        "key": "9ff0f01ffc67402f7ad4389e82c0bdb5f4d50efa3ca5c002dd0fb3325f5dda98"
+      }
+    },
+    "directory(DEV_DIRECTORY_SEED, 7, NOW - 100, vec![], vec![], None)": {
+      "signed_by": "directory",
+      "payload_json": "{\"catalog\":null,\"expires\":1799209500,\"hosts\":[],\"issued\":1797999900,\"nodes\":[],\"replicas\":3,\"revoked\":[],\"seq\":7,\"settings\":{\"anonymous_rate\":1,\"pass_days\":7},\"sites\":[\"https://kryo.to\"],\"t\":\"directory\",\"v\":1}",
+      "envelope": {
+        "payload": "eyJjYXRhbG9nIjpudWxsLCJleHBpcmVzIjoxNzk5MjA5NTAwLCJob3N0cyI6W10sImlzc3VlZCI6MTc5Nzk5OTkwMCwibm9kZXMiOltdLCJyZXBsaWNhcyI6MywicmV2b2tlZCI6W10sInNlcSI6Nywic2V0dGluZ3MiOnsiYW5vbnltb3VzX3JhdGUiOjEsInBhc3NfZGF5cyI6N30sInNpdGVzIjpbImh0dHBzOi8va3J5by50byJdLCJ0IjoiZGlyZWN0b3J5IiwidiI6MX0",
+        "sig": "LLyNSWFqKPjFq8u4_D_p6jbMjGqIMG4bIfS1quYsEiq6qKq3sEx9hm4ub-La9zli5R7Z_ZChThh1adomGgFCDA",
+        "key": "9ff0f01ffc67402f7ad4389e82c0bdb5f4d50efa3ca5c002dd0fb3325f5dda98"
+      }
+    },
+    "pass(DEV_DIRECTORY_SEED, pk([8; 32]), NOW + 100)": {
+      "signed_by": "directory",
+      "payload_json": "{\"account\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"not_after\":1798000100,\"session\":\"1398f62c6d1a457c51ba6a4b5f3dbd2f69fca93216218dc8997e416bd17d93ca\",\"t\":\"pass\",\"v\":1}",
+      "envelope": {
+        "payload": "eyJhY2NvdW50IjoiYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYSIsIm5vdF9hZnRlciI6MTc5ODAwMDEwMCwic2Vzc2lvbiI6IjEzOThmNjJjNmQxYTQ1N2M1MWJhNmE0YjVmM2RiZDJmNjlmY2E5MzIxNjIxOGRjODk5N2U0MTZiZDE3ZDkzY2EiLCJ0IjoicGFzcyIsInYiOjF9",
+        "sig": "kLCrpsehpqg4hKhaV3jNUCe8S5O1-H8qZp08CaTXJEeLvML6txcM4M7j8Ja7V3rn_QzaW-ztO38a2EnqOqkZCQ",
+        "key": "9ff0f01ffc67402f7ad4389e82c0bdb5f4d50efa3ca5c002dd0fb3325f5dda98"
+      }
+    }
+  }
+}

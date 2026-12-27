@@ -18,6 +18,9 @@
 //!   disk (an installed build, a Preload, a game installed from an archive) and
 //!   [`verify`] checks an installed game and names the chunks to fetch again.
 //!
+//! - [`nodes`]: Kryoto Nodes, players keeping and serving KDN's objects:
+//!   signed directories, passes and weighted rendezvous placement.
+//!
 //! Format decisions and the measurements behind them are in
 //! `PLAN-CHUNKED-DOWNLOADS.md` (workspace root), section "KDN format".
 
@@ -28,6 +31,7 @@ pub mod id;
 pub mod install;
 pub mod local;
 pub mod manifest;
+pub mod nodes;
 pub mod pack;
 pub mod seal;
 pub mod store;

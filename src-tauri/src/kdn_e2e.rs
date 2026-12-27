@@ -145,6 +145,7 @@ async fn open_listed(job: &Job, slug: &str, client: reqwest::Client, listing: &s
         limiter: Arc::new(Limiter::new(0)),
         stop: Arc::new(AtomicU8::new(RUN)),
         counters: Arc::default(),
+        nodes: None,
     };
     (Arc::new(m), id, line)
 }

@@ -1,0 +1,126 @@
+import { useEffect, useState } from 'react'
+import { Button, Check, Section, inputCls } from '@/ui'
+import { RotateCw } from '@/ui/pixel-icons'
+import { errorText } from '@/lib/bridge'
+import { forgetNodesState, nodesApi, type NodesStatus } from '@/lib/node-catalog'
+import { settingsApi, type Settings } from '@/lib/settings'
+import { takenLabel } from '@/lib/screenshots'
+import { useT } from '@/i18n'
+
+/**
+ * Settings > Downloads > Kryoto Nodes: whether Kryoto's files and its catalog
+ * may come from players' Kryoto Nodes (kryoto-node docs/NODES-SPEC.md), the
+ * directory they are found through, and what this PC holds from them now.
+ * Off, everything comes from Kryoto's own storage as before, and the Store has
+ * no copy to show when kryo.to is down.
+ */
+export function NodesSection({ s, set, onSaved }: { s: Settings; set: <K extends keyof Settings>(k: K, v: Settings[K]) => void; onSaved: (s: Settings) => void }) {
+  const t = useT()
+  const [status, setStatus] = useState<NodesStatus | null>(null)
+  const [checking, setChecking] = useState(false)
+  const [draft, setDraft] = useState(s.nodesDirectoryUrl ?? '')
+  const [problem, setProblem] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  const on = s.useNodes !== false
+
+  useEffect(() => setDraft(s.nodesDirectoryUrl ?? ''), [s.nodesDirectoryUrl])
+  // Asked again once a change here has been saved (the page saves a moment after a switch).
+  useEffect(() => {
+    let live = true
+    const timer = window.setTimeout(() => {
+      forgetNodesState()
+      void nodesApi
+        .status()
+        .then((st) => live && setStatus(st))
+        .catch(() => live && setStatus(null))
+    }, 600)
+    return () => {
+      live = false
+      window.clearTimeout(timer)
+    }
+  }, [on, s.nodesDirectoryUrl])
+
+  const check = () => {
+    setChecking(true)
+    void nodesApi
+      .refresh()
+      .then(setStatus)
+      .catch((e: unknown) => setProblem(errorText(e)))
+      .finally(() => setChecking(false))
+  }
+  // Saved by itself, not with the page's other switches: src-tauri checks the address and says what is wrong with it.
+  const applyDirectory = () => {
+    setSaving(true)
+    setProblem(null)
+    void settingsApi
+      .get()
+      .then((latest) => settingsApi.save({ ...latest, nodesDirectoryUrl: draft.trim() }))
+      .then((saved) => {
+        onSaved(saved)
+        setDraft(saved.nodesDirectoryUrl ?? '')
+      })
+      .catch((e: unknown) => setProblem(errorText(e)))
+      .finally(() => setSaving(false))
+  }
+
+  const dir = status?.directory ?? null
+  const copy = status?.catalog ?? null
+  return (
+    <Section title={t('settings.nodes.title')} anchor="kryoto-nodes" hint={t('settings.nodes.hint')}>
+      <Check checked={on} onChange={(v) => set('useNodes', v)} label={t('settings.nodes.use')} />
+      <label className="grid gap-1.5 text-[10px] uppercase tracking-wider text-muted-foreground">
+        {t('settings.nodes.directory')}
+        <span className="flex flex-wrap items-center gap-2">
+          <input
+            className={`${inputCls} min-w-56 grow`}
+            type="url"
+            value={draft}
+            disabled={!on}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder="https://"
+            spellCheck={false}
+          />
+          <Button size="sm" onClick={applyDirectory} disabled={!on || saving || draft.trim() === (s.nodesDirectoryUrl ?? '')}>
+            {t('settings.nodes.applyDirectory')}
+          </Button>
+        </span>
+      </label>
+      <p className="text-[11px] leading-relaxed text-muted-foreground">{t('settings.nodes.directoryHint')}</p>
+      {problem ? <p className="text-[11px] text-destructive">{problem}</p> : null}
+
+      {on ? (
+        <div className="kryo-radius grid gap-1 border border-border px-3 py-2 text-[11px] leading-relaxed text-muted-foreground" role="status">
+          <p className="m-0">
+            {dir
+              ? t('settings.nodes.directoryLine', { seq: dir.seq, from: dir.from, count: dir.nodes })
+              : t('settings.nodes.noDirectory')}
+            {dir ? <span className={dir.stale ? 'text-warning' : undefined}> {dir.stale ? t('settings.nodes.stale') : t('settings.nodes.fresh')}</span> : null}
+          </p>
+          <p className="m-0">{copy ? t('settings.nodes.catalogLine', { time: takenLabel(copy.issued) }) : t('settings.nodes.noCatalog')}</p>
+          <p className="m-0">
+            {status?.pass
+              ? t(status.pass.guest ? 'settings.nodes.guestPass' : 'settings.nodes.pass', { time: takenLabel(status.pass.notAfter) })
+              : t('settings.nodes.noPass')}
+          </p>
+          <p className="m-0">{t('settings.nodes.keys', { count: status?.bundleKeys ?? 0, kept: status?.keptGameKeys ?? 0 })}</p>
+          {status?.dropped.length ? (
+            <div className="grid gap-0.5">
+              <p className="m-0">{t('settings.nodes.dropped', { count: status.dropped.length })}</p>
+              <ul className="m-0 grid list-disc gap-0.5 pl-5">
+                {status.dropped.map((d, i) => (
+                  <li key={`${d.node}-${i}`} className="break-all">
+                    {d.node}: {d.why}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          <Button size="sm" variant="ghost" className="w-fit" busy={checking} onClick={check}>
+            <RotateCw className="size-3" aria-hidden />
+            {t('settings.nodes.checkNow')}
+          </Button>
+        </div>
+      ) : null}
+    </Section>
+  )
+}

@@ -99,6 +99,14 @@ export type Settings = {
   downloadOrder?: string[]
   /** Blank uses production; set a local site origin while developing. */
   catalogEndpoint: string
+  /**
+   * Kryoto's files and its catalog may come from players' Kryoto Nodes
+   * (src-tauri nodes/, settings/NodesSection.tsx); every file is checked.
+   * Off: everything from Kryoto's own storage, as before. On by default.
+   */
+  useNodes: boolean
+  /** The directory Worker's https origin; blank uses Kryoto's own. src-tauri checks it on save. */
+  nodesDirectoryUrl: string
   /** Linux: MangoHud's overlay on Windows games. */
   linuxMangohud: boolean
   /** Linux: run Windows games under GameMode. */

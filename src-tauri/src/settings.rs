@@ -106,6 +106,12 @@ pub struct Settings {
     pub download_order: Vec<String>,
     /// Optional local or staging Kryo.to origin for development.
     pub catalog_endpoint: String,
+    /// Kryoto Nodes (nodes/): downloads and the catalog's copy from players'
+    /// nodes beside Kryoto's own storage. Off: Mocha alone, as before.
+    pub use_nodes: bool,
+    /// The directory Worker's address (an https origin), asked for the list of
+    /// nodes when kryo.to does not answer. Empty until the owner names it.
+    pub nodes_directory_url: String,
     /// Linux: MangoHud's overlay on every Windows game (when it is installed).
     pub linux_mangohud: bool,
     /// Linux: run Windows games under Feral GameMode (when it is installed).
@@ -328,6 +334,8 @@ impl Default for Settings {
             speed_in_bits: false,
             download_order: Vec::new(),
             catalog_endpoint: String::new(),
+            use_nodes: true,
+            nodes_directory_url: String::new(),
             linux_mangohud: false,
             linux_gamemode: false,
             linux_fsr: false,
@@ -646,6 +654,7 @@ pub fn settings_save(app: AppHandle, mut settings: Settings) -> Result<Settings,
         std::fs::create_dir_all(&settings.download_dir).map_err(|e| format!("Cannot use {} for downloads: {e}", settings.download_dir))?;
     }
     settings.catalog_endpoint = normalize_catalog_endpoint(&settings.catalog_endpoint)?;
+    settings.nodes_directory_url = normalize_catalog_endpoint(&settings.nodes_directory_url).map_err(|e| format!("Kryoto Nodes directory: {e}"))?;
     settings.saves_endpoint = normalize_own_endpoint(&settings.saves_endpoint).map_err(|e| format!("Saves server: {e}"))?;
     settings.achievements_endpoint = normalize_own_endpoint(&settings.achievements_endpoint).map_err(|e| format!("Achievements server: {e}"))?;
     if !matches!(settings.debrid.as_str(), "" | "real-debrid" | "torbox") {
@@ -760,6 +769,9 @@ pub fn settings_save(app: AppHandle, mut settings: Settings) -> Result<Settings,
     }
     if before.catalog_endpoint != settings.catalog_endpoint {
         crate::catalog_endpoint_changed(&app, &settings)?;
+    }
+    if before.use_nodes != settings.use_nodes || before.nodes_directory_url != settings.nodes_directory_url {
+        crate::nodes::settings_changed(&app);
     }
     if before.start_with_system != settings.start_with_system {
         if let Err(e) = crate::system::set_autostart(settings.start_with_system) {

@@ -56,6 +56,7 @@ mod linux_open;
 mod linux_pick;
 mod logging;
 mod net;
+mod nodes;
 mod menus;
 mod moving;
 mod put_in;
@@ -2528,6 +2529,8 @@ pub fn run() {
             // Chat reconnects on its own if it was turned on here before.
             chat::autostart(app.handle());
             phone::start_if_enabled(app.handle());
+            // Kryoto Nodes: the kept directory, then a look now and then (nodes/).
+            nodes::start(app.handle());
             if let Err(e) = system::build_tray(app.handle()) {
                 logging::error("tray", &e.to_string());
             }
@@ -2798,6 +2801,12 @@ pub fn run() {
         })
         .manage(repair::Sessions::default())
         .invoke_handler(tauri::generate_handler![
+            nodes::nodes_status,
+            nodes::nodes_refresh,
+            nodes::mirror::nodes_catalog_index,
+            nodes::mirror::nodes_catalog_game,
+            nodes::mirror::nodes_catalog_page,
+            nodes::mirror::nodes_catalog_search,
             community_offer::community_offer_state,
             preview_report::preview_report_screenshot,
             screenshots::screenshots_list,
