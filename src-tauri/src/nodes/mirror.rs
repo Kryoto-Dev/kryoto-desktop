@@ -35,6 +35,8 @@ pub const IMAGE_HOST: &str = "node-img.kryoto.invalid";
 const MAX_OBJECT: usize = 64 << 20;
 /// The biggest JSON a catalog object unpacks to.
 const MAX_JSON: usize = 256 << 20;
+/// The biggest app update taken.
+const MAX_APP: usize = 1 << 30;
 /// Holders asked for one object before kryo.to.
 const HOLDERS_ASKED: usize = 3;
 
@@ -89,8 +91,8 @@ pub async fn object<R: Runtime>(app: &AppHandle<R>, key: &str) -> Result<Vec<u8>
     Ok(bytes)
 }
 
-async fn read_capped(res: reqwest::Response) -> Result<Vec<u8>, String> {
-    if res.content_length().is_some_and(|n| n > MAX_OBJECT as u64) {
+async fn read_capped(res: reqwest::Response, cap: usize) -> Result<Vec<u8>, String> {
+    if res.content_length().is_some_and(|n| n > cap as u64) {
         return Err("too big".into());
     }
     let mut res = res;
@@ -102,7 +104,7 @@ async fn read_capped(res: reqwest::Response) -> Result<Vec<u8>, String> {
             Ok(Ok(None)) => return Ok(out),
             Ok(Ok(Some(piece))) => out.extend_from_slice(&piece),
         }
-        if out.len() > MAX_OBJECT {
+        if out.len() > cap {
             return Err("too big".into());
         }
     }
@@ -111,6 +113,35 @@ async fn read_capped(res: reqwest::Response) -> Result<Vec<u8>, String> {
 /// From the holders, best first, then kryo.to. A holder that sends other
 /// bytes is reported and dropped like a damaged chunk.
 async fn fetch<R: Runtime>(app: &AppHandle<R>, key: &str) -> Result<Vec<u8>, String> {
+    fetch_capped(app, key, MAX_OBJECT).await
+}
+
+/// An app update (`app/<sha>`) from the nodes that hold it, checked by its
+/// hash; never kept here (the updater takes it from memory).
+pub async fn app_file<R: Runtime>(app: &AppHandle<R>, key: &str) -> Result<Vec<u8>, String> {
+    if !key.starts_with("app/") || !is_object_key(key) {
+        return Err("not an app update".into());
+    }
+    let from_nodes = match fetch_capped(app, key, MAX_APP).await {
+        Ok(bytes) => return Ok(bytes),
+        Err(e) => e,
+    };
+    // No node sent it: a Mocha link from the directory's signers.
+    let links = super::sign_links(app, &[key.to_string()]).await.map_err(|_| from_nodes.clone())?;
+    let url = links.get(key).ok_or(from_nodes)?;
+    let client = crate::net::builder().timeout(Duration::from_secs(600)).build().map_err(|e| e.to_string())?;
+    let res = client.get(url).send().await.map_err(|e| crate::logging::why(&e))?;
+    if !res.status().is_success() {
+        return Err(format!("Kryoto's storage answered {}", res.status().as_u16()));
+    }
+    let bytes = read_capped(res, MAX_APP).await?;
+    if !object_matches(key, &bytes) {
+        return Err("Kryoto's storage sent another file than the one asked for".into());
+    }
+    Ok(bytes)
+}
+
+async fn fetch_capped<R: Runtime>(app: &AppHandle<R>, key: &str, cap: usize) -> Result<Vec<u8>, String> {
     if let Some(held) = super::directory::current().filter(|_| super::enabled(app)) {
         let pass = super::pass::header();
         for node in held.checked.holders(key).into_iter().filter(|n| !super::source::is_dropped(&n.node)).take(HOLDERS_ASKED) {
@@ -129,7 +160,7 @@ async fn fetch<R: Runtime>(app: &AppHandle<R>, key: &str) -> Result<Vec<u8>, Str
             if res.status().as_u16() != 200 {
                 continue;
             }
-            match read_capped(res).await {
+            match read_capped(res, cap).await {
                 Ok(bytes) if object_matches(key, &bytes) => return Ok(bytes),
                 Ok(_) => super::source::report_damaged(app, &node.node, key),
                 Err(e) => super::source::failed(&node.node, &e),
@@ -143,7 +174,7 @@ async fn fetch<R: Runtime>(app: &AppHandle<R>, key: &str) -> Result<Vec<u8>, Str
     if !res.status().is_success() {
         return Err(format!("kryo.to answered {}", res.status().as_u16()));
     }
-    let bytes = read_capped(res).await?;
+    let bytes = read_capped(res, cap).await?;
     if !object_matches(key, &bytes) {
         return Err("kryo.to sent another object than the one asked for".into());
     }

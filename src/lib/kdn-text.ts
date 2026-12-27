@@ -25,11 +25,7 @@ const SAID: Said[] = [
     vars: ['count'],
   },
   { is: /^Kryoto's storage could not be reached \((.*)\)\. What arrived is kept: press Retry to carry on\.$/s, key: 'kdn.said.unreachable', vars: ['reason'] },
-  // While kryo.to is down: the nodes, then Mocha through dl.kryo.to (nodes/sign.rs).
   { is: /^kryo\.to cannot be reached and no Kryoto Node that answered has this piece of the game\. What arrived is kept: press Retry to carry on\.$/, key: 'kdn.said.nodesOnly' },
-  { is: /^kryo\.to cannot be reached, and your Kryoto pass has ended, so the rest of this game cannot be fetched\. What arrived is kept: press Retry once kryo\.to is back\.$/, key: 'kdn.said.passEnded' },
-  { is: /^dl\.kryo\.to refused the request \((.*)\)\.$/s, key: 'kdn.said.signerRefused', vars: ['reason'] },
-  { is: /^dl\.kryo\.to sent a link that is not an HTTPS address\.$/, key: 'kdn.said.signerLink' },
   { is: /^Connection trouble \((.*)\)\. Trying again in (\d+) s\.$/s, key: 'kdn.said.tryingAgain', vars: ['reason', 'seconds'] },
   { is: /^Kryoto's storage sent a whole file for a piece of it$/, key: 'kdn.said.wholeFile' },
   { is: /^Kryoto's storage did not accept this download's pass$/, key: 'kdn.said.pass' },

@@ -2870,6 +2870,7 @@ dependencies = [
  "rustls-native-certs",
  "rustls-webpki",
  "sdl2",
+ "semver",
  "serde",
  "serde_json",
  "sevenz-rust",
