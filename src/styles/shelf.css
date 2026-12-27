@@ -21,8 +21,9 @@
    placement) is never touched.
 
    Monochrome: no hue in the chrome; a state is an icon, a word and lightness.
-   Motion is ASCII only: no shimmer, sweep, ripple, sparks or glow; a picture's
-   reveal is a plain fade or unblur. Glass is CSS inside an opaque window, never
+   Motion is ASCII only: no shimmer, sweep, ripple, sparks or glow; a picture
+   arrives in cells (shelf-cells), never out of a blur, and everything settles
+   on cubic-bezier(.16,1,.3,1). Glass is CSS inside an opaque window, never
    a see-through one (WebKitGTK 2.54 draws dark pixels clear, KB-0006).
 --------------------------------------------------------------------------- */
 @import './shelf-tokens.css';
@@ -38,25 +39,40 @@
   --kryo-radius: var(--shelf-radius-card);
   --kryo-dur-fast: var(--shelf-dur-fast);
   --kryo-dur-base: var(--shelf-dur-base);
-  --kryo-ease-out: var(--shelf-ease-spring);
+  /* Everything that moves settles on the one curve (motion.css `--kx-out`,
+     cubic-bezier(.16,1,.3,1)), as on Kryoto Mobile: no spring. */
+  --kryo-ease-out: var(--kx-out);
 }
 
 /* ── Type: Classic's fonts, in sentence case ────────────── */
 
-/* Classic's voice is tracked capitals; Shelf writes in sentence case. The
-   eyebrow (section headings) is the one uppercase style. */
-:root[data-design='shelf'] .uppercase:not(.k-eyebrow) {
+/* Classic's voice is tracked capitals; Shelf writes in sentence case, the
+   eyebrow (section headings) too. */
+:root[data-design='shelf'] .uppercase {
   text-transform: none;
 }
-:root[data-design='shelf'] :is(.tracking-wide, .tracking-wider, .tracking-widest, [class*='tracking-[']):not(.k-eyebrow) {
+:root[data-design='shelf'] :is(.tracking-wide, .tracking-wider, .tracking-widest, [class*='tracking-[']) {
   letter-spacing: normal;
 }
+/* A section heading: sentence case, no tracking, in full ink. */
 :root[data-design='shelf'] .k-eyebrow {
   font-size: var(--shelf-type-eyebrow-size);
   line-height: var(--shelf-type-eyebrow-line);
   font-weight: var(--shelf-type-eyebrow-weight);
-  letter-spacing: var(--shelf-type-eyebrow-tracking);
-  color: var(--muted-foreground);
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--foreground);
+}
+/* A floor under the tiny type: nothing is drawn under 11px (Kryoto Mobile's
+   shelf.css has the same three). */
+:root[data-design='shelf'] .text-\[9px\] {
+  font-size: 11px;
+}
+:root[data-design='shelf'] .text-\[10px\] {
+  font-size: 12px;
+}
+:root[data-design='shelf'] .text-\[11px\] {
+  font-size: 13px;
 }
 :root[data-design='shelf'] .k-caption {
   font-size: var(--shelf-type-caption-size);
@@ -125,7 +141,7 @@
   letter-spacing: normal;
   text-transform: none;
   transition: background-color var(--shelf-dur-fast) ease, border-color var(--shelf-dur-fast) ease, color var(--shelf-dur-fast) ease,
-    transform var(--shelf-dur-fast) var(--shelf-ease-spring), box-shadow var(--shelf-dur-fast) ease;
+    transform var(--shelf-dur-fast) var(--kryo-ease-out), box-shadow var(--shelf-dur-fast) ease;
 }
 /* Small buttons sit in dense rows (a download, a list's tools): Desktop is
    pointer-first, so they keep a 36px box, as the nav pill's controls do. */
@@ -214,7 +230,7 @@
 :root[data-design='shelf'] .k-iconbtn:not(.bg-primary) {
   border-color: transparent;
   color: var(--foreground);
-  transition: background-color var(--shelf-dur-fast) ease, transform var(--shelf-dur-fast) var(--shelf-ease-spring);
+  transition: background-color var(--shelf-dur-fast) ease, transform var(--shelf-dur-fast) var(--kryo-ease-out);
 }
 :root[data-design='shelf'] .k-iconbtn:not(.bg-primary):hover:not(:disabled) {
   background: var(--secondary);
@@ -242,18 +258,26 @@
   background: var(--primary);
   color: var(--primary-foreground);
 }
+/* A figure: 20px, bold. */
 :root[data-design='shelf'] .k-stat__value {
-  font-size: 1.0625rem;
-  font-weight: 600;
-  letter-spacing: -0.01em;
+  font-size: 20px;
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: normal;
 }
 
 /* ── Surfaces: cards, panels, dialogs ───────────────────── */
 
 :root[data-design='shelf'] .k-card {
-  border-radius: var(--shelf-radius-lg);
+  border-radius: var(--shelf-radius-card);
   padding: var(--shelf-pad-panel);
   box-shadow: var(--shelf-shadow-1);
+}
+/* A panel is told apart by its own surface, not a line round it; only the
+   Black palette, whose panels would vanish into the page, keeps the line.
+   The line stays transparent, so nothing moves. */
+:root[data-design='shelf']:not([data-palette='oled']) :is(.k-card, .k-action) {
+  border-color: transparent;
 }
 :root[data-design='shelf'] .k-scrim {
   background: var(--scrim);
@@ -482,10 +506,10 @@
   letter-spacing: normal;
   font-size: var(--shelf-type-caption-size);
 }
+/* Written like an eyebrow: sentence case, in full ink. */
 :root[data-design='shelf'] .tray-section-label {
-  text-transform: uppercase;
-  letter-spacing: var(--shelf-type-eyebrow-tracking);
   font-weight: 600;
+  color: var(--foreground);
 }
 :root[data-design='shelf'] .tray-brand strong {
   letter-spacing: normal;
@@ -518,10 +542,38 @@
   outline-color: var(--ring);
 }
 
-/* ── Progress: the track in the accent ──────────────────── */
+/* ── Progress: the track in the accent, in square cells ─── */
 
 :root[data-design='shelf'] :is(.k-progress > span:first-child, .k-bar__track) {
   color: var(--info);
+}
+/* A bar is a row of square cells, 6px with a 1px gap, cut by a mask: the
+   track and its fill (ui/index.tsx AsciiBar) are cut alike. */
+:root[data-design='shelf'] .k-bar__track {
+  height: 6px;
+  min-height: 6px;
+  border-radius: 0;
+  mask-image: linear-gradient(to right, #000 6px, transparent 6px);
+  mask-size: 7px 100%;
+  mask-repeat: repeat-x;
+}
+
+/* ── Lamps: a 10px square in ink, never pulsing ─────────── */
+
+/* Someone online or playing, a game running, a pad connected: the lamp is
+   there or not, and still. Waiting takes the key side, off is muted. */
+:root[data-design='shelf'] .k-lamp {
+  width: 10px;
+  height: 10px;
+  border-radius: 0;
+  background-color: var(--foreground);
+  animation: none;
+}
+:root[data-design='shelf'] .k-lamp[data-tone='wait'] {
+  background-color: var(--key-side);
+}
+:root[data-design='shelf'] .k-lamp[data-tone='off'] {
+  background-color: var(--muted-foreground);
 }
 
 /* ── Images: in-between states ──────────────────────────── */
@@ -563,6 +615,37 @@
 }
 :root[data-design='shelf'] .k-face__img {
   transition: opacity var(--shelf-dur-img) ease;
+}
+/* A picture arrives in cells (ui/Picture.tsx, library/Art.tsx): the four
+   groups of motion.css's cells, `--kx-cells-0..3`, switch on one after
+   another in four steps, with no blur and no sweep. When it ends the picture
+   is whole and its mask is gone (the components drop `data-kx-reveal` on
+   animationend), so scrolling past it costs nothing. A picture out of the
+   cache only fades (`data-quick`); less motion and Linux keep motion.css's
+   own rules. */
+@keyframes shelf-cells {
+  0% {
+    mask-image: var(--kx-cells-0);
+  }
+  25% {
+    mask-image: var(--kx-cells-0), var(--kx-cells-1);
+  }
+  50% {
+    mask-image: var(--kx-cells-0), var(--kx-cells-1), var(--kx-cells-2);
+  }
+  75% {
+    mask-image: var(--kx-cells-0), var(--kx-cells-1), var(--kx-cells-2), var(--kx-cells-3);
+  }
+  100% {
+    mask-image: none;
+  }
+}
+:root[data-design='shelf']:not([data-motion='reduced'], [data-os='linux']) img[data-kx-reveal='in']:not([data-quick]) {
+  mask-size: var(--kx-tile, 160px 192px);
+  mask-repeat: repeat;
+  mask-position: 0 0;
+  mask-composite: add;
+  animation: shelf-cells var(--kx-ms-resolve) steps(1, end) both;
 }
 /* Both designs (a fix, not a look): a picture that failed (lib/image-states.ts)
    leaves its box, never the broken-image icon or its alt text. */
@@ -725,7 +808,7 @@ img[data-failed] {
 
 /* A segment and a tab move their light over, rather than switching it. */
 :root[data-design='shelf'] .k-seg__opt {
-  transition: background-color var(--shelf-dur-fast) var(--shelf-ease), color var(--shelf-dur-fast) var(--shelf-ease), box-shadow var(--shelf-dur-fast) var(--shelf-ease), transform var(--shelf-dur-fast) var(--shelf-ease-spring);
+  transition: background-color var(--shelf-dur-fast) var(--shelf-ease), color var(--shelf-dur-fast) var(--shelf-ease), box-shadow var(--shelf-dur-fast) var(--shelf-ease), transform var(--shelf-dur-fast) var(--kryo-ease-out);
 }
 :root[data-design='shelf'] .k-seg__opt:active:not(:disabled) {
   transform: scale(var(--shelf-press-scale-chip));

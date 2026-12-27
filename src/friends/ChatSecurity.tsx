@@ -116,7 +116,7 @@ export function ChatSecurity({ onClose }: { onClose: () => void }) {
           {t('chat.security.keyBackupAbout')}
         </p>
         {backup == null ? (
-          <p className="text-xs text-muted-foreground">{t('chat.security.checking')}</p>
+          <Busy className="size-3.5 text-muted-foreground" label={t('chat.security.checking')} />
         ) : backup.exists ? (
           <p className="text-xs text-foreground">
             {t('chat.security.backedUp', { date: day(backup.updatedAtMs, t) })}

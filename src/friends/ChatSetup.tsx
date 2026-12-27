@@ -22,7 +22,7 @@ import {
   type AccountDevices,
   type PushState,
 } from '@/lib/chat'
-import { Button, Caption, inputCls, Modal } from '@/ui'
+import { Busy, Button, Caption, inputCls, Modal } from '@/ui'
 import { ChatSecurity } from './ChatSecurity'
 
 type Asking = 'enable' | 'remove' | 'reset' | 'restore' | null
@@ -70,7 +70,7 @@ function YourChatDevices({ onRemoved }: { onRemoved: () => void }) {
           </Button>
         </div>
       ) : !list ? (
-        <p className="text-xs text-muted-foreground">{t('chat.setup.loading')}</p>
+        <Busy className="size-3.5 text-muted-foreground" label={t('chat.setup.loading')} />
       ) : (
         <ul className="grid gap-1.5">
           {list.devices.map((d) => (

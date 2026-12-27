@@ -614,7 +614,7 @@ export function ChatPane({
             <button type="button" onClick={onProfile} className="kryo-pill relative shrink-0" title={t('chat.pane.profileOf', { name: peer.name })} aria-label={t('chat.pane.profileOf', { name: peer.name })}>
               <Face url={face?.avatarUrl ?? null} name={peer.name} className="size-8 text-xs" />
               {face?.playing || face?.online ? (
-                <span className={cn('absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full border-2 border-background', face.playing ? 'bg-primary' : 'bg-success')} aria-hidden />
+                <span className={cn('k-lamp kryo-square absolute -bottom-0.5 -right-0.5 size-2.5 border-2 border-background', face.playing ? 'bg-primary' : 'bg-success')} aria-hidden />
               ) : null}
             </button>
           )}

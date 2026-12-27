@@ -174,7 +174,7 @@ export function ControllerPane() {
                   k.guid === current?.guid ? 'border-foreground text-foreground' : 'border-border text-muted-foreground hover:text-foreground',
                 )}
               >
-                <span className={cn('size-1.5 rounded-full', k.pad ? 'bg-success' : 'bg-muted-foreground/40')} aria-hidden />
+                <span data-tone={k.pad ? 'on' : 'off'} className={cn('k-lamp size-1.5 rounded-full', k.pad ? 'bg-success' : 'bg-muted-foreground/40')} aria-hidden />
                 <span className="font-bold">{k.name}</span>
                 {k.pad?.battery != null ? (
                   <span className="flex items-center gap-1 text-muted-foreground">

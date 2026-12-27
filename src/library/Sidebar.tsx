@@ -351,7 +351,7 @@ export const Sidebar = memo(function Sidebar({
         <BranchTag branch={g.steamBranch} title={g.title} copy={copyLabel(g, games)} />
         {running.has(g.id) ? (
           <span className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider text-success">
-            <span className="kryo-blink size-1.5 rounded-full bg-success" />
+            <span className="k-lamp kryo-blink size-1.5 rounded-full bg-success" />
             {t('shell.menu.running')}
           </span>
         ) : updates?.has(g.id) ? (

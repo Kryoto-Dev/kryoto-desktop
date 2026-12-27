@@ -417,7 +417,7 @@ export const GamePage = memo(function GamePage({
             </Button>
             <span className="grid gap-1">
               <span className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.25em] text-success">
-                <span className="kryo-blink size-2 rounded-full bg-success" />
+                <span className="k-lamp kryo-blink size-2 rounded-full bg-success" />
                 {t('shell.menu.running')}
               </span>
               {/* The screenshot key, where the game is running (library/Screenshots.tsx). */}

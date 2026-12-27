@@ -881,7 +881,8 @@ export function AsciiBar({
   showPct?: boolean
 }) {
   const design = useDesign()
-  // New design: a track that fills, its front the dissolving edge (kryo.to's bars). Classic has a row of square cells.
+  // New design: a track of square cells (styles/shelf.css cuts it by mask) that fills, its front the
+  // dissolving edge. Classic has its own row of square cells.
   if (design === 'shelf') {
     return (
       <span
@@ -891,7 +892,7 @@ export function AsciiBar({
         aria-valuemax={100}
         className={cn('k-bar inline-flex max-w-full items-center gap-3 text-xs leading-none', className)}
       >
-        <span className="k-bar__track kryo-pill relative min-w-0 overflow-hidden" style={{ width: `${cells}ch` }}>
+        <span className="k-bar__track relative min-w-0 overflow-hidden" style={{ width: `${cells}ch` }}>
           <Fill at={fraction} />
         </span>
         {showPct && fraction !== null ? <span className="w-12 text-right tabular-nums text-muted-foreground">{(fraction * 100).toFixed(fraction >= 0.995 ? 0 : 1)}%</span> : null}
@@ -907,9 +908,10 @@ export function AsciiBar({
       className={cn('k-progress inline-flex max-w-full items-baseline gap-2 text-xs leading-none', className)}
     >
       <PixelBar at={fraction} cells={cells} className="shrink!" />
+      {/* No total yet: the bar's own sweep says so, and the figure's place stays empty. */}
       {showPct ? (
         <span className="w-12 text-right tabular-nums text-muted-foreground">
-          {fraction === null ? '···' : `${(fraction * 100).toFixed(fraction >= 0.995 ? 0 : 1)}%`}
+          {fraction === null ? null : `${(fraction * 100).toFixed(fraction >= 0.995 ? 0 : 1)}%`}
         </span>
       ) : null}
     </span>
