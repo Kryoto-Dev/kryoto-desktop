@@ -15,6 +15,10 @@
 //! The update it finds goes into the same resource table the updater plugin's
 //! own `check` uses, so the shell installs it with the plugin's own
 //! `downloadAndInstall` (src/lib/updates.ts).
+//!
+//! When kryo.to does not answer either, the same command asks the nodes
+//! (nodes/update.rs): the directory's catalog root lists the release and its
+//! signature, checked against the same built-in key.
 
 use std::time::Duration;
 
@@ -91,11 +95,25 @@ pub async fn update_check_mirror(webview: Webview) -> Result<Option<Found>, Stri
     };
     let update = match check(None).await {
         // A release from before the two AppImages: the usual one (update_target.rs).
-        Err(e) if crate::update_target::newer_key_missing(&e) => check(Some(crate::update_target::USUAL_KEY)).await?,
-        other => other?,
+        Err(e) if crate::update_target::newer_key_missing(&e) => check(Some(crate::update_target::USUAL_KEY)).await,
+        other => other,
     };
-    let Some(update) = update else { return Ok(None) };
-    crate::logging::info("update", &format!("found {} through kryo.to (GitHub could not be reached)", update.version));
+    let update = match update {
+        Ok(Some(update)) => {
+            crate::logging::info("update", &format!("found {} through kryo.to (GitHub could not be reached)", update.version));
+            update
+        }
+        Ok(None) => return Ok(None),
+        // kryo.to did not answer either: the nodes' copy, when the directory lists a newer one.
+        Err(e) => match crate::nodes::update::check(&webview).await {
+            Ok(Some(update)) => update,
+            Ok(None) => return Err(e),
+            Err(nodes) => {
+                crate::logging::info("update", &format!("Kryoto Nodes: {nodes}"));
+                return Err(e);
+            }
+        },
+    };
     Ok(Some(Found {
         current_version: update.current_version.clone(),
         version: update.version.clone(),

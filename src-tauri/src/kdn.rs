@@ -770,25 +770,60 @@ fn objects_body(kdn: &KdnRelease, keys: &[String]) -> serde_json::Value {
 
 /// How a release's objects are found when it has no `store` of its own.
 fn links_of<R: Runtime>(app: &AppHandle<R>, kdn: &KdnRelease) -> Option<Arc<Links>> {
+    if !kdn.store.is_empty() {
+        return None;
+    }
     // No route on kryo.to to sign links (a release taken from the catalog's
-    // copy while kryo.to is down): the nodes alone.
-    if !kdn.store.is_empty() || kdn.objects.is_empty() {
+    // copy while kryo.to is down): the directory's signers, else the nodes alone.
+    let site = !kdn.objects.is_empty();
+    if !site && crate::nodes::signers(app).is_empty() {
         return None;
     }
     let (app, url, kdn) = (app.clone(), format!("{}{}", downloads::listing_base(app), kdn.objects), kdn.clone());
     Some(Links::new(
-        kdn.batch,
+        if site { kdn.batch } else { crate::nodes::SIGN_BATCH },
         Box::new(move |keys| {
             let (app, url, body) = (app.clone(), url.clone(), objects_body(&kdn, &keys));
             Box::pin(async move {
+                if !site {
+                    return from_signers(&app, &keys, "no answer".into()).await;
+                }
                 match crate::phone::kdn_objects(&app, &url, &body).await {
-                    Ok(Some((status, body))) => links_in(status, &body),
+                    Ok(Some((status, body))) => match links_in(status, &body) {
+                        // kryo.to is down or cannot sign now: the signers.
+                        Err(Trouble::Network(e)) => from_signers(&app, &keys, e).await,
+                        other => other,
+                    },
                     Ok(None) => Err(Trouble::Expired),
-                    Err(e) => Err(Trouble::Network(e)),
+                    Err(e) => from_signers(&app, &keys, e).await,
                 }
             })
         }),
     ))
+}
+
+/// kryo.to could not sign links: the directory's signers (dl.kryo.to, the
+/// directory Worker), in order, with the pass. `why` is kryo.to's trouble,
+/// said when no signer answers either (none listed: as before).
+async fn from_signers<R: Runtime>(app: &AppHandle<R>, keys: &[String], why: String) -> Result<HashMap<String, String>, Trouble> {
+    from_signers_at(&crate::nodes::signers(app), crate::nodes::pass::header().as_deref(), keys, why).await
+}
+
+async fn from_signers_at(signers: &[String], pass: Option<&str>, keys: &[String], why: String) -> Result<HashMap<String, String>, Trouble> {
+    if signers.is_empty() {
+        return Err(Trouble::Network(why));
+    }
+    match crate::nodes::sign_links_at(signers, pass, keys).await {
+        Ok(links) => {
+            crate::logging::info("kdn", &format!("{} links from the directory's signers", links.len()));
+            Ok(links)
+        }
+        Err(crate::nodes::SignTrouble::Unreachable(e)) => {
+            crate::logging::info("kdn", &format!("the signers: {e}"));
+            Err(Trouble::Network(why))
+        }
+        Err(crate::nodes::SignTrouble::Refused(e)) => Err(no_link(&e)),
+    }
 }
 
 /// One go at a store: where, how many connections, how fast.
@@ -3725,5 +3760,119 @@ mod tests {
         // Nothing damaged was counted as served.
         assert!(nodes.served_by().get(&node_id(211)).copied().unwrap_or(0) < manifest.download_size());
     }
-}
 
+    /// What a stand-in signer was asked: the Authorization header and the keys.
+    type SignerSeen = Arc<Mutex<Vec<(Option<String>, Vec<String>)>>>;
+
+    /// A stand-in for `POST /nodes/sign` (dl.kryo.to's or the Worker's):
+    /// answers `status`; on 200 links every key to `base` with `?sig=<sig>`,
+    /// except those in `refuse`, which it names in `failed`.
+    async fn serve_signer(status: u16, base: String, sig: String, refuse: Vec<String>, seen: SignerSeen) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let (base, sig, refuse, seen) = (base.clone(), sig.clone(), refuse.clone(), seen.clone());
+                tokio::spawn(async move {
+                    let mut head = Vec::new();
+                    while !head.ends_with(b"\r\n\r\n") {
+                        match socket.read_u8().await {
+                            Ok(b) => head.push(b),
+                            Err(_) => return,
+                        }
+                    }
+                    let head = String::from_utf8(head).unwrap();
+                    let header = |name: &str| head.lines().find_map(|l| l.split_once(": ").filter(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.to_string()));
+                    let mut body = vec![0u8; header("content-length").and_then(|n| n.parse().ok()).unwrap_or(0)];
+                    socket.read_exact(&mut body).await.unwrap();
+                    let keys: Vec<String> = serde_json::from_slice::<serde_json::Value>(&body).ok().and_then(|v| serde_json::from_value(v["keys"].clone()).ok()).unwrap_or_default();
+                    seen.lock().unwrap().push((header("authorization"), keys.clone()));
+                    let answer = match status {
+                        200 => {
+                            let (failed, signed): (Vec<String>, Vec<String>) = keys.into_iter().partition(|k| refuse.contains(k));
+                            let links: HashMap<String, String> = signed.into_iter().map(|k| (k.clone(), format!("{base}{k}?sig={sig}"))).collect();
+                            serde_json::json!({ "links": links, "failed": failed })
+                        }
+                        403 => serde_json::json!({ "error": "pass", "message": "This pass is not taken here." }),
+                        _ => serde_json::json!({ "error": "busy", "retry_after": 5 }),
+                    }
+                    .to_string();
+                    let reason = match status {
+                        200 => "OK",
+                        403 => "Forbidden",
+                        _ => "Service Unavailable",
+                    };
+                    let _ = socket.write_all(format!("HTTP/1.1 {status} {reason}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{answer}", answer.len()).as_bytes()).await;
+                });
+            }
+        });
+        format!("http://{addr}/nodes/sign")
+    }
+
+    /// kryo.to cannot sign and no node sends a piece: the directory's
+    /// signers are asked in order with the pass, and Mocha sends the rest by
+    /// their links (CONTRACT.md 23, 24).
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn the_signers_link_mocha_after_every_node_failed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("Game");
+        sample_game(&src);
+        let store = FolderStore::new(tmp.path().join("store")).unwrap();
+        let (manifest, mid) = publish(&src, &store);
+        let faults = Arc::new(Faults { signed: Mutex::new("by-signer".into()), ..Default::default() });
+        let base = serve(store.root().to_path_buf(), faults.clone()).await;
+        // The only node sends damaged bytes.
+        let asked = Arc::new(AtomicU64::new(0));
+        let damaged = serve_node(store.root().to_path_buf(), NodeAct::Damaged, asked.clone());
+        let nodes = nodes_of(&[(221, &damaged, kryoto_depot::nodes::key_from_hex(NODE_PIN).unwrap())]);
+        // dl.kryo.to is busy; the Worker signs.
+        let (busy_seen, worker_seen): (SignerSeen, SignerSeen) = Default::default();
+        let busy = serve_signer(503, base.clone(), "by-signer".into(), vec![], busy_seen.clone()).await;
+        let worker = serve_signer(200, base.clone(), "by-signer".into(), vec![], worker_seen.clone()).await;
+        let pass = kryoto_depot::nodes::Pass::header(&kryoto_depot::nodes::build::pass(&kryoto_depot::nodes::DEV_DIRECTORY_SEED, &[3; 32], crate::nodes::now() + 3600));
+        let signers = vec![busy.clone(), worker.clone()];
+        let ask: Ask = {
+            let (signers, pass) = (signers.clone(), pass.clone());
+            Box::new(move |keys| {
+                let (signers, pass) = (signers.clone(), pass.clone());
+                Box::pin(async move { from_signers_at(&signers, Some(&pass), &keys, "kryo.to is down".into()).await })
+            })
+        };
+        let dest = tmp.path().join(".Game.installing");
+        let install = Arc::new(Install::begin(manifest.clone(), &mid, &dest, (0..manifest.files.len() as u32).collect()).unwrap());
+        let mut l = line("", 0);
+        (l.nodes, l.links) = (Some(nodes.clone()), Some(Links::new(crate::nodes::SIGN_BATCH, ask)));
+        fetch_missing(install.clone(), &l).await.unwrap();
+        install.finish().unwrap();
+        assert_eq!(hashes(&dest), hashes(&src));
+        assert!(asked.load(Ordering::SeqCst) > 0, "the node was asked first");
+        assert!(faults.requests.load(Ordering::SeqCst) > 0, "Mocha sent the game");
+        let (busy_seen, worker_seen) = (busy_seen.lock().unwrap().clone(), worker_seen.lock().unwrap().clone());
+        assert!(!busy_seen.is_empty() && !worker_seen.is_empty(), "both asked, in order");
+        assert_eq!(busy_seen.len(), worker_seen.len(), "the busy one first, every time");
+        for (auth, keys) in busy_seen.iter().chain(&worker_seen) {
+            assert_eq!(auth.as_deref(), Some(pass.as_str()), "the pass goes with every ask");
+            assert!(!keys.is_empty() && keys.len() <= crate::nodes::SIGN_BATCH);
+            assert!(keys.iter().all(|k| kryoto_depot::nodes::is_object_key(k)), "{keys:?}");
+        }
+
+        // A signer that refuses: the piece is missing, said at once.
+        let refusing = serve_signer(403, base.clone(), String::new(), vec![], Default::default()).await;
+        let keys = vec![worker_seen[0].1[0].clone()];
+        assert!(matches!(from_signers_at(&[refusing], Some(&pass), &keys, "down".into()).await, Err(Trouble::Refused(_))));
+        // None answers (or none is listed): kryo.to's own trouble, to retry.
+        let gone = {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            format!("http://{}/nodes/sign", l.local_addr().unwrap())
+        };
+        assert!(matches!(from_signers_at(&[gone], Some(&pass), &keys, "kryo.to is down".into()).await, Err(Trouble::Network(e)) if e == "kryo.to is down"));
+        assert!(matches!(from_signers_at(&[], Some(&pass), &keys, "kryo.to is down".into()).await, Err(Trouble::Network(_))));
+        // A key the signer could not sign is left out, never linked elsewhere.
+        let partial = serve_signer(200, base.clone(), "by-signer".into(), keys.clone(), Default::default()).await;
+        assert!(from_signers_at(&[partial], Some(&pass), &keys, "down".into()).await.unwrap().is_empty());
+        // Only https, or http to this PC in a development build.
+        assert!(crate::nodes::signer_ok("https://dl.kryo.to/nodes/sign") && crate::nodes::signer_ok(&busy));
+        assert!(!crate::nodes::signer_ok("http://dl.kryo.to/nodes/sign") && !crate::nodes::signer_ok("ftp://x/y"));
+    }
+}

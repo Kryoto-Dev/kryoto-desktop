@@ -132,7 +132,7 @@ pub async fn refresh<R: Runtime>(app: &AppHandle<R>) -> bool {
         }
     }
     // kryo.to did not answer: the Worker's hosts and the nodes, side by side.
-    let mut hosts: Vec<String> = Some(settings.nodes_directory_url.trim().trim_end_matches('/').to_string()).filter(|u| !u.is_empty()).into_iter().collect();
+    let mut hosts: Vec<String> = Some(settings.nodes_directory_url.trim().trim_end_matches('/').to_string()).filter(|u| u.starts_with("https://") || (cfg!(debug_assertions) && !u.is_empty())).into_iter().collect();
     hosts.extend(DIRECTORY_HOSTS.iter().map(|h| h.to_string()));
     let held = current();
     if let Some(h) = &held {

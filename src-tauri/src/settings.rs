@@ -410,6 +410,16 @@ pub fn normalize_own_endpoint(value: &str) -> Result<String, String> {
     Ok(url.as_str().trim_end_matches('/').to_string())
 }
 
+/// The Kryoto Nodes directory address: an https origin; plain http on this PC
+/// only in a development build (CONTRACT.md 12).
+pub fn normalize_nodes_directory(value: &str) -> Result<String, String> {
+    let url = normalize_catalog_endpoint(value)?;
+    if url.starts_with("http:") && !cfg!(debug_assertions) {
+        return Err("Use an https address.".into());
+    }
+    Ok(url)
+}
+
 pub fn normalize_catalog_endpoint(value: &str) -> Result<String, String> {
     let value = value.trim();
     if value.is_empty() {
@@ -654,7 +664,7 @@ pub fn settings_save(app: AppHandle, mut settings: Settings) -> Result<Settings,
         std::fs::create_dir_all(&settings.download_dir).map_err(|e| format!("Cannot use {} for downloads: {e}", settings.download_dir))?;
     }
     settings.catalog_endpoint = normalize_catalog_endpoint(&settings.catalog_endpoint)?;
-    settings.nodes_directory_url = normalize_catalog_endpoint(&settings.nodes_directory_url).map_err(|e| format!("Kryoto Nodes directory: {e}"))?;
+    settings.nodes_directory_url = normalize_nodes_directory(&settings.nodes_directory_url).map_err(|e| format!("Kryoto Nodes directory: {e}"))?;
     settings.saves_endpoint = normalize_own_endpoint(&settings.saves_endpoint).map_err(|e| format!("Saves server: {e}"))?;
     settings.achievements_endpoint = normalize_own_endpoint(&settings.achievements_endpoint).map_err(|e| format!("Achievements server: {e}"))?;
     if !matches!(settings.debrid.as_str(), "" | "real-debrid" | "torbox") {

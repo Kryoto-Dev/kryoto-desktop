@@ -18,8 +18,10 @@ pub mod mirror;
 pub mod pass;
 pub mod source;
 pub mod tls;
+pub mod update;
 pub mod vault;
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -102,6 +104,82 @@ pub fn keep_installed_keys<R: Runtime>(app: &AppHandle<R>) {
             vault::keep_game_key(slug, &key);
         }
     }
+}
+
+/* ── signers: Mocha links while kryo.to cannot sign them ───── */
+
+/// The most keys one ask names (CONTRACT.md 23).
+pub const SIGN_BATCH: usize = 200;
+
+/// Whether a signer's address may be asked: https, or plain http to this PC
+/// in a debug build (CONTRACT.md 12).
+pub fn signer_ok(url: &str) -> bool {
+    let Ok(u) = url::Url::parse(url) else { return false };
+    match u.scheme() {
+        "https" => u.host_str().is_some(),
+        "http" => cfg!(debug_assertions) && matches!(u.host_str(), Some("127.0.0.1" | "localhost")),
+        _ => false,
+    }
+}
+
+/// The directory's signers, in its order, when nodes are on.
+pub fn signers<R: Runtime>(app: &AppHandle<R>) -> Vec<String> {
+    if !enabled(app) {
+        return Vec::new();
+    }
+    directory::current().map(|h| h.checked.directory.signers.iter().filter(|u| signer_ok(u)).cloned().collect()).unwrap_or_default()
+}
+
+/// Why the signers gave no links.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SignTrouble {
+    /// None answered (or none is listed): worth asking again later.
+    Unreachable(String),
+    /// One answered and refused (the pass, a limit): what it said.
+    Refused(String),
+}
+
+/// Links to `keys` from the first signer that answers (`POST <signer>
+/// {keys}` with the pass): `{links:{key:url}, failed:[key]}`. Keys it could
+/// not sign are left out of the map.
+pub async fn sign_links_at(signers: &[String], pass: Option<&str>, keys: &[String]) -> Result<HashMap<String, String>, SignTrouble> {
+    let mut last = SignTrouble::Unreachable("no signer is listed".into());
+    let client = crate::net::builder().timeout(Duration::from_secs(30)).build().map_err(|e| SignTrouble::Unreachable(e.to_string()))?;
+    for url in signers.iter().filter(|u| signer_ok(u)) {
+        let mut req = client.post(url).json(&serde_json::json!({ "keys": keys }));
+        if let Some(p) = pass {
+            req = req.header(reqwest::header::AUTHORIZATION, p);
+        }
+        let res = match req.send().await {
+            Ok(r) => r,
+            Err(e) => {
+                last = SignTrouble::Unreachable(crate::logging::why(&e));
+                continue;
+            }
+        };
+        let status = res.status().as_u16();
+        let body: serde_json::Value = res.json().await.unwrap_or_default();
+        match status {
+            200..=299 => {
+                let links: HashMap<String, String> = serde_json::from_value(body["links"].clone()).unwrap_or_default();
+                let fine = |u: &str| url::Url::parse(u).is_ok_and(|u| u.scheme() == "https" || (cfg!(debug_assertions) && u.scheme() == "http" && matches!(u.host_str(), Some("127.0.0.1" | "localhost"))));
+                return Ok(links.into_iter().filter(|(k, u)| keys.contains(k) && fine(u)).collect());
+            }
+            // Busy or down: the next signer.
+            408 | 429 | 500..=599 => last = SignTrouble::Unreachable(format!("{} answered {status}", url::Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default())),
+            _ => last = SignTrouble::Refused(body["message"].as_str().or_else(|| body["error"].as_str()).unwrap_or("refused").to_string()),
+        }
+    }
+    Err(last)
+}
+
+/// [`sign_links_at`] with this PC's signers and pass.
+pub async fn sign_links<R: Runtime>(app: &AppHandle<R>, keys: &[String]) -> Result<HashMap<String, String>, SignTrouble> {
+    let signers = signers(app);
+    if signers.is_empty() {
+        return Err(SignTrouble::Unreachable("no signer is listed".into()));
+    }
+    sign_links_at(&signers, pass::header().as_deref(), keys).await
 }
 
 /* ── for Settings ───────────────────────────────────────────── */
