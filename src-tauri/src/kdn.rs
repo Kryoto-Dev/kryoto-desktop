@@ -315,9 +315,12 @@ async fn way_now<R: Runtime>(app: &AppHandle<R>, client: &reqwest::Client, row: 
 /// alone: the game's key kept on this PC or in the key bundle (nodes/pass.rs),
 /// the manifest and every object from the nodes that hold them.
 async fn from_nodes_alone<R: Runtime>(app: &AppHandle<R>, slug: &str, listed: &Listed) -> Option<KdnRelease> {
-    crate::nodes::source::NodeSource::for_download(app)?;
+    // Nodes to fetch from, or at least dl.kryo.to to sign Mocha links.
+    if crate::nodes::source::NodeSource::for_download(app).is_none() && crate::nodes::sign::Signer::for_download(app).is_none() {
+        return None;
+    }
     let key = crate::nodes::pass::game_key(app, slug).await?;
-    crate::logging::info("kdn", &format!("{slug}: kryo.to does not answer; from Kryoto Nodes alone"));
+    crate::logging::info("kdn", &format!("{slug}: kryo.to does not answer; from Kryoto Nodes, then Mocha through dl.kryo.to"));
     Some(KdnRelease { release: listed.release.clone(), manifest_id: listed.manifest_id.clone(), game_key: key.hex(), ..KdnRelease::default() })
 }
 
@@ -469,7 +472,10 @@ async fn fetch_manifest<R: Runtime>(app: &AppHandle<R>, client: &reqwest::Client
         Some(b) => b,
         None => match manifest_from_nodes(app, kdn).await {
             Some(b) => b,
-            None => return Err(format!("Could not fetch the release's file list: {trouble}.")),
+            None => match manifest_from_signer(app, client, kdn).await {
+                Some(b) => b,
+                None => return Err(format!("Could not fetch the release's file list: {trouble}.")),
+            },
         },
     };
     let (app, kdn) = (app.clone(), kdn.clone());
@@ -521,6 +527,26 @@ async fn manifest_from_nodes<R: Runtime>(app: &AppHandle<R>, kdn: &KdnRelease) -
     }
     nodes.finish(app);
     None
+}
+
+/// The signed manifest from Mocha through dl.kryo.to's signer, for a release
+/// kryo.to could not hand out (no address of its own) and no node sent.
+async fn manifest_from_signer<R: Runtime>(app: &AppHandle<R>, client: &reqwest::Client, kdn: &KdnRelease) -> Option<Vec<u8>> {
+    if !kdn.manifest.is_empty() || !kdn.objects.is_empty() {
+        return None;
+    }
+    let signer = crate::nodes::sign::Signer::for_download(app)?;
+    let key = format!("manifests/{}.kdnm", kdn.manifest_id);
+    let url = match signer.sign(vec![key.clone()]).await {
+        Ok(mut links) => links.remove(&key)?,
+        Err(e) => {
+            crate::logging::warn("kdn", &format!("the file list from Mocha: {e}"));
+            return None;
+        }
+    };
+    let bytes = manifest_body(client.get(url)).await.ok()?;
+    let (b, id, k) = (bytes.clone(), kdn.manifest_id.clone(), GameKey::from_hex(&kdn.game_key)?);
+    blocking(move || Manifest::open(&b, &trusted_keys(), &k).is_ok_and(|(_, got)| got == id)).await.unwrap_or(false).then_some(bytes)
 }
 
 /// The manifest's bytes, never more than a manifest can be.
@@ -770,10 +796,14 @@ fn objects_body(kdn: &KdnRelease, keys: &[String]) -> serde_json::Value {
 
 /// How a release's objects are found when it has no `store` of its own.
 fn links_of<R: Runtime>(app: &AppHandle<R>, kdn: &KdnRelease) -> Option<Arc<Links>> {
-    // No route on kryo.to to sign links (a release taken from the catalog's
-    // copy while kryo.to is down): the nodes alone.
-    if !kdn.store.is_empty() || kdn.objects.is_empty() {
+    if !kdn.store.is_empty() {
         return None;
+    }
+    // No route on kryo.to to sign links (a release taken from the catalog's
+    // copy while kryo.to is down): the nodes first, then Mocha through
+    // dl.kryo.to's signer for what they did not send.
+    if kdn.objects.is_empty() {
+        return crate::nodes::sign::Signer::for_download(app).map(signer_links);
     }
     let (app, url, kdn) = (app.clone(), format!("{}{}", downloads::listing_base(app), kdn.objects), kdn.clone());
     Some(Links::new(
@@ -789,6 +819,19 @@ fn links_of<R: Runtime>(app: &AppHandle<R>, kdn: &KdnRelease) -> Option<Arc<Link
             })
         }),
     ))
+}
+
+/// Links from dl.kryo.to's `POST /nodes/sign` (nodes/sign.rs), for a release
+/// kryo.to could not hand out.
+pub fn signer_links(signer: crate::nodes::sign::Signer) -> Arc<Links> {
+    let signer = Arc::new(signer);
+    Links::new(
+        crate::nodes::sign::MOST_KEYS,
+        Box::new(move |keys| {
+            let signer = signer.clone();
+            Box::pin(async move { signer.sign(keys).await })
+        }),
+    )
 }
 
 /// One go at a store: where, how many connections, how fast.
@@ -3651,7 +3694,7 @@ mod tests {
         let checked = signed.check(&crate::nodes::roots(), now).expect("a debug build takes the development root");
         assert_eq!(checked.nodes.len(), list.len());
         let pass = nb::pass(&DEV_DIRECTORY_SEED, &[3; 32], now + 3600);
-        crate::nodes::source::NodeSource::new(Arc::new(crate::nodes::directory::Held { checked, from: "test".into() }), Some(kryoto_depot::nodes::Pass::header(&pass)))
+        crate::nodes::source::NodeSource::new(Arc::new(crate::nodes::directory::Held { checked, delegation: None, from: "test".into() }), Some(kryoto_depot::nodes::Pass::header(&pass)))
     }
 
     fn node_id(n: u8) -> String {
@@ -3724,6 +3767,108 @@ mod tests {
         assert!(faults.requests.load(Ordering::SeqCst) > 0, "Mocha sent the rest");
         // Nothing damaged was counted as served.
         assert!(nodes.served_by().get(&node_id(211)).copied().unwrap_or(0) < manifest.download_size());
+    }
+
+    /// A stand-in for dl.kryo.to's `POST /nodes/sign` (CONTRACT.md, 19): links
+    /// to `base` only for a request carrying a pass signed by the directory
+    /// key; every key it signed is noted.
+    async fn serve_signer(base: String, sig: String, asked: Arc<Mutex<Vec<String>>>) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let (base, sig, asked) = (base.clone(), sig.clone(), asked.clone());
+                tokio::spawn(async move {
+                    let mut head = Vec::new();
+                    while !head.ends_with(b"\r\n\r\n") {
+                        match socket.read_u8().await {
+                            Ok(b) => head.push(b),
+                            Err(_) => return,
+                        }
+                    }
+                    let head = String::from_utf8(head).unwrap();
+                    let header = |name: &str| head.lines().find_map(|l| l.split_once(": ").filter(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.to_string()));
+                    let mut body = vec![0u8; header("content-length").and_then(|n| n.parse().ok()).unwrap_or(0)];
+                    if socket.read_exact(&mut body).await.is_err() {
+                        return;
+                    }
+                    let dir_key = kryoto_depot::nodes::public_key_of(&kryoto_depot::nodes::DEV_DIRECTORY_SEED).unwrap();
+                    let pass_ok = header("authorization")
+                        .and_then(|h| kryoto_depot::nodes::Pass::from_header(&h))
+                        .is_some_and(|env| kryoto_depot::nodes::Pass::check(&env, &[dir_key], crate::nodes::now()).is_ok());
+                    let body: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+                    let keys: Vec<String> = serde_json::from_value(body["keys"].clone()).unwrap_or_default();
+                    let (status, answer) = if !pass_ok {
+                        ("401 Unauthorized", serde_json::json!({ "error": "bad_pass" }))
+                    } else if keys.is_empty() || keys.len() > 200 || !keys.iter().all(|k| crate::nodes::sign::signable(k)) {
+                        ("400 Bad Request", serde_json::json!({ "error": "bad_keys" }))
+                    } else {
+                        asked.lock().unwrap().extend(keys.iter().cloned());
+                        let links: HashMap<String, String> = keys.iter().map(|k| (k.clone(), format!("{base}{k}?sig={sig}"))).collect();
+                        ("200 OK", serde_json::json!({ "links": links, "failed": [] }))
+                    };
+                    let text = answer.to_string();
+                    let _ = socket.write_all(format!("HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{text}", text.len()).as_bytes()).await;
+                });
+            }
+        });
+        format!("http://127.0.0.1:{}/nodes/sign", addr.port())
+    }
+
+    /// Kryo.to down and a game no node holds: the nodes are asked first, then
+    /// Mocha through dl.kryo.to's signer, past a signer that does not answer.
+    /// Every chunk is checked as always; a pass that is not the directory's is refused.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn with_kryo_to_down_mocha_links_come_from_dl_kryo_to() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("Game");
+        sample_game(&src);
+        let store = FolderStore::new(tmp.path().join("store")).unwrap();
+        let (manifest, mid) = publish(&src, &store);
+        let pin = kryoto_depot::nodes::key_from_hex(NODE_PIN).unwrap();
+        let missing_asked = Arc::new(AtomicU64::new(0));
+        let missing = serve_node(store.root().to_path_buf(), NodeAct::Missing, missing_asked.clone());
+        let nodes = nodes_of(&[(221, &missing, pin)]);
+        let faults = Arc::new(Faults { signed: Mutex::new("dl".into()), ..Default::default() });
+        let base = serve(store.root().to_path_buf(), faults.clone()).await;
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let signer_url = serve_signer(base.clone(), "dl".into(), asked.clone()).await;
+        // A signer that is gone (its port closed), then the one that answers.
+        let dead = {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            format!("http://127.0.0.1:{}/nodes/sign", l.local_addr().unwrap().port())
+        };
+        let now = crate::nodes::now();
+        let pass = kryoto_depot::nodes::build::pass(&kryoto_depot::nodes::DEV_DIRECTORY_SEED, &[3; 32], now + 3600);
+        let signer = |pass: &kryoto_depot::nodes::Envelope| {
+            crate::nodes::sign::Signer::new(vec![dead.clone(), signer_url.clone()], kryoto_depot::nodes::Pass::header(pass), None, reqwest::Client::new(), true)
+        };
+
+        // A pass signed by some other key: refused, plainly, and nothing signed.
+        let forged = kryoto_depot::nodes::build::pass(&[9; 32], &[3; 32], now + 3600);
+        let key = format!("manifests/{mid}.kdnm");
+        assert!(matches!(signer(&forged).sign(vec![key.clone()]).await, Err(Trouble::Refused(_))));
+        assert!(asked.lock().unwrap().is_empty());
+
+        // The manifest's link (`manifest_from_signer`); the catalog's objects are never asked for.
+        let links = signer(&pass).sign(vec![key.clone(), format!("catalog/{}", "a".repeat(64))]).await.unwrap();
+        assert_eq!(links.keys().collect::<Vec<_>>(), vec![&key]);
+        assert!(links[&key].starts_with(&base));
+        asked.lock().unwrap().clear();
+
+        let dest = tmp.path().join(".Game.installing");
+        let install = Arc::new(Install::begin(manifest.clone(), &mid, &dest, (0..manifest.files.len() as u32).collect()).unwrap());
+        // As `links_of` makes it for a release kryo.to could not hand out.
+        let mut l = line("", 0);
+        (l.nodes, l.links) = (Some(nodes.clone()), Some(signer_links(signer(&pass))));
+        fetch_missing(install.clone(), &l).await.unwrap();
+        install.finish().unwrap();
+        assert_eq!(hashes(&dest), hashes(&src));
+        assert!(missing_asked.load(Ordering::SeqCst) > 0, "the node was asked first");
+        assert!(!asked.lock().unwrap().is_empty(), "dl.kryo.to signed what the node did not have");
+        assert!(faults.requests.load(Ordering::SeqCst) > 0, "Mocha sent it");
+        assert!(nodes.served_by().is_empty());
     }
 }
 

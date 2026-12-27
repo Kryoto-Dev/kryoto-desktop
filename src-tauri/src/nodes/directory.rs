@@ -31,6 +31,9 @@ const NODES_ASKED: usize = 4;
 /// The directory in use.
 pub struct Held {
     pub checked: CheckedDirectory,
+    /// The delegation it came with: sent along when asking dl.kryo.to for
+    /// links (sign.rs), so a Worker with an older copy can still check a pass.
+    pub delegation: Option<kryoto_depot::nodes::Envelope>,
     /// Where it came from: `kryo.to`, a host, a node, `kept` or `built in`.
     pub from: String,
 }
@@ -70,7 +73,7 @@ pub fn offer<R: Runtime>(app: &AppHandle<R>, signed: SignedDirectory, from: &str
     }
     crate::logging::info("nodes", &format!("directory {} from {from}: {} nodes{}", checked.directory.seq, checked.nodes.len(), if checked.stale { " (stale)" } else { "" }));
     let keep = from != "kept" && from != "built in";
-    *held = Some(Arc::new(Held { checked, from: from.to_string() }));
+    *held = Some(Arc::new(Held { checked, delegation: Some(signed.delegation.clone()), from: from.to_string() }));
     drop(held);
     if keep {
         if let (Some(path), Ok(text)) = (path(app), serde_json::to_string(&signed)) {

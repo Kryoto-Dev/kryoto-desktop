@@ -16,6 +16,7 @@
 pub mod directory;
 pub mod mirror;
 pub mod pass;
+pub mod sign;
 pub mod source;
 pub mod tls;
 pub mod vault;
