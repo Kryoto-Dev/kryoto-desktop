@@ -25,6 +25,7 @@ const SAID: Said[] = [
     vars: ['count'],
   },
   { is: /^Kryoto's storage could not be reached \((.*)\)\. What arrived is kept: press Retry to carry on\.$/s, key: 'kdn.said.unreachable', vars: ['reason'] },
+  { is: /^kryo\.to cannot be reached and no Kryoto Node that answered has this piece of the game\. What arrived is kept: press Retry to carry on\.$/, key: 'kdn.said.nodesOnly' },
   { is: /^Connection trouble \((.*)\)\. Trying again in (\d+) s\.$/s, key: 'kdn.said.tryingAgain', vars: ['reason', 'seconds'] },
   { is: /^Kryoto's storage sent a whole file for a piece of it$/, key: 'kdn.said.wholeFile' },
   { is: /^Kryoto's storage did not accept this download's pass$/, key: 'kdn.said.pass' },

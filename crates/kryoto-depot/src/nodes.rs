@@ -351,6 +351,40 @@ pub struct CatalogRoot {
     /// `keys/<sha256>`: the current key bundle, when kryo.to builds them.
     #[serde(default)]
     pub keys: Option<String>,
+    /// The apps' updates on the nodes, by app (`desktop`, `node`, `launcher`,
+    /// `mobile`; never Forge) and platform as Tauri's updater names them
+    /// (`windows-x86_64`, `linux-x86_64`, `darwin-aarch64`, ...; `android`).
+    #[serde(default)]
+    pub apps: BTreeMap<String, BTreeMap<String, AppRelease>>,
+    /// `backup/<sha256>`: the encrypted index of the code backups.
+    #[serde(default)]
+    pub backup_index: Option<String>,
+}
+
+/// One app update the nodes keep (`catalog-root.apps.<app>.<platform>`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppRelease {
+    pub version: String,
+    #[serde(default)]
+    pub pub_date: String,
+    #[serde(default)]
+    pub notes: String,
+    /// `app/<sha256>`: the update file's own bytes.
+    pub object: String,
+    #[serde(default)]
+    pub size: u64,
+    /// The Tauri updater's minisign signature string for the file (empty for
+    /// the APK, which Android checks by its signing key).
+    #[serde(default)]
+    pub signature: String,
+}
+
+impl CatalogRoot {
+    /// The update for `app` on `platform`, when the root lists a usable one
+    /// (an `app/` object and a version).
+    pub fn app_release(&self, app: &str, platform: &str) -> Option<&AppRelease> {
+        self.apps.get(app)?.get(platform).filter(|r| r.object.starts_with("app/") && is_object_key(&r.object) && !r.version.trim().is_empty())
+    }
 }
 
 /* ── the directory ────────────────────────────────────────────────── */
@@ -376,6 +410,10 @@ pub struct Directory {
     pub catalog: Option<Envelope>,
     #[serde(default)]
     pub settings: Value,
+    /// Who signs Mocha links when kryo.to cannot (`POST <signer> {keys}` with
+    /// the pass): dl.kryo.to's and the directory Worker's `/nodes/sign`, in order.
+    #[serde(default)]
+    pub signers: Vec<String>,
 }
 
 /// How a directory travels: itself and the delegation of the key that signed
@@ -463,7 +501,11 @@ impl SignedDirectory {
             None => None,
         };
         if let Some(c) = &catalog {
-            if !is_object_key(&c.index) || !c.index.starts_with("catalog/") || c.keys.as_deref().is_some_and(|k| !is_object_key(k) || !k.starts_with("keys/")) {
+            if !is_object_key(&c.index)
+                || !c.index.starts_with("catalog/")
+                || c.keys.as_deref().is_some_and(|k| !is_object_key(k) || !k.starts_with("keys/"))
+                || c.backup_index.as_deref().is_some_and(|k| !is_object_key(k) || !k.starts_with("backup/"))
+            {
                 return refuse("a catalog root naming something that is not one of its objects");
             }
         }
@@ -542,14 +584,15 @@ pub fn is_object_key(key: &str) -> bool {
     if let Some(rest) = key.strip_prefix("manifests/") {
         return rest.strip_suffix(".kdnm").is_some_and(hash);
     }
-    ["packs/", "catalog/", "img/", "keys/"].iter().any(|p| key.strip_prefix(p).is_some_and(hash))
+    ["packs/", "catalog/", "img/", "keys/", "app/", "backup/"].iter().any(|p| key.strip_prefix(p).is_some_and(hash))
 }
 
-/// Whether bytes served for a hash-named object (`catalog/`, `img/`, `keys/`)
-/// are that object. KDN's own objects are checked chunk by chunk instead.
+/// Whether bytes served for a hash-named object (`catalog/`, `img/`, `keys/`,
+/// `app/`, `backup/`) are that object. KDN's own objects are checked chunk by
+/// chunk instead.
 pub fn object_matches(key: &str, bytes: &[u8]) -> bool {
     let Some((_, name)) = key.split_once('/') else { return false };
-    matches!(key.split('/').next(), Some("catalog" | "img" | "keys")) && is_object_key(key) && hex::encode(sha256(bytes)) == name
+    matches!(key.split('/').next(), Some("catalog" | "img" | "keys" | "app" | "backup")) && is_object_key(key) && hex::encode(sha256(bytes)) == name
 }
 
 /* ── the player pass ──────────────────────────────────────────────── */
@@ -999,6 +1042,55 @@ mod tests {
         let last = damaged.len() - 1;
         damaged[last] ^= 1;
         assert!(KeyBundle::open(&damaged, &[bk]).is_err());
+    }
+
+    #[test]
+    fn app_updates_backups_and_signers_read() {
+        let h = "a".repeat(64);
+        for good in [format!("app/{h}"), format!("backup/{h}")] {
+            assert!(is_object_key(&good), "{good}");
+        }
+        assert!(!is_object_key(&format!("app/{h}/x")) && !is_object_key("backup/") && !is_object_key(&format!("apps/{h}")));
+        let bytes = b"update";
+        let key = format!("app/{}", hex::encode(sha256(bytes)));
+        assert!(object_matches(&key, bytes) && !object_matches(&key, b"other"));
+        let release = serde_json::json!({"version": "0.5.0", "pub_date": "2026-12-27T00:00:00Z", "notes": "", "object": key, "size": 6, "signature": "sig"});
+        let root = Envelope::sign(
+            &serde_json::json!({"t": "catalog-root", "v": 1, "seq": 1, "issued": NOW - 50, "index": format!("catalog/{h}"), "images": 0,
+                "apps": {"desktop": {"windows-x86_64": release, "linux-x86_64": {"version": "0.5.0", "object": "packs/x"}}}, "backup_index": format!("backup/{h}")}),
+            &DEV_DIRECTORY_SEED,
+        )
+        .unwrap();
+        let dir = pk(&DEV_DIRECTORY_SEED);
+        let signed = SignedDirectory {
+            directory: Envelope::sign(
+                &serde_json::json!({"t": "directory", "v": 1, "seq": 2, "issued": NOW - 100, "expires": NOW + 86_400, "replicas": 3, "catalog": root, "signers": ["https://dl.kryo.to/nodes/sign"]}),
+                &DEV_DIRECTORY_SEED,
+            )
+            .unwrap(),
+            delegation: build::delegation(&DEV_ROOT_SEED, &dir, NOW - 1000, NOW + 1000),
+            delegations: vec![],
+        };
+        let checked = signed.check(&roots(), NOW).unwrap();
+        assert_eq!(checked.directory.signers, vec!["https://dl.kryo.to/nodes/sign".to_string()]);
+        let c = checked.catalog.unwrap();
+        assert_eq!(c.app_release("desktop", "windows-x86_64").map(|r| r.version.as_str()), Some("0.5.0"));
+        // Not an app/ object: not offered.
+        assert!(c.app_release("desktop", "linux-x86_64").is_none());
+        assert!(c.app_release("forge", "windows-x86_64").is_none());
+        assert_eq!(c.backup_index, Some(format!("backup/{h}")));
+        // A root without them still reads (older directories).
+        let d = signed_with_catalog(None);
+        assert!(d.check(&roots(), NOW).unwrap().directory.signers.is_empty());
+    }
+
+    fn signed_with_catalog(catalog: Option<Envelope>) -> SignedDirectory {
+        let dir = pk(&DEV_DIRECTORY_SEED);
+        SignedDirectory {
+            directory: build::directory(&DEV_DIRECTORY_SEED, 7, NOW - 100, vec![], vec![], catalog),
+            delegation: build::delegation(&DEV_ROOT_SEED, &dir, NOW - 1000, NOW + 1000),
+            delegations: vec![],
+        }
     }
 
     #[test]

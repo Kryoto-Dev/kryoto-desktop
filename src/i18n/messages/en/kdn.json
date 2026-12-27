@@ -89,6 +89,7 @@
   "kdn.said.siteUnreachable": "kryo.to could not be reached, so nothing was changed. Try again in a moment.",
   "kdn.said.tooBig": "it is too big to be one",
   "kdn.said.tryingAgain": "Connection trouble ({reason}). Trying again in {seconds} s.",
+  "kdn.said.nodesOnly": "kryo.to cannot be reached and no Kryoto Node that answered has this piece of the game. What arrived is kept: press Retry to carry on.",
   "kdn.said.unreachable": "Kryoto's storage could not be reached ({reason}). What arrived is kept: press Retry to carry on.",
   "kdn.said.upToDate": "Already up to date",
   "kdn.said.updated": "Updated: only what changed was downloaded.",
