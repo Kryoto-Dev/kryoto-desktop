@@ -23,7 +23,7 @@
         "theme": "Dark",
         "decorations": false,
         "transparent": false,
-        "backgroundColor": "#0a0a0a",
+        "backgroundColor": "#0b0b0b",
         "shadow": true,
         "visible": false
       }

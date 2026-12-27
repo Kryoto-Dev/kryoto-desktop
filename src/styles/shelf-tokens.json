@@ -807,7 +807,7 @@
       },
       {
         "name": "ease-spring",
-        "value": "cubic-bezier(0.2, 0.8, 0.2, 1)",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
         "usage": "Shelf default: fast out, soft landing. Menus, cards, dialogs, pictures.",
         "cssVar": "--shelf-ease-spring"
       },

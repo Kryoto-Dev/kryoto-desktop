@@ -32,7 +32,7 @@ export function DiscordChip({ id, named = false, stat = false }: { id: string; n
       <div className="grid min-w-0 gap-1" title={tip}>
         <span className="text-[10px] uppercase tracking-wider text-muted-foreground">Discord</span>
         <span className="flex min-w-0 items-baseline gap-2 text-sm text-foreground">
-          {g.now ? <span className="kryo-blink size-1.5 shrink-0 self-center rounded-full bg-success" aria-hidden /> : null}
+          {g.now ? <span className="k-live kryo-blink size-1.5 shrink-0 self-center rounded-full bg-success" aria-hidden /> : null}
           <span className="min-w-0">{text.replace(/ (on|from) Discord/, '')}</span>
           <span className="text-[11px]">{action}</span>
         </span>
@@ -41,7 +41,7 @@ export function DiscordChip({ id, named = false, stat = false }: { id: string; n
   }
   return (
     <span className="inline-flex min-w-0 items-center gap-2 text-[11px] text-muted-foreground" title={tip}>
-      {g.now ? <span className="kryo-blink size-1.5 shrink-0 rounded-full bg-success" aria-hidden /> : null}
+      {g.now ? <span className="k-live kryo-blink size-1.5 shrink-0 rounded-full bg-success" aria-hidden /> : null}
       {named ? <span className="truncate text-foreground">{g.title}</span> : null}
       <span className="truncate">{text}</span>
       {action}

@@ -70,7 +70,14 @@ function YourChatDevices({ onRemoved }: { onRemoved: () => void }) {
           </Button>
         </div>
       ) : !list ? (
-        <p className="text-xs text-muted-foreground">{t('chat.setup.loading')}</p>
+        <ul className="grid gap-1.5" aria-busy="true" aria-label={t('chat.setup.loading')}>
+          {[28, 20].map((w) => (
+            <li key={w} className="flex h-9 items-center gap-2.5">
+              <span className="kryo-radius kryo-shimmer size-3.5 shrink-0 bg-secondary" />
+              <span className="kryo-radius kryo-shimmer h-3 bg-secondary" style={{ width: `${w / 4}rem` }} />
+            </li>
+          ))}
+        </ul>
       ) : (
         <ul className="grid gap-1.5">
           {list.devices.map((d) => (

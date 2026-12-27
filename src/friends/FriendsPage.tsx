@@ -2,7 +2,7 @@ import { ProfileLink, TeamName } from '@/ui/TeamName'
 import { Face } from '@/ui/Face'
 import { leaves } from '@/ui/leave'
 export { Face }
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { useI18n } from '@/i18n'
 import {
   Ban,
@@ -528,6 +528,7 @@ export function FriendsPage({
               myId={myIdRef.current}
               nameOf={nameOf}
               onOpen={setSelected}
+              onProfile={profileOf}
               onNewGroup={() => setCreatingGroup(true)}
               onCompose={() => setComposing(true)}
               onMenu={(key, x, y) => {
@@ -568,16 +569,16 @@ export function FriendsPage({
                 </div>
               ) : null}
               {strangers.requests.length > 0 ? (
-                <PeopleGroup title={t('friends.page.messageRequests')} list={strangers.requests} unread={unread} selected={selected} onOpen={openFriend} />
+                <PeopleGroup title={t('friends.page.messageRequests')} list={strangers.requests} unread={unread} selected={selected} onOpen={openFriend} onProfile={profileOf} />
               ) : null}
               {favourites.length > 0 ? (
-                <FriendGroup title={t('friends.page.groupPinned')} list={favourites} unread={unread} selected={selected} onOpen={openFriend} onMenu={showMenu} />
+                <FriendGroup title={t('friends.page.groupPinned')} list={favourites} unread={unread} selected={selected} onOpen={openFriend} onProfile={profileOf} onMenu={showMenu} />
               ) : null}
               {inGame.length > 0 ? (
-                <FriendGroup title={t('friends.page.groupInGame')} list={inGame} unread={unread} selected={selected} onOpen={openFriend} onMenu={showMenu} />
+                <FriendGroup title={t('friends.page.groupInGame')} list={inGame} unread={unread} selected={selected} onOpen={openFriend} onProfile={profileOf} onMenu={showMenu} />
               ) : null}
               {online.length > 0 ? (
-                <FriendGroup title={t('friends.page.groupOnline')} list={online} unread={unread} selected={selected} onOpen={openFriend} onMenu={showMenu} />
+                <FriendGroup title={t('friends.page.groupOnline')} list={online} unread={unread} selected={selected} onOpen={openFriend} onProfile={profileOf} onMenu={showMenu} />
               ) : null}
               {offline.length > 0 || state.friends.length === 0 || (needle && others.length === 0) ? (
                 <FriendGroup
@@ -595,6 +596,7 @@ export function FriendsPage({
                   unread={unread}
                   selected={selected}
                   onOpen={openFriend}
+                  onProfile={profileOf}
                   onMenu={showMenu}
                   action={state.friends.length === 0 && !needle ? { label: t('friends.page.addFriend'), onClick: () => setAdding(true) } : undefined}
                 />
@@ -620,7 +622,7 @@ export function FriendsPage({
                 </div>
               ) : null}
               {strangers.chats.length > 0 ? (
-                <PeopleGroup title={t('friends.page.otherChats')} list={strangers.chats} unread={unread} selected={selected} onOpen={openFriend} />
+                <PeopleGroup title={t('friends.page.otherChats')} list={strangers.chats} unread={unread} selected={selected} onOpen={openFriend} onProfile={profileOf} />
               ) : null}
               {account.room && chatOn ? (
                 <button
@@ -1070,7 +1072,7 @@ function SelfCard({ account, chat, onProfile }: { account: Account; chat: ChatSt
             line.tone === 'on' ? 'text-success' : line.tone === 'wait' ? 'text-warning' : 'text-muted-foreground',
           )}
         >
-          <span className={cn('size-1.5 rounded-full', line.tone === 'on' ? 'bg-success' : line.tone === 'wait' ? 'bg-warning' : 'bg-muted-foreground')} />
+          <span className={cn('k-lamp size-1.5 rounded-full', line.tone === 'on' ? 'bg-success' : line.tone === 'wait' ? 'bg-warning' : 'bg-muted-foreground')} />
           {line.text}
         </span>
       </span>
@@ -1096,25 +1098,104 @@ function GroupTitle({ title, count }: { title: string; count?: number }) {
   )
 }
 
-function FriendRow({ f, label, sub }: { f: FriendFace & Partial<Pick<Friend, 'online' | 'playing'>>; label: string; sub?: string }) {
+type Person = FriendFace & Partial<Pick<Friend, 'online' | 'playing'>>
+
+function RowFace({ f, label }: { f: Person; label: string }) {
+  return (
+    <span className="relative block shrink-0">
+      <Face url={f.avatarUrl} name={label} className="size-7 text-[10px]" />
+      {f.playing || f.online ? (
+        <span className={cn('k-presence absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full border-2 border-card', f.playing ? 'bg-primary' : 'bg-success')} aria-hidden />
+      ) : null}
+    </span>
+  )
+}
+
+/**
+ * Someone's row in a list that opens a chat. The picture and the name go to
+ * their profile; the rest of the row is one button over its whole width that
+ * opens the chat. The three lie beside each other, never one inside another:
+ * the button is under the words, and only the links catch the pointer there.
+ */
+function PersonRow({
+  f,
+  label,
+  selected,
+  title,
+  onOpen,
+  onProfile,
+  onContextMenu,
+  bold,
+  sub,
+  aside,
+  end,
+  children,
+}: {
+  f: Person
+  label: string
+  selected: boolean
+  title?: string
+  onOpen: () => void
+  onProfile: (f: FriendFace) => void
+  onContextMenu?: (e: MouseEvent) => void
+  bold?: boolean
+  /** The line under the name: what they are doing, unless something else is given. */
+  sub?: ReactNode
+  /** At the end of the name's line. */
+  aside?: ReactNode
+  end?: ReactNode
+  /** Controls of the row's own, over the button. */
+  children?: ReactNode
+}) {
   const { t } = useI18n()
-  const dot = f.playing || f.online
-  const line = f.playing ? t('friends.status.playing', { title: f.playing.title }) : sub ?? (f.online ? t('friends.status.online') : null)
+  const words = useId()
+  const profile = t('chat.pane.profileOf', { name: label })
+  const line = sub ?? statusLine(f, t)
+  return (
+    <div className={cn('kryo-radius group relative flex items-center text-xs text-foreground transition-colors hover:bg-secondary', selected && 'bg-secondary')} onContextMenu={onContextMenu}>
+      <button type="button" onClick={onOpen} aria-current={selected ? 'true' : undefined} aria-labelledby={words} title={title} className="kryo-radius absolute inset-0 size-full" />
+      <span className="pointer-events-none relative flex min-h-10 min-w-0 grow items-center gap-2.5 px-2 py-1.5">
+        <ProfileLink username={f.username} onProfile={() => onProfile(f)} label={profile} className="kryo-pill pointer-events-auto shrink-0">
+          <RowFace f={f} label={label} />
+        </ProfileLink>
+        <span id={words} className="grid min-w-0 grow">
+          <span className="flex items-baseline justify-between gap-2">
+            {/* As wide as the name, so the empty part of the line still opens the chat. */}
+            <ProfileLink username={f.username} onProfile={() => onProfile(f)} label={profile} className={cn('kryo-radius pointer-events-auto min-w-0 truncate hover:underline', bold && 'font-bold')}>
+              <TeamName username={f.username}>{label}</TeamName>
+            </ProfileLink>
+            {aside}
+          </span>
+          {typeof line === 'string' ? <span className={cn('truncate text-[10px]', f.playing ? 'text-foreground/80' : 'text-muted-foreground')}>{line}</span> : line}
+        </span>
+        {end}
+      </span>
+      {children}
+    </div>
+  )
+}
+
+function statusLine(f: Person, t: ReturnType<typeof useI18n>['t']): string | null {
+  return f.playing ? t('friends.status.playing', { title: f.playing.title }) : f.online ? t('friends.status.online') : null
+}
+
+function RowName({ f, label, sub }: { f: Person; label: string; sub?: string }) {
+  const { t } = useI18n()
+  const line = f.playing ? statusLine(f, t) : sub ?? statusLine(f, t)
+  return (
+    <span className="grid min-w-0">
+      <span className="truncate"><TeamName username={f.username}>{label}</TeamName></span>
+      {line ? <span className={cn('truncate text-[10px]', f.playing ? 'text-foreground/80' : 'text-muted-foreground')}>{line}</span> : null}
+    </span>
+  )
+}
+
+/** Picture and name in one piece, inside a button that already goes to the profile. */
+function FriendRow({ f, label, sub }: { f: Person; label: string; sub?: string }) {
   return (
     <span className="flex min-w-0 items-center gap-2.5">
-      <span className="relative shrink-0">
-        <Face url={f.avatarUrl} name={label} className="size-7 text-[10px]" />
-        {dot ? (
-          <span
-            className={`absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full border-2 border-card ${f.playing ? 'bg-primary' : 'bg-success'}`}
-            aria-hidden
-          />
-        ) : null}
-      </span>
-      <span className="grid min-w-0">
-        <span className="truncate"><TeamName username={f.username}>{label}</TeamName></span>
-        {line ? <span className={cn('truncate text-[10px]', f.playing ? 'text-foreground/80' : 'text-muted-foreground')}>{line}</span> : null}
-      </span>
+      <RowFace f={f} label={label} />
+      <RowName f={f} label={label} sub={sub} />
     </span>
   )
 }
@@ -1126,6 +1207,7 @@ function FriendGroup({
   unread,
   selected,
   onOpen,
+  onProfile,
   onMenu,
   action,
 }: {
@@ -1135,6 +1217,7 @@ function FriendGroup({
   unread: Record<string, number>
   selected: string | null
   onOpen: (f: FriendFace) => void
+  onProfile: (f: FriendFace) => void
   onMenu: (f: Friend, x: number, y: number) => void
   action?: { label: string; onClick: () => void }
 }) {
@@ -1154,28 +1237,26 @@ function FriendGroup({
         </div>
       ) : null}
       {list.map((f) => (
-        <div
+        <PersonRow
           key={f.id}
-          className={cn('kryo-radius group relative flex items-center transition-colors hover:bg-secondary', selected === f.id && 'bg-secondary')}
+          f={f}
+          label={friendName(f)}
+          selected={selected === f.id}
+          title={f.nickname ? t('friends.page.nicknameTitle', { name: f.displayName || f.username, nickname: f.nickname }) : `@${f.username}`}
+          onOpen={() => onOpen(f)}
+          onProfile={onProfile}
           onContextMenu={(e) => {
             e.preventDefault()
             onMenu(f, e.clientX, e.clientY)
           }}
-        >
-          <button
-            type="button"
-            onClick={() => onOpen(f)}
-            aria-current={selected === f.id ? 'true' : undefined}
-            title={f.nickname ? t('friends.page.nicknameTitle', { name: f.displayName || f.username, nickname: f.nickname }) : `@${f.username}`}
-            className="flex min-w-0 grow items-center justify-between gap-2 px-2 py-1.5 text-left text-xs text-foreground"
-          >
-            <FriendRow f={f} label={friendName(f)} />
+          end={
             <span className="flex shrink-0 items-center gap-1 pr-7 text-muted-foreground">
               {unread[f.id] ? <Unread n={unread[f.id]!} /> : null}
               {f.muted ? <BellOff className="size-3" aria-label={t('friends.page.mutedIcon')} /> : null}
               {f.favourite ? <Star className="size-3 fill-current" aria-label={t('friends.page.pinnedIcon')} /> : null}
             </span>
-          </button>
+          }
+        >
           <button
             type="button"
             aria-label={t('friends.page.moreFor', { name: friendName(f) })}
@@ -1189,7 +1270,7 @@ function FriendGroup({
           >
             <Ellipsis className="size-3.5" />
           </button>
-        </div>
+        </PersonRow>
       ))}
     </div>
   )
@@ -1202,27 +1283,28 @@ function PeopleGroup({
   unread,
   selected,
   onOpen,
+  onProfile,
 }: {
   title: string
   list: FriendFace[]
   unread: Record<string, number>
   selected: string | null
   onOpen: (f: FriendFace) => void
+  onProfile: (f: FriendFace) => void
 }) {
   return (
     <div className="grid gap-0.5">
       <GroupTitle title={title} count={list.length} />
       {list.map((p) => (
-        <button
+        <PersonRow
           key={p.id}
-          type="button"
-          onClick={() => onOpen(p)}
-          aria-current={selected === p.id ? 'true' : undefined}
-          className={`kryo-radius flex items-center justify-between gap-2 px-2 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-secondary${selected === p.id ? ' bg-secondary' : ''}`}
-        >
-          <FriendRow f={p} label={friendName(p)} />
-          {unread[p.id] ? <Unread n={unread[p.id]!} /> : null}
-        </button>
+          f={p}
+          label={friendName(p)}
+          selected={selected === p.id}
+          onOpen={() => onOpen(p)}
+          onProfile={onProfile}
+          end={unread[p.id] ? <Unread n={unread[p.id]!} /> : null}
+        />
       ))}
     </div>
   )
@@ -1288,6 +1370,7 @@ function ChatsList({
   myId,
   nameOf,
   onOpen,
+  onProfile,
   onNewGroup,
   onCompose,
   onMenu,
@@ -1307,6 +1390,7 @@ function ChatsList({
   myId: string | null
   nameOf: (id: string) => string
   onOpen: (key: string) => void
+  onProfile: (f: FriendFace) => void
   onNewGroup: () => void
   onCompose: () => void
   /** Right-click on a conversation, at the pointer. */
@@ -1338,9 +1422,16 @@ function ChatsList({
         <div className="grid gap-0.5">
           <GroupTitle title={t('friends.page.messageRequests')} count={requests.length} />
           {requests.map((p) => (
-            <button key={p.id} type="button" onClick={() => onOpen(p.id)} onContextMenu={menuAt(p.id)} aria-current={selected === p.id ? 'true' : undefined} className={cn(row, selected === p.id && 'bg-secondary')}>
-              <FriendRow f={p} label={friendName(p)} sub={t('friends.chats.wantsToMessage')} />
-            </button>
+            <PersonRow
+              key={p.id}
+              f={p}
+              label={friendName(p)}
+              selected={selected === p.id}
+              sub={t('friends.chats.wantsToMessage')}
+              onOpen={() => onOpen(p.id)}
+              onProfile={onProfile}
+              onContextMenu={menuAt(p.id)}
+            />
           ))}
         </div>
       ) : null}
@@ -1359,32 +1450,45 @@ function ChatsList({
             )}
           </div>
         ) : null}
-        {rows.map((r) => (
-          <button key={r.key} type="button" onClick={() => onOpen(r.key)} onContextMenu={menuAt(r.key)} aria-current={selected === r.key ? 'true' : undefined} className={cn(row, selected === r.key && 'bg-secondary')}>
-            {r.group ? (
+        {rows.map((r) => {
+          const time = <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">{when(r.c.lastAt)}</span>
+          const last = (
+            <span className="flex items-center justify-between gap-2">
+              <span className={cn('truncate text-[11px]', r.n > 0 ? 'text-foreground' : 'text-muted-foreground')}>{preview(r.c.last, myId, nameOf, !!r.group, t)}</span>
+              {r.n ? <Unread n={r.n} /> : null}
+            </span>
+          )
+          if (r.face) {
+            return (
+              <PersonRow
+                key={r.key}
+                f={r.face}
+                label={r.name}
+                selected={selected === r.key}
+                bold={r.n > 0}
+                aside={time}
+                sub={last}
+                onOpen={() => onOpen(r.key)}
+                onProfile={onProfile}
+                onContextMenu={menuAt(r.key)}
+              />
+            )
+          }
+          return (
+            <button key={r.key} type="button" onClick={() => onOpen(r.key)} onContextMenu={menuAt(r.key)} aria-current={selected === r.key ? 'true' : undefined} className={cn(row, selected === r.key && 'bg-secondary')}>
               <span className="kryo-pill grid size-7 shrink-0 place-items-center bg-secondary">
                 <Users className="size-3.5 text-muted-foreground" aria-hidden />
               </span>
-            ) : (
-              <span className="relative shrink-0">
-                <Face url={r.face!.avatarUrl} name={r.name} className="size-7 text-[10px]" />
-                {r.face!.playing || r.face!.online ? (
-                  <span className={`absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full border-2 border-card ${r.face!.playing ? 'bg-primary' : 'bg-success'}`} aria-hidden />
-                ) : null}
+              <span className="grid min-w-0 grow">
+                <span className="flex items-baseline justify-between gap-2">
+                  <span className={cn('truncate', r.n > 0 && 'font-bold')}>{r.name}</span>
+                  {time}
+                </span>
+                {last}
               </span>
-            )}
-            <span className="grid min-w-0 grow">
-              <span className="flex items-baseline justify-between gap-2">
-                <span className={cn('truncate', r.n > 0 && 'font-bold')}><TeamName username={r.group ? null : r.face?.username}>{r.name}</TeamName></span>
-                <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">{when(r.c.lastAt)}</span>
-              </span>
-              <span className="flex items-center justify-between gap-2">
-                <span className={cn('truncate text-[11px]', r.n > 0 ? 'text-foreground' : 'text-muted-foreground')}>{preview(r.c.last, myId, nameOf, !!r.group, t)}</span>
-                {r.n ? <Unread n={r.n} /> : null}
-              </span>
-            </span>
-          </button>
-        ))}
+            </button>
+          )
+        })}
         {quiet.map((g) => (
           <button key={g.id} type="button" onClick={() => onOpen(groupTarget(g.id))} onContextMenu={menuAt(groupTarget(g.id))} aria-current={selected === groupTarget(g.id) ? 'true' : undefined} className={cn(row, selected === groupTarget(g.id) && 'bg-secondary')}>
             <span className="kryo-pill grid size-7 shrink-0 place-items-center bg-secondary">

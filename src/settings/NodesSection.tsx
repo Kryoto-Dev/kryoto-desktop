@@ -7,6 +7,15 @@ import { settingsApi, type Settings } from '@/lib/settings'
 import { takenLabel } from '@/lib/screenshots'
 import { useT } from '@/i18n'
 
+/** Where the directory came from, in words; src-tauri/src/nodes/directory.rs names the places. */
+function fromWords(from: string, t: ReturnType<typeof useT>): string {
+  if (from === 'kept') return t('settings.nodes.fromKept')
+  if (from === 'built in') return t('settings.nodes.fromBuiltIn')
+  if (from === 'a directory host') return t('settings.nodes.fromHost')
+  if (from === 'a node') return t('settings.nodes.fromNode')
+  return from
+}
+
 /**
  * Settings > Downloads > Kryoto Nodes: whether Kryoto's files and its catalog
  * may come from players' Kryoto Nodes (kryoto-node docs/NODES-SPEC.md), the
@@ -89,10 +98,10 @@ export function NodesSection({ s, set, onSaved }: { s: Settings; set: <K extends
       {problem ? <p className="text-[11px] text-destructive">{problem}</p> : null}
 
       {on ? (
-        <div className="kryo-radius grid gap-1 border border-border px-3 py-2 text-[11px] leading-relaxed text-muted-foreground" role="status">
+        <div className="kryo-radius grid gap-1.5 bg-card px-4 py-3 text-[11px] leading-relaxed text-muted-foreground" role="status">
           <p className="m-0">
             {dir
-              ? t('settings.nodes.directoryLine', { seq: dir.seq, from: dir.from, count: dir.nodes })
+              ? t('settings.nodes.directoryLine', { seq: dir.seq, from: fromWords(dir.from, t), count: dir.nodes })
               : t('settings.nodes.noDirectory')}
             {dir ? <span className={dir.stale ? 'text-warning' : undefined}> {dir.stale ? t('settings.nodes.stale') : t('settings.nodes.fresh')}</span> : null}
           </p>

@@ -323,7 +323,7 @@ export const LibraryHome = memo(function LibraryHome({
               ) : null}
               {running.has(g.id) ? (
                 <span className="kryo-pill absolute left-2 top-2 flex items-center gap-1 bg-background/90 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-success">
-                  <span className="kryo-blink size-1.5 rounded-full bg-success" />
+                  <span className="k-live kryo-blink size-1.5 rounded-full bg-success" />
                   {t('shell.menu.running')}
                 </span>
               ) : handingOff.has(g.id) ? (

@@ -48,8 +48,8 @@ export function TeamName({ username, children }: { username: string | null | und
 }
 
 /** Use around an identity, beside its actions, so a name never nests a link inside a button. */
-export function ProfileLink({ username, children, className, onProfile }: { username: string | null | undefined; children: ReactNode; className?: string; onProfile?: () => void }) {
+export function ProfileLink({ username, children, className, label, onProfile }: { username: string | null | undefined; children: ReactNode; className?: string; /** What it is called, when it shows a picture only. */ label?: string; onProfile?: () => void }) {
   if (!username || (!isTauri() && !isWeb())) return <span className={className}>{children}</span>
   const path = `/user/${encodeURIComponent(username)}`
-  return <a href={`https://kryo.to${path}`} className={className} onClick={event => { event.preventDefault(); if (onProfile) onProfile(); else openStorePage(path) }}>{children}</a>
+  return <a href={`https://kryo.to${path}`} className={className} title={label} aria-label={label} onClick={event => { event.preventDefault(); if (onProfile) onProfile(); else openStorePage(path) }}>{children}</a>
 }

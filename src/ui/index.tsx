@@ -909,7 +909,7 @@ export function AsciiBar({
       <PixelBar at={fraction} cells={cells} className="shrink!" />
       {showPct ? (
         <span className="w-12 text-right tabular-nums text-muted-foreground">
-          {fraction === null ? '···' : `${(fraction * 100).toFixed(fraction >= 0.995 ? 0 : 1)}%`}
+          {fraction === null ? null : `${(fraction * 100).toFixed(fraction >= 0.995 ? 0 : 1)}%`}
         </span>
       ) : null}
     </span>

@@ -161,7 +161,7 @@ fn make_view(app: &AppHandle) -> Result<(), String> {
         // The shell's own background, for the moment before the menu paints.
         // Opaque everywhere: see-through views drew dark pixels as clear on
         // WebKitGTK 2.54 (KB-0006). Linux cuts the corners as the view is drawn.
-        .background_color(Color(10, 10, 10, 255))
+        .background_color(Color(11, 11, 11, 255))
         .focused(false);
     let (position, size) = crate::placement::rect(0.0, 0.0, 320.0, 480.0, None);
     let view = window.add_child(builder, position, size).map_err(|e| e.to_string())?;

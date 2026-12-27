@@ -291,7 +291,7 @@ fn with_profile<R: Runtime>(app: &AppHandle<R>, builder: WebviewBuilder<R>, prof
     let dir = app.path().app_local_data_dir().map_err(|e| e.to_string())?.join(profile.dir());
     let builder = builder
         .data_directory(dir)
-        .background_color(tauri::window::Color(10, 10, 10, 255))
+        .background_color(tauri::window::Color(11, 11, 11, 255))
         .zoom_hotkeys_enabled(true)
         .devtools(cfg!(debug_assertions));
     #[cfg(windows)]
@@ -1182,7 +1182,7 @@ pub mod player {
             .map_err(|e| format!("could not open the mini player ({e})"))?;
         let _ = window.set_position(PhysicalPosition::new(x, y));
         let _ = window.set_size(PhysicalSize::new(w.max(260) as u32, h.max(180) as u32));
-        let bar = WebviewBuilder::new(BAR, WebviewUrl::default()).background_color(tauri::window::Color(10, 10, 10, 255)).focused(false);
+        let bar = WebviewBuilder::new(BAR, WebviewUrl::default()).background_color(tauri::window::Color(11, 11, 11, 255)).focused(false);
         // The video first: a view made later lies above it, and the bar has to.
         let made = media_view(&app, &window, MEDIA, first)
             .and_then(|_| window.add_child(bar, PhysicalPosition::new(0, 0), PhysicalSize::new(w.max(1) as u32, BAR_HEIGHT as u32)).map_err(|e| e.to_string()));
@@ -1207,7 +1207,7 @@ pub mod player {
             _ => {}
         });
         layout(&app);
-        let _ = window.set_background_color(Some(tauri::window::Color(10, 10, 10, 255)));
+        let _ = window.set_background_color(Some(tauri::window::Color(11, 11, 11, 255)));
         #[cfg(windows)]
         outline(&window);
         let _ = window.show();

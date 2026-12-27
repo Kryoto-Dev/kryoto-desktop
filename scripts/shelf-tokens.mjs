@@ -5,7 +5,7 @@
 //   node scripts/shelf-tokens.mjs --check   fails when they differ from what kryo.to makes
 //
 // kryo.to is looked for beside this repository (KRYO_TO_DIR, ../kryo.to, then
-// ../kryo.to-shelf). Without it (CI checks out this repository alone) the
+// ../kryo.to-rc). Without it (CI checks out this repository alone) the
 // check says so and passes: the files are committed, so the app builds anyway.
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -17,7 +17,7 @@ const css = path.join(here, 'src', 'styles', 'shelf-tokens.css')
 const json = path.join(here, 'src', 'styles', 'shelf-tokens.json')
 const check = process.argv.includes('--check')
 
-const candidates = [process.env.KRYO_TO_DIR, path.join(here, '..', 'kryo.to'), path.join(here, '..', 'kryo.to-shelf')].filter(Boolean)
+const candidates = [process.env.KRYO_TO_DIR, path.join(here, '..', 'kryo.to'), path.join(here, '..', 'kryo.to-rc')].filter(Boolean)
 const site = candidates.find((dir) => fs.existsSync(path.join(dir, 'scripts', 'shelf-tokens.mjs')))
 if (!site) {
   console.log('shelf-tokens: kryo.to is not beside this repository; the committed tokens are kept as they are.')

@@ -116,7 +116,9 @@ export function ChatSecurity({ onClose }: { onClose: () => void }) {
           {t('chat.security.keyBackupAbout')}
         </p>
         {backup == null ? (
-          <p className="text-xs text-muted-foreground">{t('chat.security.checking')}</p>
+          <p className="flex h-4 items-center" aria-busy="true" aria-label={t('chat.security.checking')}>
+            <span className="kryo-radius kryo-shimmer h-3 w-40 bg-secondary" />
+          </p>
         ) : backup.exists ? (
           <p className="text-xs text-foreground">
             {t('chat.security.backedUp', { date: day(backup.updatedAtMs, t) })}

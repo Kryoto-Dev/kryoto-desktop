@@ -77,7 +77,7 @@ export function Splash({ onRevealed }: { onRevealed: () => void }) {
     onRevealed()
   }, [lit, missing, prompting, onRevealed])
   return (
-    <Box className="bg-black">
+    <Box>
       <SplashScene onRevealed={() => setLit(true)} raised={prompting} />
       {prompting ? (
         <div className="no-drag kryo-in absolute inset-x-0 bottom-6 grid place-items-center px-6">
@@ -194,7 +194,7 @@ export function Welcome({
   const name = account ? account.displayName || account.username : ''
 
   return (
-    <Box className="bg-black">
+    <Box>
       <CoverWall />
       {/* Kryoto Desktop Preview: Report reaches here too, signed in or not (sign-in is what breaks most). */}
       <div className="no-drag absolute right-[76px] top-2.5 z-20">

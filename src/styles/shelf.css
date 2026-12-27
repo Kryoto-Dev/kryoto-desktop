@@ -22,7 +22,7 @@
 
    Monochrome: no hue in the chrome; a state is an icon, a word and lightness.
    Motion is ASCII only: no shimmer, sweep, ripple, sparks or glow; a picture's
-   reveal is a plain fade or unblur. Glass is CSS inside an opaque window, never
+   reveal is its cells switching on (motion.css). Glass is CSS inside an opaque window, never
    a see-through one (WebKitGTK 2.54 draws dark pixels clear, KB-0006).
 --------------------------------------------------------------------------- */
 @import './shelf-tokens.css';
@@ -55,8 +55,20 @@
   font-size: var(--shelf-type-eyebrow-size);
   line-height: var(--shelf-type-eyebrow-line);
   font-weight: var(--shelf-type-eyebrow-weight);
-  letter-spacing: var(--shelf-type-eyebrow-tracking);
-  color: var(--muted-foreground);
+  /* Sentence case and full ink, as every other name on the screen. */
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--foreground);
+}
+/* Nothing under 11px: what Classic sets in tiny capitals reads as words here. */
+:root[data-design='shelf'] .text-\[9px\] {
+  font-size: 11px;
+}
+:root[data-design='shelf'] .text-\[10px\] {
+  font-size: 12px;
+}
+:root[data-design='shelf'] .text-\[11px\] {
+  font-size: 13px;
 }
 :root[data-design='shelf'] .k-caption {
   font-size: var(--shelf-type-caption-size);
@@ -243,15 +255,16 @@
   color: var(--primary-foreground);
 }
 :root[data-design='shelf'] .k-stat__value {
-  font-size: 1.0625rem;
-  font-weight: 600;
+  font-size: 1.25rem;
+  line-height: 1.625rem;
+  font-weight: 700;
   letter-spacing: -0.01em;
 }
 
 /* ── Surfaces: cards, panels, dialogs ───────────────────── */
 
 :root[data-design='shelf'] .k-card {
-  border-radius: var(--shelf-radius-lg);
+  border-radius: var(--shelf-radius-card);
   padding: var(--shelf-pad-panel);
   box-shadow: var(--shelf-shadow-1);
 }
@@ -522,6 +535,42 @@
 
 :root[data-design='shelf'] :is(.k-progress > span:first-child, .k-bar__track) {
   color: var(--info);
+}
+/* In square cells, as Kryoto Node draws it: 6px and a gap of one. */
+:root[data-design='shelf'] .k-bar__track {
+  height: 7px;
+  min-height: 7px;
+  border-radius: 0;
+  mask: repeating-linear-gradient(90deg, #000 0 6px, transparent 6px 7px);
+}
+/* The cells are the edge: no dissolving front inside them. */
+:root[data-design='shelf'] .k-bar__track .kx-fill:not(.kx-fill--run) {
+  mask-image: none;
+}
+
+/* ── Lamps: a square, steady ────────────────────────────── */
+
+/* Ink where something runs; nothing blinks, because nothing is wrong. */
+:root[data-design='shelf'] :is(.k-live, .k-lamp) {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border-radius: 0;
+  animation: none;
+}
+:root[data-design='shelf'] .k-live {
+  background: var(--foreground);
+}
+/* On a picture, the same square with an edge of its own. */
+:root[data-design='shelf'] .k-presence {
+  border-radius: 0;
+}
+
+/* ── Panels: their own grey says where they end ─────────── */
+
+/* On the Black palette a panel is as black as the page, so it keeps its line. */
+:root[data-design='shelf']:not([data-palette='oled']) .k-card {
+  border-color: transparent;
 }
 
 /* ── Images: in-between states ──────────────────────────── */
