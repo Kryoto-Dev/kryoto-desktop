@@ -28,7 +28,7 @@ pub fn spki_sha256(cert: &CertificateDer<'_>) -> Option<[u8; 32]> {
 impl ServerCertVerifier for Pinned {
     fn verify_server_cert(&self, end_entity: &CertificateDer<'_>, _intermediates: &[CertificateDer<'_>], _name: &ServerName<'_>, _ocsp: &[u8], _now: UnixTime) -> Result<ServerCertVerified, Error> {
         match spki_sha256(end_entity) {
-            Some(got) if ring::constant_time::verify_slices_are_equal(&got, &self.spki_sha256).is_ok() => Ok(ServerCertVerified::assertion()),
+            Some(got) if got == self.spki_sha256 => Ok(ServerCertVerified::assertion()),
             Some(_) => Err(Error::General("the node's key is not the one its certificate names".into())),
             None => Err(Error::General("the node's certificate does not read".into())),
         }

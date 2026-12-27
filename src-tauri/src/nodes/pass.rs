@@ -49,8 +49,8 @@ pub async fn renew<R: Runtime>(app: &AppHandle<R>) {
     let held = tauri::async_runtime::spawn_blocking(vault::read).await.unwrap_or_default();
     let fresh = held.pass.is_some() && held.pass_not_after > super::now() + RENEW_BEFORE;
     let signed_in = crate::phone::signed_in(app);
-    // A signed-in player with a guest's pass (no bundle keys) asks again.
-    if fresh && !(signed_in && held.bundle_keys.iter().all(|k| k.not_after <= super::now())) {
+    // A player who signed in since holding a guest's pass asks again (for the bundle keys).
+    if fresh && !(signed_in && held.pass_guest) {
         return;
     }
     let Some(seed) = tauri::async_runtime::spawn_blocking(session_seed).await.ok().flatten() else { return };
@@ -60,20 +60,28 @@ pub async fn renew<R: Runtime>(app: &AppHandle<R>) {
         Err(e) => return crate::logging::info("nodes", &format!("no new pass: {e}")),
     };
     if !(200..300).contains(&status) {
-        return crate::logging::info("nodes", &format!("no new pass: kryo.to answered {status}"));
+        let wait = body["retry_after"].as_u64().or_else(|| body["retryAfter"].as_u64());
+        return crate::logging::info("nodes", &format!("no new pass: kryo.to answered {status} {}{}", body["error"].as_str().unwrap_or(""), wait.map(|w| format!(" (again in {w} s)")).unwrap_or_default()));
     }
     let Ok(pass) = serde_json::from_value::<Envelope>(body["pass"].clone()) else {
         return crate::logging::warn("nodes", "kryo.to's pass does not read");
     };
     // Checked when a directory is held (its keys); taken as it is otherwise,
     // since only nodes need to trust it and they check it themselves.
-    let not_after = match super::directory::current() {
+    let (not_after, guest) = match super::directory::current() {
         Some(d) => match Pass::check(&pass, &d.checked.keys, super::now()) {
-            Ok(p) if p.session == public => p.not_after,
+            Ok(p) if p.session == public => (p.not_after, p.guest),
             Ok(_) => return crate::logging::warn("nodes", "kryo.to's pass is for another session key"),
             Err(e) => return crate::logging::warn("nodes", &format!("kryo.to's pass was refused: {e}")),
         },
-        None => body["notAfter"].as_u64().or_else(|| body["not_after"].as_u64()).unwrap_or(super::now() + 86_400),
+        // No directory to check it with: only nodes need to trust it, and they check it themselves.
+        None => {
+            let p = nodes::Envelope::verified_bytes(&pass, &pass.signer().into_iter().collect::<Vec<_>>()).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
+            let Some(p) = p.filter(|p| p["t"] == "pass" && p["session"].as_str() == Some(public.as_str())) else {
+                return crate::logging::warn("nodes", "kryo.to's pass does not read");
+            };
+            (body["not_after"].as_u64().or_else(|| body["notAfter"].as_u64()).or_else(|| p["not_after"].as_u64()).unwrap_or(super::now() + 86_400), p["guest"].as_bool().unwrap_or(false))
+        }
     };
     let keys: Vec<BundleKey> = serde_json::from_value::<Vec<BundleKey>>(body["bundle_keys"].clone())
         .or_else(|_| serde_json::from_value::<Vec<BundleKey>>(body["bundleKeys"].clone()))
@@ -86,6 +94,7 @@ pub async fn renew<R: Runtime>(app: &AppHandle<R>) {
         vault::update(|v| {
             v.pass = Some(pass);
             v.pass_not_after = not_after;
+            v.pass_guest = guest;
             // New keys added; old ones kept until they end, so a bundle made
             // just before a key change still opens.
             for k in keys {
@@ -98,6 +107,12 @@ pub async fn renew<R: Runtime>(app: &AppHandle<R>) {
     })
     .await;
     *BUNDLE.lock().unwrap_or_else(|p| p.into_inner()) = None;
+}
+
+/// The pass itself, while it holds: receipts go to kryo.to with it.
+pub fn envelope() -> Option<Envelope> {
+    let v = vault::read();
+    v.pass.filter(|_| v.pass_not_after > super::now())
 }
 
 /// Sign a receipt with the session key.
@@ -121,8 +136,7 @@ pub async fn game_key<R: Runtime>(app: &AppHandle<R>, slug: &str) -> Option<Game
     let object = super::directory::current()?.checked.catalog.as_ref()?.keys.clone()?;
     {
         let held = BUNDLE.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some((name, games)) = held.as_ref().filter(|(name, _)| *name == object) {
-            let _ = name;
+        if let Some((_, games)) = held.as_ref().filter(|(name, _)| *name == object) {
             return games.get(slug).and_then(|k| GameKey::from_hex(k));
         }
     }

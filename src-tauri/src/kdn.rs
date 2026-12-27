@@ -274,14 +274,27 @@ async fn way_now<R: Runtime>(app: &AppHandle<R>, client: &reqwest::Client, row: 
     let before = |kdn: Option<KdnRelease>| kdn.map_or(Way::Archive, Way::Kdn);
     // No key to trust, nothing to install: kryo.to is not even asked.
     let Some(slug) = row.slug.as_deref().filter(|_| !trusted_keys().is_empty()) else { return Way::Archive };
-    let Some(listing) = downloads::game_listing(app, client, slug).await else { return before(row.kdn.clone()) };
+    let listing = match downloads::game_listing(app, client, slug).await {
+        Some(l) => l,
+        // kryo.to does not answer: a fresh install can still come from the
+        // nodes, with the listing from the catalog's copy.
+        None => match crate::nodes::mirror::listing(app, slug).await.filter(|_| row.kdn.is_none()) {
+            Some(l) => l,
+            None => return before(row.kdn.clone()),
+        },
+    };
     let listed = match &row.addon_release {
         Some(id) => listed_addon(&listing, |l| l.release == *id),
         None => listed_in(&listing, row.release.as_deref()),
     };
     let Some(listed) = listed else { return Way::Archive };
     match access(app, slug, &listed).await {
-        Ok(Access::Granted(kdn)) => Way::Kdn(kdn),
+        Ok(Access::Granted(kdn)) => {
+            // Kept for a day kryo.to is down (nodes/vault.rs).
+            let (s, k) = (slug.to_string(), kdn.game_key.clone());
+            tauri::async_runtime::spawn_blocking(move || crate::nodes::vault::keep_game_key(&s, &k));
+            Way::Kdn(kdn)
+        }
         Ok(Access::Refused(locked)) => Way::Refused(locked),
         // Passing trouble: a KDN install already under way carries on with
         // what it had (its token is asked for again when it runs out).
@@ -289,10 +302,23 @@ async fn way_now<R: Runtime>(app: &AppHandle<R>, client: &reqwest::Client, row: 
             crate::logging::warn("kdn", &format!("{slug}: {e}"));
             match row.kdn.clone().filter(|k| k.manifest_id == listed.manifest_id) {
                 Some(kdn) => Way::Kdn(kdn),
-                None => Way::Busy(e),
+                None => match from_nodes_alone(app, slug, &listed).await {
+                    Some(kdn) => Way::Kdn(kdn),
+                    None => Way::Busy(e),
+                },
             }
         }
     }
+}
+
+/// A release kryo.to cannot hand out now (it does not answer), from the nodes
+/// alone: the game's key kept on this PC or in the key bundle (nodes/pass.rs),
+/// the manifest and every object from the nodes that hold them.
+async fn from_nodes_alone<R: Runtime>(app: &AppHandle<R>, slug: &str, listed: &Listed) -> Option<KdnRelease> {
+    crate::nodes::source::NodeSource::for_download(app)?;
+    let key = crate::nodes::pass::game_key(app, slug).await?;
+    crate::logging::info("kdn", &format!("{slug}: kryo.to does not answer; from Kryoto Nodes alone"));
+    Some(KdnRelease { release: listed.release.clone(), manifest_id: listed.manifest_id.clone(), game_key: key.hex(), ..KdnRelease::default() })
 }
 
 /// Start `release` (its id or version on kryo.to; none: the current one) when
@@ -386,6 +412,13 @@ pub fn kept_manifest<R: Runtime>(app: &AppHandle<R>, id: &str) -> Option<Manifes
     (got == id).then_some(m)
 }
 
+/// The game's key a kept manifest was opened with (64 hex), for the nodes'
+/// vault (nodes/vault.rs): the game installs again with kryo.to down.
+pub fn kept_key<R: Runtime>(app: &AppHandle<R>, id: &str) -> Option<String> {
+    let text = std::fs::read_to_string(manifests_dir(app)?.join(format!("{id}.key"))).ok()?;
+    GameKey::from_hex(text.trim()).map(|k| k.hex())
+}
+
 /// Kept manifests no installed game, no update that can be undone and no
 /// download needs any more.
 fn prune_manifests<R: Runtime>(app: &AppHandle<R>) {
@@ -410,21 +443,34 @@ async fn fetch_manifest<R: Runtime>(app: &AppHandle<R>, client: &reqwest::Client
             return Ok(m);
         }
     }
-    // What a row remembers has no address: that one ends, so kryo.to is asked each time.
-    if kdn.manifest.is_empty() {
-        return Err("Could not fetch the release's file list: no answer.".into());
-    }
+    // What a row remembers has no address: that one ends, so kryo.to is asked
+    // each time, and the nodes when it has none or it fails.
     let mut failures = 0;
-    let bytes = loop {
-        match manifest_bytes(client, kdn).await {
-            Ok(b) => break b,
-            Err(Trouble::Network(e)) if failures < 4 => {
-                failures += 1;
-                crate::logging::warn("kdn", &format!("the file list did not arrive ({e}); trying again"));
-                tokio::time::sleep(Duration::from_secs(downloads::backoff(failures))).await;
+    let mut trouble = "no answer".to_string();
+    let from_store = if kdn.manifest.is_empty() {
+        None
+    } else {
+        loop {
+            match manifest_bytes(client, kdn).await {
+                Ok(b) => break Some(b),
+                Err(Trouble::Network(e)) if failures < 4 => {
+                    failures += 1;
+                    crate::logging::warn("kdn", &format!("the file list did not arrive ({e}); trying again"));
+                    tokio::time::sleep(Duration::from_secs(downloads::backoff(failures))).await;
+                }
+                Err(e) => {
+                    trouble = e.to_string();
+                    break None;
+                }
             }
-            Err(e) => return Err(format!("Could not fetch the release's file list: {e}.")),
         }
+    };
+    let bytes = match from_store {
+        Some(b) => b,
+        None => match manifest_from_nodes(app, kdn).await {
+            Some(b) => b,
+            None => return Err(format!("Could not fetch the release's file list: {trouble}.")),
+        },
     };
     let (app, kdn) = (app.clone(), kdn.clone());
     blocking(move || {
@@ -444,12 +490,49 @@ async fn fetch_manifest<R: Runtime>(app: &AppHandle<R>, client: &reqwest::Client
     .await?
 }
 
+/// The signed manifest from the nodes that hold `manifests/<id>.kdnm`, best
+/// first; taken only once it opens with kryo.to's keys and is the one named.
+async fn manifest_from_nodes<R: Runtime>(app: &AppHandle<R>, kdn: &KdnRelease) -> Option<Vec<u8>> {
+    let nodes = crate::nodes::source::NodeSource::for_download(app)?;
+    let key = format!("manifests/{}.kdnm", kdn.manifest_id);
+    let game_key = GameKey::from_hex(&kdn.game_key)?;
+    while let Some(hit) = nodes.pick(&key).await {
+        let mut req = hit.client.get(&hit.url);
+        if let Some(pass) = &hit.pass {
+            req = req.header(reqwest::header::AUTHORIZATION, pass);
+        }
+        let node = hit.node.clone();
+        let got = manifest_body(req).await;
+        drop(hit);
+        match got {
+            Ok(bytes) => {
+                let (b, id, k) = (bytes.clone(), kdn.manifest_id.clone(), game_key.clone());
+                if blocking(move || Manifest::open(&b, &trusted_keys(), &k).is_ok_and(|(_, got)| got == id)).await.unwrap_or(false) {
+                    nodes.served(&node, &key, bytes.len() as u64);
+                    nodes.finish(app);
+                    return Some(bytes);
+                }
+                nodes.damaged(&node, &key);
+                nodes.pass_over(&node, &key, None);
+            }
+            Err(Trouble::Missing) => nodes.pass_over(&node, &key, None),
+            Err(e) => nodes.pass_over(&node, &key, Some(&e.to_string())),
+        }
+    }
+    nodes.finish(app);
+    None
+}
+
 /// The manifest's bytes, never more than a manifest can be.
 async fn manifest_bytes(client: &reqwest::Client, kdn: &KdnRelease) -> Result<Vec<u8>, Trouble> {
     let mut req = client.get(&kdn.manifest);
     if let Some(t) = &kdn.token {
         req = req.bearer_auth(t);
     }
+    manifest_body(req).await
+}
+
+async fn manifest_body(req: reqwest::RequestBuilder) -> Result<Vec<u8>, Trouble> {
     let mut res = answered(req).await?;
     if res.status().as_u16() != 200 {
         return Err(Trouble::of_status(res.status().as_u16()));
@@ -687,7 +770,9 @@ fn objects_body(kdn: &KdnRelease, keys: &[String]) -> serde_json::Value {
 
 /// How a release's objects are found when it has no `store` of its own.
 fn links_of<R: Runtime>(app: &AppHandle<R>, kdn: &KdnRelease) -> Option<Arc<Links>> {
-    if !kdn.store.is_empty() {
+    // No route on kryo.to to sign links (a release taken from the catalog's
+    // copy while kryo.to is down): the nodes alone.
+    if !kdn.store.is_empty() || kdn.objects.is_empty() {
         return None;
     }
     let (app, url, kdn) = (app.clone(), format!("{}{}", downloads::listing_base(app), kdn.objects), kdn.clone());
@@ -718,6 +803,9 @@ pub struct Line {
     pub limiter: Arc<Limiter>,
     pub stop: Arc<AtomicU8>,
     pub counters: Arc<Counters>,
+    /// Kryoto Nodes that hold the release's objects, asked before Mocha
+    /// (nodes/source.rs); none when they are off or the directory names none.
+    pub nodes: Option<Arc<crate::nodes::source::NodeSource>>,
 }
 
 impl Line {
@@ -847,6 +935,17 @@ fn still_needed(install: &Install, mut fetch: Fetch) -> Option<Fetch> {
 }
 
 async fn fetch_with_retries(install: &Arc<Install>, line: &Line, mut fetch: Fetch, damaged: &AtomicU64) -> Result<(), Trouble> {
+    // The nodes that hold this object first; Mocha for whatever they did not send.
+    if let Some(nodes) = &line.nodes {
+        match from_nodes(install, line, nodes, fetch).await? {
+            Some(rest) => fetch = rest,
+            None => return Ok(()),
+        }
+    }
+    // No Mocha for this download (kryo.to cannot be reached): the nodes were all there was.
+    if line.store.is_empty() && line.links.is_none() {
+        return Err(Trouble::Refused("kryo.to cannot be reached and no Kryoto Node that answered has this piece of the game. What arrived is kept: press Retry to carry on.".into()));
+    }
     let mut failures = 0u32;
     // This object's link was asked for again, and nothing has come since.
     let mut renewed = false;
@@ -914,6 +1013,12 @@ async fn fetch_one(install: &Arc<Install>, line: &Line, link: Option<&Link>, fet
     }
     line.counters.requests.fetch_add(1, Ordering::SeqCst);
     let res = answered(req).await?;
+    receive(install, line, res, fetch, damaged).await.map(|_| ())
+}
+
+/// The chunks in a ranged answer, each opened, checked and written as soon as
+/// its bytes are in. The sealed bytes taken.
+async fn receive(install: &Arc<Install>, line: &Line, res: reqwest::Response, fetch: &Fetch, damaged: &AtomicU64) -> Result<u64, Trouble> {
     let code = res.status().as_u16();
     // 200 is the whole object: right only when that is what was asked for.
     let whole = code == 200 && fetch.offset == 0 && res.content_length() == Some(fetch.len);
@@ -923,6 +1028,7 @@ async fn fetch_one(install: &Arc<Install>, line: &Line, link: Option<&Link>, fet
     if code != 206 && !whole {
         return Err(Trouble::of_status(code));
     }
+    let mut taken = 0u64;
     let mut stream = res.bytes_stream();
     // `buf` starts `at` bytes into the range.
     let (mut buf, mut at) = (Vec::<u8>::new(), 0u64);
@@ -954,6 +1060,7 @@ async fn fetch_one(install: &Arc<Install>, line: &Line, link: Option<&Link>, fet
             match blocking(move || i.accept(c, &sealed)).await.map_err(Trouble::Disk)? {
                 Ok(_) => {
                     line.counters.received.fetch_add(u64::from(len), Ordering::SeqCst);
+                    taken += u64::from(len);
                 }
                 Err(kryoto_depot::Error::BadChunk(_)) => {
                     damaged.fetch_add(1, Ordering::SeqCst);
@@ -965,7 +1072,58 @@ async fn fetch_one(install: &Arc<Install>, line: &Line, link: Option<&Link>, fet
         // Time spent held back by the speed limit is not a silent server.
         last_data = Instant::now();
     }
-    Ok(())
+    Ok(taken)
+}
+
+/// `fetch` from the nodes that hold its object, best first: a 404 or a
+/// failure passes on to the next holder, a damaged chunk passes the node over
+/// (and is told to kryo.to). What is still missing when none is left, for
+/// Mocha; None when it all came.
+async fn from_nodes(install: &Arc<Install>, line: &Line, nodes: &crate::nodes::source::NodeSource, mut fetch: Fetch) -> Result<Option<Fetch>, Trouble> {
+    loop {
+        if line.stopped() {
+            return Err(Trouble::Stopped);
+        }
+        if !nodes.has_holder(&fetch.key) {
+            return Ok(Some(fetch));
+        }
+        let hit = tokio::select! {
+            hit = nodes.pick(&fetch.key) => hit,
+            () = async { while !line.stopped() { tokio::time::sleep(Duration::from_millis(250)).await } } => return Err(Trouble::Stopped),
+        };
+        let Some(hit) = hit else { return Ok(Some(fetch)) };
+        let mut req = hit.client.get(&hit.url).header(reqwest::header::RANGE, format!("bytes={}-{}", fetch.offset, fetch.offset + fetch.len - 1));
+        if let Some(pass) = &hit.pass {
+            req = req.header(reqwest::header::AUTHORIZATION, pass);
+        }
+        line.counters.requests.fetch_add(1, Ordering::SeqCst);
+        let bad = AtomicU64::new(0);
+        let got = match answered(req).await {
+            Ok(res) => receive(install, line, res, &fetch, &bad).await,
+            Err(e) => Err(e),
+        };
+        let node = hit.node.clone();
+        drop(hit);
+        match &got {
+            Ok(taken) => nodes.served(&node, &fetch.key, *taken),
+            Err(Trouble::Stopped) => return Err(Trouble::Stopped),
+            Err(Trouble::Disk(e)) => return Err(Trouble::Disk(e.clone())),
+            Err(Trouble::Missing) => nodes.pass_over(&node, &fetch.key, None),
+            Err(e) => nodes.pass_over(&node, &fetch.key, Some(&e.to_string())),
+        }
+        if bad.load(Ordering::SeqCst) > 0 {
+            nodes.damaged(&node, &fetch.key);
+            nodes.pass_over(&node, &fetch.key, None);
+        }
+        match still_needed(install, fetch) {
+            Some(f) => fetch = f,
+            None => return Ok(None),
+        }
+        // A node that sent part of it and then stopped: the next holder for the rest.
+        if got.is_ok() {
+            nodes.pass_over(&node, &fetch.key, None);
+        }
+    }
 }
 
 /* ── the download row ───────────────────────────────────────── */
@@ -1612,7 +1770,10 @@ async fn fetch_into<R: Runtime>(
         let (limiter, _governor) = crate::download_rules::govern(app, id, flag);
         let counters = Arc::new(Counters::default());
         let _reporter = Reporter::start(app, id, &install, &counters);
-        let mut line = Line { client: client.clone(), store: kdn.store.clone(), token: kdn.token.clone(), links: links_of(app, kdn), connections, limiter, stop: flag.clone(), counters };
+        let nodes = crate::nodes::source::NodeSource::for_download(app);
+        // Receipts for what the nodes sent, however this ends.
+        let _receipts = NodesDone(nodes.clone(), app.clone());
+        let mut line = Line { client: client.clone(), store: kdn.store.clone(), token: kdn.token.clone(), links: links_of(app, kdn), connections, limiter, stop: flag.clone(), counters, nodes };
         let mut refreshes = 0;
         loop {
             let before = line.counters.received.load(Ordering::SeqCst);
@@ -1647,6 +1808,18 @@ async fn fetch_into<R: Runtime>(
         blocking(move || i.finish()).await?.map_err(|e| downloads::explain_os_error(e.to_string()))?;
     }
     Ok(())
+}
+
+/// After a download from nodes, however it ended: the receipts and the
+/// damaged-data reports go to kryo.to (nodes/source.rs `finish`).
+struct NodesDone<R: Runtime>(Option<Arc<crate::nodes::source::NodeSource>>, AppHandle<R>);
+
+impl<R: Runtime> Drop for NodesDone<R> {
+    fn drop(&mut self) {
+        if let Some(n) = &self.0 {
+            n.finish(&self.1);
+        }
+    }
 }
 
 /// Downloaded while the game plays: it goes in once the game closes, and the
@@ -2127,7 +2300,9 @@ async fn verify<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame, stop: &Arc<A
             limiter: Arc::new(Limiter::new(settings.speed_limit_mb)),
             stop: stop.clone(),
             counters: Arc::new(Counters::default()),
+            nodes: crate::nodes::source::NodeSource::for_download(app),
         };
+        let _receipts = NodesDone(line.nodes.clone(), app.clone());
         let watch = {
             let (app, install, id) = (app.clone(), install.clone(), game.id.clone());
             AbortOnDrop(tokio::spawn(async move {
@@ -2474,6 +2649,7 @@ mod tests {
             limiter: Arc::new(Limiter::new(limit_mb)),
             stop: Arc::new(AtomicU8::new(RUN)),
             counters: Arc::new(Counters::default()),
+            nodes: None,
         }
     }
 
@@ -3374,4 +3550,180 @@ mod tests {
         now.remove("data/new.pak");
         assert_eq!(now, hashes(&dir("v3")));
     }
+
+    /* ── Kryoto Nodes: stand-in nodes over pinned TLS ─────────── */
+
+    /// A self-signed P-256 certificate and its key, made with openssl for these
+    /// tests only (`openssl req -x509 -newkey ec ...`); its SPKI SHA-256 is NODE_PIN.
+    const NODE_CERT: &str = "MIIBcTCCARagAwIBAgIUCAZrbz0cIEm3GpZMnZ42K8juWrQwCgYIKoZIzj0EAwIwHjEcMBoGA1UEAwwTa3J5b3RvLW5vZGUtc3RhbmRpbjAeFw0yNjEyMjYyMzQ5MjRaFw0zNjEyMjMyMzQ5MjRaMB4xHDAaBgNVBAMME2tyeW90by1ub2RlLXN0YW5kaW4wWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAS7M8YP64HDgK+6v+1iwc/ihgvuJhx1tZRCYSofYHzfNi/lFYj92K8b4tUcuGFFpNJ31iAlGGb+W6p/3C07WQd+ozIwMDAdBgNVHQ4EFgQUeG/3DCR1e2Rp/DcbjAbrc/9lhHYwDwYDVR0TAQH/BAUwAwEB/zAKBggqhkjOPQQDAgNJADBGAiEA6Hy6Zd3gQbB3ueddmnKy3LF7Uwkhl1BErbCBkqFcKH8CIQCeH3TJPfxWOpxkE6zzvGOwXY/FezpkfJYbN603YJahFg==";
+    const NODE_KEY: &str = "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQg/Adzh6JDzcNldwgE7bWZPZbza2UuvQs8nBETy/n+f/ihRANCAAS7M8YP64HDgK+6v+1iwc/ihgvuJhx1tZRCYSofYHzfNi/lFYj92K8b4tUcuGFFpNJ31iAlGGb+W6p/3C07WQd+";
+    const NODE_PIN: &str = "22dd05359f9b46db97f0044d1f2cee4624e98b22d9aaf58b5ea45facd94d9f10";
+
+    #[derive(Clone, Copy, PartialEq)]
+    enum NodeAct {
+        /// Every object, rightly.
+        Good,
+        /// 404 for everything: its copy is missing.
+        Missing,
+        /// A byte of every answer flipped.
+        Damaged,
+    }
+
+    /// A stand-in Kryoto Node: HTTPS with the self-signed certificate,
+    /// `GET /o/<key>` with ranges from the store folder, a pass required.
+    fn serve_node(root: PathBuf, act: NodeAct, asked: Arc<AtomicU64>) -> String {
+        use base64::Engine as _;
+        use std::io::{Read, Write};
+        let b64 = base64::engine::general_purpose::STANDARD;
+        let cert = rustls::pki_types::CertificateDer::from(b64.decode(NODE_CERT).unwrap());
+        let key = rustls::pki_types::PrivateKeyDer::Pkcs8(b64.decode(NODE_KEY).unwrap().into());
+        let config = Arc::new(
+            rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+                .with_safe_default_protocol_versions()
+                .unwrap()
+                .with_no_client_auth()
+                .with_single_cert(vec![cert], key)
+                .unwrap(),
+        );
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for socket in listener.incoming().flatten() {
+                let (config, root, asked) = (config.clone(), root.clone(), asked.clone());
+                std::thread::spawn(move || {
+                    let conn = rustls::ServerConnection::new(config).unwrap();
+                    let mut tls = rustls::StreamOwned::new(conn, socket);
+                    let mut head = Vec::new();
+                    let mut byte = [0u8; 1];
+                    while !head.ends_with(b"\r\n\r\n") {
+                        if tls.read(&mut byte).unwrap_or(0) == 0 {
+                            return;
+                        }
+                        head.push(byte[0]);
+                    }
+                    asked.fetch_add(1, Ordering::SeqCst);
+                    let head = String::from_utf8(head).unwrap();
+                    let header = |name: &str| head.lines().find_map(|l| l.split_once(": ").filter(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.to_string()));
+                    let say = |status: &str| format!("HTTP/1.1 {status}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
+                    let path = head.split(' ').nth(1).unwrap_or("").to_string();
+                    let pass_ok = header("authorization").and_then(|h| kryoto_depot::nodes::Pass::from_header(&h)).is_some();
+                    let answer: Vec<u8> = match (path.strip_prefix("/o/"), pass_ok, act) {
+                        (_, false, _) => say("401 Unauthorized").into_bytes(),
+                        (Some(_), _, NodeAct::Missing) | (None, _, _) => say("404 Not Found").into_bytes(),
+                        (Some(key), true, _) => match std::fs::read(key.split('/').fold(root, |p, k| p.join(k))) {
+                            Err(_) => say("404 Not Found").into_bytes(),
+                            Ok(bytes) => {
+                                let range = header("range").unwrap();
+                                let (a, b) = range.trim_start_matches("bytes=").split_once('-').unwrap();
+                                let (a, b) = (a.parse::<usize>().unwrap(), b.parse::<usize>().unwrap().min(bytes.len() - 1));
+                                let mut body = bytes[a..=b].to_vec();
+                                if act == NodeAct::Damaged {
+                                    let mid = body.len() / 2;
+                                    body[mid] ^= 0xff;
+                                }
+                                let mut out = format!("HTTP/1.1 206 Partial Content\r\ncontent-length: {}\r\ncontent-range: bytes {a}-{b}/{}\r\nconnection: close\r\n\r\n", body.len(), bytes.len()).into_bytes();
+                                out.extend_from_slice(&body);
+                                out
+                            }
+                        },
+                    };
+                    let _ = tls.write_all(&answer);
+                    let _ = tls.flush();
+                    tls.conn.send_close_notify();
+                    let _ = tls.flush();
+                });
+            }
+        });
+        format!("https://127.0.0.1:{}", addr.port())
+    }
+
+    /// A directory signed with the development keys naming these nodes
+    /// (seed byte, address, pin), and the nodes as a download source.
+    fn nodes_of(list: &[(u8, &str, [u8; 32])]) -> Arc<crate::nodes::source::NodeSource> {
+        use kryoto_depot::nodes::{build as nb, public_key_of, SignedDirectory, DEV_DIRECTORY_SEED, DEV_ROOT_SEED};
+        let now = crate::nodes::now();
+        let certs = list.iter().map(|(n, url, pin)| nb::node_cert(&DEV_DIRECTORY_SEED, &public_key_of(&[*n; 32]).unwrap(), url, pin, 500.0, 8, now + 86_400)).collect();
+        let signed = SignedDirectory {
+            directory: nb::directory(&DEV_DIRECTORY_SEED, 1, now - 10, certs, vec![], None),
+            delegation: nb::delegation(&DEV_ROOT_SEED, &public_key_of(&DEV_DIRECTORY_SEED).unwrap(), now - 100, now + 86_400),
+            delegations: vec![],
+        };
+        let checked = signed.check(&crate::nodes::roots(), now).expect("a debug build takes the development root");
+        assert_eq!(checked.nodes.len(), list.len());
+        let pass = nb::pass(&DEV_DIRECTORY_SEED, &[3; 32], now + 3600);
+        crate::nodes::source::NodeSource::new(Arc::new(crate::nodes::directory::Held { checked, from: "test".into() }), Some(kryoto_depot::nodes::Pass::header(&pass)))
+    }
+
+    fn node_id(n: u8) -> String {
+        hex::encode(kryoto_depot::nodes::public_key_of(&[n; 32]).unwrap())
+    }
+
+    #[test]
+    fn the_stand_in_certificate_is_pinned() {
+        use base64::Engine as _;
+        let der = rustls::pki_types::CertificateDer::from(base64::engine::general_purpose::STANDARD.decode(NODE_CERT).unwrap());
+        assert_eq!(crate::nodes::tls::spki_sha256(&der).map(hex::encode).as_deref(), Some(NODE_PIN));
+    }
+
+    /// Kryo.to down: every object from the nodes alone. One holder's copy is
+    /// missing (404), so the next holder sends it; every chunk checked.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn installs_from_nodes_alone_past_a_missing_copy() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("Game");
+        sample_game(&src);
+        let store = FolderStore::new(tmp.path().join("store")).unwrap();
+        let (manifest, mid) = publish(&src, &store);
+        let pin = kryoto_depot::nodes::key_from_hex(NODE_PIN).unwrap();
+        let (good_asked, missing_asked) = (Arc::new(AtomicU64::new(0)), Arc::new(AtomicU64::new(0)));
+        let good = serve_node(store.root().to_path_buf(), NodeAct::Good, good_asked.clone());
+        let missing = serve_node(store.root().to_path_buf(), NodeAct::Missing, missing_asked.clone());
+        let nodes = nodes_of(&[(201, &good, pin), (202, &missing, pin)]);
+        let dest = tmp.path().join(".Game.installing");
+        let install = Arc::new(Install::begin(manifest.clone(), &mid, &dest, (0..manifest.files.len() as u32).collect()).unwrap());
+        // No Mocha at all: no store, no links.
+        let mut l = line("", 0);
+        l.nodes = Some(nodes.clone());
+        fetch_missing(install.clone(), &l).await.unwrap();
+        install.finish().unwrap();
+        assert_eq!(hashes(&dest), hashes(&src));
+        let served = nodes.served_by();
+        assert_eq!(served.get(&node_id(201)).copied(), Some(manifest.download_size()), "the receipts name what the good node sent");
+        assert!(!served.contains_key(&node_id(202)));
+        assert!(good_asked.load(Ordering::SeqCst) > 0);
+        assert!(nodes.damaged_by().is_empty());
+    }
+
+    /// A node that sends damaged data is passed over and reported; Mocha
+    /// sends what no node did. A node whose TLS key is not its pin is never used.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn damaged_or_unpinned_nodes_fall_back_to_mocha() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("Game");
+        sample_game(&src);
+        let store = FolderStore::new(tmp.path().join("store")).unwrap();
+        let (manifest, mid) = publish(&src, &store);
+        let pin = kryoto_depot::nodes::key_from_hex(NODE_PIN).unwrap();
+        let (bad_asked, other_asked) = (Arc::new(AtomicU64::new(0)), Arc::new(AtomicU64::new(0)));
+        let damaged = serve_node(store.root().to_path_buf(), NodeAct::Damaged, bad_asked.clone());
+        // The right bytes, but a pin that is not its key: the handshake fails.
+        let unpinned = serve_node(store.root().to_path_buf(), NodeAct::Good, other_asked.clone());
+        let nodes = nodes_of(&[(211, &damaged, pin), (212, &unpinned, [5; 32])]);
+        let faults = Arc::new(Faults::default());
+        let base = serve(store.root().to_path_buf(), faults.clone()).await;
+        let dest = tmp.path().join(".Game.installing");
+        let install = Arc::new(Install::begin(manifest.clone(), &mid, &dest, (0..manifest.files.len() as u32).collect()).unwrap());
+        let mut l = line(&base, 0);
+        l.nodes = Some(nodes.clone());
+        fetch_missing(install.clone(), &l).await.unwrap();
+        install.finish().unwrap();
+        assert_eq!(hashes(&dest), hashes(&src));
+        assert!(nodes.damaged_by().contains(&node_id(211)), "the damaged node is reported");
+        assert!(crate::nodes::source::is_dropped(&node_id(211)));
+        assert_eq!(other_asked.load(Ordering::SeqCst), 0, "no request reached a node whose key is not its pin");
+        assert!(faults.requests.load(Ordering::SeqCst) > 0, "Mocha sent the rest");
+        // Nothing damaged was counted as served.
+        assert!(nodes.served_by().get(&node_id(211)).copied().unwrap_or(0) < manifest.download_size());
+    }
 }
+

@@ -1,8 +1,8 @@
 //! The directory: the signed list of Kryoto Nodes and of where kryo.to and the
 //! catalog are (NODES-SPEC.md, "Directory"). Fetched, newest valid one wins:
 //! 1. kryo.to `GET /api/nodes/directory`;
-//! 2. the directory Worker on a spare domain ([`DIRECTORY_HOSTS`], and the
-//!    `hosts` the last directory named) `GET /directory`;
+//! 2. the directory Worker on a spare domain (Settings' address, then
+//!    [`DIRECTORY_HOSTS`] and the `hosts` the last directory named) `GET /directory`;
 //! 3. any known node's `GET /directory`;
 //! 4. the copy built into this release (`resources/nodes-directory.json`).
 //!
@@ -30,7 +30,6 @@ const NODES_ASKED: usize = 4;
 
 /// The directory in use.
 pub struct Held {
-    pub signed: SignedDirectory,
     pub checked: CheckedDirectory,
     /// Where it came from: `kryo.to`, a host, a node, `kept` or `built in`.
     pub from: String,
@@ -71,7 +70,7 @@ pub fn offer<R: Runtime>(app: &AppHandle<R>, signed: SignedDirectory, from: &str
     }
     crate::logging::info("nodes", &format!("directory {} from {from}: {} nodes{}", checked.directory.seq, checked.nodes.len(), if checked.stale { " (stale)" } else { "" }));
     let keep = from != "kept" && from != "built in";
-    *held = Some(Arc::new(Held { signed: signed.clone(), checked, from: from.to_string() }));
+    *held = Some(Arc::new(Held { checked, from: from.to_string() }));
     drop(held);
     if keep {
         if let (Some(path), Ok(text)) = (path(app), serde_json::to_string(&signed)) {
@@ -119,7 +118,8 @@ pub async fn refresh<R: Runtime>(app: &AppHandle<R>) -> bool {
     if super::roots().is_empty() {
         return false;
     }
-    let endpoint = crate::settings::catalog_endpoint(&crate::settings::load(app));
+    let settings = crate::settings::load(app);
+    let endpoint = crate::settings::catalog_endpoint(&settings);
     let url = format!("{endpoint}/api/nodes/directory");
     let site = crate::net::kryoto_tls(&url, crate::net::builder()).timeout(Duration::from_secs(20)).build();
     if let Ok(client) = site {
@@ -132,12 +132,14 @@ pub async fn refresh<R: Runtime>(app: &AppHandle<R>) -> bool {
         }
     }
     // kryo.to did not answer: the Worker's hosts and the nodes, side by side.
-    let mut hosts: Vec<String> = DIRECTORY_HOSTS.iter().map(|h| h.to_string()).collect();
+    let mut hosts: Vec<String> = Some(settings.nodes_directory_url.trim().trim_end_matches('/').to_string()).filter(|u| !u.is_empty()).into_iter().collect();
+    hosts.extend(DIRECTORY_HOSTS.iter().map(|h| h.to_string()));
     let held = current();
     if let Some(h) = &held {
         hosts.extend(h.checked.directory.hosts.iter().filter(|u| u.starts_with("https://")).cloned());
     }
-    hosts.dedup();
+    let mut seen = std::collections::HashSet::new();
+    hosts.retain(|h| seen.insert(h.trim_end_matches('/').to_string()));
     let mut asks = tokio::task::JoinSet::new();
     for host in hosts {
         asks.spawn(async move {

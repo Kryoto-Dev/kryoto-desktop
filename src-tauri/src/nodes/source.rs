@@ -13,6 +13,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use kryoto_depot::nodes::NodeCert;
 use tauri::{AppHandle, Runtime};
@@ -22,8 +23,10 @@ use super::directory::Held;
 
 /// Requests to one node at once from this PC.
 pub const PER_NODE: usize = 4;
-/// Failures (not 404) before a node is passed over for the rest of the run.
+/// Failures (not 404) before a node is passed over for a while.
 const FAILURES_TO_DROP: u32 = 3;
+/// How long a node that failed or sent damaged data is passed over.
+const DROPPED_FOR: Duration = Duration::from_secs(30 * 60);
 
 struct Conn {
     client: reqwest::Client,
@@ -32,8 +35,8 @@ struct Conn {
 
 /// Clients by node, kept for the run (one TLS session pool each).
 static CONNS: Mutex<Option<HashMap<String, Arc<Conn>>>> = Mutex::new(None);
-/// Nodes dropped for this run, and why.
-static DROPPED: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
+/// Nodes passed over for now: why, and since when.
+static DROPPED: Mutex<Option<HashMap<String, (String, Instant)>>> = Mutex::new(None);
 /// Failures by node this run.
 static FAILURES: Mutex<Option<HashMap<String, u32>>> = Mutex::new(None);
 
@@ -51,12 +54,49 @@ fn conn(node: &NodeCert) -> Option<Arc<Conn>> {
 }
 
 pub fn is_dropped(node: &str) -> bool {
-    DROPPED.lock().unwrap_or_else(|p| p.into_inner()).as_ref().is_some_and(|d| d.contains_key(node))
+    DROPPED.lock().unwrap_or_else(|p| p.into_inner()).as_ref().is_some_and(|d| d.get(node).is_some_and(|(_, at)| at.elapsed() < DROPPED_FOR))
 }
 
-/// Nodes dropped this run, for Settings.
+/// Nodes passed over for now, for Settings.
 pub fn dropped() -> Vec<(String, String)> {
-    DROPPED.lock().unwrap_or_else(|p| p.into_inner()).as_ref().map(|d| d.iter().map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default()
+    DROPPED
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .as_ref()
+        .map(|d| d.iter().filter(|(_, (_, at))| at.elapsed() < DROPPED_FOR).map(|(k, (why, _))| (k.clone(), why.clone())).collect())
+        .unwrap_or_default()
+}
+
+/// Every node gets another chance (Settings' "Check now", the switch).
+pub fn forget_drops() {
+    *DROPPED.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    *FAILURES.lock().unwrap_or_else(|p| p.into_inner()) = None;
+}
+
+/// A client for one node, pinned to its certificate's TLS key.
+pub fn client_of(node: &NodeCert) -> Option<reqwest::Client> {
+    conn(node).map(|c| c.client.clone())
+}
+
+/// A node failed on a request (not a 404): passed over after a few.
+pub fn failed(node: &str, why: &str) {
+    let mut f = FAILURES.lock().unwrap_or_else(|p| p.into_inner());
+    let n = f.get_or_insert_with(HashMap::new).entry(node.to_string()).or_default();
+    *n += 1;
+    if *n >= FAILURES_TO_DROP {
+        *n = 0;
+        drop(f);
+        drop_node(node, &format!("kept failing ({why})"));
+    }
+}
+
+/// A node sent bytes that are not the object asked for: passed over, and told to kryo.to.
+pub fn report_damaged<R: Runtime>(app: &AppHandle<R>, node: &str, key: &str) {
+    drop_node(node, "sent damaged data");
+    let (app, body) = (app.clone(), serde_json::json!({ "node": node, "key": key, "kind": "damaged" }));
+    tauri::async_runtime::spawn(async move {
+        let _ = crate::phone::nodes_post(&app, "/api/nodes/report", &body).await;
+    });
 }
 
 /// One node about to be asked for one object.
@@ -87,7 +127,24 @@ impl NodeSource {
             return None;
         }
         let held = super::directory::current().filter(|h| !h.checked.nodes.is_empty())?;
-        Some(Arc::new(NodeSource { held, pass: super::pass::header(), passed: Default::default(), served: Default::default(), damaged: Default::default() }))
+        Some(Self::new(held, super::pass::header()))
+    }
+
+    /// Nodes from this directory, with this pass header.
+    pub fn new(held: Arc<Held>, pass: Option<String>) -> Arc<Self> {
+        Arc::new(NodeSource { held, pass, passed: Default::default(), served: Default::default(), damaged: Default::default() })
+    }
+
+    /// Sealed bytes taken from each node, for the tests.
+    #[cfg(test)]
+    pub fn served_by(&self) -> BTreeMap<String, u64> {
+        self.served.lock().unwrap_or_else(|p| p.into_inner()).iter().map(|(n, m)| (n.clone(), m.values().sum())).collect()
+    }
+
+    /// Nodes that sent damaged data, for the tests.
+    #[cfg(test)]
+    pub fn damaged_by(&self) -> Vec<String> {
+        self.damaged.lock().unwrap_or_else(|p| p.into_inner()).iter().map(|(n, _)| n.clone()).collect()
     }
 
     /// Whether any holder of `key` is still worth asking.
@@ -119,15 +176,10 @@ impl NodeSource {
     }
 
     /// The node did not have `key` (404) or failed on it: the next holder.
-    pub fn pass_over(&self, node: &str, key: &str, failed: bool) {
+    pub fn pass_over(&self, node: &str, key: &str, why: Option<&str>) {
         self.passed.lock().unwrap_or_else(|p| p.into_inner()).insert((node.to_string(), key.to_string()));
-        if failed {
-            let mut f = FAILURES.lock().unwrap_or_else(|p| p.into_inner());
-            let n = f.get_or_insert_with(HashMap::new).entry(node.to_string()).or_default();
-            *n += 1;
-            if *n >= FAILURES_TO_DROP {
-                drop_node(node, "kept failing");
-            }
+        if let Some(why) = why {
+            failed(node, why);
         }
     }
 
@@ -142,11 +194,6 @@ impl NodeSource {
     pub fn damaged(&self, node: &str, key: &str) {
         drop_node(node, "sent damaged data");
         self.damaged.lock().unwrap_or_else(|p| p.into_inner()).push((node.to_string(), key.to_string()));
-    }
-
-    /// Bytes this download had from nodes.
-    pub fn bytes(&self) -> u64 {
-        self.served.lock().unwrap_or_else(|p| p.into_inner()).values().flat_map(|m| m.values()).sum()
     }
 
     /// After the download: a receipt per node to kryo.to (`POST /api/nodes/receipts`),
@@ -164,8 +211,8 @@ impl NodeSource {
                 .into_iter()
                 .filter_map(|(node, objects)| super::pass::sign_receipt(&node, objects.into_iter().map(|(key, bytes)| kryoto_depot::nodes::ReceiptObject { key, bytes }).collect()))
                 .collect();
-            if !receipts.is_empty() {
-                match crate::phone::nodes_post(&app, "/api/nodes/receipts", &serde_json::json!({ "receipts": receipts })).await {
+            if let (false, Some(pass)) = (receipts.is_empty(), super::pass::envelope()) {
+                match crate::phone::nodes_post(&app, "/api/nodes/receipts", &serde_json::json!({ "receipts": receipts, "pass": pass })).await {
                     Ok((status, _)) if (200..300).contains(&status) => {}
                     Ok((status, _)) => crate::logging::info("nodes", &format!("receipts: kryo.to answered {status}")),
                     Err(e) => crate::logging::info("nodes", &format!("receipts: {e}")),
@@ -181,8 +228,8 @@ impl NodeSource {
 fn drop_node(node: &str, why: &str) {
     let mut d = DROPPED.lock().unwrap_or_else(|p| p.into_inner());
     let d = d.get_or_insert_with(HashMap::new);
-    if !d.contains_key(node) {
-        crate::logging::warn("nodes", &format!("node {} dropped for this run: {why}", node.get(..12).unwrap_or(node)));
-        d.insert(node.to_string(), why.to_string());
+    if !d.get(node).is_some_and(|(_, at)| at.elapsed() < DROPPED_FOR) {
+        crate::logging::warn("nodes", &format!("node {} passed over for {} minutes: {why}", node.get(..12).unwrap_or(node), DROPPED_FOR.as_secs() / 60));
+        d.insert(node.to_string(), (why.to_string(), Instant::now()));
     }
 }

@@ -39,6 +39,8 @@ pub struct Vault {
     pub session_seed: Option<String>,
     pub pass: Option<Envelope>,
     pub pass_not_after: u64,
+    /// The pass is a guest's (lower limits, no bundle keys).
+    pub pass_guest: bool,
     pub bundle_keys: Vec<BundleKey>,
     /// Game keys (64 hex) by slug.
     pub games: BTreeMap<String, String>,
