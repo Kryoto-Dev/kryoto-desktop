@@ -59,7 +59,7 @@ pub const CONNECT_ASKED: &str = "connect";
 /// Automatic, and asked: a fresh install asks no node anything before the
 /// player has answered the first start's question (an install from before
 /// the question, `welcomed`, keeps Automatic without being asked).
-fn allowed(s: &crate::settings::Settings) -> bool {
+pub(crate) fn allowed(s: &crate::settings::Settings) -> bool {
     s.connect.uses_nodes() && (s.welcomed || s.seen_notices.iter().any(|n| n == CONNECT_ASKED))
 }
 

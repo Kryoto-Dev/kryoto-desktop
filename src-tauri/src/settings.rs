@@ -833,7 +833,13 @@ pub fn settings_save(app: AppHandle, mut settings: Settings) -> Result<Settings,
     if before.catalog_endpoint != settings.catalog_endpoint {
         crate::catalog_endpoint_changed(&app, &settings)?;
     }
-    if before.connect != settings.connect || before.nodes_directory_url != settings.nodes_directory_url {
+    // Also the first start's answer: Automatic picked as preselected changes no
+    // `connect`, but it is what lets the nodes be asked; the first look (20 s
+    // after start) had already passed it by and the next was 15 minutes away.
+    if before.connect != settings.connect
+        || before.nodes_directory_url != settings.nodes_directory_url
+        || crate::nodes::allowed(&before) != crate::nodes::allowed(&settings)
+    {
         crate::nodes::settings_changed(&app);
     }
     if before.connect != settings.connect
