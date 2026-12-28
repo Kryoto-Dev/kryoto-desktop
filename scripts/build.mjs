@@ -149,9 +149,16 @@ if (bundled.status !== 0) process.exit(bundled.status ?? 1)
 // so the installer is copied somewhere outside the repository to be run from.
 if (local) {
   const bundleDir = path.join(process.env.CARGO_TARGET_DIR || path.join(root, 'src-tauri', 'target'), 'release', 'bundle')
-  const kind = process.platform === 'win32' ? ['nsis', '.exe'] : process.platform === 'darwin' ? ['dmg', '.dmg'] : ['appimage', '.AppImage']
+  // On Linux the first of these that was built: `--bundles rpm` (Fedora) makes no AppImage.
+  const kinds =
+    process.platform === 'win32' ? [['nsis', '.exe']] : process.platform === 'darwin' ? [['dmg', '.dmg']] : [['appimage', '.AppImage'], ['deb', '.deb'], ['rpm', '.rpm']]
+  const inDir = ([d, ext]) => {
+    const at = path.join(bundleDir, d)
+    return existsSync(at) ? readdirSync(at).filter((f) => f.endsWith(ext)) : []
+  }
+  const kind = kinds.find((k) => inDir(k).length > 0) ?? kinds[0]
   const dir = path.join(bundleDir, kind[0])
-  const found = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(kind[1])) : []
+  const found = inDir(kind)
   if (found.length === 0) {
     console.error(`\nNo installer found in ${dir}.`)
     process.exit(1)
