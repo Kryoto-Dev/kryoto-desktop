@@ -1187,6 +1187,7 @@ pub fn round_corners<R: Runtime>(window: &tauri::Window<R>, small: bool) {
         use gtk::glib::Propagation;
         use gtk::prelude::*;
         if let Ok(win) = window.gtk_window() {
+            dark_first_frame(&win);
             // The views in the window are separate surfaces, and where one is
             // transparent (a menu's corners over the Store) it shows the
             // window: so the window is filled in the shell's colour.
@@ -1403,6 +1404,22 @@ struct Fill {
     store_top: f64,
 }
 
+/// The window's own background, before anything draws in it. GTK gives a new
+/// window its theme's background as soon as it is realised, and the server
+/// shows that until the first draw: the AppImage carries Adwaita, so its first
+/// frames were light #f6f5f4 on every distro (KB-0481), where the system
+/// packages show black. The shell's dark colour goes in first, as CSS, before
+/// the window is first shown and realised.
+#[cfg(target_os = "linux")]
+fn dark_first_frame(win: &gtk::ApplicationWindow) {
+    use gtk::prelude::*;
+    let css = gtk::CssProvider::new();
+    if css.load_from_data(b"window.kryoto-shell { background-color: #0b0b0b; }").is_ok() {
+        win.style_context().add_class("kryoto-shell");
+        win.style_context().add_provider(&css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+    }
+}
+
 #[cfg(target_os = "linux")]
 static WINDOW_FILL: Mutex<Fill> = Mutex::new(Fill { shell: [10; 3], store: [10; 3], store_top: 0.0 });
 
@@ -1414,6 +1431,10 @@ pub fn set_window_fill<R: Runtime>(window: &tauri::Window<R>, shell: [u8; 3], st
         f.store = store;
     }
     if let Ok(win) = window.gtk_window() {
+        // The page has drawn and knows its theme: the dark start-up
+        // background (dark_first_frame) gives way to the theme's, as before.
+        use gtk::prelude::StyleContextExt;
+        win.style_context().remove_class("kryoto-shell");
         win.queue_draw();
     }
 }
