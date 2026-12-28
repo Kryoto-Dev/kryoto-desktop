@@ -192,7 +192,8 @@ pub fn settings_changed<R: Runtime>(app: &AppHandle<R>) {
 /// Quitting: the server stops with the process; the router forgets the port.
 pub fn stop_on_exit() {
     if let Some(r) = RUNNING.write().unwrap_or_else(|p| p.into_inner()).take() {
-        let _ = r.stop.send(true);
+        // `send_replace`: kept even before `run` has subscribed (see `run`).
+        r.stop.send_replace(true);
         r.store.flush();
         let _ = tauri::async_runtime::block_on(async { tokio::time::timeout(Duration::from_secs(2), kryoto_serve::upnp::unmap(PORT)).await });
     }
@@ -201,7 +202,9 @@ pub fn stop_on_exit() {
 async fn stop_now() {
     let taken = RUNNING.write().unwrap_or_else(|p| p.into_inner()).take();
     if let Some(r) = taken {
-        let _ = r.stop.send(true);
+        // `send` drops the value when nobody listens yet, as before `run` is
+        // first polled; `send_replace` keeps it for `run` to see.
+        r.stop.send_replace(true);
         let store = r.store.clone();
         let _ = tauri::async_runtime::spawn_blocking(move || store.flush()).await;
         kryoto_serve::upnp::unmap(PORT).await;
@@ -278,6 +281,13 @@ async fn run<R: Runtime>(app: AppHandle<R>, r: Arc<Running>) {
     };
     {
         let (r2, limits, stop) = (r.clone(), r.limits.clone(), r.stop.subscribe());
+        // Turned off while this was starting: never serve. The receiver is
+        // taken first, so a stop after this look still reaches the server.
+        // (Pass 5 on Arch, 2026-12-28: a quick off left 7444 serving while
+        // Settings said off.)
+        if !is_current(&r) || *stop.borrow() {
+            return;
+        }
         tokio::spawn(async move { kryoto_serve::http::serve_on(limits, tls, listener, stop, move |tag, req| handle(r2.clone(), tag, req)).await });
     }
     let mut cert_at: Option<Instant> = None;
