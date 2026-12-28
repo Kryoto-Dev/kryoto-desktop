@@ -33,7 +33,11 @@ use std::collections::{BTreeMap, HashSet};
 /// root key (`node tools/nodes-keys.mjs root`); then its public key goes here
 /// and is released before kryo.to signs a delegation with it. With none, no
 /// directory is accepted and the apps use Mocha alone, as before.
-pub const ROOT_KEYS: &[[u8; 32]] = &[];
+/// Kryoto's root, made 2026-12-27 (public key 863e0032...7801af).
+pub const ROOT_KEYS: &[[u8; 32]] = &[[
+    0x86, 0x3e, 0x00, 0x32, 0x9c, 0x87, 0xd4, 0xd8, 0x3a, 0xd7, 0xf7, 0x38, 0x27, 0xee, 0x51, 0x47,
+    0xac, 0xea, 0x3b, 0x62, 0x88, 0x43, 0xa0, 0xf3, 0x7c, 0x9a, 0x52, 0x93, 0x24, 0x78, 0x01, 0xaf,
+]];
 
 /// A development root, the way `manifest::DEV_SEED` is a development manifest
 /// key: what the tests, the local stand-ins and debug builds of the apps use.
@@ -101,7 +105,8 @@ pub fn key_from_hex(text: &str) -> Option<[u8; 32]> {
 
 /// The public half of an Ed25519 seed.
 pub fn public_key_of(seed: &[u8; 32]) -> Checked<[u8; 32]> {
-    let pair = Ed25519KeyPair::from_seed_unchecked(seed).map_err(|_| Refusal("not an Ed25519 seed".into()))?;
+    let pair = Ed25519KeyPair::from_seed_unchecked(seed)
+        .map_err(|_| Refusal("not an Ed25519 seed".into()))?;
     let mut out = [0u8; 32];
     out.copy_from_slice(ring::signature::KeyPair::public_key(&pair).as_ref());
     Ok(out)
@@ -174,7 +179,8 @@ impl Envelope {
         if !payload.get("t").is_some_and(Value::is_string) {
             return refuse("a payload names its type");
         }
-        let pair = Ed25519KeyPair::from_seed_unchecked(seed).map_err(|_| Refusal("not an Ed25519 seed".into()))?;
+        let pair = Ed25519KeyPair::from_seed_unchecked(seed)
+            .map_err(|_| Refusal("not an Ed25519 seed".into()))?;
         let bytes = canonical_json(payload).into_bytes();
         let sig = pair.sign(&bytes);
         Ok(Envelope {
@@ -194,13 +200,23 @@ impl Envelope {
         if self.payload.len() > MAX_ENVELOPE * 4 / 3 + 4 {
             return refuse("it is too big");
         }
-        let Some(key) = self.signer() else { return refuse("its key is not a key") };
+        let Some(key) = self.signer() else {
+            return refuse("its key is not a key");
+        };
         if !trusted.contains(&key) {
             return refuse("it is not signed by a key Kryoto trusts");
         }
-        let bytes = b64().decode(&self.payload).map_err(|_| Refusal("its payload is not base64url".into()))?;
-        let sig = b64().decode(&self.sig).map_err(|_| Refusal("its signature is not base64url".into()))?;
-        if sig.len() != 64 || UnparsedPublicKey::new(&ED25519, key).verify(&bytes, &sig).is_err() {
+        let bytes = b64()
+            .decode(&self.payload)
+            .map_err(|_| Refusal("its payload is not base64url".into()))?;
+        let sig = b64()
+            .decode(&self.sig)
+            .map_err(|_| Refusal("its signature is not base64url".into()))?;
+        if sig.len() != 64
+            || UnparsedPublicKey::new(&ED25519, key)
+                .verify(&bytes, &sig)
+                .is_err()
+        {
             return refuse("its signature does not match");
         }
         Ok(bytes)
@@ -210,7 +226,8 @@ impl Envelope {
     /// version 1.
     pub fn open<T: DeserializeOwned>(&self, trusted: &[[u8; 32]], t: &str) -> Checked<T> {
         let bytes = self.verified_bytes(trusted)?;
-        let value: Value = serde_json::from_slice(&bytes).map_err(|_| Refusal("its payload is not JSON".into()))?;
+        let value: Value = serde_json::from_slice(&bytes)
+            .map_err(|_| Refusal("its payload is not JSON".into()))?;
         if value.get("t").and_then(Value::as_str) != Some(t) {
             return refuse(format!("it is not a {t}"));
         }
@@ -243,7 +260,8 @@ pub fn delegated_key(delegation: &Envelope, roots: &[[u8; 32]], now: u64) -> Che
     if now < d.not_before || now > d.not_after {
         return refuse("the directory key's delegation is not valid now");
     }
-    key_from_hex(&d.key).ok_or_else(|| Refusal("a delegation to something that is not a key".into()))
+    key_from_hex(&d.key)
+        .ok_or_else(|| Refusal("a delegation to something that is not a key".into()))
 }
 
 /* ── node certificates ─────────────────────────────────────────────── */
@@ -304,13 +322,21 @@ impl NodeCert {
 /// `https://<host>[:<port>]`, nothing more: no user, path, query or fragment,
 /// and only letters, digits, dots, hyphens and a bracketed IPv6 in the host.
 pub fn node_url_ok(url: &str) -> bool {
-    let Some(rest) = url.strip_prefix("https://") else { return false };
+    let Some(rest) = url.strip_prefix("https://") else {
+        return false;
+    };
     if rest.is_empty() || rest.len() > 260 {
         return false;
     }
     let port = if let Some(v6) = rest.strip_prefix('[') {
-        let Some((inside, after)) = v6.split_once(']') else { return false };
-        if inside.is_empty() || !inside.bytes().all(|b| b.is_ascii_hexdigit() || b == b':' || b == b'.') {
+        let Some((inside, after)) = v6.split_once(']') else {
+            return false;
+        };
+        if inside.is_empty()
+            || !inside
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() || b == b':' || b == b'.')
+        {
             return false;
         }
         match after {
@@ -325,14 +351,23 @@ pub fn node_url_ok(url: &str) -> bool {
             Some((h, p)) => (h, Some(p)),
             None => (rest, None),
         };
-        if host.is_empty() || !host.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-')) {
+        if host.is_empty()
+            || !host
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-'))
+        {
             return false;
         }
         port
     };
     match port {
         None => true,
-        Some(p) => !p.is_empty() && p.len() <= 5 && p.bytes().all(|b| b.is_ascii_digit()) && p.parse::<u16>().is_ok_and(|n| n > 0),
+        Some(p) => {
+            !p.is_empty()
+                && p.len() <= 5
+                && p.bytes().all(|b| b.is_ascii_digit())
+                && p.parse::<u16>().is_ok_and(|n| n > 0)
+        }
     }
 }
 
@@ -383,7 +418,9 @@ impl CatalogRoot {
     /// The update for `app` on `platform`, when the root lists a usable one
     /// (an `app/` object and a version).
     pub fn app_release(&self, app: &str, platform: &str) -> Option<&AppRelease> {
-        self.apps.get(app)?.get(platform).filter(|r| r.object.starts_with("app/") && is_object_key(&r.object) && !r.version.trim().is_empty())
+        self.apps.get(app)?.get(platform).filter(|r| {
+            r.object.starts_with("app/") && is_object_key(&r.object) && !r.version.trim().is_empty()
+        })
     }
 }
 
@@ -458,7 +495,9 @@ impl SignedDirectory {
             }
         }
         let directory: Directory = self.directory.open(&[signer], "directory")?;
-        if directory.expires <= directory.issued || directory.expires - directory.issued > MAX_DIRECTORY_SECS {
+        if directory.expires <= directory.issued
+            || directory.expires - directory.issued > MAX_DIRECTORY_SECS
+        {
             return refuse("a directory issued for longer than 14 days");
         }
         if directory.issued > now + 86_400 {
@@ -484,7 +523,9 @@ impl SignedDirectory {
                 Some(p.to_string())
             } else if revoked.contains(cert.node.as_str()) {
                 Some("revoked".into())
-            } else if cert.not_after < directory.issued || cert.not_after > directory.issued + MAX_CERT_SECS {
+            } else if cert.not_after < directory.issued
+                || cert.not_after > directory.issued + MAX_CERT_SECS
+            {
                 Some("its certificate was not valid when the directory was issued".into())
             } else if !seen.insert(cert.node.clone()) {
                 Some("listed twice".into())
@@ -503,14 +544,25 @@ impl SignedDirectory {
         if let Some(c) = &catalog {
             if !is_object_key(&c.index)
                 || !c.index.starts_with("catalog/")
-                || c.keys.as_deref().is_some_and(|k| !is_object_key(k) || !k.starts_with("keys/"))
-                || c.backup_index.as_deref().is_some_and(|k| !is_object_key(k) || !k.starts_with("backup/"))
+                || c.keys
+                    .as_deref()
+                    .is_some_and(|k| !is_object_key(k) || !k.starts_with("keys/"))
+                || c.backup_index
+                    .as_deref()
+                    .is_some_and(|k| !is_object_key(k) || !k.starts_with("backup/"))
             {
                 return refuse("a catalog root naming something that is not one of its objects");
             }
         }
         let stale = now > directory.expires;
-        Ok(CheckedDirectory { directory, keys, stale, nodes, refused, catalog })
+        Ok(CheckedDirectory {
+            directory,
+            keys,
+            stale,
+            nodes,
+            refused,
+            catalog,
+        })
     }
 }
 
@@ -522,7 +574,11 @@ impl CheckedDirectory {
 
     /// The nodes holding `key`, best first.
     pub fn holders(&self, key: &str) -> Vec<&NodeCert> {
-        let weighted: Vec<([u8; 32], f64)> = self.nodes.iter().filter_map(|n| Some((n.node_key()?, n.weight))).collect();
+        let weighted: Vec<([u8; 32], f64)> = self
+            .nodes
+            .iter()
+            .filter_map(|n| Some((n.node_key()?, n.weight)))
+            .collect();
         holders(key, &weighted, self.replicas())
             .into_iter()
             .filter_map(|k| {
@@ -565,7 +621,11 @@ pub fn score(key: &str, node: &[u8; 32], weight: f64) -> f64 {
 /// equal scores go by public key, lowest first. Nodes with a weight that is
 /// not a positive number hold nothing.
 pub fn holders(key: &str, nodes: &[([u8; 32], f64)], replicas: usize) -> Vec<[u8; 32]> {
-    let mut scored: Vec<(f64, [u8; 32])> = nodes.iter().filter(|(_, w)| w.is_finite() && *w > 0.0).map(|(n, w)| (score(key, n, *w), *n)).collect();
+    let mut scored: Vec<(f64, [u8; 32])> = nodes
+        .iter()
+        .filter(|(_, w)| w.is_finite() && *w > 0.0)
+        .map(|(n, w)| (score(key, n, *w), *n))
+        .collect();
     scored.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
     scored.dedup_by(|a, b| a.1 == b.1);
     scored.into_iter().take(replicas).map(|(_, n)| n).collect()
@@ -578,21 +638,31 @@ pub fn is_object_key(key: &str) -> bool {
         s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
     }
     if let Some(rest) = key.strip_prefix("chunks/") {
-        let Some((two, name)) = rest.split_once('/') else { return false };
+        let Some((two, name)) = rest.split_once('/') else {
+            return false;
+        };
         return two.len() == 2 && hash(name) && name.starts_with(two);
     }
     if let Some(rest) = key.strip_prefix("manifests/") {
         return rest.strip_suffix(".kdnm").is_some_and(hash);
     }
-    ["packs/", "catalog/", "img/", "keys/", "app/", "backup/"].iter().any(|p| key.strip_prefix(p).is_some_and(hash))
+    ["packs/", "catalog/", "img/", "keys/", "app/", "backup/"]
+        .iter()
+        .any(|p| key.strip_prefix(p).is_some_and(hash))
 }
 
 /// Whether bytes served for a hash-named object (`catalog/`, `img/`, `keys/`,
 /// `app/`, `backup/`) are that object. KDN's own objects are checked chunk by
 /// chunk instead.
 pub fn object_matches(key: &str, bytes: &[u8]) -> bool {
-    let Some((_, name)) = key.split_once('/') else { return false };
-    matches!(key.split('/').next(), Some("catalog" | "img" | "keys" | "app" | "backup")) && is_object_key(key) && hex::encode(sha256(bytes)) == name
+    let Some((_, name)) = key.split_once('/') else {
+        return false;
+    };
+    matches!(
+        key.split('/').next(),
+        Some("catalog" | "img" | "keys" | "app" | "backup")
+    ) && is_object_key(key)
+        && hex::encode(sha256(bytes)) == name
 }
 
 /* ── the player pass ──────────────────────────────────────────────── */
@@ -628,7 +698,10 @@ impl Pass {
     /// What goes in `Authorization` to a node:
     /// `Kryoto-Pass <base64url(the envelope's JSON)>` (CONTRACT.md).
     pub fn header(env: &Envelope) -> String {
-        format!("Kryoto-Pass {}", b64().encode(serde_json::to_vec(env).unwrap_or_default()))
+        format!(
+            "Kryoto-Pass {}",
+            b64().encode(serde_json::to_vec(env).unwrap_or_default())
+        )
     }
 
     /// The envelope in an `Authorization` header, when it is one.
@@ -667,8 +740,20 @@ pub struct ReceiptObject {
 }
 
 impl Receipt {
-    pub fn sign(node: &str, objects: Vec<ReceiptObject>, at: u64, session_seed: &[u8; 32]) -> Checked<Envelope> {
-        let value = serde_json::to_value(Receipt { t: "receipt".into(), v: 1, node: node.to_string(), objects, at }).map_err(|e| Refusal(e.to_string()))?;
+    pub fn sign(
+        node: &str,
+        objects: Vec<ReceiptObject>,
+        at: u64,
+        session_seed: &[u8; 32],
+    ) -> Checked<Envelope> {
+        let value = serde_json::to_value(Receipt {
+            t: "receipt".into(),
+            v: 1,
+            node: node.to_string(),
+            objects,
+            at,
+        })
+        .map_err(|e| Refusal(e.to_string()))?;
         Envelope::sign(&value, session_seed)
     }
 }
@@ -697,7 +782,14 @@ pub struct ServedPass {
 impl Served {
     pub fn sign(node_seed: &[u8; 32], day: &str, passes: Vec<ServedPass>) -> Checked<Envelope> {
         let node = hex::encode(public_key_of(node_seed)?);
-        let value = serde_json::to_value(Served { t: "served".into(), v: 1, node, day: day.to_string(), passes }).map_err(|e| Refusal(e.to_string()))?;
+        let value = serde_json::to_value(Served {
+            t: "served".into(),
+            v: 1,
+            node,
+            day: day.to_string(),
+            passes,
+        })
+        .map_err(|e| Refusal(e.to_string()))?;
         Envelope::sign(&value, node_seed)
     }
 }
@@ -717,9 +809,22 @@ pub struct NodeRequest {
 
 impl NodeRequest {
     /// The `X-Kryoto-Node` header's value for one request.
-    pub fn header(node_seed: &[u8; 32], method: &str, path: &str, ts: u64, body: &[u8]) -> Checked<String> {
-        let value = serde_json::to_value(NodeRequest { t: "node-request".into(), v: 1, method: method.to_string(), path: path.to_string(), ts, body_sha256: hex::encode(sha256(body)) })
-            .map_err(|e| Refusal(e.to_string()))?;
+    pub fn header(
+        node_seed: &[u8; 32],
+        method: &str,
+        path: &str,
+        ts: u64,
+        body: &[u8],
+    ) -> Checked<String> {
+        let value = serde_json::to_value(NodeRequest {
+            t: "node-request".into(),
+            v: 1,
+            method: method.to_string(),
+            path: path.to_string(),
+            ts,
+            body_sha256: hex::encode(sha256(body)),
+        })
+        .map_err(|e| Refusal(e.to_string()))?;
         let env = Envelope::sign(&value, node_seed)?;
         Ok(b64().encode(serde_json::to_vec(&env).map_err(|e| Refusal(e.to_string()))?))
     }
@@ -769,9 +874,16 @@ impl KeyBundle {
         out.extend_from_slice(BUNDLE_MAGIC);
         out.push(BUNDLE_VERSION);
         out.extend_from_slice(&sha256(key)[..8]);
-        let cipher = chacha20poly1305::XChaCha20Poly1305::new_from_slice(key).map_err(|_| Refusal("not a key".into()))?;
+        let cipher = chacha20poly1305::XChaCha20Poly1305::new_from_slice(key)
+            .map_err(|_| Refusal("not a key".into()))?;
         let body = cipher
-            .encrypt(&chacha20poly1305::XNonce::from(nonce), Payload { msg: &packed, aad: &out[..13] })
+            .encrypt(
+                &chacha20poly1305::XNonce::from(nonce),
+                Payload {
+                    msg: &packed,
+                    aad: &out[..13],
+                },
+            )
             .map_err(|_| Refusal("could not seal".into()))?;
         out.extend_from_slice(&nonce);
         out.extend_from_slice(&body);
@@ -781,21 +893,37 @@ impl KeyBundle {
     /// Open a bundle with whichever of `keys` it was sealed under.
     pub fn open(bytes: &[u8], keys: &[BundleKey]) -> Checked<KeyBundle> {
         use chacha20poly1305::aead::{Aead, KeyInit, Payload};
-        if bytes.len() < BUNDLE_HEADER + 16 || &bytes[..4] != BUNDLE_MAGIC || bytes[4] != BUNDLE_VERSION {
+        if bytes.len() < BUNDLE_HEADER + 16
+            || &bytes[..4] != BUNDLE_MAGIC
+            || bytes[4] != BUNDLE_VERSION
+        {
             return refuse("not a key bundle");
         }
         let id = hex::encode(&bytes[5..13]);
-        let Some(key) = keys.iter().filter(|k| k.id == id).find_map(BundleKey::bytes) else {
+        let Some(key) = keys
+            .iter()
+            .filter(|k| k.id == id)
+            .find_map(BundleKey::bytes)
+        else {
             return refuse("no bundle key this app holds opens it");
         };
         let mut nonce = [0u8; 24];
         nonce.copy_from_slice(&bytes[13..BUNDLE_HEADER]);
-        let cipher = chacha20poly1305::XChaCha20Poly1305::new_from_slice(&key).map_err(|_| Refusal("not a key".into()))?;
+        let cipher = chacha20poly1305::XChaCha20Poly1305::new_from_slice(&key)
+            .map_err(|_| Refusal("not a key".into()))?;
         let packed = cipher
-            .decrypt(&chacha20poly1305::XNonce::from(nonce), Payload { msg: &bytes[BUNDLE_HEADER..], aad: &bytes[..13] })
+            .decrypt(
+                &chacha20poly1305::XNonce::from(nonce),
+                Payload {
+                    msg: &bytes[BUNDLE_HEADER..],
+                    aad: &bytes[..13],
+                },
+            )
             .map_err(|_| Refusal("the key bundle does not open".into()))?;
-        let json = zstd::bulk::decompress(&packed, MAX_BUNDLE_JSON).map_err(|_| Refusal("the key bundle does not unpack".into()))?;
-        let bundle: KeyBundle = serde_json::from_slice(&json).map_err(|_| Refusal("the key bundle does not read".into()))?;
+        let json = zstd::bulk::decompress(&packed, MAX_BUNDLE_JSON)
+            .map_err(|_| Refusal("the key bundle does not unpack".into()))?;
+        let bundle: KeyBundle = serde_json::from_slice(&json)
+            .map_err(|_| Refusal("the key bundle does not read".into()))?;
         if bundle.t != "key-bundle" || bundle.v != 1 {
             return refuse("not a key bundle of this version");
         }
@@ -809,12 +937,25 @@ impl KeyBundle {
 pub mod build {
     use super::*;
 
-    pub fn delegation(root_seed: &[u8; 32], key: &[u8; 32], not_before: u64, not_after: u64) -> Envelope {
+    pub fn delegation(
+        root_seed: &[u8; 32],
+        key: &[u8; 32],
+        not_before: u64,
+        not_after: u64,
+    ) -> Envelope {
         Envelope::sign(&serde_json::json!({"t": "delegation", "v": 1, "key": hex::encode(key), "not_before": not_before, "not_after": not_after}), root_seed).expect("a seed")
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn node_cert(dir_seed: &[u8; 32], node: &[u8; 32], url: &str, spki: &[u8; 32], weight: f64, max_players: u32, not_after: u64) -> Envelope {
+    pub fn node_cert(
+        dir_seed: &[u8; 32],
+        node: &[u8; 32],
+        url: &str,
+        spki: &[u8; 32],
+        weight: f64,
+        max_players: u32,
+        not_after: u64,
+    ) -> Envelope {
         Envelope::sign(
             &serde_json::json!({"t": "node-cert", "v": 1, "node": hex::encode(node), "keeper": "test", "url": url, "tls_spki_sha256": hex::encode(spki), "region": "eu", "weight": weight, "max_players": max_players, "not_after": not_after}),
             dir_seed,
@@ -822,7 +963,14 @@ pub mod build {
         .expect("a seed")
     }
 
-    pub fn directory(dir_seed: &[u8; 32], seq: u64, issued: u64, nodes: Vec<Envelope>, revoked: Vec<String>, catalog: Option<Envelope>) -> Envelope {
+    pub fn directory(
+        dir_seed: &[u8; 32],
+        seq: u64,
+        issued: u64,
+        nodes: Vec<Envelope>,
+        revoked: Vec<String>,
+        catalog: Option<Envelope>,
+    ) -> Envelope {
         Envelope::sign(
             &serde_json::json!({"t": "directory", "v": 1, "seq": seq, "issued": issued, "expires": issued + 14 * 86_400, "sites": ["https://kryo.to"], "hosts": [], "replicas": 3, "nodes": nodes, "revoked": revoked, "catalog": catalog, "settings": {"anonymous_rate": 1, "pass_days": 7}}),
             dir_seed,
@@ -863,7 +1011,15 @@ mod tests {
     }
 
     fn cert(n: u8, weight: f64) -> Envelope {
-        build::node_cert(&DEV_DIRECTORY_SEED, &pk(&seed(n)), "https://203.0.113.5:7443", &[9; 32], weight, 8, NOW + 5 * 86_400)
+        build::node_cert(
+            &DEV_DIRECTORY_SEED,
+            &pk(&seed(n)),
+            "https://203.0.113.5:7443",
+            &[9; 32],
+            weight,
+            8,
+            NOW + 5 * 86_400,
+        )
     }
 
     #[test]
@@ -874,7 +1030,11 @@ mod tests {
 
     #[test]
     fn an_envelope_signs_and_opens() {
-        let env = Envelope::sign(&serde_json::json!({"t": "pass", "v": 1, "b": 2, "a": 1}), &seed(1)).unwrap();
+        let env = Envelope::sign(
+            &serde_json::json!({"t": "pass", "v": 1, "b": 2, "a": 1}),
+            &seed(1),
+        )
+        .unwrap();
         let bytes = env.verified_bytes(&[pk(&seed(1))]).unwrap();
         assert_eq!(bytes, br#"{"a":1,"b":2,"t":"pass","v":1}"#);
         assert!(env.verified_bytes(&[pk(&seed(2))]).is_err());
@@ -894,7 +1054,9 @@ mod tests {
         // A key that names itself is still only trusted when listed.
         let mut claimed = env.clone();
         claimed.key = hex::encode(pk(&seed(3)));
-        assert!(claimed.verified_bytes(&[pk(&seed(1)), pk(&seed(3))]).is_err());
+        assert!(claimed
+            .verified_bytes(&[pk(&seed(1)), pk(&seed(3))])
+            .is_err());
     }
 
     #[test]
@@ -907,15 +1069,26 @@ mod tests {
         assert!(d.check(&[], NOW).is_err());
         // A delegation the root did not sign.
         let mut forged = d.clone();
-        forged.delegation = build::delegation(&seed(5), &pk(&DEV_DIRECTORY_SEED), NOW - 1000, NOW + 1000);
+        forged.delegation =
+            build::delegation(&seed(5), &pk(&DEV_DIRECTORY_SEED), NOW - 1000, NOW + 1000);
         assert!(forged.check(&roots(), NOW).is_err());
         // Expired, not yet valid, or too long.
         assert!(d.check(&roots(), NOW + 91 * 86_400).is_err());
         let mut early = d.clone();
-        early.delegation = build::delegation(&DEV_ROOT_SEED, &pk(&DEV_DIRECTORY_SEED), NOW + 10, NOW + 1000);
+        early.delegation = build::delegation(
+            &DEV_ROOT_SEED,
+            &pk(&DEV_DIRECTORY_SEED),
+            NOW + 10,
+            NOW + 1000,
+        );
         assert!(early.check(&roots(), NOW).is_err());
         let mut long = d.clone();
-        long.delegation = build::delegation(&DEV_ROOT_SEED, &pk(&DEV_DIRECTORY_SEED), NOW - 10, NOW - 10 + 121 * 86_400);
+        long.delegation = build::delegation(
+            &DEV_ROOT_SEED,
+            &pk(&DEV_DIRECTORY_SEED),
+            NOW - 10,
+            NOW - 10 + 121 * 86_400,
+        );
         assert!(long.check(&roots(), NOW).is_err());
         // A directory signed by a key other than the delegated one.
         let mut other = d.clone();
@@ -934,22 +1107,76 @@ mod tests {
 
     #[test]
     fn revoked_forged_and_damaged_certificates_are_left_out() {
-        let forged = build::node_cert(&seed(7), &pk(&seed(2)), "https://203.0.113.6:7443", &[9; 32], 1.0, 8, NOW + 86_400);
-        let bad_url = build::node_cert(&DEV_DIRECTORY_SEED, &pk(&seed(3)), "https://x.example/path", &[9; 32], 1.0, 8, NOW + 86_400);
+        let forged = build::node_cert(
+            &seed(7),
+            &pk(&seed(2)),
+            "https://203.0.113.6:7443",
+            &[9; 32],
+            1.0,
+            8,
+            NOW + 86_400,
+        );
+        let bad_url = build::node_cert(
+            &DEV_DIRECTORY_SEED,
+            &pk(&seed(3)),
+            "https://x.example/path",
+            &[9; 32],
+            1.0,
+            8,
+            NOW + 86_400,
+        );
         let zero = cert(4, 0.0);
-        let old = build::node_cert(&DEV_DIRECTORY_SEED, &pk(&seed(5)), "https://203.0.113.7:7443", &[9; 32], 1.0, 8, NOW - 200);
-        let d = signed(vec![cert(1, 1.0), forged, bad_url, zero, old, cert(6, 1.0), cert(1, 1.0)], vec![hex::encode(pk(&seed(6)))]);
+        let old = build::node_cert(
+            &DEV_DIRECTORY_SEED,
+            &pk(&seed(5)),
+            "https://203.0.113.7:7443",
+            &[9; 32],
+            1.0,
+            8,
+            NOW - 200,
+        );
+        let d = signed(
+            vec![
+                cert(1, 1.0),
+                forged,
+                bad_url,
+                zero,
+                old,
+                cert(6, 1.0),
+                cert(1, 1.0),
+            ],
+            vec![hex::encode(pk(&seed(6)))],
+        );
         let ok = d.check(&roots(), NOW).unwrap();
-        assert_eq!(ok.nodes.iter().map(|n| n.node.clone()).collect::<Vec<_>>(), vec![hex::encode(pk(&seed(1)))]);
+        assert_eq!(
+            ok.nodes.iter().map(|n| n.node.clone()).collect::<Vec<_>>(),
+            vec![hex::encode(pk(&seed(1)))]
+        );
         assert_eq!(ok.refused.len(), 6);
     }
 
     #[test]
     fn node_addresses_are_only_https_host_port() {
-        for good in ["https://203.0.113.5:7443", "https://node.example.org", "https://[2001:db8::1]:443", "https://a-b.c:1"] {
+        for good in [
+            "https://203.0.113.5:7443",
+            "https://node.example.org",
+            "https://[2001:db8::1]:443",
+            "https://a-b.c:1",
+        ] {
             assert!(node_url_ok(good), "{good}");
         }
-        for bad in ["http://1.2.3.4:80", "https://u@h:1", "https://h:1/x", "https://h:1?x", "https://h:0", "https://h:70000", "https://", "https://h:", "https://[::1]x", "https://h#a"] {
+        for bad in [
+            "http://1.2.3.4:80",
+            "https://u@h:1",
+            "https://h:1/x",
+            "https://h:1?x",
+            "https://h:0",
+            "https://h:70000",
+            "https://",
+            "https://h:",
+            "https://[::1]x",
+            "https://h#a",
+        ] {
             assert!(!node_url_ok(bad), "{bad}");
         }
     }
@@ -957,17 +1184,36 @@ mod tests {
     #[test]
     fn object_keys_are_exactly_kdns() {
         let h = "ab".to_string() + &"0".repeat(62);
-        for good in [format!("chunks/ab/{h}"), format!("packs/{h}"), format!("manifests/{h}.kdnm"), format!("catalog/{h}"), format!("img/{h}"), format!("keys/{h}")] {
+        for good in [
+            format!("chunks/ab/{h}"),
+            format!("packs/{h}"),
+            format!("manifests/{h}.kdnm"),
+            format!("catalog/{h}"),
+            format!("img/{h}"),
+            format!("keys/{h}"),
+        ] {
             assert!(is_object_key(&good), "{good}");
         }
-        for bad in [format!("chunks/cd/{h}"), format!("packs/{h}/"), format!("packs/../{h}"), format!("PACKS/{h}"), format!("packs/{}", h.to_uppercase()), "packs/".into(), format!("manifests/{h}"), format!("other/{h}")] {
+        for bad in [
+            format!("chunks/cd/{h}"),
+            format!("packs/{h}/"),
+            format!("packs/../{h}"),
+            format!("PACKS/{h}"),
+            format!("packs/{}", h.to_uppercase()),
+            "packs/".into(),
+            format!("manifests/{h}"),
+            format!("other/{h}"),
+        ] {
             assert!(!is_object_key(&bad), "{bad}");
         }
         let bytes = b"cover";
         let key = format!("img/{}", hex::encode(sha256(bytes)));
         assert!(object_matches(&key, bytes));
         assert!(!object_matches(&key, b"other"));
-        assert!(!object_matches(&format!("packs/{}", hex::encode(sha256(bytes))), bytes));
+        assert!(!object_matches(
+            &format!("packs/{}", hex::encode(sha256(bytes))),
+            bytes
+        ));
     }
 
     #[test]
@@ -1020,7 +1266,16 @@ mod tests {
 
     #[test]
     fn receipts_are_signed_by_the_session() {
-        let env = Receipt::sign("ab", vec![ReceiptObject { key: "packs/x".into(), bytes: 5 }], NOW, &seed(8)).unwrap();
+        let env = Receipt::sign(
+            "ab",
+            vec![ReceiptObject {
+                key: "packs/x".into(),
+                bytes: 5,
+            }],
+            NOW,
+            &seed(8),
+        )
+        .unwrap();
         let r: Receipt = env.open(&[pk(&seed(8))], "receipt").unwrap();
         assert_eq!(r.objects[0].bytes, 5);
     }
@@ -1028,15 +1283,35 @@ mod tests {
     #[test]
     fn key_bundles_open_only_with_their_key() {
         let key = [7u8; 32];
-        let bk = BundleKey { id: hex::encode(&sha256(&key)[..8]), key: hex::encode(key), not_after: NOW };
-        let bundle = KeyBundle { t: "key-bundle".into(), v: 1, seq: 3, games: [("half-life".to_string(), "1".repeat(64))].into() };
+        let bk = BundleKey {
+            id: hex::encode(&sha256(&key)[..8]),
+            key: hex::encode(key),
+            not_after: NOW,
+        };
+        let bundle = KeyBundle {
+            t: "key-bundle".into(),
+            v: 1,
+            seq: 3,
+            games: [("half-life".to_string(), "1".repeat(64))].into(),
+        };
         let sealed = bundle.seal(&key, [1; 24]).unwrap();
-        assert_eq!(KeyBundle::open(&sealed, std::slice::from_ref(&bk)).unwrap(), bundle);
+        assert_eq!(
+            KeyBundle::open(&sealed, std::slice::from_ref(&bk)).unwrap(),
+            bundle
+        );
         let other = [8u8; 32];
-        let wrong = BundleKey { id: hex::encode(&sha256(&other)[..8]), key: hex::encode(other), not_after: NOW };
+        let wrong = BundleKey {
+            id: hex::encode(&sha256(&other)[..8]),
+            key: hex::encode(other),
+            not_after: NOW,
+        };
         assert!(KeyBundle::open(&sealed, &[wrong]).is_err());
         // A key whose id was swapped is not used.
-        let lying = BundleKey { id: bk.id.clone(), key: hex::encode(other), not_after: NOW };
+        let lying = BundleKey {
+            id: bk.id.clone(),
+            key: hex::encode(other),
+            not_after: NOW,
+        };
         assert!(KeyBundle::open(&sealed, &[lying]).is_err());
         let mut damaged = sealed.clone();
         let last = damaged.len() - 1;
@@ -1050,7 +1325,11 @@ mod tests {
         for good in [format!("app/{h}"), format!("backup/{h}")] {
             assert!(is_object_key(&good), "{good}");
         }
-        assert!(!is_object_key(&format!("app/{h}/x")) && !is_object_key("backup/") && !is_object_key(&format!("apps/{h}")));
+        assert!(
+            !is_object_key(&format!("app/{h}/x"))
+                && !is_object_key("backup/")
+                && !is_object_key(&format!("apps/{h}"))
+        );
         let bytes = b"update";
         let key = format!("app/{}", hex::encode(sha256(bytes)));
         assert!(object_matches(&key, bytes) && !object_matches(&key, b"other"));
@@ -1072,9 +1351,16 @@ mod tests {
             delegations: vec![],
         };
         let checked = signed.check(&roots(), NOW).unwrap();
-        assert_eq!(checked.directory.signers, vec!["https://dl.kryo.to/nodes/sign".to_string()]);
+        assert_eq!(
+            checked.directory.signers,
+            vec!["https://dl.kryo.to/nodes/sign".to_string()]
+        );
         let c = checked.catalog.unwrap();
-        assert_eq!(c.app_release("desktop", "windows-x86_64").map(|r| r.version.as_str()), Some("0.5.0"));
+        assert_eq!(
+            c.app_release("desktop", "windows-x86_64")
+                .map(|r| r.version.as_str()),
+            Some("0.5.0")
+        );
         // Not an app/ object: not offered.
         assert!(c.app_release("desktop", "linux-x86_64").is_none());
         assert!(c.app_release("forge", "windows-x86_64").is_none());
@@ -1108,7 +1394,10 @@ mod tests {
     #[test]
     fn the_development_root_is_for_debug_builds_only() {
         // `cargo test --release` runs this with debug assertions off.
-        assert_eq!(trusted_roots().contains(&pk(&DEV_ROOT_SEED)), cfg!(debug_assertions));
+        assert_eq!(
+            trusted_roots().contains(&pk(&DEV_ROOT_SEED)),
+            cfg!(debug_assertions)
+        );
         assert_eq!(dev_root_allowed(), cfg!(debug_assertions));
         for k in ROOT_KEYS {
             assert!(trusted_roots().contains(k));
@@ -1143,9 +1432,21 @@ mod tests {
         let node = seed(4);
         let pass = build::pass(&DEV_DIRECTORY_SEED, &pk(&seed(8)), NOW + 100);
         let id = Pass::id(&pass).unwrap();
-        let env = Served::sign(&node, "2026-12-26", vec![ServedPass { pass: id.clone(), bytes: 10, objects: 1 }]).unwrap();
+        let env = Served::sign(
+            &node,
+            "2026-12-26",
+            vec![ServedPass {
+                pass: id.clone(),
+                bytes: 10,
+                objects: 1,
+            }],
+        )
+        .unwrap();
         let s: Served = env.open(&[pk(&node)], "served").unwrap();
-        assert_eq!((s.node, s.passes[0].pass.clone()), (hex::encode(pk(&node)), id));
+        assert_eq!(
+            (s.node, s.passes[0].pass.clone()),
+            (hex::encode(pk(&node)), id)
+        );
         let header = NodeRequest::header(&node, "POST", "/api/nodes/served", NOW, b"{}").unwrap();
         let env: Envelope = serde_json::from_slice(&b64().decode(header).unwrap()).unwrap();
         let r: NodeRequest = env.open(&[pk(&node)], "node-request").unwrap();
@@ -1155,7 +1456,11 @@ mod tests {
     #[test]
     fn a_guest_pass_says_so() {
         let env = Envelope::sign(&serde_json::json!({"t": "pass", "v": 1, "account": "b".repeat(64), "session": hex::encode(pk(&seed(8))), "not_after": NOW + 10, "guest": true}), &DEV_DIRECTORY_SEED).unwrap();
-        assert!(Pass::check(&env, &[pk(&DEV_DIRECTORY_SEED)], NOW).unwrap().guest);
+        assert!(
+            Pass::check(&env, &[pk(&DEV_DIRECTORY_SEED)], NOW)
+                .unwrap()
+                .guest
+        );
         // The header is base64url, no JSON in the clear.
         assert!(!Pass::header(&env).contains('{'));
     }
@@ -1167,7 +1472,8 @@ mod tests {
     /// out against the development root.
     #[test]
     fn the_sites_envelopes_open() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/nodes-envelope-fixture.json");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/nodes-envelope-fixture.json");
         let Ok(text) = std::fs::read_to_string(&path) else {
             eprintln!("tests/nodes-envelope-fixture.json is not here yet: skipped");
             return;
@@ -1189,15 +1495,28 @@ mod tests {
         for o in &objects {
             if let Ok(env) = serde_json::from_value::<Envelope>(o.clone()) {
                 let Some(signer) = env.signer() else { continue };
-                let bytes = env.verified_bytes(&[signer]).unwrap_or_else(|e| panic!("an envelope by {}: {e}", env.key));
+                let bytes = env
+                    .verified_bytes(&[signer])
+                    .unwrap_or_else(|e| panic!("an envelope by {}: {e}", env.key));
                 let payload: Value = serde_json::from_slice(&bytes).unwrap();
-                assert_eq!(canonical_json(&payload).as_bytes(), &bytes[..], "the site's canonical form differs");
+                assert_eq!(
+                    canonical_json(&payload).as_bytes(),
+                    &bytes[..],
+                    "the site's canonical form differs"
+                );
                 assert!(payload["t"].is_string() && payload["v"] == 1);
                 envelopes += 1;
             }
             if let Ok(signed) = serde_json::from_value::<SignedDirectory>(o.clone()) {
-                let issued = serde_json::from_slice::<Value>(&b64().decode(&signed.directory.payload).unwrap()).unwrap()["issued"].as_u64().unwrap();
-                signed.check(&roots(), issued).expect("the site's directory checks out");
+                let issued = serde_json::from_slice::<Value>(
+                    &b64().decode(&signed.directory.payload).unwrap(),
+                )
+                .unwrap()["issued"]
+                    .as_u64()
+                    .unwrap();
+                signed
+                    .check(&roots(), issued)
+                    .expect("the site's directory checks out");
             }
         }
         assert!(envelopes > 0, "no envelope in the fixture");
@@ -1206,17 +1525,36 @@ mod tests {
     /// The vectors file the TypeScript placement must pass too.
     #[test]
     fn vectors_match() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/nodes-vectors.json");
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/nodes-vectors.json");
         let text = std::fs::read_to_string(&path).expect("tests/nodes-vectors.json");
         let file: Value = serde_json::from_str(&text).unwrap();
         let cases = file["cases"].as_array().unwrap();
         assert!(cases.len() >= 30);
         for case in cases {
-            let nodes: Vec<([u8; 32], f64)> = case["nodes"].as_array().unwrap().iter().map(|n| (key_from_hex(n["node"].as_str().unwrap()).unwrap(), n["weight"].as_f64().unwrap())).collect();
+            let nodes: Vec<([u8; 32], f64)> = case["nodes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|n| {
+                    (
+                        key_from_hex(n["node"].as_str().unwrap()).unwrap(),
+                        n["weight"].as_f64().unwrap(),
+                    )
+                })
+                .collect();
             let replicas = case["replicas"].as_u64().unwrap() as usize;
             let key = case["key"].as_str().unwrap();
-            let got: Vec<String> = holders(key, &nodes, replicas).iter().map(hex::encode).collect();
-            let want: Vec<String> = case["holders"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect();
+            let got: Vec<String> = holders(key, &nodes, replicas)
+                .iter()
+                .map(hex::encode)
+                .collect();
+            let want: Vec<String> = case["holders"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_str().unwrap().to_string())
+                .collect();
             assert_eq!(got, want, "{}", case["name"]);
         }
     }
@@ -1229,7 +1567,8 @@ mod tests {
         if std::env::var("KRYOTO_WRITE_NODES_VECTORS").is_err() {
             return;
         }
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/nodes-vectors.json");
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/nodes-vectors.json");
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, vectors()).unwrap();
     }
@@ -1262,7 +1601,11 @@ mod tests {
             for (ki, key) in keys.iter().enumerate() {
                 // Six weight sets by six keys, with replicas varying: 36 cases.
                 let replicas = [1usize, 3, 3, 2, 5, 16][(wi + ki) % 6];
-                let nodes: Vec<([u8; 32], f64)> = ws.iter().enumerate().map(|(n, w)| (pk(&seed(n as u8 + 1 + wi as u8 * 16)), *w)).collect();
+                let nodes: Vec<([u8; 32], f64)> = ws
+                    .iter()
+                    .enumerate()
+                    .map(|(n, w)| (pk(&seed(n as u8 + 1 + wi as u8 * 16)), *w))
+                    .collect();
                 let got = holders(key, &nodes, replicas);
                 cases.push(serde_json::json!({
                     "name": format!("case {i}: {} nodes, replicas {replicas}, {}", ws.len(), key.split('/').next().unwrap()),
