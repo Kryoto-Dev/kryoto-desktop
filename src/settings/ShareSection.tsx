@@ -93,7 +93,9 @@ export function ShareSection({ s, set, patch, signedIn }: { s: Settings; set: <K
       <p className="m-0 flex items-center gap-2 text-xs font-bold text-foreground">
         <Share2 className="size-3.5 shrink-0" aria-hidden />
         {t('settings.share.title')}
-        <NewHere id={SHARE_ID} />
+        {/* New only where the switch is offered (FeatureNotice `connectAuto`): seen by a guest or under
+            only Kryoto's servers, it would be gone by the time the switch shows. */}
+        {auto && signedIn ? <NewHere id={SHARE_ID} /> : null}
       </p>
       <p className="m-0 text-[11px] leading-relaxed text-muted-foreground">
         {t('settings.share.body')} {t('settings.share.whileRuns')}
