@@ -2301,6 +2301,9 @@ fn friend_route_allowed(method: &str, path: &str) -> bool {
         ("POST" | "DELETE", ["", "api", "games", slug, "looking"]) => collections::plain_slug(slug),
         ("POST", ["", "api", "looking", n, "report"]) => id(n),
         ("GET" | "PUT", ["", "api", "privacy", "social"]) => true,
+        // Whether the account is a Node keeper already, read only, before
+        // Settings suggests applying (src/lib/node-invite.ts).
+        ("GET", ["", "api", "nodes", "keeper"]) => true,
         _ => false,
     }
 }
@@ -3326,6 +3329,11 @@ mod tests {
         assert!(friend_route_allowed("PUT", "/api/account/emoji-usage"));
         assert!(!friend_route_allowed("DELETE", "/api/account/emoji-usage"));
         assert!(!friend_route_allowed("PUT", "/api/account/profile"));
+        // Keeper or not, read only: never the node's own routes.
+        assert!(friend_route_allowed("GET", "/api/nodes/keeper"));
+        assert!(!friend_route_allowed("POST", "/api/nodes/keeper"));
+        assert!(!friend_route_allowed("GET", "/api/nodes/keeper?x=1"));
+        assert!(!friend_route_allowed("POST", "/api/nodes/enroll"));
         // The profile pet is read, never written, from the app (KB-0437).
         assert!(friend_route_allowed("GET", "/api/account/profile-layout"));
         assert!(!friend_route_allowed("PUT", "/api/account/profile-layout"));

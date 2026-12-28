@@ -371,6 +371,8 @@ pub struct LibraryFolder {
     games: Vec<StoredGame>,
     /// A whole drive or the home folder, added before Kryoto refused those.
     warning: Option<String>,
+    /// On a spinning hard disk (true) or an SSD (false); none when it cannot tell.
+    hard_disk: Option<bool>,
 }
 
 #[derive(Clone, Serialize)]
@@ -464,6 +466,7 @@ fn overview<R: Runtime>(app: &AppHandle<R>) -> Result<StorageOverview, String> {
                 free,
                 games: Vec::new(),
                 warning: wide_warning(&path),
+                hard_disk: path.is_dir().then(|| seek_penalty(&path)).flatten(),
             }
         })
         .collect();
@@ -507,7 +510,7 @@ pub async fn storage_folders(app: AppHandle) -> Result<Vec<LibraryFolder>, Strin
             .map(|f| {
                 let path = PathBuf::from(f);
                 let (total, free) = disk_space(&path).unwrap_or((0, 0));
-                LibraryFolder { path: f.clone(), drive: drive_of(&path), is_default: same_path(f, &s.library_dir), exists: path.is_dir(), total, free, games: Vec::new(), warning: wide_warning(&path) }
+                LibraryFolder { path: f.clone(), drive: drive_of(&path), is_default: same_path(f, &s.library_dir), exists: path.is_dir(), total, free, games: Vec::new(), warning: wide_warning(&path), hard_disk: path.is_dir().then(|| seek_penalty(&path)).flatten() }
             })
             .collect()
     })

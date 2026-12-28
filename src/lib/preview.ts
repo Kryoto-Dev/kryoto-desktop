@@ -103,6 +103,8 @@ function game(appid: number, title: string, extra: Record<string, unknown> = {})
  * (scripts/screenshots.mjs): games people know, up to date, nothing broken.
  */
 export const SHOTS = typeof location !== 'undefined' && location.search.includes('shots')
+/** `?node-fit`: a PC that measures up for a Kryoto node (lib/node-fit.ts); with `keeper` too, the account is one already. */
+const NODE_FIT = typeof location !== 'undefined' && location.search.includes('node-fit')
 const shotGames = () => [
   game(367520, 'Hollow Knight', { icon: 'https://shared.akamai.steamstatic.com/community_assets/images/apps/367520/f6ab055c2366237200b1a31cccbd6cf81e436d72.jpg', kdnManifest: 'preview', playtimeSeconds: 162000, lastPlayed: now() - 3600 * 3, developer: 'Team Cherry', sizeGb: 1.1 }),
   game(268910, 'Cuphead', { playtimeSeconds: 18000, lastPlayed: now() - 86400 * 4, sizeGb: 3.6 }),
@@ -692,6 +694,7 @@ const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
     const path = String(a.path)
     if (path.startsWith('/api/account/notes')) return { entries: [], cursor: null, more: false, refused: [] }
     if (path === '/api/account/collections') return previewCollectionOrder(a)
+    if (path === '/api/nodes/keeper') return { keeper: { id: '1', username: 'preview', role: location.search.includes('keeper') }, minimums: { storage_gb: 250, players: 4, up_mbit: 20, online_hours: 12 } }
     if (path.startsWith('/api/account/collections/')) return previewCollectionItem(a)
     if (/^\/api\/games\/[^/]+\/(players|looking)/.test(path) || path.startsWith('/api/looking/') || path === '/api/privacy/social') return previewPlayers(a)
     return previewFriendFetch(a)
@@ -1261,7 +1264,8 @@ const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
     const step = Number(a.step)
     return setTextSize(step === 0 ? 100 : TEXT_SIZE_STEPS[Math.min(TEXT_SIZE_STEPS.length - 1, Math.max(0, i + Math.sign(step)))]!)
   },
-  downloads_list: () => clone(downloadList),
+  // A finished KDN install, 41.5 GB in 14 minutes (about 395 Mbps), for `?node-fit`.
+  downloads_list: () => clone(NODE_FIT ? [...downloadList, dl({ id: 'dl-fast', status: 'installed', kdn: { manifestId: 'preview' }, received: 41_500_000_000, speed: 0, startedAt: now() - 7200, unpackStartedAt: now() - 7200 + 840, finishedAt: now() - 6200 })] : downloadList),
   storage_overview: () => ({
     folders: [
       {
@@ -1284,8 +1288,8 @@ const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
   storage_remove_folder: () => null,
   storage_set_default: () => null,
   storage_folders: () => [
-    { path: String(settings.libraryDir), drive: 'C:', isDefault: true, exists: true, total: 953 * GB, free: 212 * GB, games: [] },
-    ...(settings.libraryFolders as string[]).map((path, i) => ({ path, drive: i ? 'E:' : 'D:', isDefault: false, exists: true, total: 1863 * GB, free: 1204 * GB, games: [] })),
+    { path: String(settings.libraryDir), drive: 'C:', isDefault: true, exists: true, total: NODE_FIT ? 1863 * GB : 953 * GB, free: NODE_FIT ? 1640 * GB : 212 * GB, games: [], hardDisk: false },
+    ...(settings.libraryFolders as string[]).map((path, i) => ({ path, drive: i ? 'E:' : 'D:', isDefault: false, exists: true, total: 1863 * GB, free: 1204 * GB, games: [], hardDisk: true })),
   ],
   // Two folders' worth of lost installs (library.rs `library_find_kryoto_games`).
   library_find_kryoto_games: () => [

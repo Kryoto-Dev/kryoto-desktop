@@ -1,7 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Button, Check, Section, inputCls } from '@/ui'
-import { RotateCw } from '@/ui/pixel-icons'
+import { ArrowUpRight, RotateCw, Server } from '@/ui/pixel-icons'
 import { errorText } from '@/lib/bridge'
+import { formatBytes, formatSpeed } from '@/lib/downloads'
+import { NODE_INVITE_ID, checkNodeInvite, useNodeInvite, type NodeFit } from '@/lib/node-invite'
+import { openStorePage } from '@/lib/window'
+import { NewHere } from '@/ui/FeatureNotice'
 import { forgetNodesState, nodesApi, type NodesStatus } from '@/lib/node-catalog'
 import { settingsApi, type Settings } from '@/lib/settings'
 import { takenLabel } from '@/lib/screenshots'
@@ -14,6 +18,34 @@ function fromWords(from: string, t: ReturnType<typeof useT>): string {
   if (from === 'a directory host') return t('settings.nodes.fromHost')
   if (from === 'a node') return t('settings.nodes.fromNode')
   return from
+}
+
+/**
+ * "Your PC could run a Kryoto node", with what was measured, and the way to
+ * apply on kryo.to (where the local-law check is). Only on a PC that measured
+ * up and an account that is no keeper yet (lib/node-invite.ts); never a pop-up,
+ * only the "new" dot on Downloads in the Settings rail and here.
+ */
+function NodeInvite({ fit }: { fit: NodeFit }) {
+  const t = useT()
+  const speed = formatSpeed(fit.bitsPerSec / 8, true)
+  const free = formatBytes(fit.freeBytes)
+  return (
+    <div className="kryo-radius grid gap-2 border border-border bg-card px-4 py-3">
+      <p className="m-0 flex items-center gap-2 text-xs font-bold text-foreground">
+        <Server className="size-3.5 shrink-0" aria-hidden />
+        {t('settings.nodes.invite.title')}
+        <NewHere id={NODE_INVITE_ID} />
+      </p>
+      <p className="m-0 text-[11px] leading-relaxed text-muted-foreground">
+        {t(fit.ssd ? 'settings.nodes.invite.measuredSsd' : 'settings.nodes.invite.measured', { speed, free })} {t('settings.nodes.invite.body')}
+      </p>
+      <Button size="sm" className="w-fit" onClick={() => openStorePage('/apply?role=node')}>
+        {t('settings.nodes.invite.apply')}
+        <ArrowUpRight className="size-3" aria-hidden />
+      </Button>
+    </div>
+  )
 }
 
 /**
@@ -31,6 +63,9 @@ export function NodesSection({ s, set, onSaved }: { s: Settings; set: <K extends
   const [problem, setProblem] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const on = s.useNodes !== false
+  const invite = useNodeInvite(true)
+  // Opening these settings looks again: a fast install may have finished since.
+  useEffect(() => void checkNodeInvite(), [])
 
   useEffect(() => setDraft(s.nodesDirectoryUrl ?? ''), [s.nodesDirectoryUrl])
   // Asked again once a change here has been saved (the page saves a moment after a switch).
@@ -76,6 +111,7 @@ export function NodesSection({ s, set, onSaved }: { s: Settings; set: <K extends
   const copy = status?.catalog ?? null
   return (
     <Section title={t('settings.nodes.title')} anchor="kryoto-nodes" hint={t('settings.nodes.hint')}>
+      {invite ? <NodeInvite fit={invite} /> : null}
       <Check checked={on} onChange={(v) => set('useNodes', v)} label={t('settings.nodes.use')} />
       <label className="grid gap-1.5 text-[10px] uppercase tracking-wider text-muted-foreground">
         {t('settings.nodes.directory')}

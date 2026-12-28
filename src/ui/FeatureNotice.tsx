@@ -8,6 +8,7 @@ import { logWarn } from '@/lib/log'
 import { usePromptTurn, useQuiet } from '@/lib/prompts'
 import { cn } from '@/lib/utils'
 import { NewDot } from '@/ui/NewDot'
+import { NODE_INVITE_ID, useNodeInvite } from '@/lib/node-invite'
 import { leaves } from '@/ui/leave'
 export { NewDot }
 import type { SettingsSection } from '@/settings/SettingsPage'
@@ -43,12 +44,19 @@ export const FEATURE_NOTICES: FeatureNoticeSpec[] = []
  * New settings, by the Settings section they live in. `intro` is shown at the
  * top of a Desktop section; a kryo.to section (Appearance) says it itself.
  */
-type NewSetting = { id: string; intro?: Omit<FeatureNoticeSpec, 'id'> }
+type NewSetting = {
+  id: string
+  intro?: Omit<FeatureNoticeSpec, 'id'>
+  /** New only while this holds: `nodeFit`, this PC could run a Kryoto node (lib/node-invite.ts). */
+  onlyIf?: 'nodeFit'
+}
 export const NEW_IN_SETTINGS: Partial<Record<SettingsSection, NewSetting>> = {
   // Pixel icons, with a Classic choice: kryo.to's Appearance page tags it New itself.
   appearance: { id: 'icons' },
   // Design (New or Classic), density and contrast.
   display: { id: 'shelf-design' },
+  // "Your PC could run a Kryoto node", in Kryoto Nodes: only on a PC that measured up.
+  downloads: { id: NODE_INVITE_ID, onlyIf: 'nodeFit' },
 }
 
 /** Where a row of What's new goes when it is pressed. */
@@ -225,10 +233,11 @@ const ACCOUNT_SECTIONS: ReadonlySet<SettingsSection> = new Set(['profile', 'appe
 /** Settings sections with something the player has not opened yet. */
 export function useNewSettings(guest = false): SettingsSection[] {
   const settings = useSettings()
+  const nodeFit = useNodeInvite(!guest)
   if (!settings) return []
   const seen = new Set(settings.seenNotices)
   return (Object.entries(NEW_IN_SETTINGS) as [SettingsSection, NewSetting][])
-    .filter(([section, n]) => !seen.has(n.id) && !(guest && ACCOUNT_SECTIONS.has(section)))
+    .filter(([section, n]) => !seen.has(n.id) && !(guest && ACCOUNT_SECTIONS.has(section)) && (n.onlyIf !== 'nodeFit' || !!nodeFit))
     .map(([section]) => section)
 }
 

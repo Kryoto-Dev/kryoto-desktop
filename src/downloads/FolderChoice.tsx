@@ -5,7 +5,8 @@ import { formatBytes } from '@/lib/downloads'
 import { cn } from '@/lib/utils'
 import { useT } from '@/i18n'
 
-export type LibraryFolder = { path: string; drive: string; isDefault: boolean; exists: boolean; total: number; free: number }
+/** `hardDisk`: a spinning hard disk (true) or an SSD (false); null when the PC cannot tell (storage.rs). */
+export type LibraryFolder = { path: string; drive: string; isDefault: boolean; exists: boolean; total: number; free: number; hardDisk?: boolean | null }
 
 /** The library folders with their free space, read while `active`. Each new `key` reads them again. */
 export function useLibraryFolders(active: boolean, key?: string) {
