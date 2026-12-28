@@ -82,6 +82,8 @@ export type Download = {
   diskSpeed?: number
   /** It installs to a hard disk (KDN rows). */
   hardDisk?: boolean
+  /** Sealed bytes Kryoto Nodes sent and that were checked (KDN rows; src-tauri `from_nodes`). */
+  fromNodes?: number
   /** Why it waits or goes slowly (src-tauri download_rules.rs). `from` is minutes past midnight. */
   hold?: { why: 'hours'; from: number } | { why: 'playing' } | { why: 'slowed' } | { why: 'close'; title: string } | null
   meta: {

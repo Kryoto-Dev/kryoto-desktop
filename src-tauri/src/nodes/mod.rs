@@ -11,7 +11,11 @@
 //!   shows when kryo.to cannot be reached.
 //!
 //! Everything a node sends is checked: signatures by the root's delegated
-//! key, objects by their hash. Settings > Downloads turns it off.
+//! key, objects by their hash. "Only Kryoto's servers" (How Kryoto connects,
+//! in Settings, Downloads, Kryoto Nodes: `connect: kryoto`) turns all of it
+//! off through [`enabled`]: no directory is looked for, no node is asked for
+//! a file, a cover, the catalog or an update, and no signer from the
+//! directory is asked for links.
 
 pub mod directory;
 pub mod mirror;
@@ -41,9 +45,21 @@ pub fn roots() -> Vec<[u8; 32]> {
     kryoto_depot::nodes::trusted_roots()
 }
 
-/// The player's switch (Settings > Downloads > Kryoto Nodes), on by default.
+/// How Kryoto connects (Settings > Downloads > Kryoto Nodes): Automatic by
+/// default. Every use of the nodes asks this first.
 pub fn enabled<R: Runtime>(app: &AppHandle<R>) -> bool {
-    crate::settings::load(app).use_nodes
+    allowed(&crate::settings::load(app))
+}
+
+/// The seen-notices id the first start records once the player has chosen
+/// how Kryoto connects (src/settings/ConnectChoice.tsx `CONNECT_ID`).
+pub const CONNECT_ASKED: &str = "connect";
+
+/// Automatic, and asked: a fresh install asks no node anything before the
+/// player has answered the first start's question (an install from before
+/// the question, `welcomed`, keeps Automatic without being asked).
+fn allowed(s: &crate::settings::Settings) -> bool {
+    s.connect.uses_nodes() && (s.welcomed || s.seen_notices.iter().any(|n| n == CONNECT_ASKED))
 }
 
 static STARTED: AtomicBool = AtomicBool::new(false);
@@ -288,6 +304,65 @@ pub async fn nodes_refresh(app: AppHandle) -> Result<NodesStatus, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use kryoto_depot::nodes::Connect;
+
+    /// A directory signed with the development keys, naming one node and a
+    /// signer, held for this test thread only.
+    fn hold_a_directory() {
+        use kryoto_depot::nodes::{build as nb, public_key_of, SignedDirectory, DEV_DIRECTORY_SEED, DEV_ROOT_SEED};
+        let now = now();
+        let cert = nb::node_cert(&DEV_DIRECTORY_SEED, &public_key_of(&[7; 32]).unwrap(), "https://node.example:8443", &[1; 32], 500.0, 8, now + 86_400);
+        let mut directory = nb::directory(&DEV_DIRECTORY_SEED, 1, now - 10, vec![cert], vec![], None);
+        let mut payload: serde_json::Value = serde_json::from_slice(&directory.verified_bytes(&[public_key_of(&DEV_DIRECTORY_SEED).unwrap()]).unwrap()).unwrap();
+        payload["signers"] = serde_json::json!(["https://dl.kryo.to/nodes/sign"]);
+        directory = kryoto_depot::nodes::Envelope::sign(&payload, &DEV_DIRECTORY_SEED).unwrap();
+        let signed = SignedDirectory {
+            directory,
+            delegation: nb::delegation(&DEV_ROOT_SEED, &public_key_of(&DEV_DIRECTORY_SEED).unwrap(), now - 100, now + 86_400),
+            delegations: vec![],
+        };
+        let checked = signed.check(&roots(), now).expect("a debug build takes the development root");
+        directory::TEST_HELD.with(|t| *t.borrow_mut() = Some(std::sync::Arc::new(directory::Held { checked, from: "test".into() })));
+    }
+
+    fn connect(how: Connect) {
+        crate::settings::TEST_SETTINGS.with(|t| *t.borrow_mut() = Some(crate::settings::Settings { connect: how, welcomed: true, ..Default::default() }));
+    }
+
+    #[test]
+    fn a_fresh_install_asks_no_node_before_it_has_chosen() {
+        use crate::settings::Settings;
+        // An install from before the question: Automatic, never asked.
+        assert!(allowed(&Settings { welcomed: true, ..Default::default() }));
+        // A fresh install, still on the first start's question.
+        assert!(!allowed(&Settings::default()));
+        // It chose Automatic.
+        assert!(allowed(&Settings { seen_notices: vec![CONNECT_ASKED.into()], ..Default::default() }));
+        // It chose only Kryoto's servers, or an old install did.
+        assert!(!allowed(&Settings { connect: Connect::Kryoto, seen_notices: vec![CONNECT_ASKED.into()], ..Default::default() }));
+        assert!(!allowed(&Settings { connect: Connect::Kryoto, welcomed: true, ..Default::default() }));
+    }
+
+    #[test]
+    fn only_kryoto_asks_no_node_signer_or_catalog_copy() {
+        let app = tauri::test::mock_app();
+        let app = app.handle();
+        hold_a_directory();
+
+        connect(Connect::Auto);
+        assert!(enabled(app));
+        assert!(source::NodeSource::for_download(app).is_some(), "Automatic downloads from the directory's nodes");
+        assert_eq!(signers(app), vec!["https://dl.kryo.to/nodes/sign".to_string()]);
+        assert!(status(app).enabled);
+
+        connect(Connect::Kryoto);
+        assert!(!enabled(app));
+        assert!(source::NodeSource::for_download(app).is_none(), "no node is asked for a download");
+        assert!(signers(app).is_empty(), "no signer from the directory is asked");
+        assert!(!status(app).enabled, "Settings says the nodes are off");
+        // A cover by its address is never looked up in the nodes' catalog copy.
+        assert!(tauri::async_runtime::block_on(mirror::image_for_url(app, "https://kryo.to/covers/x.webp")).is_none());
+    }
 
     #[test]
     fn signers_are_https_in_order_with_dl_kryo_to_by_default() {

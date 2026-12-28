@@ -78,6 +78,52 @@ pub const MAX_ENVELOPE: usize = 8 << 20;
 /// The biggest key bundle unpacked.
 pub const MAX_BUNDLE_JSON: usize = 64 << 20;
 
+/// How an app connects (kryoto-node docs/CONNECTING.md), the player's one
+/// choice, asked once on the first start and kept with the app's settings
+/// as `connect`:
+/// - [`Connect::Auto`] (the default): kryo.to for the account; game files,
+///   covers, the catalog and app updates from Kryoto Nodes and sharers
+///   first, then Kryoto's storage. The catalog and downloads keep working
+///   through the nodes while kryo.to cannot be reached.
+/// - [`Connect::Kryoto`]: never a player's PC. No directory is fetched, no
+///   node or sharer is asked for a file, the catalog copy and updates from
+///   the nodes are off: everything comes from kryo.to and Kryoto's storage.
+///
+/// Read leniently: a word this build does not know is [`Connect::Auto`],
+/// so a settings file from a newer version never stops an older one.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Connect {
+    #[default]
+    Auto,
+    Kryoto,
+}
+
+impl Connect {
+    /// Whether players' PCs may be asked for anything at all: the directory,
+    /// a node or sharer for a download, the catalog copy, an update.
+    pub const fn uses_nodes(self) -> bool {
+        matches!(self, Connect::Auto)
+    }
+
+    /// The choice an older settings file made with its on/off switch
+    /// (`useNodes`): off was "only Kryoto", on is the default.
+    pub const fn from_switch(use_nodes: bool) -> Self {
+        if use_nodes {
+            Connect::Auto
+        } else {
+            Connect::Kryoto
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Connect {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let word = Value::deserialize(d)?;
+        Ok(if word.as_str() == Some("kryoto") { Connect::Kryoto } else { Connect::Auto })
+    }
+}
+
 /// Why something signed or served was not taken.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{0}")]
@@ -988,6 +1034,25 @@ mod tests {
     use super::*;
 
     const NOW: u64 = 1_798_000_000;
+
+    #[test]
+    fn only_kryoto_turns_every_node_use_off_and_reads_leniently() {
+        assert_eq!(Connect::default(), Connect::Auto);
+        assert!(Connect::Auto.uses_nodes());
+        assert!(!Connect::Kryoto.uses_nodes());
+        assert_eq!(serde_json::to_string(&Connect::Kryoto).unwrap(), r#""kryoto""#);
+        assert_eq!(serde_json::to_string(&Connect::Auto).unwrap(), r#""auto""#);
+        let read = |s: &str| serde_json::from_str::<Connect>(s).unwrap();
+        assert_eq!(read(r#""kryoto""#), Connect::Kryoto);
+        assert_eq!(read(r#""auto""#), Connect::Auto);
+        // A newer version's word, a wrong type or null: the default, never an unreadable file.
+        assert_eq!(read(r#""kryoto-plus""#), Connect::Auto);
+        assert_eq!(read("3"), Connect::Auto);
+        assert_eq!(read("null"), Connect::Auto);
+        // The old on/off switch: off was "only Kryoto".
+        assert_eq!(Connect::from_switch(false), Connect::Kryoto);
+        assert_eq!(Connect::from_switch(true), Connect::Auto);
+    }
 
     fn seed(n: u8) -> [u8; 32] {
         [n; 32]

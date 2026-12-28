@@ -12,7 +12,7 @@ import type { MentionIdentity } from '../rich/mentions.ts'
 
 /** `nodes_status`. */
 export type NodesStatus = {
-  /** Settings > Downloads > Kryoto Nodes (`useNodes`). */
+  /** Settings > Downloads > Kryoto Nodes, How Kryoto connects: Automatic (`connect`). */
   enabled: boolean
   directory: null | { seq: number; issued: number; expires: number; stale: boolean; from: string; nodes: number }
   /** `issued`: unix seconds the copy was made. */

@@ -243,6 +243,10 @@ pub struct Download {
     /// Downloads page says once that installs are slower there.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub hard_disk: bool,
+    /// Sealed bytes of this download that Kryoto Nodes sent and that were
+    /// checked (KDN rows): the details say "from Kryoto Nodes · checked".
+    #[serde(skip_serializing_if = "is_zero")]
+    pub from_nodes: u64,
     /// Why it waits or goes slowly (download_rules.rs); none when nothing holds it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hold: Option<crate::download_rules::Hold>,
@@ -250,6 +254,10 @@ pub struct Download {
     /// game do not hold this one.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub regardless: bool,
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
 
 /// The archive this row may delete: one the app downloaded. A player's own

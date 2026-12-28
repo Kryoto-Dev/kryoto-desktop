@@ -283,7 +283,7 @@
   "settings.nodes.fromKept": "a saved copy",
   "settings.nodes.fromNode": "a node",
   "settings.nodes.guestPass": "Guest download pass held until {time}.",
-  "settings.nodes.hint": "Players with the Node keeper role serve Kryoto's files and its catalog, and Kryoto Desktop checks every file. Off, everything comes from Kryoto's own storage, as before.",
+  "settings.nodes.hint": "Players with the Node keeper role serve Kryoto's files and its catalog, and Kryoto Desktop checks every file. With only Kryoto's servers, everything comes from kryo.to and Kryoto's storage.",
   "settings.nodes.invite.apply": "Apply to run a node",
   "settings.nodes.invite.body": "A node keeps Kryoto's games on your PC and shares them with other players, also when kryo.to is down, and earns you Kryos. You apply on kryo.to, which asks you to check your local laws first.",
   "settings.nodes.invite.measured": "We noticed you have a pretty good PC: downloads at {speed} · {free} free.",

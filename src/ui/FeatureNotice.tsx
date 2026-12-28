@@ -9,6 +9,7 @@ import { usePromptTurn, useQuiet } from '@/lib/prompts'
 import { cn } from '@/lib/utils'
 import { NewDot } from '@/ui/NewDot'
 import { NODE_INVITE_ID, useNodeInvite } from '@/lib/node-invite'
+import { CONNECT_ID } from '@/settings/ConnectChoice'
 import { leaves } from '@/ui/leave'
 export { NewDot }
 import type { SettingsSection } from '@/settings/SettingsPage'
@@ -50,13 +51,25 @@ type NewSetting = {
   /** New only while this holds: `nodeFit`, this PC could run a Kryoto node (lib/node-invite.ts). */
   onlyIf?: 'nodeFit'
 }
-export const NEW_IN_SETTINGS: Partial<Record<SettingsSection, NewSetting>> = {
+/** One section may have several (Downloads); opening it sees them all. */
+export const NEW_IN_SETTINGS: Partial<Record<SettingsSection, NewSetting | NewSetting[]>> = {
   // Pixel icons, with a Classic choice: kryo.to's Appearance page tags it New itself.
   appearance: { id: 'icons' },
   // Design (New or Classic), density and contrast.
   display: { id: 'shelf-design' },
-  // "Your PC could run a Kryoto node", in Kryoto Nodes: only on a PC that measured up.
-  downloads: { id: NODE_INVITE_ID, onlyIf: 'nodeFit' },
+  downloads: [
+    // "Your PC could run a Kryoto node", in Kryoto Nodes: only on a PC that measured up.
+    { id: NODE_INVITE_ID, onlyIf: 'nodeFit' },
+    // How Kryoto connects, in Kryoto Nodes: new to whoever had Desktop before it
+    // (a fresh install chose on the first start, which marks it seen).
+    { id: CONNECT_ID },
+  ],
+}
+
+/** The new settings of one section, as a list. */
+export function newInSection(section: SettingsSection): NewSetting[] {
+  const n = NEW_IN_SETTINGS[section]
+  return n ? (Array.isArray(n) ? n : [n]) : []
 }
 
 /** Where a row of What's new goes when it is pressed. */
@@ -232,13 +245,22 @@ const ACCOUNT_SECTIONS: ReadonlySet<SettingsSection> = new Set(['profile', 'appe
 
 /** Settings sections with something the player has not opened yet. */
 export function useNewSettings(guest = false): SettingsSection[] {
+  return [...new Set(useNewSettingIds(guest).map((n) => n.section))]
+}
+
+/**
+ * The new settings not seen yet, each with its section. Opening a section
+ * marks only these: one that is not new here yet (a node suggestion on a PC
+ * that has not measured up) stays to come.
+ */
+export function useNewSettingIds(guest = false): { section: SettingsSection; id: string }[] {
   const settings = useSettings()
   const nodeFit = useNodeInvite(!guest)
   if (!settings) return []
   const seen = new Set(settings.seenNotices)
-  return (Object.entries(NEW_IN_SETTINGS) as [SettingsSection, NewSetting][])
-    .filter(([section, n]) => !seen.has(n.id) && !(guest && ACCOUNT_SECTIONS.has(section)) && (n.onlyIf !== 'nodeFit' || !!nodeFit))
-    .map(([section]) => section)
+  return (Object.keys(NEW_IN_SETTINGS) as SettingsSection[])
+    .filter((section) => !(guest && ACCOUNT_SECTIONS.has(section)))
+    .flatMap((section) => newInSection(section).filter((n) => !seen.has(n.id) && (n.onlyIf !== 'nodeFit' || !!nodeFit)).map((n) => ({ section, id: n.id })))
 }
 
 /**

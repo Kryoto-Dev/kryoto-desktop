@@ -44,7 +44,17 @@ impl Held {
 
 static HELD: RwLock<Option<Arc<Held>>> = RwLock::new(None);
 
+#[cfg(test)]
+thread_local! {
+    /// A directory for this test thread only, in place of the one held.
+    pub static TEST_HELD: std::cell::RefCell<Option<Arc<Held>>> = const { std::cell::RefCell::new(None) };
+}
+
 pub fn current() -> Option<Arc<Held>> {
+    #[cfg(test)]
+    if let Some(h) = TEST_HELD.with(|t| t.borrow().clone()) {
+        return Some(h);
+    }
     HELD.read().unwrap_or_else(|p| p.into_inner()).clone()
 }
 

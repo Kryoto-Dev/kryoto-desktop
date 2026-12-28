@@ -21,6 +21,10 @@ import type { BrowserPageState } from '@/hooks/useBrowserPage'
 import { cn } from '@/lib/utils'
 import { useDialogCount } from '@/lib/prompts'
 import { PreviewReportButton } from '@/shell/PreviewReport'
+import { CONNECT_ID, ConnectChoice } from '@/settings/ConnectChoice'
+import { settingsApi, useSettings, type Connect, type Settings } from '@/lib/settings'
+import { logWarn } from '@/lib/log'
+import { useT } from '@/i18n'
 
 /**
  * Before the client: the splash box, then the welcome screen with sign-in.
@@ -30,7 +34,15 @@ import { PreviewReportButton } from '@/shell/PreviewReport'
  * welcome screen in the same web view the Store uses: every way the site
  * signs in (a phone scan, Discord, email) works, and the session it makes is
  * the one the Store then has.
+ *
+ * A fresh install is asked first, once, how Kryoto connects (Automatic, or
+ * only Kryoto's servers: settings/ConnectChoice.tsx), before it signs in.
  */
+
+/** A fresh install that has not said yet how Kryoto connects (asked once, before sign-in). */
+export function connectDue(settings: Settings | null): boolean {
+  return !!settings && !settings.welcomed && !settings.seenNotices.includes(CONNECT_ID)
+}
 
 /** The window's own two buttons, for the frameless boxes. */
 function BoxControls() {
@@ -192,6 +204,10 @@ export function Welcome({
   }, [switching, account])
 
   const name = account ? account.displayName || account.username : ''
+  // The first start's one question, before signing in.
+  const settings = useSettings()
+  const choosing = connectDue(settings) && !signingIn
+  const compact = signingIn || choosing
 
   return (
     <Box>
@@ -206,22 +222,24 @@ export function Welcome({
       <div
         className={cn(
           'relative z-10 grid h-full justify-items-center transition-[padding] duration-500',
-          signingIn ? 'grid-rows-[auto_1fr] gap-4 px-8 pb-5 pt-7' : 'place-content-center gap-10',
+          signingIn ? 'grid-rows-[auto_1fr] gap-4 px-8 pb-5 pt-7' : choosing ? 'place-content-center gap-6 px-8' : 'place-content-center gap-10',
         )}
       >
         <div className="grid justify-items-center gap-6">
           {/* Out of the icon the splash left, into the word; smaller over the sign-in box. */}
           <LogoMotion
-            scene={signingIn ? SCENES.word : SCENES.unfold}
+            scene={compact ? SCENES.word : SCENES.unfold}
             stage={LOGO_STAGE}
             view={LOGO_VIEW}
-            unit={signingIn ? 1 : 3}
+            unit={compact ? 1 : 3}
             title="kryo.to"
           />
-          {!signingIn ? <p className="text-[11px] uppercase tracking-[0.5em] text-foreground/70">Desktop</p> : null}
+          {!compact ? <p className="text-[11px] uppercase tracking-[0.5em] text-foreground/70">Desktop</p> : null}
         </div>
 
-        {signingIn ? (
+        {choosing ? (
+          <ConnectFirst initial={settings?.connect ?? 'auto'} />
+        ) : signingIn ? (
           <SignInPanel
             page={page}
             onBack={() => setSigningIn(false)}
@@ -318,6 +336,38 @@ export function Welcome({
         {__APP_VERSION__}
       </p>
     </Box>
+  )
+}
+
+/**
+ * The first start's question (kryoto-node docs/CONNECTING.md): Automatic,
+ * preselected, or only Kryoto's servers. Next keeps the choice and marks it
+ * asked, so it is never shown again; Settings > Downloads > Kryoto Nodes has it.
+ */
+function ConnectFirst({ initial }: { initial: Connect }) {
+  const t = useT()
+  const [pick, setPick] = useState<Connect>(initial)
+  const [saving, setSaving] = useState(false)
+  const next = () => {
+    setSaving(true)
+    void settingsApi
+      .change((now) => ({ ...now, connect: pick, seenNotices: now.seenNotices.includes(CONNECT_ID) ? now.seenNotices : [...now.seenNotices, CONNECT_ID] }))
+      .catch((e: unknown) => {
+        logWarn('boot', `the connect choice was not saved: ${String(e)}`)
+        setSaving(false)
+      })
+  }
+  return (
+    <div className="no-drag kryo-in kryo-radius grid w-[min(600px,calc(100vw-64px))] gap-4 border border-border bg-background/90 p-5 text-left">
+      <p className="m-0 text-xs leading-relaxed text-muted-foreground">{t('connect.intro')}</p>
+      <ConnectChoice value={pick} onChange={setPick} />
+      <div className="flex items-center justify-between gap-3">
+        <p className="m-0 text-[11px] text-muted-foreground">{t('connect.later')}</p>
+        <Button variant="primary" busy={saving} onClick={next}>
+          {t('boot.setup.next')}
+        </Button>
+      </div>
+    </div>
   )
 }
 

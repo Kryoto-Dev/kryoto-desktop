@@ -227,7 +227,7 @@ const settings: Record<string, unknown> = {
   speedInBits: false,
   downloadOrder: [] as string[],
   catalogEndpoint: '',
-  useNodes: true,
+  connect: 'auto',
   nodesDirectoryUrl: '',
   savesEndpoint: '',
   achievementsEndpoint: '',
@@ -338,7 +338,7 @@ const collectionsPreview: { collections: { id: string; name: string; href: strin
 
 const LOCKED = 'KDN is open to supporters only for now, and that may change. Become a supporter, or carry on with the mirrors: they are slower and need room for the archive as well.'
 const downloadList: Record<string, unknown>[] = SHOTS ? [
-  dl({ kdn: { manifestId: 'preview' }, received: 10_600_000_000, extracted: 10_600_000_000, extractTotal: 11_200_000_000, diskSpeed: 61_000_000 }),
+  dl({ kdn: { manifestId: 'preview' }, received: 10_600_000_000, extracted: 10_600_000_000, extractTotal: 11_200_000_000, diskSpeed: 61_000_000, fromNodes: 7_900_000_000 }),
   dl({ id: 'dl-0', slug: 'celeste', status: 'installed', received: 1_200_000_000, total: 1_200_000_000, speed: 0, finishedAt: now() - 86400, gameId: 'celeste', meta: { ...dl({}).meta, title: 'Celeste', cover: steam(504230, 'library_600x900.jpg'), hero: steam(504230, 'library_hero.jpg') } }),
   // Its name is still arriving, letter by letter: only in the picture of Downloads.
   ...(location.search.includes('queue') ? [dl({ id: 'dl-3', slug: 'schedule-i', status: 'queued', received: 1_640_000_000, total: 2_075_315_145, speed: 0, meta: { ...dl({}).meta, title: 'Schedule I', cover: steam(3164500, 'library_600x900.jpg'), hero: steam(3164500, 'library_hero.jpg') } })] : []),

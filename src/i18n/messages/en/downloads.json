@@ -52,6 +52,7 @@
   "downloads.page.finishedStartingGame": "Downloads finished. Starting the game in {count} s.",
   "downloads.page.fromFileHint": "A game's .7z you already downloaded. You can also drop it on this page.",
   "downloads.page.fromHost": "from {host}",
+  "downloads.page.fromNodes": "from Kryoto Nodes · checked",
   "downloads.page.fromYourFile": "from your file",
   "downloads.page.getting": "Getting your download list.",
   "downloads.page.gettingAddress": "Getting the file's address from {host}. Hosts with a check open their page in a window of its own: if one appears, pass the check there and the download carries on here.",

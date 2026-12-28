@@ -13,6 +13,8 @@ export type Design = 'shelf' | 'classic'
 export type Density = 'comfortable' | 'compact'
 export type Contrast = 'standard' | 'more'
 export type Transparency = 'glass' | 'solid'
+/** How Kryoto connects: Kryoto Nodes first (`auto`), or only Kryoto's servers. */
+export type Connect = 'auto' | 'kryoto'
 /** Design and Shelf's three options: kryo.to keeps them on the account (its CONTRACT.md). */
 export type LookOptions = { design: Design; density: Density; contrast: Contrast; transparency: Transparency }
 export const LOOK_DEFAULTS: LookOptions = { design: 'shelf', density: 'comfortable', contrast: 'standard', transparency: 'glass' }
@@ -100,11 +102,14 @@ export type Settings = {
   /** Blank uses production; set a local site origin while developing. */
   catalogEndpoint: string
   /**
-   * Kryoto's files and its catalog may come from players' Kryoto Nodes
-   * (src-tauri nodes/, settings/NodesSection.tsx); every file is checked.
-   * Off: everything from Kryoto's own storage, as before. On by default.
+   * How Kryoto connects (settings/ConnectChoice.tsx, kryoto-node
+   * docs/CONNECTING.md): `auto` takes game files, covers, the catalog's copy
+   * and updates from players' Kryoto Nodes first, every piece checked;
+   * `kryoto` never connects to a player's PC. Automatic by default; asked
+   * once on the first start. (src-tauri still writes the old `useNodes`
+   * beside it, for a downgrade; never read it here.)
    */
-  useNodes: boolean
+  connect: Connect
   /** The directory Worker's https origin; blank uses Kryoto's own. src-tauri checks it on save. */
   nodesDirectoryUrl: string
   /** Linux: MangoHud's overlay on Windows games. */

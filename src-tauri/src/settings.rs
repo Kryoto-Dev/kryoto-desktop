@@ -106,8 +106,15 @@ pub struct Settings {
     pub download_order: Vec<String>,
     /// Optional local or staging Kryo.to origin for development.
     pub catalog_endpoint: String,
-    /// Kryoto Nodes (nodes/): downloads and the catalog's copy from players'
-    /// nodes beside Kryoto's own storage. Off: Mocha alone, as before.
+    /// How Kryoto connects (kryoto-node docs/CONNECTING.md): `auto` asks
+    /// Kryoto Nodes first for game files, covers, the catalog's copy and
+    /// updates; `kryoto` never asks a player's PC (nodes/ is off and
+    /// everything comes from kryo.to and Kryoto's storage). Asked once on
+    /// the first start; Settings > Downloads > Kryoto Nodes after that.
+    pub connect: kryoto_depot::nodes::Connect,
+    /// The on/off switch `connect` replaced, still written (true while
+    /// `connect` is `auto`) so a downgraded Desktop keeps the choice. Read
+    /// from a file without `connect`: off becomes `kryoto`. Save derives it.
     pub use_nodes: bool,
     /// The directory Worker's address (an https origin), asked for the list of
     /// nodes when kryo.to does not answer. Empty until the owner names it.
@@ -334,6 +341,7 @@ impl Default for Settings {
             speed_in_bits: false,
             download_order: Vec::new(),
             catalog_endpoint: String::new(),
+            connect: kryoto_depot::nodes::Connect::Auto,
             use_nodes: true,
             nodes_directory_url: String::new(),
             linux_mangohud: false,
@@ -531,7 +539,17 @@ fn replace_settings_file(target: &std::path::Path, settings: &Settings) -> Resul
     std::fs::rename(tmp, target).map_err(|e| e.to_string())
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Settings for this test thread only, in place of the file's.
+    pub static TEST_SETTINGS: std::cell::RefCell<Option<Settings>> = const { std::cell::RefCell::new(None) };
+}
+
 pub fn load<R: Runtime>(app: &AppHandle<R>) -> Settings {
+    #[cfg(test)]
+    if let Some(s) = TEST_SETTINGS.with(|t| t.borrow().clone()) {
+        return s;
+    }
     if let Some(s) = CACHE.read().ok().and_then(|c| c.clone()) {
         return s;
     }
@@ -560,10 +578,21 @@ fn read<R: Runtime>(app: &AppHandle<R>) -> Settings {
 
 fn read_settings_file(path: &std::path::Path) -> Result<Settings, String> {
     match std::fs::read_to_string(path) {
-        Ok(text) => serde_json::from_str(&text).map_err(|e| format!("Settings could not be read: {e}")),
+        Ok(text) => serde_json::from_str(&text).map(connect_from_old_switch).map_err(|e| format!("Settings could not be read: {e}")),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Settings::default()),
         Err(e) => Err(format!("Settings could not be read: {e}")),
     }
+}
+
+/// An older Desktop wrote only `useNodes` (and one downgraded to writes it
+/// without `connect`): its off switch is "only Kryoto's servers". A file
+/// written since has both, and save keeps them the same.
+fn connect_from_old_switch(mut s: Settings) -> Settings {
+    if !s.use_nodes {
+        s.connect = kryoto_depot::nodes::Connect::Kryoto;
+    }
+    s.use_nodes = s.connect.uses_nodes();
+    s
 }
 
 fn recovery_defaults(error: String) -> Settings {
@@ -729,6 +758,8 @@ pub fn settings_save(app: AppHandle, mut settings: Settings) -> Result<Settings,
     }
     // A choice made in Settings is the player's, never migrated again.
     settings.connections_v2 = true;
+    // `connect` is the choice; the old switch only follows it (for a downgrade).
+    settings.use_nodes = settings.connect.uses_nodes();
     if settings.library_dir != before.library_dir {
         std::fs::create_dir_all(&settings.library_dir).map_err(|e| format!("Cannot use {}: {e}", settings.library_dir))?;
     }
@@ -780,7 +811,7 @@ pub fn settings_save(app: AppHandle, mut settings: Settings) -> Result<Settings,
     if before.catalog_endpoint != settings.catalog_endpoint {
         crate::catalog_endpoint_changed(&app, &settings)?;
     }
-    if before.use_nodes != settings.use_nodes || before.nodes_directory_url != settings.nodes_directory_url {
+    if before.connect != settings.connect || before.nodes_directory_url != settings.nodes_directory_url {
         crate::nodes::settings_changed(&app);
     }
     if before.start_with_system != settings.start_with_system {
@@ -872,6 +903,27 @@ mod tests {
         assert!(!old.connections_v2);
         let new: Settings = serde_json::from_str(r#"{"connections":8,"connectionsV2":true}"#).unwrap();
         assert!(new.connections_v2);
+    }
+
+    #[test]
+    fn the_old_nodes_switch_becomes_how_kryoto_connects() {
+        use kryoto_depot::nodes::Connect;
+        let read = |json: &str| super::connect_from_old_switch(serde_json::from_str::<Settings>(json).unwrap());
+        // Before the choice: the switch alone, off or on or never touched.
+        assert_eq!(read(r#"{"useNodes":false}"#).connect, Connect::Kryoto);
+        assert_eq!(read(r#"{"useNodes":true}"#).connect, Connect::Auto);
+        assert_eq!(read(r#"{"connections":16}"#).connect, Connect::Auto);
+        // Since: the choice wins, and the switch follows it.
+        let only = read(r#"{"connect":"kryoto","useNodes":true}"#);
+        assert_eq!(only.connect, Connect::Kryoto);
+        assert!(!only.use_nodes);
+        assert_eq!(read(r#"{"connect":"auto","useNodes":true}"#).connect, Connect::Auto);
+        // Written for a downgrade too: an older Desktop reads `useNodes`.
+        let written = serde_json::to_value(only).unwrap();
+        assert_eq!(written["connect"], "kryoto");
+        assert_eq!(written["useNodes"], false);
+        // A fresh install is Automatic.
+        assert_eq!(Settings::default().connect, Connect::Auto);
     }
 
     #[test]

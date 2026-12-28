@@ -656,6 +656,8 @@ pub struct Counters {
     /// Stored pieces that kept arriving damaged, or are not there: told to
     /// kryo.to when the install gives up (`report`).
     pub problems: Mutex<Vec<Problem>>,
+    /// Sealed bytes that came from Kryoto Nodes and were checked.
+    pub from_nodes: AtomicU64,
 }
 
 /// One stored piece Kryoto's storage could not deliver, as kryo.to's
@@ -1167,7 +1169,10 @@ async fn from_nodes(install: &Arc<Install>, line: &Line, nodes: &crate::nodes::s
         let node = hit.node.clone();
         drop(hit);
         match &got {
-            Ok(taken) => nodes.served(&node, &fetch.key, *taken),
+            Ok(taken) => {
+                nodes.served(&node, &fetch.key, *taken);
+                line.counters.from_nodes.fetch_add(*taken, Ordering::SeqCst);
+            }
             Err(Trouble::Stopped) => return Err(Trouble::Stopped),
             Err(Trouble::Disk(e)) => return Err(Trouble::Disk(e.clone())),
             Err(Trouble::Missing) => nodes.pass_over(&node, &fetch.key, None),
@@ -2069,6 +2074,7 @@ impl Reporter {
                     d.disk_speed = disk_speed;
                     d.extracted = written;
                     d.notice = notice;
+                    d.from_nodes = counters.from_nodes.load(Ordering::SeqCst);
                 });
                 downloads::emit_pub(&app, false);
                 tokio::time::sleep(Duration::from_millis(500)).await;

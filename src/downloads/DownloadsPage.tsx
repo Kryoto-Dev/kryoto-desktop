@@ -701,6 +701,7 @@ function Current({ d, update, open }: { d: Dl; update: boolean; open: (() => voi
               {phaseOf(t, d)}
               {d.addon ? ` · ${d.addon}` : ''}
               {d.mirror && d.status !== 'resolving' ? ` · ${t('downloads.page.fromHost', { host: d.mirror.host })}` : ''}
+              {d.fromNodes ? ` · ${t('downloads.page.fromNodes')}` : ''}
               {d.release ? ` · ${t('downloads.meta.build', { version: d.release })}` : ''}
               {/* When each part began, for looking into a slow one (KB-0306). */}
               {d.startedAt ? ` · ${t('downloads.page.startedAt', { time: formatClock(d.startedAt) })}` : ''}
@@ -840,6 +841,7 @@ function Row({
           {update ? `${t('updates.fact')} · ` : ''}
           {status}
           {d.mirror ? ` · ${d.mirror.host}` : ''}
+          {d.fromNodes ? ` · ${t('downloads.page.fromNodes')}` : ''}
           {d.fromFile ? ` · ${t('downloads.page.fromYourFile')}` : ''}
           {d.release ? ` · ${t('downloads.meta.build', { version: d.release })}` : ''}
           {d.total ? ` · ${d.status === 'installed' || d.fromFile ? formatBytes(d.total) : t('downloads.page.sizeOf', { received: formatBytes(d.received), total: formatBytes(d.total) })}` : ''}

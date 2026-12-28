@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
-import { Button, Check, Section, inputCls } from '@/ui'
+import { Button, Section, inputCls } from '@/ui'
 import { ArrowUpRight, RotateCw, Server } from '@/ui/pixel-icons'
 import { errorText } from '@/lib/bridge'
 import { formatBytes, formatSpeed } from '@/lib/downloads'
 import { NODE_INVITE_ID, checkNodeInvite, useNodeInvite, type NodeFit } from '@/lib/node-invite'
 import { openStorePage } from '@/lib/window'
 import { NewHere } from '@/ui/FeatureNotice'
+import { CONNECT_ID, ConnectChoice } from '@/settings/ConnectChoice'
 import { forgetNodesState, nodesApi, type NodesStatus } from '@/lib/node-catalog'
 import { settingsApi, type Settings } from '@/lib/settings'
 import { takenLabel } from '@/lib/screenshots'
@@ -49,11 +50,12 @@ function NodeInvite({ fit }: { fit: NodeFit }) {
 }
 
 /**
- * Settings > Downloads > Kryoto Nodes: whether Kryoto's files and its catalog
- * may come from players' Kryoto Nodes (kryoto-node docs/NODES-SPEC.md), the
- * directory they are found through, and what this PC holds from them now.
- * Off, everything comes from Kryoto's own storage as before, and the Store has
- * no copy to show when kryo.to is down.
+ * Settings > Downloads > Kryoto Nodes: How Kryoto connects (Automatic, or only
+ * Kryoto's servers: settings/ConnectChoice.tsx, the same choice the first
+ * start asks), the directory the nodes are found through, and what this PC
+ * holds from them now. With only Kryoto's servers, everything comes from
+ * kryo.to and Kryoto's storage, and the Store has no copy to show when kryo.to
+ * is down. Players who had Desktop before the choice get the new-setting dot.
  */
 export function NodesSection({ s, set, onSaved }: { s: Settings; set: <K extends keyof Settings>(k: K, v: Settings[K]) => void; onSaved: (s: Settings) => void }) {
   const t = useT()
@@ -62,7 +64,7 @@ export function NodesSection({ s, set, onSaved }: { s: Settings; set: <K extends
   const [draft, setDraft] = useState(s.nodesDirectoryUrl ?? '')
   const [problem, setProblem] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
-  const on = s.useNodes !== false
+  const on = s.connect !== 'kryoto'
   const invite = useNodeInvite(true)
   // Opening these settings looks again: a fast install may have finished since.
   useEffect(() => void checkNodeInvite(), [])
@@ -112,7 +114,7 @@ export function NodesSection({ s, set, onSaved }: { s: Settings; set: <K extends
   return (
     <Section title={t('settings.nodes.title')} anchor="kryoto-nodes" hint={t('settings.nodes.hint')}>
       {invite ? <NodeInvite fit={invite} /> : null}
-      <Check checked={on} onChange={(v) => set('useNodes', v)} label={t('settings.nodes.use')} />
+      <ConnectChoice value={s.connect} onChange={(v) => set('connect', v)} anchor="connect" tag={<NewHere id={CONNECT_ID} />} />
       <label className="grid gap-1.5 text-[10px] uppercase tracking-wider text-muted-foreground">
         {t('settings.nodes.directory')}
         <span className="flex flex-wrap items-center gap-2">

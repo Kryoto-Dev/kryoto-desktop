@@ -1,0 +1,15 @@
+{
+  "connect.auto": "Automatic",
+  "connect.autoSays": "Fastest, and keeps working when kryo.to is down. Files from nodes are encrypted and checked piece by piece, so nobody can change them. Node keepers see your IP address, like any download.",
+  "connect.intro": "Your account always stays with kryo.to. Kryoto Nodes, PCs that help carry Kryoto, bring only public things: the catalog, covers, game files and app updates.",
+  "connect.kryoto": "Only Kryoto's servers",
+  "connect.kryotoSays": "Nobody but Kryoto sees your IP address. Slower when Kryoto's storage is busy, and nothing works while kryo.to is down.",
+  "connect.later": "You can change this any time in Settings.",
+  "connect.recommended": "Recommended",
+  "connect.safe.cannot": "A node can't read a game it has no access to, can't change a single byte without the app noticing, and can't add anything.",
+  "connect.safe.encrypted": "Every game file is encrypted and split into pieces.",
+  "connect.safe.signed": "kryo.to signs the list of pieces, and the app checks every piece against it.",
+  "connect.safe.title": "How is it safe?",
+  "connect.safe.worst": "A bad piece is thrown away and fetched elsewhere. The worst a node can do is be slow.",
+  "connect.title": "How Kryoto connects"
+}

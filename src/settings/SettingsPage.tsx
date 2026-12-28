@@ -22,7 +22,7 @@ import { CloudPane } from '@/settings/CloudPane'
 import { DebridSection, PatchbayPane } from '@/settings/PatchbayPane'
 import { ControllerWelcome } from '@/controller/ControllerWelcome'
 import { ChatSettingsPanel } from '@/friends/ChatSettings'
-import { HatchZipExplainer, NEW_IN_SETTINGS, NewDot, NewHere, markSeen, useNewSettings } from '@/ui/FeatureNotice'
+import { HatchZipExplainer, NewDot, NewHere, markSeen, useNewSettingIds } from '@/ui/FeatureNotice'
 import { FindGamesButton } from '@/library/FoundGames'
 import { SameGameSetting } from '@/library/PlayersHere'
 import { COMPANION_WHERE } from '@/shell/Companion'
@@ -83,12 +83,13 @@ export function SettingsPage({
   const t = useT()
   const guest = !!account.guest
   const railSection = section
-  const fresh = useNewSettings(guest)
+  const freshIds = useNewSettingIds(guest)
+  const fresh = [...new Set(freshIds.map((n) => n.section))]
+  const freshHere = freshIds.filter((n) => n.section === railSection).map((n) => n.id).join(' ')
   // Opening a section with something new in it is seeing it: the dots go out.
   useEffect(() => {
-    const id = NEW_IN_SETTINGS[railSection]?.id
-    if (id && fresh.includes(railSection)) markSeen(id)
-  }, [railSection, fresh])
+    for (const id of freshHere.split(' ').filter(Boolean)) markSeen(id)
+  }, [freshHere])
   const kryo: RailItem[] = [
     { id: 'profile', label: t('shell.menu.profile'), icon: <User /> },
     { id: 'appearance', label: t('settings.page.appearance'), icon: <Palette /> },

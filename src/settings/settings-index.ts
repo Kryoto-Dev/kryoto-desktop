@@ -102,6 +102,7 @@ export const SETTING_INDEX: SettingEntry[] = [
     key: 'settings.nodes.title',
     keywords: 'nodes node keeper peers mirrors catalog copy kryo.to down unreachable directory worker storage',
   },
+  { section: 'downloads', anchor: 'connect', label: 'How Kryoto connects', key: 'connect.title', keywords: 'connect connection automatic only kryoto servers ip address privacy nodes players pcs safe encrypted checked' },
 
   // ── Storage ───────────────────────────────────────────────────────────
   { section: 'storage', anchor: 'library-folders', label: 'Library folders', key: 'settings.index.libraryFolders', keywords: 'storage disk drives space install location default folder add folder' },

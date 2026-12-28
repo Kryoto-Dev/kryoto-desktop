@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Shell } from '@/shell/Shell'
-import { Splash, Welcome } from '@/boot/Boot'
+import { Splash, Welcome, connectDue } from '@/boot/Boot'
 import { UpdatePrompt } from '@/shell/UpdatePrompt'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { applyWindow, browserNavigate, exitApp, isTauri, mountStore, setStoreVisible, signedOutHereRecently, STORE_HOME } from '@/lib/window'
@@ -314,7 +314,8 @@ export default function App() {
     if (phase !== 'splash' || leftSplash.current || !settings || !revealed) return
     if (!guest && account === undefined && !waited) return
     leftSplash.current = true
-    if (account || guest) enterMain()
+    // A fresh install answers how Kryoto connects first, on the welcome screen, even signed in already.
+    if ((account || guest) && !connectDue(settings)) enterMain()
     else toWelcome()
   }, [phase, settings, revealed, account, waited, guest, enterMain, toWelcome])
 
