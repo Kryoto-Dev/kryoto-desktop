@@ -335,9 +335,27 @@ pub struct NodeCert {
     /// only from these. The pin still applies.
     #[serde(default)]
     pub public_tls: bool,
+    /// `node` (a keeper's Kryoto Node, in the placement) or `sharer` (a
+    /// player sharing from Desktop: weight 0, no placement, no Kryos;
+    /// CONTRACT.md decision 33). Absent is `node`.
+    #[serde(default = "node_kind", skip_serializing_if = "is_node_kind")]
+    pub kind: String,
+}
+
+fn node_kind() -> String {
+    "node".into()
+}
+
+fn is_node_kind(k: &String) -> bool {
+    k == "node"
 }
 
 impl NodeCert {
+    /// A player sharing from Desktop, not a keeper's node.
+    pub fn is_sharer(&self) -> bool {
+        self.kind == "sharer"
+    }
+
     pub fn node_key(&self) -> Option<[u8; 32]> {
         key_from_hex(&self.node)
     }
@@ -355,7 +373,13 @@ impl NodeCert {
         if self.spki().is_none() {
             return Some("its TLS pin is not a hash");
         }
-        if !(self.weight.is_finite() && self.weight > 0.0 && self.weight <= 1e9) {
+        if self.is_sharer() {
+            if self.weight != 0.0 {
+                return Some("a sharer with a share of the placement");
+            }
+        } else if self.kind != "node" {
+            return Some("its kind is not node or sharer");
+        } else if !(self.weight.is_finite() && self.weight > 0.0 && self.weight <= 1e9) {
             return Some("its weight is not a positive number");
         }
         if !node_url_ok(&self.url) {
@@ -497,6 +521,11 @@ pub struct Directory {
     /// the pass): dl.kryo.to's and the directory Worker's `/nodes/sign`, in order.
     #[serde(default)]
     pub signers: Vec<String>,
+    /// Players sharing from Desktop: node certificates of kind `sharer`
+    /// (CONTRACT.md decision 33). Who holds which release is asked of kryo.to
+    /// or read from the signed shards ([`SharerShard`]).
+    #[serde(default)]
+    pub sharers: Vec<Envelope>,
 }
 
 /// How a directory travels: itself and the delegation of the key that signed
@@ -524,6 +553,10 @@ pub struct CheckedDirectory {
     /// Node certificates left out, and why (signature, revoked, damaged).
     pub refused: Vec<(String, String)>,
     pub catalog: Option<CatalogRoot>,
+    /// The sharers that may be asked for releases they hold: signed, kind
+    /// `sharer`, usable, not revoked, valid when the directory was issued.
+    /// Never in the placement.
+    pub sharers: Vec<NodeCert>,
 }
 
 impl SignedDirectory {
@@ -554,9 +587,11 @@ impl SignedDirectory {
         }
         let revoked: HashSet<&str> = directory.revoked.iter().map(String::as_str).collect();
         let mut nodes = Vec::new();
+        let mut sharers = Vec::new();
         let mut refused = Vec::new();
         let mut seen = HashSet::new();
-        for env in &directory.nodes {
+        let listed = directory.nodes.iter().map(|e| (e, false)).chain(directory.sharers.iter().map(|e| (e, true)));
+        for (env, as_sharer) in listed {
             let named = env.signer().map(hex::encode).unwrap_or_default();
             let cert: NodeCert = match env.open(&keys, "node-cert") {
                 Ok(c) => c,
@@ -567,6 +602,8 @@ impl SignedDirectory {
             };
             let why = if let Some(p) = cert.problem() {
                 Some(p.to_string())
+            } else if cert.is_sharer() != as_sharer {
+                Some(if as_sharer { "a node listed as a sharer" } else { "a sharer listed as a node" }.into())
             } else if revoked.contains(cert.node.as_str()) {
                 Some("revoked".into())
             } else if cert.not_after < directory.issued
@@ -580,6 +617,7 @@ impl SignedDirectory {
             };
             match why {
                 Some(w) => refused.push((cert.node.clone(), w)),
+                None if as_sharer => sharers.push(cert),
                 None => nodes.push(cert),
             }
         }
@@ -608,6 +646,7 @@ impl SignedDirectory {
             nodes,
             refused,
             catalog,
+            sharers,
         })
     }
 }
@@ -634,11 +673,57 @@ impl CheckedDirectory {
             .collect()
     }
 
+    /// A sharer of this directory by its node key (hex).
+    pub fn sharer(&self, node: &str) -> Option<&NodeCert> {
+        self.sharers.iter().find(|s| s.node == node)
+    }
+
     /// Whether `other` should replace this one: newer by `seq`. (An expired
     /// directory stays in use, marked stale, until a newer one comes.)
     pub fn is_replaced_by(&self, other: &CheckedDirectory) -> bool {
         other.directory.seq > self.directory.seq
     }
+}
+
+/* ── who holds a release: the sharer shards ───────────────────────── */
+
+/// `t: "sharer-shard"`, signed by the directory key: which sharers hold
+/// which releases (KDN manifest ids), for the releases whose
+/// [`sharer_shard_of`] is this shard's. Served at `/nodes/sharers/<2 hex>`
+/// beside the directory's files, so the lookup works while kryo.to is down.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SharerShard {
+    pub t: String,
+    pub v: u32,
+    pub seq: u64,
+    pub issued: u64,
+    /// Release (manifest id) to the node keys (hex) of its holders.
+    #[serde(default)]
+    pub releases: BTreeMap<String, Vec<String>>,
+}
+
+impl SharerShard {
+    /// Open a shard signed by one of the directory keys valid now.
+    pub fn check(env: &Envelope, keys: &[[u8; 32]]) -> Checked<SharerShard> {
+        env.open(keys, "sharer-shard")
+    }
+
+    /// The holders of `release` it names, without repeats or anything that is not a key.
+    pub fn holders(&self, release: &str) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for n in self.releases.get(release).into_iter().flatten() {
+            if key_from_hex(n).is_some() && !out.contains(n) {
+                out.push(n.clone());
+            }
+        }
+        out
+    }
+}
+
+/// The shard a release is listed in: the first two hex digits of SHA-256 over
+/// the release id as text.
+pub fn sharer_shard_of(release: &str) -> String {
+    hex::encode(&sha256(release.as_bytes())[..1])
 }
 
 /* ── placement ────────────────────────────────────────────────────── */
@@ -1009,6 +1094,21 @@ pub mod build {
         .expect("a seed")
     }
 
+    /// A sharer's certificate (kind `sharer`, weight 0), as kryo.to signs one.
+    pub fn sharer_cert(dir_seed: &[u8; 32], node: &[u8; 32], url: &str, spki: &[u8; 32], not_after: u64) -> Envelope {
+        Envelope::sign(
+            &serde_json::json!({"t": "node-cert", "v": 1, "kind": "sharer", "node": hex::encode(node), "keeper": "test", "url": url, "tls_spki_sha256": hex::encode(spki), "region": "eu", "weight": 0, "max_players": 4, "not_after": not_after, "public_tls": false}),
+            dir_seed,
+        )
+        .expect("a seed")
+    }
+
+    /// One sharer shard: releases to their holders' node keys.
+    pub fn sharer_shard(dir_seed: &[u8; 32], seq: u64, issued: u64, releases: &[(&str, &[[u8; 32]])]) -> Envelope {
+        let map: serde_json::Map<String, Value> = releases.iter().map(|(r, ks)| (r.to_string(), Value::from(ks.iter().map(hex::encode).collect::<Vec<_>>()))).collect();
+        Envelope::sign(&serde_json::json!({"t": "sharer-shard", "v": 1, "seq": seq, "issued": issued, "releases": map}), dir_seed).expect("a seed")
+    }
+
     pub fn directory(
         dir_seed: &[u8; 32],
         seq: u64,
@@ -1034,6 +1134,56 @@ mod tests {
     use super::*;
 
     const NOW: u64 = 1_798_000_000;
+
+    #[test]
+    fn sharers_are_listed_apart_from_the_placement_and_old_payloads_read() {
+        let dir_pk = pk(&DEV_DIRECTORY_SEED);
+        let issued = NOW - 10;
+        let node = build::node_cert(&DEV_DIRECTORY_SEED, &pk(&seed(1)), "https://n.example:7443", &[1; 32], 10.0, 8, NOW + 86_400);
+        let sharer = build::sharer_cert(&DEV_DIRECTORY_SEED, &pk(&seed(3)), "https://198.51.100.7:7444", &[4; 32], NOW + 86_400);
+        // A node cert without `kind` (every one before sharing) is a node.
+        let old: NodeCert = node.open(&[dir_pk], "node-cert").unwrap();
+        assert_eq!(old.kind, "node");
+        assert!(!old.is_sharer());
+        assert!(!serde_json::to_string(&old).unwrap().contains("kind"), "a node's cert writes no kind, as before");
+        let mut payload: Value = serde_json::from_slice(&build::directory(&DEV_DIRECTORY_SEED, 1, issued, vec![node.clone(), sharer.clone()], vec![], None).verified_bytes(&[dir_pk]).unwrap()).unwrap();
+        payload["sharers"] = serde_json::json!([sharer, node]);
+        let signed = SignedDirectory {
+            directory: Envelope::sign(&payload, &DEV_DIRECTORY_SEED).unwrap(),
+            delegation: build::delegation(&DEV_ROOT_SEED, &dir_pk, NOW - 100, NOW + 86_400),
+            delegations: vec![],
+        };
+        let checked = signed.check(&[pk(&DEV_ROOT_SEED)], NOW).unwrap();
+        assert_eq!(checked.nodes.iter().map(|n| n.node.clone()).collect::<Vec<_>>(), vec![hex::encode(pk(&seed(1)))]);
+        assert_eq!(checked.sharers.len(), 1);
+        assert!(checked.sharer(&hex::encode(pk(&seed(3)))).is_some_and(NodeCert::is_sharer));
+        let why: Vec<&str> = checked.refused.iter().map(|(_, w)| w.as_str()).collect();
+        assert!(why.contains(&"a sharer listed as a node") && why.contains(&"a node listed as a sharer"), "{why:?}");
+        // A sharer is never placed.
+        assert!(checked.holders("packs/aa").iter().all(|n| !n.is_sharer()));
+        // A directory from before sharing has none.
+        let before = build::directory(&DEV_DIRECTORY_SEED, 2, issued, vec![node], vec![], None);
+        let d: Directory = before.open(&[dir_pk], "directory").unwrap();
+        assert!(d.sharers.is_empty());
+        // A sharer with a share of the placement, or another kind, is not usable.
+        let mut c = old.clone();
+        c.kind = "sharer".into();
+        assert!(c.problem().is_some());
+        c.kind = "mirror".into();
+        assert!(c.problem().is_some());
+    }
+
+    #[test]
+    fn a_sharer_shard_names_holders_by_release() {
+        let release = "17ffd5f06c9c48ffdfed2f1c2918388b63fbdc3e5aefbd5ce155bae42ab51178";
+        let env = build::sharer_shard(&DEV_DIRECTORY_SEED, 3, NOW, &[(release, &[pk(&seed(3)), pk(&seed(3))])]);
+        let shard = SharerShard::check(&env, &[pk(&DEV_DIRECTORY_SEED)]).unwrap();
+        assert_eq!(shard.holders(release), vec![hex::encode(pk(&seed(3)))]);
+        assert!(shard.holders("another").is_empty());
+        assert!(SharerShard::check(&env, &[pk(&seed(9))]).is_err(), "only the directory keys sign shards");
+        assert_eq!(sharer_shard_of(release).len(), 2);
+        assert_eq!(sharer_shard_of("abc"), "ba", "sha256(\"abc\") starts ba78");
+    }
 
     #[test]
     fn only_kryoto_turns_every_node_use_off_and_reads_leniently() {
@@ -1571,6 +1721,23 @@ mod tests {
                 );
                 assert!(payload["t"].is_string() && payload["v"] == 1);
                 envelopes += 1;
+            }
+            if let Ok(env) = serde_json::from_value::<Envelope>(o.clone()) {
+                if let Some(signer) = env.signer() {
+                    let payload: Value = serde_json::from_slice(&env.verified_bytes(&[signer]).unwrap()).unwrap();
+                    if payload["t"] == "node-cert" {
+                        let cert: NodeCert = serde_json::from_value(payload.clone()).expect("the site's node-cert reads");
+                        assert_eq!(cert.problem(), None, "the site's {} certificate is usable", cert.kind);
+                        assert_eq!(cert.is_sharer(), payload["kind"] == "sharer");
+                    }
+                    if payload["t"] == "sharer-shard" {
+                        let shard = SharerShard::check(&env, &[signer]).expect("the site's shard opens");
+                        assert!(!shard.releases.is_empty());
+                        for r in shard.releases.keys() {
+                            assert_eq!(shard.holders(r).len(), shard.releases[r].len());
+                        }
+                    }
+                }
             }
             if let Ok(signed) = serde_json::from_value::<SignedDirectory>(o.clone()) {
                 let issued = serde_json::from_slice::<Value>(

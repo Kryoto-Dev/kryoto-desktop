@@ -116,6 +116,20 @@ pub struct Settings {
     /// `connect` is `auto`) so a downgraded Desktop keeps the choice. Read
     /// from a file without `connect`: off becomes `kryoto`. Save derives it.
     pub use_nodes: bool,
+    /// Share with other players (nodes/share.rs, kryoto-node docs/SHARING.md):
+    /// the sealed KDN files this PC downloaded go to other players from here,
+    /// while Desktop runs. Off by default, offered only under `connect: auto`.
+    pub share: bool,
+    /// The player said sharing is allowed where they live (asked before the
+    /// first time it is turned on, and sent to kryo.to as `laws: true`).
+    pub share_laws: bool,
+    /// The most the sharing cache holds, in GB (default 100).
+    pub share_cap_gb: u32,
+    /// Upload for sharing, all players together, in Mbit/s: None is half of
+    /// the measured upload, Some(0) no cap, Some(n) at most n.
+    pub share_upload_mbit: Option<u32>,
+    /// This PC's upload as last measured, in Mbit/s (0: not measured).
+    pub share_measured_up_mbit: u32,
     /// The directory Worker's address (an https origin), asked for the list of
     /// nodes when kryo.to does not answer. Empty until the owner names it.
     pub nodes_directory_url: String,
@@ -343,6 +357,11 @@ impl Default for Settings {
             catalog_endpoint: String::new(),
             connect: kryoto_depot::nodes::Connect::Auto,
             use_nodes: true,
+            share: false,
+            share_laws: false,
+            share_cap_gb: 100,
+            share_upload_mbit: None,
+            share_measured_up_mbit: 0,
             nodes_directory_url: String::new(),
             linux_mangohud: false,
             linux_gamemode: false,
@@ -760,6 +779,9 @@ pub fn settings_save(app: AppHandle, mut settings: Settings) -> Result<Settings,
     settings.connections_v2 = true;
     // `connect` is the choice; the old switch only follows it (for a downgrade).
     settings.use_nodes = settings.connect.uses_nodes();
+    settings.share_cap_gb = settings.share_cap_gb.clamp(5, 10_000);
+    // Never sharing without the local-law answer.
+    settings.share &= settings.share_laws;
     if settings.library_dir != before.library_dir {
         std::fs::create_dir_all(&settings.library_dir).map_err(|e| format!("Cannot use {}: {e}", settings.library_dir))?;
     }
@@ -813,6 +835,15 @@ pub fn settings_save(app: AppHandle, mut settings: Settings) -> Result<Settings,
     }
     if before.connect != settings.connect || before.nodes_directory_url != settings.nodes_directory_url {
         crate::nodes::settings_changed(&app);
+    }
+    if before.connect != settings.connect
+        || before.share != settings.share
+        || before.share_cap_gb != settings.share_cap_gb
+        || before.share_upload_mbit != settings.share_upload_mbit
+        || before.share_measured_up_mbit != settings.share_measured_up_mbit
+        || before.library_dir != settings.library_dir
+    {
+        crate::nodes::share::settings_changed(&app);
     }
     if before.start_with_system != settings.start_with_system {
         if let Err(e) = crate::system::set_autostart(settings.start_with_system) {

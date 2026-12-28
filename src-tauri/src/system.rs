@@ -700,6 +700,8 @@ pub fn store_cookies<R: Runtime>(app: &AppHandle<R>, url: url::Url) -> Option<Ve
 
 fn quit<R: Runtime>(app: &AppHandle<R>) {
     EXITING.store(true, Ordering::SeqCst);
+    // Sharing stops with the app, and the router forgets its port.
+    crate::nodes::share::stop_on_exit();
     crate::presence::disconnect(app);
     // A move in the last moment before quitting is not lost.
     crate::window_place::save_now(app);
@@ -912,18 +914,30 @@ pub fn build_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     Ok(())
 }
 
+/// The unread count the tooltip last said.
+static UNREAD: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// The tray icon's tooltip: the app, unread chat messages, and whether this
+/// PC is sharing with other players (nodes/share.rs).
+pub fn refresh_tray_tip<R: Runtime>(app: &AppHandle<R>) {
+    let Some(tray) = app.tray_by_id("kryoto") else { return };
+    let base = crate::channel::APP_NAME;
+    let mut tip = match UNREAD.load(Ordering::SeqCst) {
+        0 => base.to_string(),
+        1 => format!("{base} - 1 unread message"),
+        n => format!("{base} - {n} unread messages"),
+    };
+    if crate::nodes::share::sharing() {
+        tip.push_str(" - sharing with other players");
+    }
+    let _ = tray.set_tooltip(Some(tip));
+}
+
 /// Unread chat messages, on the tray icon's tooltip and (Windows) as a dot on
 /// the taskbar button; elsewhere as the dock/launcher badge where supported.
 pub fn set_unread_badge<R: Runtime>(app: &AppHandle<R>, unread: u32) {
-    let base = crate::channel::APP_NAME;
-    if let Some(tray) = app.tray_by_id("kryoto") {
-        let tip = match unread {
-            0 => base.to_string(),
-            1 => format!("{base} - 1 unread message"),
-            n => format!("{base} - {n} unread messages"),
-        };
-        let _ = tray.set_tooltip(Some(tip));
-    }
+    UNREAD.store(unread, Ordering::SeqCst);
+    refresh_tray_tip(app);
     // `get_window`: the main window holds several views, and
     // `get_webview_window` finds none for it.
     let Some(window) = app.get_window("main") else { return };

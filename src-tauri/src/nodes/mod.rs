@@ -20,6 +20,7 @@
 pub mod directory;
 pub mod mirror;
 pub mod pass;
+pub mod share;
 pub mod source;
 pub mod tls;
 pub mod update;
@@ -148,6 +149,11 @@ pub fn signers<R: Runtime>(app: &AppHandle<R>) -> Vec<String> {
         return Vec::new();
     }
     directory::current().map(|h| signers_of(&h.checked.directory.signers)).unwrap_or_default()
+}
+
+/// [`signers_of`], for the sharer shards' places (source.rs).
+pub(crate) fn signers_of_list(listed: &[String]) -> Vec<String> {
+    signers_of(listed)
 }
 
 fn signers_of(listed: &[String]) -> Vec<String> {

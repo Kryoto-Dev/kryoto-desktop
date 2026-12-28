@@ -159,6 +159,7 @@ async fn one_install() {
             stop: Arc::new(AtomicU8::new(RUN)),
             counters: Arc::default(),
             nodes: None,
+            keeper: None,
         };
         let install = Arc::new(install);
         fetch_missing(install.clone(), &line).await.unwrap();

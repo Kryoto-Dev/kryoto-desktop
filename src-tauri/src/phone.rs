@@ -1100,6 +1100,31 @@ pub async fn nodes_post<R: Runtime>(app: &AppHandle<R>, path: &str, json: &serde
     Ok(answer_of(res).await)
 }
 
+/// A request to kryo.to's sharing routes (`/api/nodes/share/*`) as the
+/// signed-in account, with `X-Kryoto-Node` when given (made by the caller over
+/// exactly `body`, the bytes sent). Never as a guest: sharing needs an account.
+pub async fn nodes_signed<R: Runtime>(app: &AppHandle<R>, method: reqwest::Method, path: &str, body: Vec<u8>, node_header: Option<String>) -> Result<(u16, serde_json::Value), String> {
+    let session = session(app)?;
+    if !session.signed_in {
+        return Err("Sign in to Kryoto to share.".into());
+    }
+    let mut req = session
+        .client
+        .request(method, format!("{}{path}", session.endpoint))
+        .header("x-kryo-install", logging::install_id(app))
+        .header(reqwest::header::CONTENT_TYPE, "application/json")
+        .header(reqwest::header::COOKIE, &session.cookie)
+        .body(body);
+    if let Some(token) = &session.token {
+        req = req.bearer_auth(token);
+    }
+    if let Some(h) = node_header {
+        req = req.header("x-kryoto-node", h);
+    }
+    let res = req.send().await.map_err(|e| format!("Could not reach kryo.to: {}", crate::logging::why(&e)))?;
+    Ok(answer_of(res).await)
+}
+
 /// Whether the Store holds a signed-in session (no request made).
 pub fn signed_in<R: Runtime>(app: &AppHandle<R>) -> bool {
     session(app).is_ok_and(|s| s.signed_in)

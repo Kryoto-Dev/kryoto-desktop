@@ -228,6 +228,11 @@ const settings: Record<string, unknown> = {
   downloadOrder: [] as string[],
   catalogEndpoint: '',
   connect: 'auto',
+  share: false,
+  shareLaws: false,
+  shareCapGb: 100,
+  shareUploadMbit: null,
+  shareMeasuredUpMbit: 0,
   nodesDirectoryUrl: '',
   savesEndpoint: '',
   achievementsEndpoint: '',
@@ -1162,6 +1167,16 @@ const HANDLERS: Record<string, (a: Record<string, unknown>) => unknown> = {
   game_languages: () => ['english', 'french', 'german', 'spanish'],
   game_shortcut: () => 'desktop',
   settings_get: () => ({ ...settings }),
+  // Sharing with other players: on once the switch is, with two games held.
+  share_status: () =>
+    settings.share
+      ? { state: 'sharing', problem: null, used: 61_400_000_000, cap: Number(settings.shareCapGb) * 1e9, held: 2, players: 1, uploadMbit: settings.shareUploadMbit == null ? Math.max(1, Math.floor((Number(settings.shareMeasuredUpMbit) || 20) / 2)) : Number(settings.shareUploadMbit) }
+      : { state: 'off', problem: null, used: 0, cap: Number(settings.shareCapGb) * 1e9, held: 0, players: 0, uploadMbit: 0 },
+  share_measure_upload: async () => {
+    await new Promise((r) => setTimeout(r, 900))
+    settings.shareMeasuredUpMbit = 84
+    return 84
+  },
   // Every sample game can use Kryoto Online, so the add-ons card shows it.
   online_check: () => null,
   addons_list: (a) => clone(previewAddons[String(a.slug)] ?? []),

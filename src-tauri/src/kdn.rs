@@ -870,6 +870,9 @@ pub struct Line {
     /// Kryoto Nodes that hold the release's objects, asked before Mocha
     /// (nodes/source.rs); none when they are off or the directory names none.
     pub nodes: Option<Arc<crate::nodes::source::NodeSource>>,
+    /// While sharing with other players (nodes/share.rs): where each checked
+    /// pack range goes, after its chunk check and never before.
+    pub keeper: Option<Arc<crate::nodes::share::Keeper>>,
 }
 
 impl Line {
@@ -1005,6 +1008,11 @@ async fn fetch_with_retries(install: &Arc<Install>, line: &Line, mut fetch: Fetc
             Some(rest) => fetch = rest,
             None => return Ok(()),
         }
+        // Then the players sharing the release.
+        match from_sharers(install, line, nodes, fetch).await? {
+            Some(rest) => fetch = rest,
+            None => return Ok(()),
+        }
     }
     // No Mocha for this download (kryo.to cannot be reached): the nodes were all there was.
     if line.store.is_empty() && line.links.is_none() {
@@ -1098,6 +1106,8 @@ async fn receive(install: &Arc<Install>, line: &Line, res: reqwest::Response, fe
     let (mut buf, mut at) = (Vec::<u8>::new(), 0u64);
     let mut chunks = fetch.chunks.iter().peekable();
     let mut last_data = Instant::now();
+    // Checked bytes kept to share (nodes/share.rs): one run of touching chunks at a time.
+    let mut kept = Kept::default();
     while chunks.peek().is_some() {
         if line.stopped() {
             return Err(Trouble::Stopped);
@@ -1121,10 +1131,15 @@ async fn receive(install: &Arc<Install>, line: &Line, res: reqwest::Response, fe
             at = end;
             chunks.next();
             let i = install.clone();
+            let copy = line.keeper.as_ref().map(|_| sealed.clone());
             match blocking(move || i.accept(c, &sealed)).await.map_err(Trouble::Disk)? {
                 Ok(_) => {
                     line.counters.received.fetch_add(u64::from(len), Ordering::SeqCst);
                     taken += u64::from(len);
+                    // Checked: only now may it be shared.
+                    if let (Some(k), Some(bytes)) = (&line.keeper, copy) {
+                        kept.add(k, &fetch.key, fetch.offset + start, bytes).await;
+                    }
                 }
                 Err(kryoto_depot::Error::BadChunk(_)) => {
                     damaged.fetch_add(1, Ordering::SeqCst);
@@ -1136,7 +1151,112 @@ async fn receive(install: &Arc<Install>, line: &Line, res: reqwest::Response, fe
         // Time spent held back by the speed limit is not a silent server.
         last_data = Instant::now();
     }
+    if let Some(k) = &line.keeper {
+        kept.flush(k, &fetch.key).await;
+    }
     Ok(taken)
+}
+
+/// Checked chunks that touch, gathered into one range before they are kept
+/// to share: one file per run instead of one per chunk.
+#[derive(Default)]
+struct Kept {
+    /// Where the run starts in its object, and its bytes.
+    run: Option<(u64, Vec<u8>)>,
+}
+
+/// A run is kept once it is this big.
+const KEPT_RUN: usize = 32 << 20;
+
+impl Kept {
+    async fn add(&mut self, k: &Arc<crate::nodes::share::Keeper>, key: &str, offset: u64, bytes: Vec<u8>) {
+        match &mut self.run {
+            Some((start, run)) if *start + run.len() as u64 == offset && run.len() < KEPT_RUN => run.extend_from_slice(&bytes),
+            _ => {
+                self.flush(k, key).await;
+                self.run = Some((offset, bytes));
+            }
+        }
+    }
+
+    async fn flush(&mut self, k: &Arc<crate::nodes::share::Keeper>, key: &str) {
+        let Some((offset, bytes)) = self.run.take() else { return };
+        let (k, key) = (k.clone(), key.to_string());
+        let _ = blocking(move || k.keep(&key, offset, &bytes)).await;
+    }
+}
+
+/// `fetch` cut where its chunks do not touch: a sharer holds only the bytes
+/// of chunks it checked, never a gap's (CONTRACT.md decision 33).
+fn without_gaps(fetch: &Fetch) -> Vec<Fetch> {
+    let mut out: Vec<Fetch> = Vec::new();
+    for &(c, start, len) in &fetch.chunks {
+        let abs = fetch.offset + start;
+        match out.last_mut() {
+            Some(f) if f.offset + f.len == abs => {
+                f.chunks.push((c, abs - f.offset, len));
+                f.len += u64::from(len);
+            }
+            _ => out.push(Fetch { key: fetch.key.clone(), offset: abs, len: u64::from(len), chunks: vec![(c, 0, len)] }),
+        }
+    }
+    out
+}
+
+/// `fetch` from the players sharing its release, one at a time: ranges with
+/// no gaps, every chunk checked as always. A sharer that answers badly (an
+/// error, a 404 for a release it said it holds, a damaged chunk) is left out
+/// for the rest of the run; what it did not send goes on to the next, then Mocha.
+async fn from_sharers(install: &Arc<Install>, line: &Line, nodes: &crate::nodes::source::NodeSource, mut fetch: Fetch) -> Result<Option<Fetch>, Trouble> {
+    loop {
+        if line.stopped() {
+            return Err(Trouble::Stopped);
+        }
+        if !nodes.has_sharer(&fetch.key) {
+            return Ok(Some(fetch));
+        }
+        let Some(hit) = nodes.pick_sharer(&fetch.key).await else { return Ok(Some(fetch)) };
+        let node = hit.node.clone();
+        let mut trouble: Option<String> = None;
+        for part in without_gaps(&fetch) {
+            let mut req = hit.client.get(&hit.url).header(reqwest::header::RANGE, format!("bytes={}-{}", part.offset, part.offset + part.len - 1));
+            if let Some(pass) = &hit.pass {
+                req = req.header(reqwest::header::AUTHORIZATION, pass);
+            }
+            line.counters.requests.fetch_add(1, Ordering::SeqCst);
+            let bad = AtomicU64::new(0);
+            let got = match answered(req).await {
+                Ok(res) => receive(install, line, res, &part, &bad).await,
+                Err(e) => Err(e),
+            };
+            match got {
+                Ok(taken) => {
+                    nodes.served(&node, &part.key, taken);
+                    line.counters.from_nodes.fetch_add(taken, Ordering::SeqCst);
+                }
+                Err(Trouble::Stopped) => return Err(Trouble::Stopped),
+                Err(Trouble::Disk(e)) => return Err(Trouble::Disk(e)),
+                Err(e) => trouble = Some(e.to_string()),
+            }
+            if bad.load(Ordering::SeqCst) > 0 {
+                nodes.damaged(&node, &fetch.key);
+                trouble = Some("sent damaged data".into());
+            }
+            if trouble.is_some() {
+                break;
+            }
+        }
+        drop(hit);
+        match trouble {
+            Some(why) => nodes.sharer_failed(&node, &fetch.key, &why),
+            // It sent all it was asked: nothing more to ask it for this object.
+            None => nodes.pass_over(&node, &fetch.key, None),
+        }
+        match still_needed(install, fetch) {
+            Some(f) => fetch = f,
+            None => return Ok(None),
+        }
+    }
 }
 
 /// `fetch` from the nodes that hold its object, best first: a 404 or a
@@ -1838,9 +1958,23 @@ async fn fetch_into<R: Runtime>(
         let counters = Arc::new(Counters::default());
         let _reporter = Reporter::start(app, id, &install, &counters);
         let nodes = crate::nodes::source::NodeSource::for_download(app);
+        // The players sharing this release, looked up while the nodes start.
+        if let Some(n) = nodes.clone() {
+            let (app, release) = (app.clone(), kdn.manifest_id.clone());
+            tauri::async_runtime::spawn(async move {
+                let found = crate::nodes::source::sharers_of_release(&app, n.held(), &release).await;
+                n.set_sharers(found);
+            });
+        }
         // Receipts for what the nodes sent, however this ends.
         let _receipts = NodesDone(nodes.clone(), app.clone());
-        let mut line = Line { client: client.clone(), store: kdn.store.clone(), token: kdn.token.clone(), links: links_of(app, kdn), connections, limiter, stop: flag.clone(), counters, nodes };
+        // Sharing with other players: what this install checks is kept to share.
+        let keeper = {
+            let (release, manifest) = (kdn.manifest_id.clone(), install.manifest().clone());
+            blocking(move || crate::nodes::share::keeper_for(&release, &manifest).map(Arc::new)).await.ok().flatten()
+        };
+        let _shared = KeeperDone(keeper.clone());
+        let mut line = Line { client: client.clone(), store: kdn.store.clone(), token: kdn.token.clone(), links: links_of(app, kdn), connections, limiter, stop: flag.clone(), counters, nodes, keeper };
         let mut refreshes = 0;
         loop {
             let before = line.counters.received.load(Ordering::SeqCst);
@@ -1875,6 +2009,18 @@ async fn fetch_into<R: Runtime>(
         blocking(move || i.finish()).await?.map_err(|e| downloads::explain_os_error(e.to_string()))?;
     }
     Ok(())
+}
+
+/// After an install that kept bytes to share, however it ended: kryo.to is
+/// told soon when the release became held.
+struct KeeperDone(Option<Arc<crate::nodes::share::Keeper>>);
+
+impl Drop for KeeperDone {
+    fn drop(&mut self) {
+        if let Some(k) = &self.0 {
+            k.done();
+        }
+    }
 }
 
 /// After a download from nodes, however it ended: the receipts and the
@@ -2369,6 +2515,7 @@ async fn verify<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame, stop: &Arc<A
             stop: stop.clone(),
             counters: Arc::new(Counters::default()),
             nodes: crate::nodes::source::NodeSource::for_download(app),
+            keeper: None,
         };
         let _receipts = NodesDone(line.nodes.clone(), app.clone());
         let watch = {
@@ -2707,6 +2854,20 @@ mod tests {
         assert_eq!((KRYO_KEYS[0][0], KRYO_KEYS[0][1], KRYO_KEYS[0][31]), (0xe0, 0x20, 0x90));
     }
 
+    #[test]
+    fn a_sharer_is_asked_only_for_ranges_without_gaps() {
+        // Chunks at 0..10 and 10..25 touch; 40..50 comes after a gap of 15 bytes.
+        let fetch = Fetch { key: "packs/aa".into(), offset: 1000, len: 50, chunks: vec![(0, 0, 10), (1, 10, 15), (2, 40, 10)] };
+        let parts = without_gaps(&fetch);
+        assert_eq!(parts.len(), 2);
+        assert_eq!((parts[0].offset, parts[0].len, parts[0].chunks.clone()), (1000, 25, vec![(0, 0, 10), (1, 10, 15)]));
+        assert_eq!((parts[1].offset, parts[1].len, parts[1].chunks.clone()), (1040, 10, vec![(2, 0, 10)]));
+        assert!(parts.iter().all(|p| p.key == "packs/aa"));
+        // No gap: asked as it is.
+        let whole = Fetch { key: "packs/bb".into(), offset: 0, len: 20, chunks: vec![(0, 0, 10), (1, 10, 10)] };
+        assert_eq!(without_gaps(&whole).len(), 1);
+    }
+
     fn line(store: &str, limit_mb: u32) -> Line {
         Line {
             client: reqwest::Client::new(),
@@ -2718,6 +2879,7 @@ mod tests {
             stop: Arc::new(AtomicU8::new(RUN)),
             counters: Arc::new(Counters::default()),
             nodes: None,
+            keeper: None,
         }
     }
 

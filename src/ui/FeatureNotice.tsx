@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils'
 import { NewDot } from '@/ui/NewDot'
 import { NODE_INVITE_ID, useNodeInvite } from '@/lib/node-invite'
 import { CONNECT_ID } from '@/settings/ConnectChoice'
+import { SHARE_ID } from '@/settings/ShareSection'
 import { leaves } from '@/ui/leave'
 export { NewDot }
 import type { SettingsSection } from '@/settings/SettingsPage'
@@ -48,8 +49,11 @@ export const FEATURE_NOTICES: FeatureNoticeSpec[] = []
 type NewSetting = {
   id: string
   intro?: Omit<FeatureNoticeSpec, 'id'>
-  /** New only while this holds: `nodeFit`, this PC could run a Kryoto node (lib/node-invite.ts). */
-  onlyIf?: 'nodeFit'
+  /**
+   * New only while this holds: `nodeFit`, this PC could run a Kryoto node
+   * (lib/node-invite.ts); `connectAuto`, signed in with How Kryoto connects on Automatic.
+   */
+  onlyIf?: 'nodeFit' | 'connectAuto'
 }
 /** One section may have several (Downloads); opening it sees them all. */
 export const NEW_IN_SETTINGS: Partial<Record<SettingsSection, NewSetting | NewSetting[]>> = {
@@ -63,6 +67,8 @@ export const NEW_IN_SETTINGS: Partial<Record<SettingsSection, NewSetting | NewSe
     // How Kryoto connects, in Kryoto Nodes: new to whoever had Desktop before it
     // (a fresh install chose on the first start, which marks it seen).
     { id: CONNECT_ID },
+    // Share with other players, in Kryoto Nodes: only under Automatic.
+    { id: SHARE_ID, onlyIf: 'connectAuto' },
   ],
 }
 
@@ -260,7 +266,7 @@ export function useNewSettingIds(guest = false): { section: SettingsSection; id:
   const seen = new Set(settings.seenNotices)
   return (Object.keys(NEW_IN_SETTINGS) as SettingsSection[])
     .filter((section) => !(guest && ACCOUNT_SECTIONS.has(section)))
-    .flatMap((section) => newInSection(section).filter((n) => !seen.has(n.id) && (n.onlyIf !== 'nodeFit' || !!nodeFit)).map((n) => ({ section, id: n.id })))
+    .flatMap((section) => newInSection(section).filter((n) => !seen.has(n.id) && (n.onlyIf !== 'nodeFit' || !!nodeFit) && (n.onlyIf !== 'connectAuto' || (!guest && settings.connect !== 'kryoto'))).map((n) => ({ section, id: n.id })))
 }
 
 /**

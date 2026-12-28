@@ -110,6 +110,20 @@ export type Settings = {
    * beside it, for a downgrade; never read it here.)
    */
   connect: Connect
+  /**
+   * Share with other players (settings/ShareSection.tsx, src-tauri
+   * nodes/share.rs): the KDN files this PC downloaded go to other players
+   * from here while Desktop runs. Only under Automatic, only after
+   * `shareLaws` (the local-law answer).
+   */
+  share: boolean
+  shareLaws: boolean
+  /** The most the sharing cache holds, in GB (default 100). */
+  shareCapGb: number
+  /** Upload for sharing in Mbit/s: null is half the measured upload, 0 no cap. */
+  shareUploadMbit: number | null
+  /** This PC's upload as last measured, Mbit/s (0: not yet). */
+  shareMeasuredUpMbit: number
   /** The directory Worker's https origin; blank uses Kryoto's own. src-tauri checks it on save. */
   nodesDirectoryUrl: string
   /** Linux: MangoHud's overlay on Windows games. */

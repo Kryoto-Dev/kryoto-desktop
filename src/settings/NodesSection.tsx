@@ -7,6 +7,7 @@ import { NODE_INVITE_ID, checkNodeInvite, useNodeInvite, type NodeFit } from '@/
 import { openStorePage } from '@/lib/window'
 import { NewHere } from '@/ui/FeatureNotice'
 import { CONNECT_ID, ConnectChoice } from '@/settings/ConnectChoice'
+import { ShareSection } from '@/settings/ShareSection'
 import { forgetNodesState, nodesApi, type NodesStatus } from '@/lib/node-catalog'
 import { settingsApi, type Settings } from '@/lib/settings'
 import { takenLabel } from '@/lib/screenshots'
@@ -57,7 +58,19 @@ function NodeInvite({ fit }: { fit: NodeFit }) {
  * kryo.to and Kryoto's storage, and the Store has no copy to show when kryo.to
  * is down. Players who had Desktop before the choice get the new-setting dot.
  */
-export function NodesSection({ s, set, onSaved }: { s: Settings; set: <K extends keyof Settings>(k: K, v: Settings[K]) => void; onSaved: (s: Settings) => void }) {
+export function NodesSection({
+  s,
+  set,
+  patch,
+  signedIn,
+  onSaved,
+}: {
+  s: Settings
+  set: <K extends keyof Settings>(k: K, v: Settings[K]) => void
+  patch: (p: Partial<Settings>) => void
+  signedIn: boolean
+  onSaved: (s: Settings) => void
+}) {
   const t = useT()
   const [status, setStatus] = useState<NodesStatus | null>(null)
   const [checking, setChecking] = useState(false)
@@ -115,6 +128,8 @@ export function NodesSection({ s, set, onSaved }: { s: Settings; set: <K extends
     <Section title={t('settings.nodes.title')} anchor="kryoto-nodes" hint={t('settings.nodes.hint')}>
       {invite ? <NodeInvite fit={invite} /> : null}
       <ConnectChoice value={s.connect} onChange={(v) => set('connect', v)} anchor="connect" tag={<NewHere id={CONNECT_ID} />} />
+      {/* Share with other players: offered only under Automatic (it says why otherwise). */}
+      <ShareSection s={s} set={set} patch={patch} signedIn={signedIn} />
       <label className="grid gap-1.5 text-[10px] uppercase tracking-wider text-muted-foreground">
         {t('settings.nodes.directory')}
         <span className="flex flex-wrap items-center gap-2">

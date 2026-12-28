@@ -44,6 +44,9 @@ pub struct Vault {
     pub bundle_keys: Vec<BundleKey>,
     /// Game keys (64 hex) by slug.
     pub games: BTreeMap<String, String>,
+    /// Sharing with other players (share.rs): this PC's own node key, an
+    /// Ed25519 seed, hex. Never a keeper's node key.
+    pub sharer_seed: Option<String>,
 }
 
 static CACHE: Mutex<Option<Vault>> = Mutex::new(None);

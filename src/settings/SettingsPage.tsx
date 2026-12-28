@@ -401,7 +401,7 @@ function DesktopPane({ section, account, reveal }: { section: SettingsSection; a
             </Section>
             <DownloadTimesSection s={s} set={set} />
             <DownloadOrderSection settings={s} set={set} />
-            <NodesSection s={s} set={set} onSaved={synced} />
+            <NodesSection s={s} set={set} patch={patch} signedIn={!account.guest} onSaved={synced} />
             <Section title={t('settings.page.archives')} anchor="unpacking" hint={t('settings.page.archivesHint')}>
               <div id={anchorId('download-folder')} className="grid gap-1.5">
                 <span className="text-xs text-foreground">{t('settings.page.whereArchivesDownload')}</span>

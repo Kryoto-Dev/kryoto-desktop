@@ -138,6 +138,7 @@ commands.allow = [
   "download_pick_folder",
   "kdn_install",
   "nodes_status", "nodes_refresh", "nodes_catalog_index", "nodes_catalog_game", "nodes_catalog_page", "nodes_catalog_search",
+  "share_status", "share_measure_upload",
   "download_take_mirror", "game_update", "download_set_updates",
   "kdn_verify",
   "kdn_verify_cancel",

@@ -2534,6 +2534,8 @@ pub fn run() {
             phone::start_if_enabled(app.handle());
             // Kryoto Nodes: the kept directory, then a look now and then (nodes/).
             nodes::start(app.handle());
+            // Sharing with other players, when it is on (nodes/share.rs).
+            nodes::share::start(app.handle());
             if let Err(e) = system::build_tray(app.handle()) {
                 logging::error("tray", &e.to_string());
             }
@@ -2806,6 +2808,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             nodes::nodes_status,
             nodes::nodes_refresh,
+            nodes::share::share_status,
+            nodes::share::share_measure_upload,
             nodes::mirror::nodes_catalog_index,
             nodes::mirror::nodes_catalog_game,
             nodes::mirror::nodes_catalog_page,
