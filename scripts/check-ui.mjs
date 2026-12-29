@@ -764,8 +764,9 @@ try {
       })
       await order.getByRole('button', { name: 'Account menu' }).click()
       await order.getByRole('menuitem', { name: /Settings/ }).click()
-      // The Settings section, not the top bar's Downloads.
-      await order.getByRole('navigation', { name: 'Settings', exact: true }).getByRole('button', { name: 'Downloads', exact: true }).click()
+      // The Settings section, not the top bar's Downloads; tagged New while How
+      // Kryoto connects is unseen (NEW_IN_SETTINGS in ui/FeatureNotice.tsx).
+      await order.getByRole('navigation', { name: 'Settings', exact: true }).getByRole('button', { name: /^Downloads( New)?$/ }).click()
       const list = order.getByRole('list', { name: 'Download order' })
       const names = () => list.getByRole('listitem').allInnerTexts().then(t => t.map(x => x.replace(/^\d+\s*/, '').trim()))
       // Untouched: kryo.to's order, our copy first, every host the app fetches from after it.
@@ -1311,7 +1312,7 @@ try {
         const { call } = await import('/src/lib/bridge.ts')
         await call('chat_send_gif', { peer: '2', gif: { id: 'dance', url: 'https://media.giphy.com/media/dance/giphy.gif', width: 320, height: 180, title: 'Dance' } })
       })
-      await page.getByRole('button', { name: /^B\s*Bobby/ }).first().click()
+      await page.getByRole('button', { name: /^Bobby\b/ }).first().click()
       await page.getByRole('button', { name: 'Send a file' }).click()
       const picture = page.getByRole('button', { name: 'Open tall-screenshot.svg' })
       await picture.click()
@@ -1776,7 +1777,7 @@ try {
       await page.getByRole('button', { name: 'Turn on chat' }).first().click()
       await page.getByRole('button', { name: 'Turn on', exact: true }).click()
       await page.getByRole('button', { name: 'New message' }).waitFor()
-      await page.getByRole('button', { name: /^B\s*Bobby/ }).first().click()
+      await page.getByRole('button', { name: /^Bobby\b/ }).first().click()
       const box = page.locator('textarea, [contenteditable=true]').last()
       await box.fill('x'.repeat(300))
       await box.press('Enter')

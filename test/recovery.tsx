@@ -11,6 +11,8 @@ const settings: Settings = {
   sendReports: false, sharePlaytime: false, closeToTray: false, startWithSystem: false, autoShortcut: true, pressEffect: false,
   connections: 16, speedLimitMb: 0, catalogEndpoint: '', linuxMangohud: false, linuxGamemode: false,
   linuxFsr: false, playerNameMode: 'account', playerName: '',
+  // Always there from the native side (serde default); the welcome screen reads it.
+  seenNotices: [],
 }
 let attempts = 0
 const state = { saved: null as Settings | null }

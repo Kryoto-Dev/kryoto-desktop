@@ -497,6 +497,13 @@ fn accept_once(file: &std::path::Path, receipts: &mut BTreeMap<String, u64>, id:
     Ok(())
 }
 
+#[derive(Serialize)]
+pub struct RemoteResult {
+    id: String,
+    error: Option<String>,
+    retryable: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -565,11 +572,4 @@ mod tests {
         assert!(read_receipts(&file).is_err());
         std::fs::remove_dir_all(dir).unwrap();
     }
-}
-
-#[derive(Serialize)]
-pub struct RemoteResult {
-    id: String,
-    error: Option<String>,
-    retryable: bool,
 }

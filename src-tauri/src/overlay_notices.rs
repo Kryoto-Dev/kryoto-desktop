@@ -351,10 +351,9 @@ pub fn overlay_notice_open(app: AppHandle, tab: String, about: Option<String>) {
     if tab == "site" {
         let handle = app.clone();
         crate::system::later(&app, move || crate::system::show_main(&handle));
-        return;
     }
     #[cfg(windows)]
-    {
+    if tab != "site" {
         let (target, game) = crate::screenshots::game_window_in_front().map_or((None, None), |(id, hwnd)| (Some(hwnd), Some(id)));
         if !crate::companion::is_up() {
             crate::companion::pressed(&app, target, game);

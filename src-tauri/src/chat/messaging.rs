@@ -253,32 +253,6 @@ pub fn image_size(b: &[u8]) -> Option<(u32, u32)> {
     None
 }
 
-#[cfg(test)]
-mod image_size_tests {
-    use super::image_size;
-
-    #[test]
-    fn reads_png_gif_and_jpeg_headers() {
-        let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
-        png.extend([0, 0, 2, 128, 0, 0, 1, 224]);
-        assert_eq!(image_size(&png), Some((640, 480)));
-        assert_eq!(image_size(b"GIF89a\x40\x01\xf0\x00"), Some((320, 240)));
-        // A short APP0 segment, then a baseline frame of 200 by 100.
-        let jpeg = [0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 11, 8, 0, 100, 0, 200];
-        assert_eq!(image_size(&jpeg), Some((200, 100)));
-    }
-
-    #[test]
-    fn reads_webp_and_gives_up_on_anything_else() {
-        let mut webp = b"RIFF\0\0\0\0WEBPVP8X\0\0\0\0\0\0\0\0".to_vec();
-        webp.extend([0x7f, 0x02, 0, 0xdf, 0x01, 0]);
-        assert_eq!(image_size(&webp), Some((640, 480)));
-        assert_eq!(image_size(b"not a picture"), None);
-        assert_eq!(image_size(&[0xff, 0xd8]), None);
-        assert_eq!(image_size(b""), None);
-    }
-}
-
 /// A guess at the type from the file name, for previews and the save dialog.
 pub fn mime_of(name: &str) -> &'static str {
     match name.rsplit('.').next().map(|e| e.to_ascii_lowercase()).as_deref() {
@@ -1441,5 +1415,31 @@ mod send_tests {
         // Only ourselves, or a group nobody else in can be reached: fine.
         assert_eq!(empty_send(false, true, false), Some(Ok(())));
         assert_eq!(empty_send(true, false, true), Some(Ok(())));
+    }
+}
+
+#[cfg(test)]
+mod image_size_tests {
+    use super::image_size;
+
+    #[test]
+    fn reads_png_gif_and_jpeg_headers() {
+        let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+        png.extend([0, 0, 2, 128, 0, 0, 1, 224]);
+        assert_eq!(image_size(&png), Some((640, 480)));
+        assert_eq!(image_size(b"GIF89a\x40\x01\xf0\x00"), Some((320, 240)));
+        // A short APP0 segment, then a baseline frame of 200 by 100.
+        let jpeg = [0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 11, 8, 0, 100, 0, 200];
+        assert_eq!(image_size(&jpeg), Some((200, 100)));
+    }
+
+    #[test]
+    fn reads_webp_and_gives_up_on_anything_else() {
+        let mut webp = b"RIFF\0\0\0\0WEBPVP8X\0\0\0\0\0\0\0\0".to_vec();
+        webp.extend([0x7f, 0x02, 0, 0xdf, 0x01, 0]);
+        assert_eq!(image_size(&webp), Some((640, 480)));
+        assert_eq!(image_size(b"not a picture"), None);
+        assert_eq!(image_size(&[0xff, 0xd8]), None);
+        assert_eq!(image_size(b""), None);
     }
 }

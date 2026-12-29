@@ -8643,7 +8643,9 @@ mod tests {
         let (app, _data) = crate::put_in::tests::app("put-in-archive");
         let h = app.handle();
         let tmp = tempfile::tempdir().unwrap();
-        let (game, staging, archive) = (tmp.path().join("Half"), tmp.path().join(".Half.installing"), tmp.path().join("half.zip"));
+        // The title is only the slug, so the unpack is named after the file
+        // (`.half.installing`): one letter's case apart is another folder on Linux.
+        let (game, staging, archive) = (tmp.path().join("Half"), tmp.path().join(".half.installing"), tmp.path().join("half.zip"));
         let read = |rel: &str| std::fs::read_to_string(game.join(rel)).unwrap_or_default();
         let old = |blocked: bool| {
             let _ = std::fs::remove_dir_all(&game);
