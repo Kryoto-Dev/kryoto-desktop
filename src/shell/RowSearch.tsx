@@ -269,6 +269,12 @@ export const RowSearch = memo(function RowSearch({
       })
     })
   }, [cancelGrow, onOpenChange])
+  // The field takes the keyboard the moment it is there, not once the pill
+  // has grown two frames later: what is typed right after `/` lands in it
+  // instead of being lost (a busy Linux window dropped the first letters).
+  useLayoutEffect(() => {
+    if (open) field.current?.focus({ preventScroll: true })
+  }, [open])
 
   const hide = useCallback(
     (refocus = true) => {
