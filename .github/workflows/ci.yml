@@ -19,6 +19,14 @@ concurrency:
 permissions:
   contents: read
 
+# Smaller, faster builds on the runners: no incremental files, and only the
+# line tables a panic needs. Full debug info made every test program large,
+# slowed linking and filled the Linux runner's disk.
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  CARGO_PROFILE_TEST_DEBUG: line-tables-only
+
 jobs:
   versions:
     name: Versions agree
@@ -78,16 +86,23 @@ jobs:
           exit 1
 
   native:
-    name: Native (${{ matrix.os }})
+    name: Native ${{ matrix.task }} (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
         # 22.04, not ubuntu-latest: Tauri's Linux packages below keep these
         # names there; 24.04 renamed the appindicator one.
         os: [ubuntu-22.04, windows-latest]
+        # Tests and clippy side by side instead of one after the other.
+        task: [tests, clippy]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
+      # The runner image carries tools Kryoto never uses; two Linux test runs
+      # ran out of disk with them there.
+      - name: Room on the disk (Linux)
+        if: runner.os == 'Linux'
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
       - uses: actions/checkout@v4
       # Chat's cryptography (Cargo path dependency ../kryoto-messaging).
       # Goes away once the dependency becomes a pinned git revision.
@@ -111,6 +126,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
+          key: ${{ matrix.task }}
 
       # SQLCipher compiles OpenSSL from source, which needs a full Perl
       # (MSYS/Git's is missing modules Configure needs), NASM, and MSVC.
@@ -145,32 +161,38 @@ jobs:
       - run: pnpm build
 
       - name: Test manifests (Windows)
-        if: runner.os == 'Windows'
+        if: matrix.task == 'tests' && runner.os == 'Windows'
         working-directory: src-tauri
         shell: pwsh
         run: ../scripts/test-manifests.ps1
 
       - name: Tests
+        if: matrix.task == 'tests'
         working-directory: src-tauri
         run: cargo test --locked
 
       - name: uBlock in real WebView2 (Windows)
-        if: runner.os == 'Windows'
+        if: matrix.task == 'tests' && runner.os == 'Windows'
         shell: pwsh
         run: ./scripts/check-ublock.ps1
 
       - name: Shared repair engine tests
+        if: matrix.task == 'tests'
         run: cargo test --locked --manifest-path crates/kryoto-repair/Cargo.toml
 
       - name: Shared saves engine tests
+        if: matrix.task == 'tests'
         run: cargo test --locked --manifest-path crates/kryoto-saves/Cargo.toml
 
       - name: Shared depot (KDN) tests
+        if: matrix.task == 'tests'
         run: cargo test --locked --manifest-path crates/kryoto-depot/Cargo.toml
 
       - name: Bridge readers and Lutris writer tests
+        if: matrix.task == 'tests'
         run: cargo test --locked --manifest-path crates/kryoto-import/Cargo.toml
 
       - name: Clippy
+        if: matrix.task == 'clippy'
         working-directory: src-tauri
         run: cargo clippy --locked --all-targets -- -D warnings

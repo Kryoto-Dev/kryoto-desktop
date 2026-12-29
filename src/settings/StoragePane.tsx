@@ -478,9 +478,9 @@ function Elsewhere({
           <span className="text-[11px] text-muted-foreground">{t('settings.storage.elsewhereHint')}</span>
         </div>
         {movable.length ? (
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             <Dropdown
-              className="w-56"
+              className="w-56 max-w-full"
               label={t('settings.storage.moveInto')}
               value={target}
               options={folders.map((o) => ({ value: o.path, label: folderLabel(o, folders), hint: formatBytes(o.free) }))}

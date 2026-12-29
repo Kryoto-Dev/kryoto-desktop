@@ -230,20 +230,13 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # Fail the release rather than ship something that does not pass. PowerShell
-      # on purpose: in a bash step Git's MSYS perl shadows Strawberry's and
-      # OpenSSL's Configure fails (build.mjs only sanitizes PATH for the build
-      # itself, below). Same reason CI's test steps use the default shell.
-      - name: Check
+      # The tests and clippy are CI's job: `publish` below waits for CI to pass
+      # on this same commit and keeps the release a draft otherwise. Running
+      # them here again cost 22 minutes on Windows before a build could start.
+      - name: Build the UI
         shell: pwsh
         run: |
           pnpm build
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cd src-tauri
-          if ($IsWindows) { ../scripts/test-manifests.ps1; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
-          cargo test --locked
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo clippy --locked --all-targets -- -D warnings
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       # `app:build` is `tauri build` with the build machine's paths remapped out
