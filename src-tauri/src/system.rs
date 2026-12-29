@@ -1657,11 +1657,18 @@ mod later_tests {
     fn window_work_from_an_event_runs_after_the_event() {
         let _turn = turn();
         let app = tauri::test::mock_app();
+        // Hold the worker on a gate first, so the check below cannot race it:
+        // whatever `later` does, it must not run the work inside this call.
+        let (open, gate) = std::sync::mpsc::channel::<()>();
+        later(app.handle(), move || {
+            let _ = gate.recv_timeout(Duration::from_secs(5));
+        });
         let ran = Arc::new(AtomicBool::new(false));
         let r = ran.clone();
         later(app.handle(), move || r.store(true, Ordering::SeqCst));
         // Back in the handler: nothing has run yet.
         assert!(!ran.load(Ordering::SeqCst));
+        let _ = open.send(());
         let start = std::time::Instant::now();
         while !ran.load(Ordering::SeqCst) && start.elapsed() < Duration::from_secs(5) {
             std::thread::sleep(Duration::from_millis(5));
