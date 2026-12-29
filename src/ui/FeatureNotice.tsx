@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowUpRight, BookOpen, Camera, MessageCircle, CircleHelp, Download, FileArchive, FileWarning, FolderInput, Layers, LayoutGrid, Maximize2, Monitor, Search, Settings, Trash2, X } from '@/ui/pixel-icons'
+import { ArrowUpRight, BookOpen, Camera, Download, Layers, LayoutGrid, Settings, X } from '@/ui/pixel-icons'
 import { Button, Caption, IconButton } from '@/ui'
 import { settingsApi, useSettings } from '@/lib/settings'
 import { openExternal, openSettingsSection } from '@/lib/window'
@@ -86,156 +86,51 @@ export type WhatsNewPlace = (SettingsTarget & { kind: 'settings' }) | { kind: 'l
  * place it lives. The setup opens with it after an update (setup/FirstStart.tsx)
  * and the account menu has it for good. Rewritten for each minor version
  * (`WHATS_NEW_FOR` in lib/whats-new.ts, which a test holds to the app's
- * version); the full list is the changelog. This one is 0.4: what 0.4.0 and
- * 0.4.1 brought, and the update after them.
+ * version); the full list is the changelog. This one is 0.5: games from KDN,
+ * Kryoto Nodes and what came with them.
  */
 export const WHATS_NEW: { title: string; body: string; where: string; icon: ReactNode; place: WhatsNewPlace }[] = [
   {
-    title: 'A new look',
-    body: "Kryoto Desktop has the new Kryoto look, as kryo.to does. Settings, Display & sound has Design (New or Classic, how Kryoto looked before), with Density and Contrast beside Text size. Signed in, they follow your kryo.to account to every app. Pictures that are loading or did not load now say so, with Try again, and a game you are downloading shows its cover coming into focus as it arrives.",
-    where: 'Settings, Display & sound',
-    icon: <Monitor />,
-    place: { kind: 'settings', section: 'display', anchor: 'design' },
-  },
-  {
-    title: 'Covers arrive as your games do',
-    body: "In Downloads, each game's cover starts as a few plain blocks and comes into focus with the real progress. It holds still while a download waits, is paused or Reduce motion is on, and stops drawing when Kryoto is minimised. The search in the top row now opens over a kryo.to page instead of turning the page black. On Windows, Kryoto left behind other windows (a game in front) now rests its pages like a minimised one, so the Store's moving covers no longer keep the graphics card busy.",
+    title: 'Games install straight from KDN',
+    body: "Most games now install piece by piece from KDN, Kryoto's own store: nothing to unpack, an update fetches only what changed, and Verify repairs only what is broken. A game's DLC and languages are ticked when you install it, like on Steam; untick what you do not want, and change it later on the game's DLC card.",
     where: 'Downloads',
     icon: <Download />,
     place: { kind: 'downloads' },
   },
   {
-    title: 'Fixes from your reports',
-    body: 'A tab pressed while kryo.to is slow now says it is opening and offers the Library, never the page before. On Linux the desktop pet no longer leaves copies of itself behind, and Kryoto Preview uses the Proton that Kryoto Desktop downloaded. On Windows, screenshots that came out with red and blue swapped are taken again from the screen.',
-    where: 'The app',
-    icon: <Monitor />,
-    place: { kind: 'library' },
+    title: 'How Kryoto connects',
+    body: "Choose Automatic, which also downloads from Kryoto Nodes, players' PCs that keep Kryoto's games, and keeps working when kryo.to is down, or Only Kryoto's servers, so nobody else sees your IP address. Every piece is checked, so a node cannot change a game. When kryo.to is down you still see the catalog, covers and game pages, and installs keep going.",
+    where: 'Settings, Downloads, Kryoto Nodes',
+    icon: <Layers />,
+    place: { kind: 'settings', section: 'downloads', anchor: 'connect' },
   },
   {
-    title: 'Faster to open, lighter in the background',
-    body: 'Kryoto starts about a quarter faster on Windows and more than twice as fast on Linux, uses nearly 100 MB less memory while idle on Windows, and runs smoothly on Linux without constant background theme checks.',
-    where: 'The app',
-    icon: <Monitor />,
-    place: { kind: 'library' },
+    title: 'Share with other players',
+    body: 'Turn on Share with other players and others can download the games you already have from your PC while Kryoto runs, up to a size you choose and with at most half your upload unless you raise it. It is off until you turn it on. If your PC could run a full node, the same place tells you and has Apply.',
+    where: 'Settings, Downloads, Kryoto Nodes',
+    icon: <ArrowUpRight />,
+    place: { kind: 'settings', section: 'downloads', anchor: 'share' },
   },
   {
-    title: 'More reliable in-place unpacking and faster checks',
-    body: 'In-place unpacking now runs on HatchZip 0.1.14 with hardware-accelerated file verification, cleaner Pause and Resume on Linux, automatic fallback to 7-Zip when an archive needs it, and antivirus quarantine checks that still work after in-place installs.',
-    where: 'Settings, Downloads',
-    icon: <Download />,
-    place: { kind: 'settings', section: 'downloads', anchor: 'unpacking' },
-  },
-  {
-    title: 'Steadier windows, companion panel and sign-in',
-    body: 'Fixed Windows crashes when closing or switching windows, kept the in-game companion panel locked to Friends and chat with reliable window restore, and fixed sign-in retries, Preview update checks after choosing Later, and screenshot deletion.',
-    where: 'The window',
-    icon: <Maximize2 />,
-    place: { kind: 'library' },
-  },
-  {
-    title: 'Search everything',
-    body: "The search in the top row finds your games, kryo.to's catalogue, every setting and every page, even with a typo. Press / from anywhere to start typing.",
-    where: 'Top row, Search',
-    icon: <Search />,
-    place: { kind: 'library' },
-  },
-  {
-    title: 'The Kryoto menu',
-    body: 'Press the logo in the top left for the quick ways: the Store, searching your games, Downloads, adding a game, your last three games, Settings and Exit.',
-    where: 'Top left, the logo',
+    title: 'Pinned sites',
+    body: 'Pin Fluxer, YouTube, Twitch or any site and it opens inside Kryoto, signed in, from the bottom bar and in a Sites tab of the Kryoto Overlay over your game. Sites keep their own sign-ins and never get access to Kryoto. Your list follows your account.',
+    where: 'Bottom bar',
     icon: <LayoutGrid />,
     place: { kind: 'library' },
   },
   {
-    title: 'Back the way you left it',
-    body: 'Kryoto opens maximized if you left it maximized, otherwise where and as big as it was. After an update it comes back open, on the page you were on.',
-    where: 'The window',
-    icon: <Maximize2 />,
-    place: { kind: 'library' },
-  },
-  {
-    title: 'Kryoto over your game',
-    body: 'On Windows, turn on the Kryoto Overlay in Settings, Running games, then press Ctrl+Shift+Tab in a game you started from Kryoto: your chats, achievements, notes, downloads and the volume of each program open beside it. It works over borderless and windowed games, not exclusive fullscreen.',
-    where: 'Settings, Running games',
-    icon: <MessageCircle />,
-    place: { kind: 'settings', section: typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent) ? 'runtimes' : 'compat' },
-  },
-  {
-    title: 'A desktop shortcut by itself',
-    body: 'A game gets its desktop shortcut once it is installed, and never a second one. Turn it off in Settings, Downloads.',
-    where: 'Settings, Downloads',
-    icon: <Monitor />,
-    place: { kind: 'settings', section: 'downloads' },
-  },
-  {
-    title: 'Screenshots',
-    body: 'Press F12 while a game you started from Kryoto is in front: the picture goes in a folder for that game, on this PC only. Its page shows them, and the Library has them all. Windows for now.',
+    title: 'Notes and screenshots on every PC',
+    body: 'Signed in, a note you keep can sync to your account, and a game that updated shows its notes first in case a route changed. Supporters keep the screenshots they take with F12 on their account, shown on every PC, and can put some on their profile.',
     where: 'Library, Screenshots',
     icon: <Camera />,
     place: { kind: 'screenshots' },
   },
   {
-    title: 'Bridge: Epic Games and GOG',
-    body: 'Bring in the games you installed with the Epic Games Launcher or GOG, and play them from your Library. One that signs in to Epic stays in Epic and starts through it.',
-    where: 'Library, Bridge',
-    icon: <FolderInput />,
-    place: { kind: 'bridge' },
-  },
-  {
-    title: 'Install from a file',
-    body: "Already have a game's archive? Drop it on the Library or Downloads: Kryoto checks it against kryo.to's files and installs it like a download.",
-    where: 'Library, Install from a file',
-    icon: <FileArchive />,
+    title: 'Your Library, your way',
+    body: "Sort games not on this PC by name or newest, sort the list by last played with other launchers' games mixed in, put your collections in your own order, and give a game a logo of your own in Properties, Artwork. Big Picture works with the arrow keys, and Linux games without Proton start as they are.",
+    where: 'Library',
+    icon: <BookOpen />,
     place: { kind: 'library' },
-  },
-  {
-    title: 'Missing files, named and brought back',
-    body: "A game's page says which files are missing or damaged, and Get the files back fetches only those.",
-    where: "A game's page, Properties",
-    icon: <FileWarning />,
-    place: { kind: 'library' },
-  },
-  {
-    title: 'Uninstall says what goes',
-    body: 'Before anything is removed you see the folder, how much it holds and what stays. It goes to the Recycle Bin or Trash.',
-    where: "A game's page, Manage",
-    icon: <Trash2 />,
-    place: { kind: 'library' },
-  },
-  {
-    title: 'Bridge: Playnite and Lutris',
-    body: 'Bring your games in from Playnite and Lutris too, beside Steam and Hydra, and send your Kryoto games to Lutris.',
-    where: 'Library, Bridge',
-    icon: <FolderInput />,
-    place: { kind: 'bridge' },
-  },
-  {
-    title: 'Language packs',
-    body: "A game's Add-ons card offers your language first. Add or remove it like a DLC.",
-    where: "A game's page, Add-ons",
-    icon: <Layers />,
-    place: { kind: 'library' },
-  },
-  {
-    title: 'Downloads that keep going',
-    body: "Through networks that block kryo.to by name, on a mirror when our server keeps dropping, and with a short pause when Kryoto's storage is busy.",
-    where: 'Downloads',
-    icon: <Download />,
-    place: { kind: 'downloads' },
-  },
-  {
-    title: 'Problem with a game?',
-    body: 'Report a broken game from its page, or request one a search did not find, without leaving the app.',
-    where: "A game's page, Info",
-    icon: <CircleHelp />,
-    place: { kind: 'library' },
-  },
-  {
-    title: 'A tidier top row and Settings',
-    body: 'The menu bar is gone: its pages are in the tabs and the account menu. Settings opens on General, with Display & sound on a page of its own.',
-    where: 'Settings',
-    icon: <Settings />,
-    place: { kind: 'settings', section: 'general' },
   },
 ]
 

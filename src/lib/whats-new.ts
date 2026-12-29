@@ -11,7 +11,7 @@
  */
 
 /** The major.minor `WHATS_NEW` describes. Rewrite the list when this changes. */
-export const WHATS_NEW_FOR = '0.4'
+export const WHATS_NEW_FOR = '0.5'
 
 /** `0.4.2` to `0.4`. */
 export function minorOf(version: string): string {
