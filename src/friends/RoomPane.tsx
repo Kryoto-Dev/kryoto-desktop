@@ -170,7 +170,7 @@ export function RoomPane({
           const reactions = m.reactions ?? []
           const actions = 'size-5 opacity-0 group-hover:opacity-100 focus:opacity-100 pointer-coarse:opacity-100'
           return (
-            <div key={m.id} id={messageAnchor(m.id)} className="group flex min-w-0 items-start gap-2.5">
+            <div key={m.id} id={messageAnchor(m.id)} className="group flex min-w-0 items-start gap-2.5 [content-visibility:auto] [contain-intrinsic-size:auto_48px]">
               <button type="button" onClick={() => onProfile(m.user.username)} className="shrink-0" aria-label={t('friends.room.profileLabel', { name })}>
                 <Face url={m.user.avatarUrl} name={name} className="size-7 text-[10px]" />
               </button>

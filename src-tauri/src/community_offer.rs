@@ -382,7 +382,7 @@ pub struct OfferState {
 }
 
 pub(crate) fn find<R: Runtime>(app: &AppHandle<R>, id: &str) -> Result<LibraryGame, String> {
-    crate::library::load(app)?.into_iter().find(|g| g.id == id).ok_or_else(|| "That game is no longer in the library.".into())
+    crate::library::load(app)?.iter().find(|g| g.id == id).cloned().ok_or_else(|| "That game is no longer in the library.".into())
 }
 
 /// An offer that is over without a release: the player may make a new one.

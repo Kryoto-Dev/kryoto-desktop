@@ -1359,7 +1359,10 @@ pub(crate) fn open_with_system(url: &str) -> Result<(), String> {
 
 /// Open a link in the system browser.
 #[tauri::command(async)]
-fn open_external(url: String) -> Result<(), String> {
+fn open_external(webview: tauri::Webview, url: String) -> Result<(), String> {
+    if !matches!(webview.label(), "main" | "popup") {
+        return Err("This window cannot open links.".into());
+    }
     open_external_url(&url)
 }
 
@@ -1673,10 +1676,8 @@ struct InstalledGame {
 }
 
 fn installed_by_slug(app: &tauri::AppHandle, slug: &str) -> Option<library::LibraryGame> {
-    library::load(app)
-        .ok()?
-        .into_iter()
-        .find(|g| g.slug.as_deref() == Some(slug) && std::path::Path::new(&g.install_dir).is_dir())
+    library::load(app).ok()?
+        .iter().find(|g| g.slug.as_deref() == Some(slug) && std::path::Path::new(&g.install_dir).is_dir()).cloned()
 }
 
 #[tauri::command(async)]
@@ -2158,8 +2159,9 @@ fn store_report_playing(app: tauri::AppHandle, slug: String, playing: bool) -> R
     if !view.url().map(|u| is_kryoto(&u, &app)).unwrap_or(false) {
         return Err("Open kryo.to first.".into());
     }
+    let body = serde_json::json!({ "slug": slug, "playing": playing });
     view.eval(format!(
-        "fetch('/api/desktop/playing',{{method:'POST',credentials:'include',headers:{{'content-type':'application/json'}},body:JSON.stringify({{slug:'{slug}',playing:{playing}}})}}).catch(()=>{{}})"
+        "fetch('/api/desktop/playing',{{method:'POST',credentials:'include',headers:{{'content-type':'application/json'}},body:{body}}}).catch(()=>{{}})"
     ))
     .map_err(|e| e.to_string())
 }

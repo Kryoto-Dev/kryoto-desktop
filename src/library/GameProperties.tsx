@@ -102,21 +102,33 @@ export function GameProperties({
 
   const previewEntry = startEntry(draft)
   useEffect(() => {
+    let alive = true
     const t = setTimeout(() => {
-      library.preview(draft, previewEntry).then(setPreview).catch((e: unknown) => setPreview(errorText(e)))
+      library.preview(draft, previewEntry).then((command) => alive && setPreview(command)).catch((e: unknown) => alive && setPreview(errorText(e)))
     }, 150)
-    return () => clearTimeout(t)
+    return () => {
+      alive = false
+      clearTimeout(t)
+    }
   }, [draft, previewEntry])
 
   useEffect(() => {
-    void library.languages(game.installDir).then(setLanguages).catch(() => {})
+    let alive = true
+    void library.languages(game.installDir).then((list) => alive && setLanguages(list)).catch(() => {})
+    return () => {
+      alive = false
+    }
   }, [game.installDir])
 
   // What else in the folder Play could start, offered under Executable, so
   // changing it needs no file dialog (one that never opened left RDR2 stuck, KB-0288).
   const [startFiles, setStartFiles] = useState<string[]>([])
   useEffect(() => {
-    void library.startFiles(draft.installDir).then(setStartFiles).catch(() => setStartFiles([]))
+    let alive = true
+    void library.startFiles(draft.installDir).then((list) => alive && setStartFiles(list)).catch(() => alive && setStartFiles([]))
+    return () => {
+      alive = false
+    }
   }, [draft.installDir])
   const exeOptions = (() => {
     const current = draft.executable.replace(/\\/g, '/')

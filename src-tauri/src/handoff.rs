@@ -190,7 +190,11 @@ pub fn alive(pid: u32) -> bool {
 /// Exclude pre-existing processes in the install folder (e.g. another game
 /// started manually), rather than following or stopping something unrelated.
 pub fn existing() -> HashSet<u32> {
-    snapshot().processes().keys().map(|p| p.as_u32()).collect()
+    snapshot_ids().processes().keys().map(|p| p.as_u32()).collect()
+}
+
+fn snapshot_ids() -> System {
+    System::new_with_specifics(RefreshKind::nothing().with_processes(ProcessRefreshKind::nothing()))
 }
 
 fn normalise(p: &Path) -> String {
@@ -211,8 +215,16 @@ pub fn find_in_folder(dir: &Path, not: u32, before: &HashSet<u32>) -> Option<u32
         // A drive root or an empty path would match everything.
         return None;
     }
-    let root = format!("{}/", root.trim_end_matches('/'));
     let sys = snapshot();
+    find_in_snapshot(&sys, dir, not, before)
+}
+
+fn find_in_snapshot(sys: &System, dir: &Path, not: u32, before: &HashSet<u32>) -> Option<u32> {
+    let root = normalise(dir);
+    if root.len() < 4 {
+        return None;
+    }
+    let root = format!("{}/", root.trim_end_matches('/'));
     sys.processes().iter().find_map(|(pid, p)| {
         let pid = pid.as_u32();
         if pid == not || pid == std::process::id() || before.contains(&pid) {
@@ -237,8 +249,14 @@ pub fn find_in_folder(dir: &Path, not: u32, before: &HashSet<u32>) -> Option<u32
 /// Look for the process a quick exit handed over to, for a while.
 pub fn look_for(dir: &Path, not: u32, before: &HashSet<u32>, session: &Session) -> Option<u32> {
     let until = Instant::now() + LOOK_FOR;
+    let mut sys = snapshot();
     while Instant::now() < until && !session.stopped() {
-        if let Some(pid) = find_in_folder(dir, not, before) {
+        sys.refresh_processes_specifics(
+            ProcessesToUpdate::All,
+            true,
+            ProcessRefreshKind::nothing().with_exe(sysinfo::UpdateKind::Always).with_cmd(sysinfo::UpdateKind::Always),
+        );
+        if let Some(pid) = find_in_snapshot(&sys, dir, not, before) {
             return Some(pid);
         }
         std::thread::sleep(Duration::from_millis(200));

@@ -291,11 +291,13 @@ export function PetApp() {
       void quiet(call('pet_hit', { over }))
     }
     const pointer = pointerWatch()
+    let alive = true
     const follow = window.setInterval(() => {
       if (document.hidden) return
       if (held || press) return setHit(true)
       void Promise.all([cursorPosition(), win.innerPosition()])
         .then(([c, at]) => {
+          if (!alive) return
           pointer.answered()
           const x = (c.x - at.x) / scale
           const y = (c.y - at.y) / scale
@@ -303,7 +305,7 @@ export function PetApp() {
           setHit(stage.opaqueAt(x, y))
         })
         .catch(() => {
-          if (pointer.missed()) setHit(true)
+          if (alive && pointer.missed()) setHit(true)
         })
     }, 150)
     canvas.addEventListener('pointerdown', down)
@@ -313,6 +315,7 @@ export function PetApp() {
     canvas.addEventListener('contextmenu', menu)
 
     return () => {
+      alive = false
       window.clearInterval(follow)
       stopShape()
       stopOnline()

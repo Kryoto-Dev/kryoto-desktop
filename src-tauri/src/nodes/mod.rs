@@ -115,7 +115,7 @@ pub fn settings_changed<R: Runtime>(_app: &AppHandle<R>) {
 /// the vault: they install again from the nodes while kryo.to is down.
 pub fn keep_installed_keys<R: Runtime>(app: &AppHandle<R>) {
     let Ok(games) = crate::library::load(app) else { return };
-    for g in games {
+    for g in games.iter() {
         let (Some(slug), Some(id)) = (g.slug.as_deref(), g.kdn_manifest.as_deref()) else { continue };
         if let Some(key) = crate::kdn::kept_key(app, id) {
             vault::keep_game_key(slug, &key);

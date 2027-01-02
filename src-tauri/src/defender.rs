@@ -128,7 +128,7 @@ fn targets<R: Runtime>(app: &AppHandle<R>, kind: &str, game: Option<&str>) -> Re
     match kind {
         "game" => {
             let id = game.ok_or("Which game?")?;
-            let game = crate::library::load(app)?.into_iter().find(|g| g.id == id).ok_or("That game is no longer in the library.")?;
+            let game = crate::library::load(app)?.iter().find(|g| g.id == id).cloned().ok_or("That game is no longer in the library.")?;
             let dir = std::path::Path::new(&game.install_dir);
             let holder = folders.iter().find(|f| {
                 let (f, d) = (dunce::canonicalize(f).ok(), dunce::canonicalize(dir).ok());

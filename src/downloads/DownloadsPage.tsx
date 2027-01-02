@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowUpToLine, ChevronDown, ChevronUp, Download, ExternalLink, FileArchive, FolderOpen, HardDrive, HeartHandshake, Moon, Pause, Play, Plus, Power, RotateCw, ShieldAlert, X } from '@/ui/pixel-icons'
 import { settingsApi, useSettings } from '@/lib/settings'
 import { HatchZipExplainer } from '@/ui/FeatureNotice'
@@ -70,14 +70,14 @@ export function DownloadsPage({
   const preloads = usePreloads()
   const current = list.find(isWorking)
   // Not in the queue yet: Update puts them there. One that failed says so in its own row below.
-  const ready = games.filter((g) => updates.has(g.id) && startsUpdate(updates.get(g.id)!) && !list.some((d) => d.slug === g.slug && d.status === 'failed' && !d.addon))
-  const updating = new Set([...updates.values()].map((u) => u.row))
+  const ready = useMemo(() => games.filter((g) => updates.has(g.id) && startsUpdate(updates.get(g.id)!) && !list.some((d) => d.slug === g.slug && d.status === 'failed' && !d.addon)), [games, updates, list])
+  const updating = useMemo(() => new Set([...updates.values()].map((u) => u.row)), [updates])
   // In queue order, which the arrows change.
-  const waiting = list
+  const waiting = useMemo(() => list
     .filter((d) => d !== current && (isActive(d) || d.status === 'paused' || d.status === 'failed'))
-    .sort((a, b) => (a.queueOrder || Number.MAX_SAFE_INTEGER) - (b.queueOrder || Number.MAX_SAFE_INTEGER) || a.addedAt - b.addedAt)
-  const done = list.filter((d) => d.status === 'installed' || d.status === 'canceled')
-  const stopped = waiting.filter((d) => d.status === 'paused' || d.status === 'failed')
+    .sort((a, b) => (a.queueOrder || Number.MAX_SAFE_INTEGER) - (b.queueOrder || Number.MAX_SAFE_INTEGER) || a.addedAt - b.addedAt), [list, current])
+  const done = useMemo(() => list.filter((d) => d.status === 'installed' || d.status === 'canceled'), [list])
+  const stopped = useMemo(() => waiting.filter((d) => d.status === 'paused' || d.status === 'failed'), [waiting])
   const [allDone, setAllDone] = useState(false)
   const whenDone = useWhenDone()
   // Only offered while there is something to wait for, or once it is picked.

@@ -190,7 +190,10 @@ function FileCard({ msgId, file }: { msgId: string; file: FileInfo }) {
     let alive = true
     void chatFilePreview(msgId)
       .then((s) => {
-        if (!alive) return
+        if (!alive) {
+          if (s.startsWith('blob:')) URL.revokeObjectURL(s)
+          return
+        }
         setSrc(s)
         // Older messages carry no size: learn it from the picture itself.
         if (file.width) return
@@ -201,6 +204,10 @@ function FileCard({ msgId, file }: { msgId: string; file: FileInfo }) {
       .catch((e) => alive && setError(errorText(e)))
     return () => {
       alive = false
+      setSrc((current) => {
+        if (current?.startsWith('blob:')) URL.revokeObjectURL(current)
+        return current
+      })
     }
   }, [msgId, image, file.width])
   const save = (
@@ -389,6 +396,9 @@ export function ChatPane({
     [known],
   )
   const [messages, setMessages] = useState<ChatMessage[]>([])
+  const [shown, setShown] = useState(80)
+  const sending = useRef(false)
+  const [busySend, setBusySend] = useState(false)
   const [text, setText] = useState('')
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null)
   const [editing, setEditing] = useState<ChatMessage | null>(null)
@@ -451,6 +461,7 @@ export function ChatPane({
   useEffect(() => {
     let alive = true
     setMessages([])
+    setShown(80)
     setReplyTo(null)
     setEditing(null)
     setTyping(false)
@@ -550,28 +561,36 @@ export function ChatPane({
   }
 
   const submit = async () => {
-    const value = await withShortcodes(text.trim())
-    if (!value || value.length > limit) return
-    setError(null)
-    window.clearTimeout(typingStop.current)
-    stopTyping()
-    // `@username` of people in this chat travels as their id (rich/mentions.ts).
-    const stored = storedMentions(value, known)
+    if (sending.current) return
+    sending.current = true
+    setBusySend(true)
     try {
-      if (editing) {
-        const m = await chatEdit(editing.msgId, stored.text)
-        setMessages((list) => list.map((x) => (x.msgId === m.msgId ? m : x)))
-        setEditing(null)
-        tellMentioned(stored.ids, m.msgId)
-      } else {
-        const m = await chatSend(peer.id, stored.text, replyTo?.msgId)
-        setMessages((list) => (list.some((x) => x.msgId === m.msgId) ? list.map((x) => (x.msgId === m.msgId ? m : x)) : [...list, m]))
-        setReplyTo(null)
-        tellMentioned(stored.ids, m.msgId)
+      const value = await withShortcodes(text.trim())
+      if (!value || value.length > limit) return
+      setError(null)
+      window.clearTimeout(typingStop.current)
+      stopTyping()
+      // `@username` of people in this chat travels as their id (rich/mentions.ts).
+      const stored = storedMentions(value, known)
+      try {
+        if (editing) {
+          const m = await chatEdit(editing.msgId, stored.text)
+          setMessages((list) => list.map((x) => (x.msgId === m.msgId ? m : x)))
+          setEditing(null)
+          tellMentioned(stored.ids, m.msgId)
+        } else {
+          const m = await chatSend(peer.id, stored.text, replyTo?.msgId)
+          setMessages((list) => (list.some((x) => x.msgId === m.msgId) ? list.map((x) => (x.msgId === m.msgId ? m : x)) : [...list, m]))
+          setReplyTo(null)
+          tellMentioned(stored.ids, m.msgId)
+        }
+        setText('')
+      } catch (e) {
+        setError(errorText(e))
       }
-      setText('')
-    } catch (e) {
-      setError(errorText(e))
+    } finally {
+      sending.current = false
+      setBusySend(false)
     }
   }
 
@@ -595,6 +614,17 @@ export function ChatPane({
 
 
   const byId = useMemo(() => new Map(messages.map((m) => [m.msgId, m])), [messages])
+  const parsed = useMemo(() => {
+    const map = new Map<string, { gif: ReturnType<typeof parseGif>; invite: ReturnType<typeof parseInvite>; file: ReturnType<typeof parseFile> }>()
+    for (const m of messages) {
+      map.set(m.msgId, {
+        gif: m.kind === 'gif' && !m.deleted ? parseGif(m.body) : null,
+        invite: m.kind === 'invite' && !m.deleted ? parseInvite(m.body) : null,
+        file: m.kind === 'file' && !m.deleted ? parseFile(m.body) : null,
+      })
+    }
+    return map
+  }, [messages])
   const counter = limit - text.length
 
   return (
@@ -667,12 +697,18 @@ export function ChatPane({
             {group ? t('chat.pane.emptyGroup') : t('chat.pane.empty', { name: peer.name })}
           </p>
         ) : null}
-        {messages.map((m, i) => {
-          const newDay = i === 0 || dayLabel(messages[i - 1]!.sentAt, t) !== dayLabel(m.sentAt, t)
+        {messages.length > shown ? (
+          <button type="button" className="justify-self-center text-xs text-muted-foreground hover:text-foreground" onClick={() => setShown((n) => n + 80)}>
+            Show earlier messages
+          </button>
+        ) : null}
+        {(messages.length > shown ? messages.slice(-shown) : messages).map((m, i, visible) => {
+          const earlier = messages.length - visible.length
+          const newDay = i === 0 ? earlier === 0 || dayLabel(messages[earlier - 1]!.sentAt, t) !== dayLabel(m.sentAt, t) : dayLabel(visible[i - 1]!.sentAt, t) !== dayLabel(m.sentAt, t)
           const quoted = m.replyTo ? byId.get(m.replyTo) : null
-          const gif = m.kind === 'gif' && !m.deleted ? parseGif(m.body) : null
-          const invite = m.kind === 'invite' && !m.deleted ? parseInvite(m.body) : null
-          const file = m.kind === 'file' && !m.deleted ? parseFile(m.body) : null
+          const gif = parsed.get(m.msgId)?.gif ?? null
+          const invite = parsed.get(m.msgId)?.invite ?? null
+          const file = parsed.get(m.msgId)?.file ?? null
           const canChange = m.outgoing && !m.deleted && Date.now() - m.sentAt < EDIT_WINDOW_MS
           return (
             <Fragment key={m.msgId}>
@@ -969,7 +1005,7 @@ export function ChatPane({
                 <ImagePlay className="size-4" />
               </IconButton>
             ) : null}
-            <Button variant="primary" size="sm" disabled={!text.trim() || counter < 0} onClick={() => submit()} aria-label={t('chat.pane.send')}>
+            <Button variant="primary" size="sm" disabled={busySend || !text.trim() || counter < 0} onClick={() => submit()} aria-label={t('chat.pane.send')}>
               <Send className="size-3" />
             </Button>
           </div>

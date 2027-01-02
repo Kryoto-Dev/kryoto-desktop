@@ -204,11 +204,29 @@ async fn catalog_json<R: Runtime>(app: &AppHandle<R>, key: &str) -> Result<Value
 /* ── the index ─────────────────────────────────────────────── */
 
 /// The index in use, read once per root.
+struct IndexGameRow {
+    slug: String,
+    title: String,
+    shard: String,
+    cover: Option<String>,
+    developer: Option<String>,
+    year: Option<i64>,
+    nsfw: bool,
+    adult_blur: bool,
+    updated_at: Value,
+    size_bytes: Option<u64>,
+}
+
 struct Index {
     key: String,
     seq: u64,
     issued: u64,
-    json: Value,
+    games: Vec<IndexGameRow>,
+    shards: HashMap<String, String>,
+    pages: HashMap<String, String>,
+    orderings: Orderings,
+    /// address -> `img/<sha>`
+    images: HashMap<String, String>,
     /// `img/<sha>` -> the address it stands for.
     urls: HashMap<String, String>,
 }
@@ -233,14 +251,37 @@ async fn index<R: Runtime>(app: &AppHandle<R>) -> Option<Arc<Index>> {
             return None;
         }
     };
-    let urls = json["images"].as_object().map(|m| m.iter().filter_map(|(url, k)| Some((k.as_str()?.to_string(), url.clone()))).collect()).unwrap_or_default();
-    let i = Arc::new(Index { key: root.index.clone(), seq: root.seq, issued: root.issued, json, urls });
+    let i = Arc::new(index_from_json(root.index.clone(), root.seq, root.issued, json));
     *INDEX.lock().unwrap_or_else(|p| p.into_inner()) = Some(i.clone());
     Some(i)
 }
 
+fn index_from_json(key: String, seq: u64, issued: u64, json: Value) -> Index {
+    let urls = json["images"].as_object().map(|m| m.iter().filter_map(|(url, k)| Some((k.as_str()?.to_string(), url.clone()))).collect()).unwrap_or_default();
+    let images = json["images"].as_object().map(|m| m.iter().filter_map(|(url, k)| Some((url.clone(), k.as_str()?.to_string()))).collect()).unwrap_or_default();
+    let games: Vec<IndexGameRow> = json["games"].as_array().map(|a| a.iter().filter_map(|g| {
+        Some(IndexGameRow {
+            slug: g["slug"].as_str()?.to_string(),
+            title: g["title"].as_str().unwrap_or_default().to_string(),
+            shard: g["shard"].as_str().unwrap_or_default().to_string(),
+            cover: g["cover"].as_str().map(str::to_string),
+            developer: g["developer"].as_str().map(str::to_string),
+            year: g["year"].as_i64(),
+            nsfw: g["nsfw"].as_bool().unwrap_or(false),
+            adult_blur: g["adult_blur"].as_bool().or_else(|| g["adultBlur"].as_bool()).unwrap_or(false),
+            updated_at: g.get("updated_at").or_else(|| g.get("updatedAt")).cloned().unwrap_or(Value::Null),
+            size_bytes: g["size_bytes"].as_u64().or_else(|| g["sizeBytes"].as_u64()),
+        })
+    }).collect()).unwrap_or_default();
+    let shards = games.iter().filter(|g| g.shard.starts_with("catalog/") && is_object_key(&g.shard)).map(|g| (g.slug.clone(), g.shard.clone())).collect();
+    let pages = json["pages"].as_object().map(|m| m.iter().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect()).unwrap_or_default();
+    let o = &json["orderings"];
+    let orderings = Orderings { popular: slugs(&o["popular"]), new: slugs(&o["new"]), updated: slugs(&o["updated"]) };
+    Index { key, seq, issued, games, shards, pages, orderings, images, urls }
+}
+
 fn shard_of<'a>(index: &'a Index, slug: &str) -> Option<&'a str> {
-    index.json["games"].as_array()?.iter().find(|g| g["slug"].as_str() == Some(slug))?["shard"].as_str().filter(|k| k.starts_with("catalog/") && is_object_key(k))
+    index.shards.get(slug).map(String::as_str)
 }
 
 /// A picture's address for the shell: its own, else one art.rs sends here.
@@ -259,7 +300,7 @@ pub async fn image_for_url<R: Runtime>(app: &AppHandle<R>, url: &str) -> Option<
             return None;
         }
         let index = index(app).await?;
-        index.json["images"][url].as_str()?.to_string()
+        index.images.get(url)?.clone()
     };
     if !key.starts_with("img/") {
         return None;
@@ -273,11 +314,9 @@ pub async fn image_for_url<R: Runtime>(app: &AppHandle<R>, url: &str) -> Option<
 /// kryo.to is down; what the index no longer names goes.
 pub async fn sync<R: Runtime>(app: &AppHandle<R>) {
     let Some(index) = index(app).await else { return };
-    let library: HashSet<String> = crate::library::load(app).map(|g| g.into_iter().filter_map(|g| g.slug).collect()).unwrap_or_default();
+    let library: HashSet<String> = crate::library::load(app).map(|g| g.iter().filter_map(|g| g.slug.clone()).collect()).unwrap_or_default();
     let mut wanted: Vec<String> = library.iter().filter_map(|s| shard_of(&index, s).map(str::to_string)).collect();
-    if let Some(pages) = index.json["pages"].as_object() {
-        wanted.extend(pages.values().filter_map(|v| v.as_str()).filter(|k| k.starts_with("catalog/") && is_object_key(k)).map(str::to_string));
-    }
+    wanted.extend(index.pages.values().filter(|k| k.starts_with("catalog/") && is_object_key(k)).cloned());
     // The key bundle, when this PC can open it: installs with kryo.to down.
     if let Some(keys) = super::directory::current().and_then(|h| h.checked.catalog.as_ref().and_then(|c| c.keys.clone())) {
         if !super::vault::read().bundle_keys.is_empty() {
@@ -295,7 +334,7 @@ pub async fn sync<R: Runtime>(app: &AppHandle<R>) {
         }
     }
     // Shards and bundles nothing names any more.
-    let mut named: HashSet<String> = index.json["games"].as_array().map(|a| a.iter().filter_map(|g| g["shard"].as_str().map(str::to_string)).collect()).unwrap_or_default();
+    let mut named: HashSet<String> = index.shards.values().cloned().collect();
     named.insert(index.key.clone());
     named.extend(wanted);
     if let Some(d) = dir(app) {
@@ -349,31 +388,21 @@ fn slugs(v: &Value) -> Vec<String> {
 }
 
 fn index_out(index: &Index) -> CatalogIndex {
-    let games = index.json["games"]
-        .as_array()
-        .map(|a| {
-            a.iter()
-                .filter_map(|g| {
-                    Some(IndexGame {
-                        slug: g["slug"].as_str()?.to_string(),
-                        title: g["title"].as_str().unwrap_or_default().to_string(),
-                        cover: picture_url(index, g["cover"].as_str()),
-                        nsfw: g["nsfw"].as_bool().unwrap_or(false),
-                        adult_blur: g["adult_blur"].as_bool().or_else(|| g["adultBlur"].as_bool()).unwrap_or(false),
-                        updated_at: g.get("updated_at").or_else(|| g.get("updatedAt")).cloned().unwrap_or(Value::Null),
-                        size_bytes: g["size_bytes"].as_u64().or_else(|| g["sizeBytes"].as_u64()),
-                    })
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    let o = &index.json["orderings"];
+    let games = index.games.iter().map(|g| IndexGame {
+        slug: g.slug.clone(),
+        title: if g.title.is_empty() { g.slug.clone() } else { g.title.clone() },
+        cover: picture_url(index, g.cover.as_deref()),
+        nsfw: g.nsfw,
+        adult_blur: g.adult_blur,
+        updated_at: g.updated_at.clone(),
+        size_bytes: g.size_bytes,
+    }).collect();
     CatalogIndex {
         seq: index.seq,
         issued: index.issued,
         games,
-        orderings: Orderings { popular: slugs(&o["popular"]), new: slugs(&o["new"]), updated: slugs(&o["updated"]) },
-        pages: index.json["pages"].as_object().map(|m| m.keys().cloned().collect()).unwrap_or_default(),
+        orderings: index.orderings.clone(),
+        pages: index.pages.keys().cloned().collect(),
     }
 }
 
@@ -438,7 +467,7 @@ pub async fn nodes_catalog_page(app: AppHandle, kind: String) -> Option<Value> {
         return None;
     }
     let index = index(&app).await?;
-    let key = index.json["pages"][kind.as_str()].as_str()?.to_string();
+    let key = index.pages.get(kind.as_str())?.clone();
     let page = catalog_json(&app, &key).await.ok()?;
     Some(serde_json::json!({ "issued": index.issued, "data": page.get("data").cloned().unwrap_or(page) }))
 }
@@ -484,27 +513,25 @@ fn search(index: &Index, query: &str, limit: usize) -> Vec<Hit> {
     if q.is_empty() {
         return Vec::new();
     }
-    let popular: HashMap<&str, usize> = index.json["orderings"]["popular"].as_array().map(|a| a.iter().enumerate().filter_map(|(i, s)| Some((s.as_str()?, i))).collect()).unwrap_or_default();
-    let mut hits: Vec<(u8, usize, Hit)> = index.json["games"]
-        .as_array()
-        .into_iter()
-        .flatten()
+    let popular: HashMap<&str, usize> = index.orderings.popular.iter().enumerate().map(|(i, s)| (s.as_str(), i)).collect();
+    let mut hits: Vec<(u8, usize, Hit)> = index.games
+        .iter()
         .filter_map(|g| {
-            let slug = g["slug"].as_str()?;
-            let title = g["title"].as_str().unwrap_or(slug);
+            let slug = g.slug.as_str();
+            let title = if g.title.is_empty() { slug } else { g.title.as_str() };
             let r = rank(&fold(title), slug, &q)?;
-            let cover = picture_url(index, g["cover"].as_str());
+            let cover = picture_url(index, g.cover.as_deref());
             Some((
                 r,
                 popular.get(slug).copied().unwrap_or(usize::MAX),
                 Hit {
                     slug: slug.to_string(),
                     title: title.to_string(),
-                    developer: g["developer"].as_str().map(str::to_string),
-                    year: g["year"].as_i64(),
+                    developer: g.developer.clone(),
+                    year: g.year,
                     cover_vertical: cover.clone(),
                     cover,
-                    nsfw: g["nsfw"].as_bool().unwrap_or(false),
+                    nsfw: g.nsfw,
                 },
             ))
         })
@@ -546,8 +573,7 @@ mod tests {
             "pages": {"faq": format!("catalog/{}", "f".repeat(64))},
             "images": {"https://kryo.to/covers/hl.jpg": cover},
         });
-        let urls = json["images"].as_object().unwrap().iter().map(|(u, k)| (k.as_str().unwrap().to_string(), u.clone())).collect();
-        Index { key: "catalog/x".into(), seq: 4, issued: 100, json, urls }
+        index_from_json("catalog/x".into(), 4, 100, json)
     }
 
     #[test]

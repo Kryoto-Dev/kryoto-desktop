@@ -559,10 +559,61 @@ pub(crate) fn serve<R: Runtime>(app: &AppHandle<R>, rest: &str) -> Option<Vec<u8
         if let Some(bytes) = thumbs_dir(app).and_then(|d| std::fs::read(d.join(format!("{}.jpg", thumb_key(token)))).ok()) {
             return Some(bytes);
         }
+        if let Some(bytes) = make_thumb(app, token, &path) {
+            return Some(bytes);
+        }
+        return None;
     } else if kind != "full" {
         return None;
     }
     std::fs::read(path).ok()
+}
+
+fn make_thumb<R: Runtime>(app: &AppHandle<R>, token: &str, path: &Path) -> Option<Vec<u8>> {
+    let bytes = std::fs::read(path).ok()?;
+    let (w, h, rgba) = decode_rgba(&bytes)?;
+    let (tw, th, rgb) = shrink(w, h, &rgba, THUMB_WIDTH);
+    let small = jpeg(tw, th, &rgb, jpeg_encoder::ColorType::Rgb, 80).ok()?;
+    if let Some(thumbs) = thumbs_dir(app) {
+        let _ = std::fs::create_dir_all(&thumbs).and_then(|_| std::fs::write(thumbs.join(format!("{}.jpg", thumb_key(token))), &small));
+    }
+    Some(small)
+}
+
+#[cfg(windows)]
+fn decode_rgba(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+    use ::windows::Win32::Graphics::Imaging::{
+        CLSID_WICImagingFactory, GUID_WICPixelFormat32bppRGBA, IWICImagingFactory, WICBitmapDitherTypeNone, WICBitmapPaletteTypeCustom,
+        WICDecodeMetadataCacheOnDemand,
+    };
+    use ::windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
+    let inited = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
+    let out = unsafe {
+        (|| -> ::windows::core::Result<(u32, u32, Vec<u8>)> {
+            let factory: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+            let stream = factory.CreateStream()?;
+            stream.InitializeFromMemory(bytes)?;
+            let decoder = factory.CreateDecoderFromStream(&stream, std::ptr::null(), WICDecodeMetadataCacheOnDemand)?;
+            let frame = decoder.GetFrame(0)?;
+            let converter = factory.CreateFormatConverter()?;
+            converter.Initialize(&frame, &GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom)?;
+            let (mut w, mut h) = (0u32, 0u32);
+            frame.GetSize(&mut w, &mut h)?;
+            let mut rgba = vec![0u8; (w * h * 4) as usize];
+            converter.CopyPixels(std::ptr::null(), w * 4, &mut rgba)?;
+            Ok((w, h, rgba))
+        })()
+        .ok()
+    };
+    if inited {
+        unsafe { CoUninitialize() };
+    }
+    out
+}
+
+#[cfg(not(windows))]
+fn decode_rgba(_bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+    None
 }
 
 /* ── commands ──────────────────────────────────────────────────────── */
@@ -590,7 +641,7 @@ fn game_folder<R: Runtime>(app: &AppHandle<R>, id: &str) -> String {
     if let Some(f) = folders.get(id) {
         return f.clone();
     }
-    let title = crate::library::load(app).ok().and_then(|g| g.into_iter().find(|g| g.id == id)).map(|g| g.title).unwrap_or_default();
+    let title = crate::library::load(app).ok().and_then(|g| g.iter().find(|g| g.id == id).cloned()).map(|g| g.title).unwrap_or_default();
     new_folder(&folders, id, &title)
 }
 
@@ -623,7 +674,7 @@ pub fn screenshots_all(app: AppHandle) -> AllShots {
     let settings = crate::settings::load(&app);
     let root = root(&settings);
     let folders = load_folders(&app);
-    let library = crate::library::load(&app).unwrap_or_default();
+    let library = crate::library::load(&app).unwrap_or_else(|_| std::sync::Arc::new(Vec::new()));
     let mut games: Vec<ShotGroup> = std::fs::read_dir(&root)
         .map(|it| it.flatten().filter(|e| e.path().is_dir()).map(|e| e.file_name().to_string_lossy().into_owned()).collect::<Vec<_>>())
         .unwrap_or_default()

@@ -144,21 +144,25 @@ export function artTint(candidates: (string | null | undefined)[]): string | und
 function probe(src: string): Promise<boolean> {
   if (loaded.has(src)) return Promise.resolve(true)
   if (isBroken(src)) return Promise.resolve(false)
-  return new Promise((resolve) => {
-    const img = new Image()
-    img.decoding = 'async'
-    img.onload = () => {
-      loaded.add(src)
-      sizes.set(src, { width: img.naturalWidth, height: img.naturalHeight })
-      learnTint(src)
-      resolve(true)
-    }
-    img.onerror = () => {
+  return fetch(src).then((res) => {
+    if (!res.ok) {
       broken.set(src, Date.now())
-      resolve(false)
+      return false
     }
-    img.src = src
+    loaded.add(src)
+    return true
+  }).catch(() => {
+    broken.set(src, Date.now())
+    return false
   })
+}
+
+/** The drawn picture reports its size and colour, so the probe need not decode it first. */
+export function rememberArt(src: string, width: number, height: number) {
+  const known = sizes.has(src)
+  if (width > 0 && height > 0) sizes.set(src, { width, height })
+  learnTint(src)
+  if (!known) lookAgain()
 }
 
 export type ArtState = {

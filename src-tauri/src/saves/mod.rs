@@ -548,10 +548,10 @@ pub struct Status {
 }
 
 pub(crate) fn status_of<R: Runtime>(app: &AppHandle<R>, a: &Account) -> Status {
-    let conflicts = crate::library::load(app)
-        .unwrap_or_default()
-        .into_iter()
+    let conflicts = crate::library::load(app).unwrap_or_else(|_| std::sync::Arc::new(Vec::new()))
+        .iter()
         .filter(|g| load_state(app, &g.id).conflict)
+        .cloned()
         .map(|g| g.id)
         .collect();
     Status {
@@ -776,7 +776,7 @@ pub(crate) fn local_backups<R: Runtime>(app: &AppHandle<R>, id: &str) -> Vec<Loc
 }
 
 fn game_by_id<R: Runtime>(app: &AppHandle<R>, id: &str) -> Result<LibraryGame, String> {
-    crate::library::load(app)?.into_iter().find(|g| g.id == id).ok_or_else(|| "That game is no longer in the library.".to_string())
+    crate::library::load(app)?.iter().find(|g| g.id == id).cloned().ok_or_else(|| "That game is no longer in the library.".to_string())
 }
 
 #[tauri::command(async)]
@@ -1004,11 +1004,11 @@ pub struct LibraryEntry {
 
 #[tauri::command(async)]
 pub fn cloud_saves_library(app: AppHandle) -> Vec<LibraryEntry> {
-    let mut out: Vec<LibraryEntry> = crate::library::load(&app)
-        .unwrap_or_default()
-        .into_iter()
+    let mut out: Vec<LibraryEntry> = crate::library::load(&app).unwrap_or_else(|_| std::sync::Arc::new(Vec::new()))
+        .iter()
         // Another launcher keeps its own games' saves.
         .filter(|g| g.launcher.is_none())
+        .cloned()
         .map(|g| {
             let s = load_state(&app, &g.id);
             LibraryEntry { id: g.id, title: g.title, last_backup_at: s.last_backup_at, conflict: s.conflict, error: s.error, too_big: s.too_big }
@@ -1033,9 +1033,9 @@ pub(crate) fn ignore_dirs<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame) ->
     for p in [app.path().app_data_dir(), app.path().app_local_data_dir(), app.path().app_cache_dir()].into_iter().flatten() {
         out.push(p);
     }
-    for g in crate::library::load(app).unwrap_or_default() {
+    for g in crate::library::load(app).unwrap_or_else(|_| std::sync::Arc::new(Vec::new())).iter() {
         if g.id != game.id && !g.install_dir.is_empty() && !Path::new(&game.install_dir).starts_with(&g.install_dir) {
-            out.push(PathBuf::from(g.install_dir));
+            out.push(PathBuf::from(&g.install_dir));
         }
     }
     out

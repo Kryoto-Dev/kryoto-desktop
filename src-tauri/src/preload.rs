@@ -228,7 +228,7 @@ async fn begin<R: Runtime>(app: &AppHandle<R>, slug: &str) -> Result<(), String>
         .unwrap_or_else(|| Path::new(&settings.library_dir).join(crate::downloads::plain_name(&title, Some(slug))));
     if known.is_none() {
         // Steam's files go straight into the folder: never over a game that is there.
-        if let Some(game) = installed_in(&crate::library::load(app)?, &dir) {
+        if let Some(game) = installed_in(crate::library::load(app)?.as_slice(), &dir) {
             return Err(format!("{} is already installed in {}. Uninstall it or move it to another folder, then preload.", game.title, dir.display()));
         }
         if let Some(size) = build.size {

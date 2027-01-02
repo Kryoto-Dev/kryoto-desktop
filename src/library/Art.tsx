@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { adultBlur, useShowAdult } from '@/lib/adult'
-import { artTint, useArt, withSharpHeroes } from '@/lib/art'
+import { artTint, rememberArt, useArt, withSharpHeroes } from '@/lib/art'
 import { mayResolve } from '@/lib/picture-reveal'
 import { cn } from '@/lib/utils'
 import { Busy } from '@/ui'
@@ -78,11 +78,13 @@ function Arrived({ src, tint, asked, className, fit = 'object-cover', blur }: { 
       <img
         ref={img}
         decoding="async"
+        loading="lazy"
         src={src}
         alt=""
         data-kx-reveal={settled ? undefined : 'in'}
         data-quick={quick ? '' : undefined}
         onAnimationEnd={() => setSettled(true)}
+        onLoad={(e) => rememberArt(src, e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)}
         className={cn('block size-full', fit, blur)}
       />
     </span>
@@ -241,11 +243,11 @@ export function GameBanner({
       ) : hero.src && small ? (
         <>
           <img decoding="async" src={hero.src} alt="" aria-hidden className={cn('kryo-fade-up absolute inset-0 size-full scale-110 object-cover opacity-50 blur-2xl', blur)} />
-          <img decoding="async" src={hero.src} alt="" className={cn('absolute inset-y-0 right-0 h-full w-auto max-w-[70%] object-contain', blur)} data-kx-reveal="in" data-quick="" />
+          <img decoding="async" src={hero.src} alt="" className={cn('absolute inset-y-0 right-0 h-full w-auto max-w-[70%] object-contain', blur)} data-kx-reveal="in" data-quick="" onLoad={(e) => rememberArt(hero.src!, e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)} />
         </>
       ) : hero.src && thaw !== undefined && thaw < 1 ? (
         <span className="absolute inset-0 block overflow-hidden">
-          <img decoding="async" src={hero.src} alt="" className={cn('block size-full object-cover object-center', blur)} data-kx-reveal="in" data-quick="" />
+          <img decoding="async" src={hero.src} alt="" className={cn('block size-full object-cover object-center', blur)} data-kx-reveal="in" data-quick="" onLoad={(e) => rememberArt(hero.src!, e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)} />
           <ArrivingCover src={hero.src} at={thaw} live={thawing} masked={!!blur} />
         </span>
       ) : hero.src ? (

@@ -195,15 +195,20 @@ export function PhonePane() {
   const [note, setNote] = useState<string | null>(null)
   const [manual, setManual] = useState(false)
 
+  const alive = useRef(true)
   const refresh = useCallback(async () => {
     await call<PhoneStatus>('phone_status')
-      .then(setStatus)
-      .catch((e: unknown) => setNote(errorText(e)))
+      .then((status) => alive.current && setStatus(status))
+      .catch((e: unknown) => alive.current && setNote(errorText(e)))
   }, [])
   useEffect(() => {
+    alive.current = true
     void refresh()
     const t = window.setInterval(() => void refresh(), 2000)
-    return () => window.clearInterval(t)
+    return () => {
+      alive.current = false
+      window.clearInterval(t)
+    }
   }, [refresh])
 
   const run = (command: string, args?: Record<string, unknown>) => {

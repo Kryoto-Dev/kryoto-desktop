@@ -199,7 +199,7 @@ pub fn hits_in(events: &serde_json::Value, dir: &Path) -> Vec<Hit> {
 /// since reading the log starts PowerShell.
 #[tauri::command(async)]
 pub fn game_antivirus(app: AppHandle, id: String, deep: bool) -> Result<Report, String> {
-    let game = crate::library::load(&app)?.into_iter().find(|g| g.id == id).ok_or("That game is no longer in the library.")?;
+    let game = crate::library::load(&app)?.iter().find(|g| g.id == id).cloned().ok_or("That game is no longer in the library.")?;
     if game.launcher.is_some() || game.install_dir.is_empty() {
         return Ok(Report::default());
     }
@@ -228,7 +228,7 @@ static RESTORING: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// its folder, which puts back what is missing and leaves saves and settings.
 #[tauri::command]
 pub fn game_restore_files<R: Runtime>(app: AppHandle<R>, id: String) -> Result<String, String> {
-    let game = crate::library::load(&app)?.into_iter().find(|g| g.id == id).ok_or("That game is no longer in the library.")?;
+    let game = crate::library::load(&app)?.iter().find(|g| g.id == id).cloned().ok_or("That game is no longer in the library.")?;
     let slug = game.slug.ok_or("This game is not from kryo.to, so Kryoto cannot fetch its files again. Reinstall it from where you got it.")?;
     if let Ok(mut list) = RESTORING.lock() {
         if !list.contains(&slug) {

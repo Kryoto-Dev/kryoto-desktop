@@ -123,17 +123,17 @@ impl Client {
             }
         };
         let (tx, rx) = oneshot::channel();
-        self.pending.lock().expect("pending").insert(id, tx);
+        self.pending.lock().unwrap_or_else(|e| e.into_inner()).insert(id, tx);
         let frame = ClientFrame { request_id: id, kind: Some(kind) };
         if self.out.send(Message::Binary(frame.encode_to_vec().into())).await.is_err() {
-            self.pending.lock().expect("pending").remove(&id);
+            self.pending.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
             return Err(Refused { code: "offline".into(), message: "Not connected.".into() });
         }
         match tokio::time::timeout(REQUEST_TIMEOUT, rx).await {
             Ok(Ok(S::Error(e))) => Err(Refused { code: e.code, message: e.message }),
             Ok(Ok(kind)) => Ok(kind),
             _ => {
-                self.pending.lock().expect("pending").remove(&id);
+                self.pending.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
                 Err(Refused { code: "timeout".into(), message: "The chat server did not answer.".into() })
             }
         }
@@ -146,7 +146,7 @@ impl Client {
     }
 
     fn answer(&self, id: u32, kind: S) {
-        if let Some(tx) = self.pending.lock().expect("pending").remove(&id) {
+        if let Some(tx) = self.pending.lock().unwrap_or_else(|e| e.into_inner()).remove(&id) {
             let _ = tx.send(kind);
         }
     }

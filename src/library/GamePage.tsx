@@ -258,10 +258,14 @@ export const GamePage = memo(function GamePage({
   const target = playTarget(game)
   const previewEntry = target === 'ask' ? normalEntry(game) : target
   useEffect(() => {
+    let alive = true
     library
       .preview(game, previewEntry)
-      .then(setCommand)
-      .catch((e: unknown) => setCommand(errorText(e)))
+      .then((command) => alive && setCommand(command))
+      .catch((e: unknown) => alive && setCommand(errorText(e)))
+    return () => {
+      alive = false
+    }
   }, [game, previewEntry])
 
   const ways = waysToPlay(game)

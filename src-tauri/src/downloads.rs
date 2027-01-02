@@ -759,6 +759,7 @@ pub(crate) fn persist_checked<R: Runtime>(app: &AppHandle<R>) -> Result<(), Stri
     let _guard = PERSIST.lock().map_err(|_| "download persistence lock poisoned")?;
     let file = state_file(app).ok_or("Could not find the download state folder.")?;
     let list = app.state::<Downloads>().list.lock().map_err(|_| "download list lock poisoned")?.clone();
+    // Progress ticks rewrite this file often; a compact snapshot is enough.
     let tmp = file.with_extension("json.tmp");
     let mut output = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
     // Compact: only this file reads it back, and it is written on every change.
@@ -769,7 +770,21 @@ pub(crate) fn persist_checked<R: Runtime>(app: &AppHandle<R>) -> Result<(), Stri
 }
 
 fn persist<R: Runtime>(app: &AppHandle<R>) {
-    if let Err(e) = persist_checked(app) { crate::logging::error("download-save", &e); }
+    if let Err(e) = persist_progress(app) { crate::logging::error("download-save", &e); }
+}
+
+/// Progress ticks: rewrite the list without waiting for the disk. A resume
+/// starts from the file's length, so a lost last tick is not a lost download.
+fn persist_progress<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+    use std::io::Write;
+    let _guard = PERSIST.lock().map_err(|_| "download persistence lock poisoned")?;
+    let file = state_file(app).ok_or("Could not find the download state folder.")?;
+    let list = app.state::<Downloads>().list.lock().map_err(|_| "download list lock poisoned")?.clone();
+    let tmp = file.with_extension("json.tmp");
+    let mut output = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
+    output.write_all(&serde_json::to_vec(&list).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    drop(output);
+    std::fs::rename(tmp, file).map_err(|e| e.to_string())
 }
 
 fn emit<R: Runtime>(app: &AppHandle<R>, force: bool) {
@@ -1309,7 +1324,7 @@ fn row_for_release(list: &[Download], slug: &str, release: Option<&str>, install
 /// opens, unless kryo.to wants its check first (`mint_link`).
 #[tauri::command(async)]
 pub fn game_update(app: AppHandle, id: String, by_itself: bool) -> Result<(), String> {
-    let game = library::load(&app)?.into_iter().find(|g| g.id == id).ok_or("That game is not in the library.")?;
+    let game = library::load(&app)?.iter().find(|g| g.id == id).cloned().ok_or("That game is not in the library.")?;
     let slug = game.slug.ok_or("This game is not linked to kryo.to.")?;
     enqueue_release(&app, &slug, Some(game.title), None, by_itself)
 }
@@ -4365,10 +4380,22 @@ pub(crate) fn listing_base<R: Runtime>(app: &AppHandle<R>) -> String {
 /// A game's `/api/games/<slug>/downloads` listing, read whatever the status:
 /// signed out it still carries every file's hash (only links are withheld).
 pub(crate) async fn game_listing<R: Runtime>(app: &AppHandle<R>, client: &reqwest::Client, slug: &str) -> Option<serde_json::Value> {
+    static LISTINGS: Mutex<Option<HashMap<String, (Instant, serde_json::Value)>>> = Mutex::new(None);
+    if let Ok(cache) = LISTINGS.lock() {
+        if let Some((at, json)) = cache.as_ref().and_then(|m| m.get(slug)) {
+            if at.elapsed() < std::time::Duration::from_secs(30) {
+                return Some(json.clone());
+            }
+        }
+    }
     let res = ask_about_game(app, client, &listing_base(app), slug, "/downloads").await?;
     // An error page or a busy answer is no listing: "matches nothing" must
     // only ever be said from a real one.
-    res.json::<serde_json::Value>().await.ok().filter(|j| j["releases"].is_array() || j["hashes"].is_array())
+    let json = res.json::<serde_json::Value>().await.ok().filter(|j| j["releases"].is_array() || j["hashes"].is_array())?;
+    if let Ok(mut cache) = LISTINGS.lock() {
+        cache.get_or_insert_with(HashMap::new).insert(slug.to_string(), (Instant::now(), json.clone()));
+    }
+    Some(json)
 }
 
 /// What kryo.to says about this exact file: its SHA-256, and whether it is
@@ -4379,9 +4406,7 @@ async fn identify<R: Runtime>(app: &AppHandle<R>, id: &str, client: &reqwest::Cl
     if d.file_name.is_empty() {
         return;
     }
-    let base = listing_base(app);
-    let Some(res) = ask_about_game(app, client, &base, &slug, "/downloads").await else { return };
-    let Ok(json) = res.json::<serde_json::Value>().await else { return };
+    let Some(json) = game_listing(app, client, &slug).await else { return };
     let hint = FileHint {
         size: d.total,
         version: d.release.as_deref(),
@@ -6647,8 +6672,8 @@ pub(crate) fn install_dest_for_tests(games: &[LibraryGame], settings: &crate::se
 /// folder, so the update of a game on a second drive (a laptop's D:) was
 /// refused for room on C: it was never going to use (KB-0319).
 fn install_parent<R: Runtime>(app: &AppHandle<R>, item: &Download, settings: &crate::settings::Settings) -> PathBuf {
-    let games = library::load(app).unwrap_or_default();
-    install_dest(&games, settings, item, &item.meta.title).parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from(&settings.library_dir))
+    let games = library::load(app).unwrap_or_else(|_| std::sync::Arc::new(Vec::new()));
+    install_dest(games.as_slice(), settings, item, &item.meta.title).parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from(&settings.library_dir))
 }
 
 /// How big the game is once installed, when kryo.to lists it for the build
@@ -8664,7 +8689,7 @@ mod tests {
             Ok(())
         })
         .unwrap();
-        let entry = || library::load(h).unwrap().remove(0);
+        let entry = || (*library::load(h).unwrap()).clone().remove(0);
         let settings = crate::settings::Settings { library_dir: tmp.path().to_string_lossy().into_owned(), delete_archives: false, extract_in_place: false, ..Default::default() };
         let flag = Arc::new(AtomicU8::new(RUN));
         let row = Download {

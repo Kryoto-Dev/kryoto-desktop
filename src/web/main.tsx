@@ -340,7 +340,10 @@ function App() {
   /** Inside kryo.to's panel: the language kryo.to's page is drawn in, as the site says with its look. */
   const [siteLanguage, setSiteLanguage] = useState<string | null>(null)
   // Other tabs ask before taking chat over; they must not end a call here.
-  useEffect(() => onCall((c) => setEngineInCall(c.phase !== 'idle' && c.phase !== 'ended')), [])
+  useEffect(() => {
+    return onCall((c) => setEngineInCall(c.phase !== 'idle' && c.phase !== 'ended'))
+  }, [])
+
   // In use: the tab is in front and someone touched chat in the last two
   // minutes (inside kryo.to the frame only sees its own clicks and keys).
   useEffect(() => {

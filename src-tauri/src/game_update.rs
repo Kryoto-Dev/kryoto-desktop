@@ -491,7 +491,7 @@ pub fn recover_on_start<R: Runtime>(app: &AppHandle<R>) {
         let cut_off = interrupted(&data);
         let put_back: Vec<String> = cut_off.iter().map(|j| j.slug.clone()).collect();
         for found in cut_off {
-            let games = library.as_deref().unwrap_or_default();
+            let games = library.as_ref().map(|g| g.as_slice()).unwrap_or(&[]);
             let id = games.iter().find(|g| g.slug.as_deref() == Some(found.slug.as_str())).map_or_else(|| found.slug.clone(), |g| g.id.clone());
             let (app, data) = (app.clone(), data.clone());
             crate::busy::when_free(id, PathBuf::from(&found.dest), "being put back as it was", move || put_back_on_start(&app, &data, &found));
@@ -515,7 +515,7 @@ fn put_back_on_start<R: Runtime>(app: &AppHandle<R>, data: &Path, found: &Journa
             Ok(())
         });
         // A community update's record is of the build that just left.
-        if let Some(g) = crate::library::load(app).ok().and_then(|games| games.into_iter().find(|g| g.slug.as_deref() == Some(j.slug.as_str()))) {
+        if let Some(g) = crate::library::load(app).ok().and_then(|games| games.iter().find(|g| g.slug.as_deref() == Some(j.slug.as_str())).cloned()) {
             crate::community_offer::update_undone(Path::new(&g.install_dir), j.to_version.as_deref());
         }
         // Its add-ons' copies of the files it wrote over are back too.

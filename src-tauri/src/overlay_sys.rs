@@ -302,8 +302,15 @@ mod win_audio {
     /// The program a web view belongs to: its sound comes from a helper of its own.
     fn webview_host(pid: u32) -> Option<String> {
         use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
-        let mut sys = System::new();
-        sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+        static SYS: std::sync::Mutex<Option<(std::time::Instant, System)>> = std::sync::Mutex::new(None);
+        let mut slot = SYS.lock().unwrap_or_else(|e| e.into_inner());
+        let stale = slot.as_ref().is_none_or(|(at, _)| at.elapsed() > std::time::Duration::from_secs(5));
+        if stale {
+            let mut sys = System::new();
+            sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+            *slot = Some((std::time::Instant::now(), sys));
+        }
+        let sys = &slot.as_ref().unwrap().1;
         let mut at = Pid::from_u32(pid);
         for _ in 0..6 {
             at = sys.process(at)?.parent()?;

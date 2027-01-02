@@ -127,6 +127,7 @@ export function CoverWall() {
                       src={isShipped(cover) ? cover : (artSrc(cover) ?? undefined)}
                       alt=""
                       decoding="async"
+                      loading="lazy"
                       draggable={false}
                       width={460}
                       height={215}

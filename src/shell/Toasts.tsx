@@ -35,10 +35,13 @@ const ACTION_MS = 10000
 /** Notices from Rust (`notify`) and from the shell, each for seven seconds. */
 export function useToasts() {
   const [toasts, setToasts] = useState<Toast[]>([])
+  const timers = useRef<number[]>([])
+  useEffect(() => () => timers.current.forEach((id) => window.clearTimeout(id)), [])
   const push = useCallback((n: ToastInput) => {
     const key = Date.now() + Math.random()
     setToasts((t) => [...t.slice(-2), { ...n, key }])
-    setTimeout(() => setToasts((t) => t.filter((x) => x.key !== key)), n.controllerGuid || n.decline ? 15000 : n.action ? ACTION_MS : 7000)
+    const wait = n.controllerGuid || n.decline ? 15000 : n.action ? ACTION_MS : 7000
+    timers.current.push(window.setTimeout(() => setToasts((t) => t.filter((x) => x.key !== key)), wait))
   }, [])
   // The language can change while this listens: the newest words, without listening again.
   const { t } = useI18n()

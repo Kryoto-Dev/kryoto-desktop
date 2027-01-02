@@ -711,6 +711,13 @@ fn anti_cheat_known(dir: &Path) -> Option<Option<&'static str>> {
     if let Some(known) = map.get(dir) {
         return *known;
     }
+    const SCAN_CAP: usize = 64;
+    if map.len() >= SCAN_CAP {
+        map.retain(|_, known| known.is_none());
+        if map.len() >= SCAN_CAP {
+            map.clear();
+        }
+    }
     map.insert(dir.to_path_buf(), None);
     let dir = dir.to_path_buf();
     std::thread::spawn(move || {
@@ -1127,7 +1134,7 @@ impl Driver {
             self.profiles = load(app);
             self.to_games = crate::pad::load_config(app).games;
             let folders =crate::settings::all_folders(&crate::settings::load(app));
-            let games = crate::library::load(app).unwrap_or_default();
+            let games = crate::library::load(app).unwrap_or_else(|_| std::sync::Arc::new(Vec::new()));
             self.dirs = sessions
                 .iter()
                 .filter_map(|(id, _)| {
@@ -1435,7 +1442,7 @@ pub struct GameView {
 /// A game's page: looks at its folder again each time it opens.
 #[tauri::command(async)]
 pub fn pad_game_get(app: AppHandle, game_id: String) -> Result<GameView, String> {
-    let game = crate::library::load(&app)?.into_iter().find(|g| g.id == game_id).ok_or("That game is no longer in the library.")?;
+    let game = crate::library::load(&app)?.iter().find(|g| g.id == game_id).cloned().ok_or("That game is no longer in the library.")?;
     let folders = crate::settings::all_folders(&crate::settings::load(&app));
     let dir = crate::storage::game_folder(&folders, &game).unwrap_or_else(|| PathBuf::from(&game.install_dir));
     let anti_cheat = anti_cheat_in(&dir);

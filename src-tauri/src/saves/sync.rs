@@ -109,7 +109,7 @@ impl<R: Runtime> Drop for Progress<R> {
 }
 
 fn game<R: Runtime>(app: &AppHandle<R>, id: &str) -> Result<LibraryGame, String> {
-    crate::library::load(app)?.into_iter().find(|g| g.id == id).ok_or_else(|| "That game is no longer in the library.".to_string())
+    crate::library::load(app)?.iter().find(|g| g.id == id).cloned().ok_or_else(|| "That game is no longer in the library.".to_string())
 }
 
 fn running<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame) -> bool {
@@ -1049,7 +1049,7 @@ fn specific<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame, names: Vec<Strin
     let file = super::base_dir(app).map(|d| d.join("mention-baseline.json"));
     let mut base: Baseline = file.as_ref().map(|f| super::read_json(f)).unwrap_or_default();
     let others: Vec<LibraryGame> =
-        crate::library::load(app).unwrap_or_default().into_iter().filter(|g| g.id != game.id && !g.install_dir.is_empty() && Path::new(&g.install_dir).is_dir()).collect();
+        crate::library::load(app).unwrap_or_else(|_| std::sync::Arc::new(Vec::new())).iter().filter(|g| g.id != game.id && !g.install_dir.is_empty() && Path::new(&g.install_dir).is_dir()).cloned().collect();
     let mut changed = false;
     for other in others.iter().take(CONTROL_GAMES * 2) {
         let todo: Vec<String> = names
@@ -1181,17 +1181,25 @@ fn learn<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame, obs: &kryoto_saves:
 
 /// Run when a game has closed: learn from the session, then back up.
 pub fn after_exit<R: Runtime>(app: AppHandle<R>, game_id: String, tracer: Option<super::tracer::Tracer>) {
-    std::thread::spawn(move || {
-        let Ok(game) = game(&app, &game_id) else { return };
-        match tracer {
-            Some(t) => {
-                let roots = t.roots.clone();
-                let obs = t.finish(Duration::from_secs(20));
-                learn(&app, &game, &obs, &roots);
+    tauri::async_runtime::spawn(async move {
+        let app2 = app.clone();
+        let prepared = tauri::async_runtime::spawn_blocking(move || {
+            let Ok(game) = game(&app2, &game_id) else { return None };
+            match tracer {
+                Some(t) => {
+                    let roots = t.roots.clone();
+                    let obs = t.finish(Duration::from_secs(20));
+                    learn(&app2, &game, &obs, &roots);
+                }
+                // Games often write their save on the way out.
+                None => std::thread::sleep(Duration::from_secs(5)),
             }
-            // Games often write their save on the way out.
-            None => std::thread::sleep(Duration::from_secs(5)),
-        }
+            Some(game)
+        })
+        .await
+        .ok()
+        .flatten();
+        let Some(game) = prepared else { return };
         let _ = app.emit("cloud-saves-game", json!({ "gameId": game.id }));
         if !super::enabled(&app) || !crate::settings::load(&app).cloud_saves_on_exit || account(&app).perk == Some(false) {
             return;
@@ -1200,7 +1208,7 @@ pub fn after_exit<R: Runtime>(app: AppHandle<R>, game_id: String, tracer: Option
         if running(&app, &game) {
             return;
         }
-        if let Err(e) = tauri::async_runtime::block_on(backup(&app, &game.id, false, false)) {
+        if let Err(e) = backup(&app, &game.id, false, false).await {
             crate::logging::warn("saves", &format!("{}: {e}", game.title));
             let mut state = load_state(&app, &game.id);
             state.owed = true;
@@ -1212,17 +1220,17 @@ pub fn after_exit<R: Runtime>(app: AppHandle<R>, game_id: String, tracer: Option
 /// Backups that did not get through when their game closed, now that kryo.to
 /// answers (health.rs). A conflict or a save too big waits for the player.
 pub fn catch_up<R: Runtime>(app: AppHandle<R>) {
-    std::thread::spawn(move || {
+    tauri::async_runtime::spawn(async move {
         if !super::enabled(&app) || !crate::settings::load(&app).cloud_saves_on_exit || account(&app).perk == Some(false) {
             return;
         }
         let Ok(games) = crate::library::load(&app) else { return };
-        for game in games {
+        for game in games.iter() {
             let state = load_state(&app, &game.id);
-            if !state.owed || state.conflict || state.too_big || running(&app, &game) {
+            if !state.owed || state.conflict || state.too_big || running(&app, game) {
                 continue;
             }
-            match tauri::async_runtime::block_on(backup(&app, &game.id, false, false)) {
+            match backup(&app, &game.id, false, false).await {
                 Ok(_) => {
                     let mut state = load_state(&app, &game.id);
                     state.owed = false;
