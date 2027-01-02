@@ -290,7 +290,10 @@ export class WebChat {
           return
         }
         if (f.type === 'deliver') {
-          this.queue = this.queue.then(() => this.handleDelivery(f)).catch(() => {})
+          this.queue = this.queue.then(() => this.handleDelivery(f)).catch((e: unknown) => {
+            this.setStatus({ state: 'offline', retryInSecs: 5 })
+            console.error('chat delivery failed', e)
+          })
           return
         }
         if (f.type === 'event') {
@@ -1332,6 +1335,7 @@ export class WebChat {
   /** Every few seconds while chat runs: ask again when due, say when a request turns quiet, let old ones expire. */
   private async historyTick() {
     if (this.stopped || !this.online) return
+    if (typeof document !== 'undefined' && document.hidden && this.offers.size === 0) return
     const now = Date.now()
     const want = await this.want().catch(() => null)
     if (want && askAgainDue(want, now, this.historyAskedAt, this.historyNudged)) await this.historyAsk(want).catch(() => {})

@@ -18,6 +18,8 @@
 use std::collections::{BTreeMap, HashMap};
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -28,6 +30,8 @@ use tauri::{Runtime, Webview};
 const HOST: &str = "update.nodes.kryoto.invalid";
 /// The loopback server stops after this, used or not.
 const SERVES_FOR: Duration = Duration::from_secs(30 * 60);
+/// Loopback answers at once; more than this is a local flood.
+const MAX_ANSWERS: usize = 8;
 
 /* ── a certificate for the loopback hop ─────────────────────── */
 
@@ -110,25 +114,61 @@ fn serve(latest: impl FnOnce(u16) -> serde_json::Value, files: Source) -> Result
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;
     let latest = Arc::new(serde_json::to_vec(&latest(port)).map_err(|e| e.to_string())?);
-    let cache: Arc<Mutex<HashMap<String, Arc<Vec<u8>>>>> = Arc::default();
+    let cache: Arc<Mutex<HashMap<String, PathBuf>>> = Arc::default();
+    let cache_dir = std::env::temp_dir().join("kryoto-nodes-update").join(format!("{}-{port}", std::process::id()));
+    let live = Arc::new(AtomicUsize::new(0));
     std::thread::spawn(move || {
         let started = Instant::now();
         while started.elapsed() < SERVES_FOR && !crate::system::EXITING.load(std::sync::atomic::Ordering::SeqCst) {
             match listener.accept() {
                 Ok((socket, from)) if from.ip().is_loopback() => {
-                    let (config, latest, files, cache) = (config.clone(), latest.clone(), files.clone(), cache.clone());
-                    std::thread::spawn(move || answer(socket, config, &latest, &files, &cache));
+                    if live.load(Ordering::SeqCst) >= MAX_ANSWERS {
+                        continue;
+                    }
+                    live.fetch_add(1, Ordering::SeqCst);
+                    let (config, latest, files, cache, cache_dir, live) = (config.clone(), latest.clone(), files.clone(), cache.clone(), cache_dir.clone(), live.clone());
+                    std::thread::spawn(move || {
+                        answer(socket, config, &latest, &files, &cache, &cache_dir);
+                        live.fetch_sub(1, Ordering::SeqCst);
+                    });
                 }
                 Ok(_) => {}
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(100)),
                 Err(_) => std::thread::sleep(Duration::from_millis(100)),
             }
         }
+        for path in cache.lock().unwrap_or_else(|p| p.into_inner()).values() {
+            let _ = std::fs::remove_file(path);
+        }
+        let _ = std::fs::remove_dir(&cache_dir);
     });
     Ok((port, spki))
 }
 
-fn answer(socket: TcpStream, config: Arc<rustls::ServerConfig>, latest: &[u8], files: &Source, cache: &Mutex<HashMap<String, Arc<Vec<u8>>>>) {
+fn cache_name(platform: &str) -> Option<&str> {
+    if platform.is_empty() || platform.contains(['/', '\\', ':']) || platform.contains("..") {
+        None
+    } else {
+        Some(platform)
+    }
+}
+
+fn cached_file(platform: &str, files: &Source, cache: &Mutex<HashMap<String, PathBuf>>, cache_dir: &std::path::Path) -> Result<PathBuf, String> {
+    let name = cache_name(platform).ok_or("no such platform")?;
+    if let Some(path) = cache.lock().unwrap_or_else(|p| p.into_inner()).get(name).cloned() {
+        if path.is_file() {
+            return Ok(path);
+        }
+    }
+    let bytes = files(name)?;
+    std::fs::create_dir_all(cache_dir).map_err(|e| e.to_string())?;
+    let path = cache_dir.join(name);
+    std::fs::write(&path, &bytes).map_err(|e| e.to_string())?;
+    cache.lock().unwrap_or_else(|p| p.into_inner()).insert(name.to_string(), path.clone());
+    Ok(path)
+}
+
+fn answer(socket: TcpStream, config: Arc<rustls::ServerConfig>, latest: &[u8], files: &Source, cache: &Mutex<HashMap<String, PathBuf>>, cache_dir: &std::path::Path) {
     let _ = socket.set_nonblocking(false);
     let _ = socket.set_read_timeout(Some(Duration::from_secs(30)));
     let Ok(conn) = rustls::ServerConnection::new(config) else { return };
@@ -148,28 +188,27 @@ fn answer(socket: TcpStream, config: Arc<rustls::ServerConfig>, latest: &[u8], f
         out.extend_from_slice(body);
         out
     };
-    let reply = if path == "/latest.json" {
-        say("200 OK", "application/json", latest)
+    if path == "/latest.json" {
+        let _ = tls.write_all(&say("200 OK", "application/json", latest));
     } else if let Some(platform) = path.strip_prefix("/file/") {
-        let held = cache.lock().unwrap_or_else(|p| p.into_inner()).get(platform).cloned();
-        let got = match held {
-            Some(b) => Ok(b),
-            None => files(platform).map(Arc::new),
-        };
-        match got {
-            Ok(bytes) => {
-                cache.lock().unwrap_or_else(|p| p.into_inner()).insert(platform.to_string(), bytes.clone());
-                say("200 OK", "application/octet-stream", &bytes)
+        match cached_file(platform, files, cache, cache_dir) {
+            Ok(file) => {
+                let Ok(meta) = std::fs::metadata(&file) else { return };
+                let header = format!("HTTP/1.1 200 OK\r\ncontent-type: application/octet-stream\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", meta.len());
+                if tls.write_all(header.as_bytes()).is_ok() {
+                    if let Ok(mut input) = std::fs::File::open(&file) {
+                        let _ = std::io::copy(&mut input, &mut tls);
+                    }
+                }
             }
             Err(e) => {
                 crate::logging::info("update", &format!("the update from Kryoto Nodes: {e}"));
-                say("502 Bad Gateway", "text/plain", b"")
+                let _ = tls.write_all(&say("502 Bad Gateway", "text/plain", b""));
             }
         }
     } else {
-        say("404 Not Found", "text/plain", b"")
-    };
-    let _ = tls.write_all(&reply);
+        let _ = tls.write_all(&say("404 Not Found", "text/plain", b""));
+    }
     let _ = tls.flush();
     tls.conn.send_close_notify();
     let _ = tls.flush();

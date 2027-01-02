@@ -98,7 +98,8 @@ fn report(url: &str, why: &str) {
 /// (`.../steam/apps/<appid>/header.jpg`), the shape that answers 404 for games
 /// whose art Steam now keeps only at hashed addresses.
 fn legacy_steam(url: &str) -> Option<(String, String)> {
-    let re = regex::Regex::new(r"steamstatic\.com/steam/apps/(\d+)/([a-z0-9_]+\.jpg)").ok()?;
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let re = RE.get_or_init(|| regex::Regex::new(r"steamstatic\.com/steam/apps/(\d+)/([a-z0-9_]+\.jpg)").expect("legacy steam address"));
     let caps = re.captures(url)?;
     Some((caps[1].to_string(), caps[2].to_string()))
 }
@@ -158,8 +159,11 @@ pub async fn serve<R: Runtime>(app: AppHandle<R>, request: Request<Vec<u8>>) -> 
         };
     }
     let file = dir(&app).map(|d| d.join(key(url.as_str())));
-    if let Some(bytes) = file.as_ref().and_then(|f| std::fs::read(f).ok()).filter(|b| !b.is_empty()) {
-        return respond(StatusCode::OK, bytes);
+    if let Some(path) = file.clone() {
+        let bytes = tauri::async_runtime::spawn_blocking(move || std::fs::read(path).ok()).await.ok().flatten().filter(|b| !b.is_empty());
+        if let Some(bytes) = bytes {
+            return respond(StatusCode::OK, bytes);
+        }
     }
     // A picture only the catalog's copy on Kryoto Nodes has (nodes/mirror.rs).
     if url.host_str() == Some(crate::nodes::mirror::IMAGE_HOST) {
@@ -374,7 +378,7 @@ fn picture_extension(bytes: &[u8]) -> &'static str {
 /// changed cover. Off the UI thread: the library folder may be on a hard disk.
 #[tauri::command(async)]
 pub async fn game_images_folder(app: AppHandle, id: String) -> Result<String, String> {
-    let game = crate::library::load(&app)?.into_iter().find(|g| g.id == id).ok_or("That game is no longer in the library.")?;
+    let game = crate::library::load(&app)?.iter().find(|g| g.id == id).cloned().ok_or("That game is no longer in the library.")?;
     let folder = app
         .path()
         .app_data_dir()

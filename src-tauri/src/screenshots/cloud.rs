@@ -468,7 +468,7 @@ fn waiting<R: Runtime>(app: &AppHandle<R>, state: &State) -> Vec<(String, u64, c
         return Vec::new();
     }
     let root = super::root(&crate::settings::load(app));
-    let library = crate::library::load(app).unwrap_or_default();
+    let library = crate::library::load(app).unwrap_or_else(|_| std::sync::Arc::new(Vec::new()));
     let mut out = Vec::new();
     for (id, folder) in super::load_folders(app) {
         let Some(game) = library.iter().find(|g| g.id == id) else { continue };

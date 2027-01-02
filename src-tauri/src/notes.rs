@@ -262,7 +262,7 @@ fn game_of<R: Runtime>(app: &AppHandle<R>, book: &str) -> Option<crate::library:
     if book == GLOBAL {
         return None;
     }
-    crate::library::load(app).ok()?.into_iter().find(|g| g.id == book)
+    crate::library::load(app).ok()?.iter().find(|g| g.id == book).cloned()
 }
 
 /// Whether `text` holds every word of `query`, case aside. Pure, for the tests.
@@ -469,7 +469,7 @@ pub fn notes_search(app: AppHandle, query: String) -> Result<Vec<NotesHit>, Stri
 /// one handed over is here, and the page may remove its copies.
 #[tauri::command(async)]
 pub fn notes_import(app: AppHandle, notes: Vec<(String, String)>) -> Result<usize, String> {
-    let games: Vec<crate::library::LibraryGame> = crate::library::load(&app).unwrap_or_default();
+    let games: Vec<crate::library::LibraryGame> = crate::library::load(&app).map(|g| (*g).clone()).unwrap_or_default();
     with(&app, true, |s| Ok(import(s, notes, &games)))
 }
 

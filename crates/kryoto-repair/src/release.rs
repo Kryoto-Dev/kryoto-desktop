@@ -270,6 +270,7 @@ pub async fn install<F: Fn(&str, Option<u8>)>(
         serde_json::to_vec(&metadata).map_err(|e| e.to_string())?,
     )
     .map_err(|e| e.to_string())?;
+    let _ = write_stamps(&unpacked, &metadata.files);
     // Another repair may have put a copy there meanwhile: a whole one is used,
     // anything else goes as above.
     if dir.exists() {
@@ -298,11 +299,35 @@ fn cached(dir: &Path, tag: &str, archive_sha256: Option<&str>) -> Option<Cache> 
         && archive_sha256.is_none_or(|s| s == stored.archive_sha256)
         && !stored.files.is_empty()
         && stored.files.iter().all(|(p, hash)| {
-            safe_path(dir, p)
-                .and_then(|p| digest(&p))
-                .is_ok_and(|h| h == *hash)
+            safe_path(dir, p).is_ok_and(|path| {
+                let Ok(meta) = std::fs::metadata(&path) else { return false };
+                let stamp = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
+                stamp_matches(dir, p, meta.len(), stamp) || digest(&path).is_ok_and(|h| h == *hash)
+            })
         });
-    whole.then_some(stored)
+    if whole {
+        let _ = write_stamps(dir, &stored.files);
+        Some(stored)
+    } else {
+        None
+    }
+}
+
+fn stamp_matches(dir: &Path, rel: &str, len: u64, mtime: u64) -> bool {
+    let Ok(text) = std::fs::read_to_string(dir.join("complete.stamps")) else { return false };
+    let Ok(stamps) = serde_json::from_str::<BTreeMap<String, (u64, u64)>>(&text) else { return false };
+    stamps.get(rel).is_some_and(|&(got_len, got_mtime)| got_len == len && got_mtime == mtime)
+}
+
+fn write_stamps(dir: &Path, files: &BTreeMap<String, String>) -> std::io::Result<()> {
+    let mut stamps = BTreeMap::new();
+    for rel in files.keys() {
+        let Ok(path) = safe_path(dir, rel) else { continue };
+        let Ok(meta) = std::fs::metadata(&path) else { continue };
+        let mtime = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
+        stamps.insert(rel.clone(), (meta.len(), mtime));
+    }
+    std::fs::write(dir.join("complete.stamps"), serde_json::to_vec(&stamps).unwrap_or_default())
 }
 
 /// Clear a stale copy out of the way: deleted, or, when something holds a

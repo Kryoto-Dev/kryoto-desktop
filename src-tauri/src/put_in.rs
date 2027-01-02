@@ -368,7 +368,7 @@ pub(crate) mod tests {
             Ok(())
         })
         .unwrap();
-        let now = || library::load(h).unwrap().remove(0);
+        let now = || (*library::load(h).unwrap()).clone().remove(0);
         assert!(can_launch(h, &now()).is_ok());
         Mark::on(h, Some(&now()), "b2".into()).set.as_ref()(true).unwrap();
         assert_eq!(now().going_in.as_deref(), Some("b2"), "on the disk");

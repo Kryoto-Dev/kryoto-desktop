@@ -29,6 +29,7 @@ export function Face({ url, name, className }: { url: string | null; name: strin
       {state === 'loading' ? <span aria-hidden>{initial}</span> : null}
       <img
         decoding="async"
+        loading="lazy"
         src={src}
         alt=""
         onLoad={() => setState('loaded')}

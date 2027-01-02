@@ -388,7 +388,7 @@ async fn rewrite<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame, files: &[Pa
 /// desktop with no desktop folder.
 #[tauri::command]
 pub async fn game_shortcut(app: AppHandle, id: String) -> Result<String, String> {
-    let game = crate::library::load(&app)?.into_iter().find(|g| g.id == id).ok_or("That game is no longer in the library.")?;
+    let game = crate::library::load(&app)?.iter().find(|g| g.id == id).cloned().ok_or("That game is no longer in the library.")?;
     if crate::links::parse(&link_to(&game)).is_none_or(|l| l.slug != game.id) {
         return Err("This game cannot have a shortcut.".into());
     }
@@ -457,10 +457,10 @@ pub fn refresh_all<R: Runtime>(app: &AppHandle<R>) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let Ok(games) = crate::library::load(&app) else { return };
-        for game in games {
-            let files = ours(&app, &game);
+        for game in games.iter() {
+            let files = ours(&app, game);
             if !files.is_empty() {
-                let n = rewrite(&app, &game, &files).await;
+                let n = rewrite(&app, game, &files).await;
                 if n > 0 {
                     crate::logging::info("shortcuts", &format!("{}: shortcut updated to the game's icon ({n} file(s))", game.title));
                 }

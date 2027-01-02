@@ -1005,7 +1005,7 @@ pub async fn bridge_import(app: AppHandle, launcher_id: String, dir: Option<Stri
     let handled = came.iter().map(|(_, k)| k.clone()).chain(before).collect();
     out.skipped = skipped_list(&incoming, &handled);
     let _ = save_links(&app, p.id(), &links);
-    let games = library::load(&app).unwrap_or_default();
+    let games = library::load(&app).unwrap_or_else(|_| std::sync::Arc::new(Vec::new()));
     for g in games.iter().filter(|g| changed.contains(&g.id)) {
         library::write_marker(g);
     }
@@ -1151,7 +1151,7 @@ pub async fn bridge_export(app: AppHandle, launcher_id: String, dir: Option<Stri
     }
     let games = library::load(&app)?;
     let mut going = Vec::new();
-    for g in games.into_iter().filter(|g| ids.contains(&g.id) && g.launcher.is_none()) {
+    for g in games.iter().filter(|g| ids.contains(&g.id) && g.launcher.is_none()).cloned() {
         let art = !g.nsfw || adult_art;
         let get = |picks: Vec<Option<String>>| {
             let app = app.clone();

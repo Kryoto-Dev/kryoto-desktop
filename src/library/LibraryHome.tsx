@@ -302,7 +302,7 @@ export const LibraryHome = memo(function LibraryHome({
             // The card lifts on hover; the hover is the cell's, which does not
             // move, so a pointer just under a lifted card keeps it up instead of
             // dropping and lifting it again and again (KB-0290).
-            <div key={g.id} className="group/lift">
+            <div key={g.id} className="group/lift [content-visibility:auto] [contain-intrinsic-size:auto_240px]">
             <div
               {...ctx(g)}
               className="kryo-radius group relative aspect-[2/3] overflow-hidden border border-border bg-card transition-[transform,border-color] duration-200 group-hover/lift:-translate-y-1 group-hover/lift:border-foreground/60 group-focus-within/lift:-translate-y-1 group-focus-within/lift:border-foreground/60"
@@ -385,7 +385,7 @@ export const LibraryHome = memo(function LibraryHome({
             {awayShown.map((e) => {
               const download = downloads.find((d) => d.slug === e.slug && (isActive(d) || d.status === 'paused'))
               return (
-                <div key={e.slug} className="group/lift">
+                <div key={e.slug} className="group/lift [content-visibility:auto] [contain-intrinsic-size:auto_240px]">
                 <div
                   {...gameContext(onSavedContext ? (x, y) => onSavedContext(e, x, y) : undefined)}
                   className="kryo-radius group relative aspect-[2/3] overflow-hidden border border-dashed border-border bg-card transition-[transform,border-color] duration-200 group-hover/lift:-translate-y-1 group-hover/lift:border-foreground/60 group-focus-within/lift:-translate-y-1 group-focus-within/lift:border-foreground/60"

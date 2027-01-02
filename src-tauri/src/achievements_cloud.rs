@@ -139,11 +139,11 @@ pub struct Pending {
 /// The games that can have achievements here: an AppID, and an emulator that
 /// keeps them (not Kryoto Online).
 fn tracked(app: &AppHandle) -> Vec<(LibraryGame, String)> {
-    crate::library::load(app)
-        .unwrap_or_default()
-        .into_iter()
+    crate::library::load(app).unwrap_or_else(|_| std::sync::Arc::new(Vec::new()))
+        .iter()
         // Another launcher keeps its own games' achievements.
         .filter(|g| g.launcher.is_none())
+        .cloned()
         .filter_map(|g| {
             let appid = appid_of(Path::new(&g.install_dir))?;
             tracking_of(&g).0.records().then_some((g, appid))

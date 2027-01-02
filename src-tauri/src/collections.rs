@@ -158,7 +158,7 @@ fn updates(list: &[Collection], tracked: &BTreeMap<String, Tracked>, on_pc: &Has
 }
 
 fn on_this_pc<R: Runtime>(app: &AppHandle<R>) -> HashSet<String> {
-    library::load(app).unwrap_or_default().into_iter().filter_map(|g| g.slug).collect()
+    library::load(app).unwrap_or_else(|_| std::sync::Arc::new(Vec::new())).iter().filter_map(|g| g.slug.clone()).collect()
 }
 
 fn state<R: Runtime>(app: &AppHandle<R>) -> Result<State, String> {

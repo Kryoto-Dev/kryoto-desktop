@@ -41,8 +41,7 @@ struct Progress {
 
 pub(crate) fn game<R: Runtime>(app: &AppHandle<R>, id: &str) -> Result<LibraryGame, String> {
     library::load(app)?
-        .into_iter()
-        .find(|g| g.id == id)
+        .iter().find(|g| g.id == id).cloned()
         .ok_or("That game is no longer in the library.".into())
 }
 pub(crate) fn root<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame) -> Result<PathBuf, String> {

@@ -91,7 +91,7 @@ fn client() -> Result<reqwest::Client, String> {
 /// Whether the game page offers Kryoto Online: `None` when it does, else why not.
 #[tauri::command]
 pub async fn online_check(app: AppHandle, game_id: String) -> Result<Option<String>, String> {
-    let game = library::load(&app)?.into_iter().find(|g| g.id == game_id).ok_or("That game is no longer in the library.")?;
+    let game = library::load(&app)?.iter().find(|g| g.id == game_id).cloned().ok_or("That game is no longer in the library.")?;
     let Some(slug) = game.slug.clone() else { return Ok(Some("Not linked to a kryo.to page.".into())) };
     let catalog = catalog_game(&app, &client()?, &slug).await?;
     Ok(online_unneeded(&catalog, game.source.as_deref()).map(String::from))
@@ -100,7 +100,7 @@ pub async fn online_check(app: AppHandle, game_id: String) -> Result<Option<Stri
 #[tauri::command]
 pub async fn online_apply(app: AppHandle, game_id: String) -> Result<LibraryGame, String> {
     crate::repair::repair_apply(app.clone(), game_id.clone(), kryoto_repair::settings::Emulator::Online).await?;
-    library::load(&app)?.into_iter().find(|g| g.id == game_id).ok_or("That game is no longer in the library.".into())
+    library::load(&app)?.iter().find(|g| g.id == game_id).cloned().ok_or("That game is no longer in the library.".into())
 }
 fn undo_files(root: &Path, rec: &LocalOnline) {
     for f in &rec.added {
@@ -134,10 +134,10 @@ pub fn online_undo(app: AppHandle, game_id: String) -> Result<LibraryGame, Strin
 pub(crate) fn undo(app: &AppHandle, game_id: &str, busy: &crate::busy::Busy) -> Result<LibraryGame, String> {
     debug_assert_eq!(busy.id(), game_id);
     let (app, game_id) = (app.clone(), game_id.to_string());
-    let game = library::load(&app)?.into_iter().find(|g| g.id == game_id).ok_or("That game is no longer in the library.")?;
+    let game = library::load(&app)?.iter().find(|g| g.id == game_id).cloned().ok_or("That game is no longer in the library.")?;
     if game.repair.is_some() {
         crate::repair::undo(&app, &game_id, busy)?;
-        return library::load(&app)?.into_iter().find(|g| g.id == game_id).ok_or("That game is no longer in the library.".into());
+        return library::load(&app)?.iter().find(|g| g.id == game_id).cloned().ok_or("That game is no longer in the library.".into());
     }
     if app.state::<library::Running>().0.lock().map_err(|e| e.to_string())?.contains_key(&game_id) { return Err("Close the game before Undo.".into()) }
     let rec = game.online.clone().ok_or("Kryoto Online is not set up for this game.")?;

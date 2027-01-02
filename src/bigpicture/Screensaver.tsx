@@ -123,7 +123,9 @@ const idleNow = (): Promise<IdleNow> =>
 /** A call in this window: ringing, being made or on. */
 function useInCall(): boolean {
   const [calling, setCalling] = useState(() => callState().phase !== 'idle')
-  useEffect(() => onCall((s) => setCalling(s.phase !== 'idle')), [])
+  useEffect(() => {
+    return onCall((s) => setCalling(s.phase !== 'idle'))
+  }, [])
   return calling
 }
 

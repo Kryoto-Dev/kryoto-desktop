@@ -425,7 +425,7 @@ fn picture(hwnd: usize) -> Option<(u32, u32, Vec<u8>)> {
 
 /// One press: the picture, saved, and the player told.
 fn take(app: &AppHandle, r: Request) {
-    let title = crate::library::load(app).ok().and_then(|g| g.into_iter().find(|g| g.id == r.id)).map(|g| g.title).unwrap_or_else(|| "Game".into());
+    let title = crate::library::load(app).ok().and_then(|g| g.iter().find(|g| g.id == r.id).cloned()).map(|g| g.title).unwrap_or_else(|| "Game".into());
     let Some((w, h, px)) = picture(r.hwnd) else {
         let first = TOLD.lock().ok().and_then(|mut t| t.as_mut().map(|t| t.insert(r.id.clone()))).unwrap_or(true);
         crate::logging::warn("screenshots", &format!("{}: nothing but black to save", r.id));

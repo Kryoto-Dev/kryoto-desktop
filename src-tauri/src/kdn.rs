@@ -94,7 +94,7 @@ const MAX_GAP: u64 = 512 << 10;
 /// How often what was written is made durable and recorded, at the least; a
 /// disk that takes long over it is asked less often (KB-0117: flushing every
 /// few seconds into a hard disk stopped the download each time).
-const CHECKPOINT_EVERY: Duration = Duration::from_secs(10);
+const CHECKPOINT_EVERY: Duration = Duration::from_secs(20);
 /// Rounds of fetching a chunk that arrives damaged before giving up on it.
 const DAMAGED_ROUNDS: u32 = 3;
 /// Fresh tokens asked for in a row without a byte arriving in between.
@@ -362,7 +362,7 @@ async fn start_listed<R: Runtime>(app: &AppHandle<R>, slug: &str, release: Optio
             Ok(Some(title))
         }
         Some(Start::Addon(id)) => {
-            let game = crate::library::load(app)?.into_iter().find(|g| g.slug.as_deref() == Some(slug)).ok_or_else(|| format!("Install {title} first, then add this to it."))?;
+            let game = crate::library::load(app)?.iter().find(|g| g.slug.as_deref() == Some(slug)).cloned().ok_or_else(|| format!("Install {title} first, then add this to it."))?;
             crate::addons::enqueue(app, &game, &listing, &[id])?;
             Ok(Some(title))
         }
@@ -1602,7 +1602,7 @@ pub async fn kdn_row_parts(app: AppHandle, id: String) -> Result<RowParts, Strin
 /// kept (nothing is asked of kryo.to). Empty for any other game.
 #[tauri::command(async)]
 pub fn kdn_game_parts(app: AppHandle, game_id: String) -> Result<Vec<PartChoice>, String> {
-    let game = crate::library::load(&app)?.into_iter().find(|g| g.id == game_id).ok_or("That game is not in the library.")?;
+    let game = crate::library::load(&app)?.iter().find(|g| g.id == game_id).cloned().ok_or("That game is not in the library.")?;
     Ok(game.kdn_manifest.as_deref().and_then(|id| kept_manifest(&app, id)).map(|m| choices(&m, &game.kdn_parts)).unwrap_or_default())
 }
 
@@ -1611,7 +1611,7 @@ pub fn kdn_game_parts(app: AppHandle, game_id: String) -> Result<Vec<PartChoice>
 /// the update path (the game stays playable until the end, Undo works).
 #[tauri::command(async)]
 pub fn kdn_set_parts<R: Runtime>(app: AppHandle<R>, game_id: String, parts: Vec<String>) -> Result<String, String> {
-    let game = crate::library::load(&app)?.into_iter().find(|g| g.id == game_id).ok_or("That game is not in the library.")?;
+    let game = crate::library::load(&app)?.iter().find(|g| g.id == game_id).cloned().ok_or("That game is not in the library.")?;
     let slug = game.slug.clone().ok_or("This game is not linked to kryo.to.")?;
     if game.keep_files {
         return Err("Keep my files is on for this game. Turn it off in Properties to change its DLC and languages.".into());
@@ -2408,7 +2408,7 @@ pub fn kdn_verify_cancel(game_id: String) {
 /// add-on, a switched emulator). Progress on `kdn-verify`.
 #[tauri::command(async)]
 pub async fn kdn_verify<R: Runtime>(app: AppHandle<R>, game_id: String) -> Result<VerifyProgress, String> {
-    let game = crate::library::load(&app)?.into_iter().find(|g| g.id == game_id).ok_or("That game is not in the library.")?;
+    let game = crate::library::load(&app)?.iter().find(|g| g.id == game_id).cloned().ok_or("That game is not in the library.")?;
     let _busy = crate::busy::enter(&game.id, "being verified")?;
     if crate::library::is_running(&app, &game.id) {
         return Err(downloads::close_first(&game.title));

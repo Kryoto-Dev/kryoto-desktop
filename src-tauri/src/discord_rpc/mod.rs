@@ -199,7 +199,7 @@ fn desired<R: Runtime>(app: &AppHandle<R>) -> Option<Value> {
     }
     let playing = state(|s| s.playing.clone());
     let opened = state(|s| s.opened);
-    let games = crate::library::load(app).unwrap_or_default();
+    let games = crate::library::load(app).unwrap_or_else(|_| std::sync::Arc::new(Vec::new()));
     let shown = playing.iter().rev().find_map(|(id, at)| games.iter().find(|g| &g.id == id && shows(g)).map(|g| (g, *at)));
     match shown {
         Some((g, at)) => Some(activity::for_game(&settings, g, at, activity::turn(at, now(), turn_seconds()), &who())),
@@ -276,7 +276,7 @@ async fn discord_open() -> bool {
 #[tauri::command]
 pub async fn discord_games_status(app: AppHandle) -> Overview {
     let s = crate::settings::load(&app).discord;
-    let games = crate::library::load(&app).unwrap_or_default();
+    let games = crate::library::load(&app).unwrap_or_else(|_| std::sync::Arc::new(Vec::new()));
     let playing = state(|st| st.playing.clone());
     let connected = *CONNECTED.lock().unwrap_or_else(|e| e.into_inner());
     let open = discord_open().await;
@@ -310,7 +310,7 @@ pub struct Status {
 #[tauri::command(async)]
 pub fn discord_presence_status(app: AppHandle) -> Status {
     let s = crate::settings::load(&app).discord;
-    let games = crate::library::load(&app).unwrap_or_default();
+    let games = crate::library::load(&app).unwrap_or_else(|_| std::sync::Arc::new(Vec::new()));
     // Never an adult game: this draws its art in Settings, unblurred.
     let sample = games.iter().filter(|g| shows(g) && !g.nsfw).max_by_key(|g| g.last_played.unwrap_or(0));
     let preview = sample.map(|g| activity::for_game(&s, g, now(), 0, &who())).or_else(|| s.browsing.then(|| activity::browsing(&s, now(), &who())));

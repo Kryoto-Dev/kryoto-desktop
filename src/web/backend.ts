@@ -88,7 +88,7 @@ export function createBackend(token: string, userId: string, onSignedOut: () => 
         },
       })
       friendsWait = 0
-      later(FRIENDS_EVERY_MS)
+      later(document.hidden ? FRIENDS_EVERY_MS * 4 : FRIENDS_EVERY_MS)
     } catch (e) {
       const status = e instanceof Error && 'status' in e ? (e as { status: number }).status : 0
       if (status === 401) return onSignedOut()

@@ -257,7 +257,7 @@ fn data_dir<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
 struct CachedLibrary {
     path: PathBuf,
     stamp: Option<(Option<SystemTime>, u64)>,
-    games: Vec<LibraryGame>,
+    games: Arc<Vec<LibraryGame>>,
 }
 
 /// In-memory cache of `library.json`, keyed by `(path, mtime, len)` so every
@@ -273,7 +273,7 @@ fn file_stamp(path: &Path) -> Option<(Option<SystemTime>, u64)> {
 /// [`recover`] makes of it. A damaged list never stops the app: before, every
 /// later save failed on it too ("library.json is damaged"), so not even a new
 /// download could be added.
-pub(crate) fn load<R: Runtime>(app: &AppHandle<R>) -> Result<Vec<LibraryGame>, String> {
+pub(crate) fn load<R: Runtime>(app: &AppHandle<R>) -> Result<Arc<Vec<LibraryGame>>, String> {
     let file = data_dir(app)?.join("library.json");
     let stamp = file_stamp(&file);
     if let Ok(cache) = CACHE.read() {
@@ -292,12 +292,13 @@ pub(crate) fn load<R: Runtime>(app: &AppHandle<R>) -> Result<Vec<LibraryGame>, S
                 }
                 games.iter_mut().for_each(drop_unstartable_entries);
                 keep_private(&games);
+                let games = Arc::new(games);
                 if let Ok(mut cache) = CACHE.write() {
                     *cache = Some(CachedLibrary { path: file, stamp: file_stamp(&data_dir(app)?.join("library.json")), games: games.clone() });
                 }
                 Ok(games)
             }
-            None => Ok(recover(app)),
+            None => Ok(Arc::new(recover(app))),
         },
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             if let Ok(mut cache) = CACHE.write() {
@@ -305,7 +306,7 @@ pub(crate) fn load<R: Runtime>(app: &AppHandle<R>) -> Result<Vec<LibraryGame>, S
                     *cache = None;
                 }
             }
-            Ok(Vec::new())
+            Ok(Arc::new(Vec::new()))
         }
         Err(e) => Err(e.to_string()),
     }
@@ -423,22 +424,20 @@ fn parse(bytes: &[u8]) -> Option<Vec<LibraryGame>> {
 fn save<R: Runtime>(app: &AppHandle<R>, games: &[LibraryGame]) -> Result<(), String> {
     let dir = data_dir(app)?;
     let tmp = dir.join("library.json.tmp");
-    let json = serde_json::to_string_pretty(games).map_err(|e| e.to_string())?;
+    let json = serde_json::to_string(games).map_err(|e| e.to_string())?;
     use std::io::Write;
     let mut file = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
     file.write_all(json.as_bytes()).map_err(|e| e.to_string())?;
     file.sync_all().map_err(|e| e.to_string())?;
     drop(file);
     let current = dir.join("library.json");
-    if let Ok(old) = std::fs::read(&current) {
-        if parse(&old).is_some_and(|g| !g.is_empty()) {
-            let _ = write_synced(&dir.join("library.json.bak"), &old);
-        }
+    if current.is_file() {
+        let _ = std::fs::copy(&current, dir.join("library.json.bak"));
     }
     std::fs::rename(&tmp, &current).map_err(|e| e.to_string())?;
     keep_private(games);
     if let Ok(mut cache) = CACHE.write() {
-        *cache = Some(CachedLibrary { path: current.clone(), stamp: file_stamp(&current), games: games.to_vec() });
+        *cache = Some(CachedLibrary { path: current.clone(), stamp: file_stamp(&current), games: Arc::new(games.to_vec()) });
     }
     Ok(())
 }
@@ -550,7 +549,7 @@ pub fn offer_for(game: &LibraryGame, folder: Option<u64>, account: Option<u64>) 
 /// then "Last played" shows when, though no hours can be restored.
 #[tauri::command(async)]
 pub fn playtime_offer(app: AppHandle, id: String, account_seconds: Option<u64>) -> Result<Option<PlaytimeOffer>, String> {
-    let game = load(&app)?.into_iter().find(|g| g.id == id).ok_or("That game is no longer in the library.")?;
+    let game = load(&app)?.iter().find(|g| g.id == id).cloned().ok_or("That game is no longer in the library.")?;
     let marker = read_marker(Path::new(&game.install_dir)).filter(|m| m.slug == game.slug).map(|m| m.playtime_seconds);
     // `found_playtime` is what the folder held when the game was installed
     // again; sessions since then count on top of it, and the marker on disk
@@ -802,7 +801,7 @@ pub struct FoundGame {
 /// update: the games in the library folders that the library has lost.
 #[tauri::command(async)]
 pub fn library_find_kryoto_games(app: AppHandle) -> Result<Vec<FoundGame>, String> {
-    let mut games = load(&app)?;
+    let mut games = (*load(&app)?).clone();
     let roots = library_roots(&crate::settings::load(&app));
     let found = marked_games(&games, &roots);
     Ok(found
@@ -985,7 +984,7 @@ static WRITE: Mutex<()> = Mutex::new(());
 pub(crate) fn update<R: Runtime, T>(app: &AppHandle<R>, f: impl FnOnce(&mut Vec<LibraryGame>) -> Result<T, String>) -> Result<T, String> {
     let (out, changed) = {
         let _guard = WRITE.lock().map_err(|_| "library lock poisoned")?;
-        let mut games = load(app)?;
+        let mut games = (*load(app)?).clone();
         let looks: std::collections::HashMap<String, u64> = games.iter().map(|g| (g.id.clone(), crate::shortcuts::look(g))).collect();
         let out = f(&mut games)?;
         save(app, &games)?;
@@ -1012,7 +1011,7 @@ fn slugify(title: &str) -> String {
 }
 
 #[tauri::command(async)]
-pub fn library_list(app: AppHandle) -> Result<Vec<LibraryGame>, String> {
+pub fn library_list(app: AppHandle) -> Result<Arc<Vec<LibraryGame>>, String> {
     load(&app)
 }
 
@@ -1728,7 +1727,7 @@ pub async fn library_remove(app: AppHandle, id: String, delete_files: bool, dele
     if is_running(&app, &id) {
         return Err("Stop the game first.".into());
     }
-    let game = load(&app)?.into_iter().find(|g| g.id == id);
+    let game = load(&app)?.iter().find(|g| g.id == id).cloned();
     // Settle what goes before deleting anything, the Wine prefix too.
     let files = match game.as_ref().filter(|_| delete_files) {
         Some(game) => {
@@ -1977,7 +1976,7 @@ pub async fn game_launch_vr(app: AppHandle, running: State<'_, Running>, id: Str
 
 async fn launch_with(app: AppHandle, running: State<'_, Running>, id: String, entry: Option<usize>, join_lobby: Option<String>, vr: bool) -> Result<(), String> {
     // A game another launcher keeps: that launcher starts it, and has its hours.
-    if let Some(link) = load(&app)?.into_iter().find(|g| g.id == id).and_then(|g| g.launch_url) {
+    if let Some(link) = load(&app)?.iter().find(|g| g.id == id).cloned().and_then(|g| g.launch_url) {
         // Off the async workers: an opener gets a moment to fail (linux_open.rs).
         prepare_launch(move || crate::bridge::open_launcher_link(&link)).await?;
         let played = update(&app, |games| {
@@ -2037,7 +2036,7 @@ async fn prepare_launch(task: impl FnOnce() -> Result<(), String> + Send + 'stat
 }
 
 fn launch_reserved(app: AppHandle, id: String, entry: Option<usize>, join_lobby: Option<String>, session: Arc<crate::handoff::Session>, vr: bool) -> Result<(), String> {
-    let mut game = load(&app)?.into_iter().find(|g| g.id == id).ok_or("That game is no longer in the library.")?;
+    let mut game = load(&app)?.iter().find(|g| g.id == id).cloned().ok_or("That game is no longer in the library.")?;
     if folder_gone(&game) {
         if let Some(moved) = find_moved(&app, &game) {
             game = moved;
@@ -2299,7 +2298,9 @@ fn launch_reserved(app: AppHandle, id: String, entry: Option<usize>, join_lobby:
         // own last lines (the threads reading them get a moment to finish).
         let detail = (!cfg!(windows) && !session.stopped() && seconds < 5 && code.is_some_and(|c| c != 0))
             .then(|| {
-                std::thread::sleep(std::time::Duration::from_millis(200));
+                if let Some(l) = log.as_ref() {
+                    l.wait_for_output();
+                }
                 log.as_ref().and_then(|l| l.last_words())
             })
             .flatten();

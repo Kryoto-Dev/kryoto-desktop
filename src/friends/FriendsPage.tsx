@@ -125,11 +125,18 @@ export function FriendsPage({
   const needle = search.trim().toLowerCase()
   const matches = (f: FriendFace & { nickname?: string | null }) =>
     !needle || [f.nickname, f.displayName, f.username].some((v) => v?.toLowerCase().includes(needle))
-  const favourites = live ? state.friends.filter((f) => f.favourite && matches(f)) : []
-  const others = live ? state.friends.filter((f) => !f.favourite && matches(f)) : []
-  const inGame = others.filter((f) => f.playing)
-  const online = others.filter((f) => !f.playing && f.online)
-  const offline = others.filter((f) => !f.playing && !f.online)
+  const groupsOfFriends = useMemo(() => {
+    const favourites = live ? state.friends.filter((f) => f.favourite && matches(f)) : []
+    const others = live ? state.friends.filter((f) => !f.favourite && matches(f)) : []
+    return {
+      favourites,
+      inGame: others.filter((f) => f.playing),
+      online: others.filter((f) => !f.playing && f.online),
+      offline: others.filter((f) => !f.playing && !f.online),
+    }
+  }, [live, state, needle])
+  const { favourites, inGame, online, offline } = groupsOfFriends
+  const others = inGame.length + online.length + offline.length
 
   // The list and the conversation side by side, or one at a time when narrow.
   const root = useRef<HTMLDivElement | null>(null)
@@ -580,13 +587,13 @@ export function FriendsPage({
               {online.length > 0 ? (
                 <FriendGroup title={t('friends.page.groupOnline')} list={online} unread={unread} selected={selected} onOpen={openFriend} onProfile={profileOf} onMenu={showMenu} />
               ) : null}
-              {offline.length > 0 || state.friends.length === 0 || (needle && others.length === 0) ? (
+              {offline.length > 0 || state.friends.length === 0 || (needle && others === 0) ? (
                 <FriendGroup
                   title={inGame.length + online.length + favourites.length > 0 ? t('friends.page.groupOffline') : t('friends.page.groupFriends')}
                   list={offline}
                   empty={
                     needle
-                      ? others.length === 0 && favourites.length === 0
+                      ? others === 0 && favourites.length === 0
                         ? t('friends.page.nobodyMatches')
                         : undefined
                       : state.friends.length === 0

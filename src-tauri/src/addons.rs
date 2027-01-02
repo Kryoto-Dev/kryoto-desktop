@@ -691,7 +691,7 @@ fn file_of(game: &LibraryGame, item: &downloads::Download, label: &str, from: &F
 /// The installed game an add-on's row is for.
 pub(crate) fn game_of<R: Runtime>(app: &AppHandle<R>, item: &downloads::Download) -> Result<LibraryGame, String> {
     let label = item.addon.clone().unwrap_or_else(|| "Add-on".into());
-    let games = library::load(app).unwrap_or_default();
+    let games = library::load(app).unwrap_or_else(|_| std::sync::Arc::new(Vec::new()));
     // The game it was added to from its card; else the one with its page.
     item
         .game_id
@@ -1022,7 +1022,7 @@ fn requests_for(addons: &[serde_json::Value], ids: &[String]) -> (Vec<downloads:
 #[tauri::command]
 pub async fn addons_get(app: AppHandle, game_id: String, ids: Vec<String>, pack: Option<AskedPack>) -> Result<AddonsGot, String> {
     crate::required::refuse()?;
-    let game = library::load(&app)?.into_iter().find(|g| g.id == game_id).ok_or("That game is no longer in the library.")?;
+    let game = library::load(&app)?.iter().find(|g| g.id == game_id).cloned().ok_or("That game is no longer in the library.")?;
     let slug = game.slug.clone().ok_or("This game is not from kryo.to, so it has no add-ons there.")?;
     if library::is_running(&app, &game.id) {
         return Err(format!("Close {} first: its files are in use.", game.title));
@@ -1138,7 +1138,7 @@ async fn install_fix<R: Runtime>(
 #[tauri::command(async)]
 pub fn addon_undo<R: Runtime>(app: AppHandle<R>, game_id: String, file: String) -> Result<LibraryGame, String> {
     let _busy = crate::busy::enter(&game_id, "having an add-on taken out")?;
-    let game = library::load(&app)?.into_iter().find(|g| g.id == game_id).ok_or("That game is no longer in the library.")?;
+    let game = library::load(&app)?.iter().find(|g| g.id == game_id).cloned().ok_or("That game is no longer in the library.")?;
     let at = game.addons.iter().position(|a| a.file == file).ok_or("That add-on is not applied.")?;
     let addon = game.addons[at].clone();
     // In use, some of its files would stay and others go.

@@ -218,7 +218,7 @@ fn to_phone(g: library::LibraryGame) -> PhoneGame {
 /// (then most recently added) `cap` games.
 pub fn games(app: &AppHandle, cap: Option<usize>) -> Vec<PhoneGame> {
     let mut list: Vec<PhoneGame> = match library::library_list(app.clone()) {
-        Ok(list) => list.into_iter().map(to_phone).collect(),
+        Ok(list) => list.iter().cloned().map(to_phone).collect(),
         Err(e) => {
             logging::error("phone", &format!("library: {e}"));
             Vec::new()

@@ -850,7 +850,7 @@ fn without_kryotos(r: &mut CheckReport, skip: &BTreeSet<String>, switched: bool)
 static CHECKING: Mutex<Vec<(String, Arc<AtomicBool>)>> = Mutex::new(Vec::new());
 
 fn game<R: Runtime>(app: &AppHandle<R>, id: &str) -> Result<LibraryGame, String> {
-    crate::library::load(app)?.into_iter().find(|g| g.id == id).ok_or_else(|| "That game is no longer in the library.".into())
+    crate::library::load(app)?.iter().find(|g| g.id == id).cloned().ok_or_else(|| "That game is no longer in the library.".into())
 }
 
 /// Check one game against its list and keep the result. `None` when it has

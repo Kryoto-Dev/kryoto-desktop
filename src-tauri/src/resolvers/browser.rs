@@ -242,7 +242,7 @@ pub async fn solve<R: Runtime>(app: &AppHandle<R>, page: &str, host: &str, mode:
             if crate::discord_web::is_discord_page(nav) {
                 let target = nav.to_string();
                 std::thread::spawn(move || {
-                    let _ = crate::open_external(target);
+                    let _ = crate::open_external_url(&target);
                 });
                 return false;
             }
@@ -266,13 +266,13 @@ pub async fn solve<R: Runtime>(app: &AppHandle<R>, page: &str, host: &str, mode:
         if let Err(error) = super::ublock::install(&window).await {
             let _ = window.destroy();
             if let Ok(mut active) = ACTIVE.lock() { *active = None }
-            let _ = crate::open_external(page.to_string());
+            let _ = crate::open_external_url(page);
             let _ = app.emit("resolver-status", serde_json::json!({ "state": "failed", "host": host }));
             return Err(format!("uBlock could not start ({error}). The real page was opened in your browser."));
         }
         if let Err(error) = window.navigate(url.clone()) {
             let _ = window.destroy();
-            let _ = crate::open_external(page.to_string());
+            let _ = crate::open_external_url(page);
             let _ = app.emit("resolver-status", serde_json::json!({ "state": "failed", "host": host }));
             return Err(format!("could not open its page ({error}). The real page was opened in your browser."));
         }
@@ -452,7 +452,7 @@ pub async fn save_in_window<R: Runtime>(app: &AppHandle<R>, folder: &Url, file: 
             if crate::discord_web::is_discord_page(nav) {
                 let target = nav.to_string();
                 std::thread::spawn(move || {
-                    let _ = crate::open_external(target);
+                    let _ = crate::open_external_url(&target);
                 });
                 return false;
             }

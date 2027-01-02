@@ -400,7 +400,7 @@ pub(crate) async fn appid_for<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame
 /// `before_launch` after it), so gbe_fork keeps every unlock.
 #[tauri::command]
 pub async fn achievements_turn_on(app: AppHandle, id: String) -> Result<(), String> {
-    let game = crate::library::load(&app)?.into_iter().find(|g| g.id == id).ok_or("That game is no longer in the library.")?;
+    let game = crate::library::load(&app)?.iter().find(|g| g.id == id).cloned().ok_or("That game is no longer in the library.")?;
     if tracking_of(&game).0 != Tracking::Fixable {
         return Err("This game's files changed. Reopen its page and try again.".into());
     }
@@ -411,7 +411,7 @@ pub async fn achievements_turn_on(app: AppHandle, id: String) -> Result<(), Stri
 /// the switch back on the new files, when they still need it. A newer release
 /// that ships its own emulator needs nothing; a failure leaves the button.
 pub async fn turn_back_on<R: Runtime>(app: AppHandle<R>, id: String) {
-    let Some(game) = crate::library::load(&app).ok().and_then(|all| all.into_iter().find(|g| g.id == id)) else { return };
+    let Some(game) = crate::library::load(&app).ok().and_then(|all| all.iter().find(|g| g.id == id).cloned()) else { return };
     if tracking_of(&game).0 != Tracking::Fixable {
         return;
     }
@@ -423,7 +423,7 @@ pub async fn turn_back_on<R: Runtime>(app: AppHandle<R>, id: String) {
 
 #[tauri::command]
 pub async fn game_achievements(app: AppHandle, id: String) -> Result<GameAchievements, String> {
-    let game = crate::library::load(&app)?.into_iter().find(|g| g.id == id).ok_or("That game is no longer in the library.")?;
+    let game = crate::library::load(&app)?.iter().find(|g| g.id == id).cloned().ok_or("That game is no longer in the library.")?;
     if let Some(local) = ach::local::load(Path::new(&game.install_dir)) {
         let mut out = merge(local.list.clone(), &local.unlocks());
         out.tracking = Tracking::Supported;

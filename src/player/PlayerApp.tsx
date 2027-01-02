@@ -28,7 +28,7 @@ function PlayerBar() {
   useEffect(() => {
     let stop: (() => void) | undefined
     let gone = false
-    void call<PlayerState>('player_state').then(setS).catch(() => {})
+    void call<PlayerState>('player_state').then((state) => gone || setS(state)).catch(() => {})
     void on<PlayerState>('player-state', setS).then((fn) => (gone ? fn() : (stop = fn)))
     return () => {
       gone = true

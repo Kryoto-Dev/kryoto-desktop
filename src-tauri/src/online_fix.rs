@@ -255,7 +255,7 @@ pub async fn online_fix_lookup(app: AppHandle, game_id: String, fresh: bool) -> 
 #[tauri::command]
 pub fn online_fix_open_page(game_id: String) -> Result<(), String> {
     let page = cached(&game_id).and_then(|l| l.page).unwrap_or_else(|| fixsite::SITE.to_string());
-    crate::open_external(page)
+    crate::open_external_url(&page)
 }
 
 #[cfg(windows)]

@@ -333,7 +333,7 @@ export const Sidebar = memo(function Sidebar({
     )
   }
   const gameRow = (g: LibraryGame) => (
-    <div key={g.id} className="relative">
+    <div key={g.id} className="relative [content-visibility:auto] [contain-intrinsic-size:auto_36px]">
       <button
         type="button"
         aria-current={g.id === selectedId ? 'page' : undefined}

@@ -14,6 +14,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Child;
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 
 use serde::Serialize;
 use tauri::{AppHandle, Manager, Runtime};
@@ -49,6 +50,8 @@ struct Inner {
     tail: std::collections::VecDeque<String>,
     /// Kryoto Online's own log and how long it was before this launch.
     online: Vec<(PathBuf, u64)>,
+    /// stdout/stderr readers, joined before the log is closed.
+    drains: Vec<JoinHandle<()>>,
 }
 
 /// What Kryoto Online keeps of one launch, at most, in the game's log.
@@ -140,7 +143,7 @@ impl GameLog {
 
     fn drain(&self, stream: impl Read + Send + 'static) {
         let log = self.clone();
-        std::thread::spawn(move || {
+        let handle = std::thread::spawn(move || {
             let mut reader = BufReader::new(stream);
             let mut line = Vec::new();
             // Bytes, not str: Wine writes whatever encoding the game uses.
@@ -154,6 +157,21 @@ impl GameLog {
                 line.clear();
             }
         });
+        if let Ok(mut g) = self.0.lock() {
+            g.drains.push(handle);
+        }
+    }
+
+    /// Lets a failed start read the last lines once the readers have finished.
+    pub fn wait_for_output(&self) {
+        self.wait_for_drains();
+    }
+
+    fn wait_for_drains(&self) {
+        let drains = self.0.lock().map(|mut g| std::mem::take(&mut g.drains)).unwrap_or_default();
+        for drain in drains {
+            let _ = drain.join();
+        }
     }
 
     fn remember(&self, line: &str) {
@@ -187,6 +205,7 @@ impl GameLog {
 
     /// How it ended.
     pub fn finish(&self, code: Option<i32>, seconds: u64, followed: Option<u32>) {
+        self.wait_for_drains();
         if let Some(pid) = followed {
             self.note(&format!("The game handed over to process {pid}; its output is not in this log."));
         }
@@ -230,7 +249,7 @@ pub fn begin<R: Runtime>(app: &AppHandle<R>, game: &LibraryGame, plan: &LaunchPl
     prune(&dir);
     let name = format!("{}.log", file_stamp());
     let file = OpenOptions::new().create(true).append(true).open(dir.join(&name)).ok()?;
-    let log = GameLog(Arc::new(Mutex::new(Inner { file, written: 0, capped: false, tail: std::collections::VecDeque::new(), online: online_logs(&plan.env) })));
+    let log = GameLog(Arc::new(Mutex::new(Inner { file, written: 0, capped: false, tail: std::collections::VecDeque::new(), online: online_logs(&plan.env), drains: Vec::new() })));
     log.write(&header(app, game, plan, tool));
     Some(log)
 }

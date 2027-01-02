@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Face } from '@/ui/Face'
 import { useI18n } from '@/i18n'
 import { ProfileLink, TeamName } from '@/ui/TeamName'
@@ -58,6 +58,28 @@ export function CallOverlay({ nameOf, avatarOf, usernameOf }: { nameOf: (id: str
   useEffect(() => {
     if (s.phase === 'idle' || s.phase === 'ended') setDevicesOpen(false)
   }, [s.phase])
+  const card = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    const root = card.current
+    if (!root || s.phase === 'idle') return
+    const items = () => [...root.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])')].filter((el) => el.getClientRects().length)
+    if (!root.contains(document.activeElement)) items()[0]?.focus()
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab' || !root.contains(document.activeElement)) return
+      const list = items()
+      if (!list.length) return
+      const at = list.indexOf(document.activeElement as HTMLElement)
+      if (!e.shiftKey && at === list.length - 1) {
+        e.preventDefault()
+        list[0]?.focus()
+      } else if (e.shiftKey && at <= 0) {
+        e.preventDefault()
+        list.at(-1)?.focus()
+      }
+    }
+    document.addEventListener('keydown', key)
+    return () => document.removeEventListener('keydown', key)
+  }, [s.phase, devicesOpen])
   if (s.phase === 'idle') return null
   const name = nameOf(s.peer)
   const username = usernameOf?.(s.peer) ?? null
@@ -79,8 +101,13 @@ export function CallOverlay({ nameOf, avatarOf, usernameOf }: { nameOf: (id: str
   const off = 'border-destructive text-destructive hover:border-destructive hover:text-destructive'
   return (
     <div
-      ref={leaves}
+      ref={(el) => {
+        card.current = el
+        return leaves(el)
+      }}
       role="dialog"
+      tabIndex={-1}
+      aria-modal="true"
       aria-label={t('friends.call.dialogLabel', { name })}
       className="kryo-radius kryo-pop fixed bottom-[var(--call-bottom,4rem)] right-4 z-[600] grid w-80 max-w-[calc(100vw-2rem)] gap-3 border border-border bg-card p-4 shadow-2xl shadow-black/60"
     >

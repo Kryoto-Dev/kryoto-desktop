@@ -219,41 +219,81 @@ export function useWhenDone() {
   return state
 }
 
-/** The live list, kept current by the `downloads` event. */
+type DownloadWatch = {
+  list: Download[]
+  loading: boolean
+  error: string | null
+  listeners: Set<() => void>
+  stop: (() => void) | undefined
+  started: boolean
+}
+
+const watch: DownloadWatch = { list: [], loading: true, error: null, listeners: new Set(), stop: undefined, started: false }
+
+function notifyDownloads() {
+  for (const listener of watch.listeners) listener()
+}
+
+function startDownloadWatch() {
+  if (watch.started) return
+  watch.started = true
+  watch.loading = true
+  watch.error = null
+  let receivedEvent = false
+  void downloads.list().then((l) => {
+    if (!receivedEvent) {
+      watch.list = l
+      watch.loading = false
+      notifyDownloads()
+    }
+  }).catch(() => {
+    if (!receivedEvent) {
+      watch.error = 'Couldn’t load your downloads. Try again.'
+      watch.loading = false
+      notifyDownloads()
+    }
+  })
+  void on<Download[]>('downloads', (l) => {
+    receivedEvent = true
+    watch.list = l
+    watch.loading = false
+    watch.error = null
+    notifyDownloads()
+  }).then((fn) => {
+    watch.stop = fn
+  }).catch(() => {
+    watch.error = 'Couldn’t watch download updates. Try again.'
+    notifyDownloads()
+  })
+}
+
+/** The live list, kept current by the `downloads` event. One listener is shared by every screen. */
 export function useDownloads() {
-  const [list, setList] = useState<Download[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const [, setTick] = useState(0)
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
-    let stop: (() => void) | undefined
-    let cancelled = false
-    let receivedEvent = false
-    setLoading(true)
-    setError(null)
-    void downloads.list().then((l) => {
-      if (!cancelled && !receivedEvent) { setList(l); setLoading(false) }
-    }).catch(() => {
-      if (!cancelled && !receivedEvent) { setError('Couldn’t load your downloads. Try again.'); setLoading(false) }
-    })
-    void on<Download[]>('downloads', (l) => {
-      if (cancelled) return
-      receivedEvent = true
-      setList(l)
-      setLoading(false)
-      setError(null)
-    }).then((fn) => {
-      if (cancelled) fn()
-      else stop = fn
-    }).catch(() => {
-      if (!cancelled) setError('Couldn’t watch download updates. Try again.')
-    })
+    startDownloadWatch()
+    const listener = () => setTick((n) => n + 1)
+    watch.listeners.add(listener)
     return () => {
-      cancelled = true
-      stop?.()
+      watch.listeners.delete(listener)
+      if (watch.listeners.size === 0) {
+        watch.stop?.()
+        watch.stop = undefined
+        watch.started = false
+      }
     }
   }, [attempt])
-  return { list, loading, error, retry: () => setAttempt(n => n + 1) }
+  return {
+    list: watch.list,
+    loading: watch.loading,
+    error: watch.error,
+    retry: () => {
+      watch.started = false
+      watch.stop?.()
+      setAttempt((n) => n + 1)
+    },
+  }
 }
 
 export function formatBytes(n: number | null | undefined): string {

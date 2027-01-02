@@ -69,7 +69,7 @@ fn the_app_does_what_it_is_told() {
 async fn answer<R: Runtime>(app: &AppHandle<R>, ask: &serde_json::Value) -> Result<serde_json::Value, String> {
     let text = |name: &str| ask[name].as_str().unwrap_or_default().to_string();
     let list = |name: &str| ask[name].as_array().map(|l| l.iter().filter_map(|x| x.as_str().map(str::to_string)).collect::<Vec<_>>());
-    let game = || crate::library::load(app)?.into_iter().find(|g| g.slug.as_deref() == Some(text("slug").as_str())).ok_or("That game is not in the library.".to_string());
+    let game = || crate::library::load(app)?.iter().find(|g| g.slug.as_deref() == Some(text("slug").as_str())).cloned().ok_or("That game is not in the library.".to_string());
     let rows = || {
         let ids: Vec<String> = downloads::ids_for_test(app);
         ids.iter().filter_map(|id| downloads::snapshot(app, id)).collect::<Vec<_>>()
